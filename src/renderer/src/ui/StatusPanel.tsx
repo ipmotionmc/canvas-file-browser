@@ -4,6 +4,7 @@ import { useUi } from './store'
 import { fmtSize, type WheelMode } from '../canvas/engine'
 import { Icon } from './Icon'
 import { newFolder } from './ops'
+import { ClickablePath } from './ClickablePath'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const CONTROLS = [
@@ -67,7 +68,7 @@ export function StatusPanel() {
         <div className="inspector-kind">已选中{selected.kind === 'dir' ? '文件夹' : '文件'}</div>
         <div className="inspector-title"><Icon name={selected.kind === 'dir' ? 'folder' : 'file'} size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="取消选择" onClick={() => engine?.clearSelection()}><Icon name="close" size={14} /></button></div>
         <p>{selected.kind === 'dir' ? `${selected.childCount ?? 0} 项` : fmtSize(selected.size)}<span>·</span>{new Date(selected.mtime).toLocaleDateString('zh-CN')}</p>
-        <div className="inspector-path" title={selected.path}>{selected.path}</div>
+        <ClickablePath path={selected.path} kind={selected.kind} label="选中项路径" />
         <div className="inspector-actions"><button className="primary" onClick={() => engine?.openPreview()}>{selected.kind === 'dir' ? '进入' : '预览'} <kbd>{selected.kind === 'dir' ? 'Enter' : '空格'}</kbd></button>
           {selected.kind === 'dir' ? <button disabled={!!renaming} title={`在「${selected.name}」中新建子文件夹`} onClick={() => void newFolder(selected)}><Icon name="plus" size={14} />新建子文件夹</button> : <button title="用默认应用打开" onClick={() => void window.desktop.open(selected.path)}><Icon name="open" size={14} />系统打开</button>}
         </div>

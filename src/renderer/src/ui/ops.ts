@@ -18,6 +18,29 @@ let toastId = 0
 export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string } = {}) =>
   useUi.getState().set({ toast: { id: ++toastId, text, ...extra } })
 
+/** Path links share the same native resolution and root-switch behavior as the path input. */
+export async function jumpToPath(path: string) {
+  const state = useUi.getState(), activeEngine = engine, originalRoot = state.root
+  if (!activeEngine || !originalRoot || state.pathJumping || state.renaming) return
+  state.set({ pathJumping: true })
+  try {
+    const resolved = await window.desktop.resolve(path)
+    if (engine !== activeEngine || useUi.getState().root !== originalRoot) return
+    if (!resolved.exists || !resolved.entry) { toast('这个路径已不存在，请刷新文件', { kind: 'bad' }); return }
+    if (resolved.hidden) { toast('这是隐藏项，画布里不显示', { kind: 'bad' }); return }
+    if (!resolved.inRoot) {
+      const root = await window.desktop.setRoot(resolved.entry.kind === 'dir' ? resolved.path : dirOf(resolved.path))
+      if (!root) { toast('无法打开这个文件夹', { kind: 'bad' }); return }
+      state.set({ root, preview: null, pathEditing: null })
+      activeEngine.setRoot(root)
+      if (resolved.entry.kind === 'dir') return
+    }
+    const error = await activeEngine.reveal(resolved.path)
+    if (error) toast(error, { kind: 'bad' })
+  } catch { toast('无法跳转到这个路径，请检查文件是否仍在原处', { kind: 'bad' }) }
+  finally { state.set({ pathJumping: false }) }
+}
+
 export async function move(file: Entry, dest: Entry) {
   const r = await window.desktop.move(file.path, dest.path)
   if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
@@ -30,7 +53,7 @@ export async function move(file: Entry, dest: Entry) {
 /** 新建文件夹，建好后马上进入重命名 */
 export async function newFolderHere() {
   if (!engine || useUi.getState().renaming) return
-  if (engine.navigation.moving) { toast('进入目录后即可新建文件夹'); return }
+  if (engine.navigation.moving || useUi.getState().pathJumping) { toast('进入目录后即可新建文件夹'); return }
   const dir = engine.currentDir()
   if (dir) await newFolder(dir)
 }

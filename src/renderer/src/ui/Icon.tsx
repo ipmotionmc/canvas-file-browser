@@ -15,6 +15,7 @@ const paths = {
   help: 'M9 8a3 3 0 116 0c0 2-3 2-3 4m0 4v.1M22 12a10 10 0 11-20 0 10 10 0 0120 0',
   close: 'M6 6l12 12M6 18L18 6',
   file: 'M14 2H5v20h14V7l-5-5zm0 0v5h5M8 12h8M8 16h5',
+  copy: 'M8 8h12v13H8V8zm8-4V2H3v14h2',
   open: 'M14 3h7v7m0-7L10 14M10 3H3v18h18v-7',
   chevron: 'M9 5l7 7-7 7',
 } as const

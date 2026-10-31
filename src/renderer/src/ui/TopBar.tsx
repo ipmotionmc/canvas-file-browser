@@ -5,6 +5,7 @@ import { useUi } from './store'
 import { PathBar } from './PathBar'
 import { newFolderHere, toast } from './ops'
 import { Icon } from './Icon'
+import { ClickablePath } from './ClickablePath'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
@@ -16,6 +17,7 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
   const preview = useUi(s => s.preview)
   const navigation = useUi(s => s.navigation)
   const renaming = useUi(s => s.renaming)
+  const pathJumping = useUi(s => s.pathJumping)
   const set = useUi(s => s.set)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -62,6 +64,7 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
         <PathBar initial={editing} mode={mode} onClose={() => set({ pathEditing: null })} onRoot={onRoot}
           onBrowse={mode === 'root' ? () => { set({ pathEditing: null }); onPick() } : undefined} />
       ) : (
+        <div className="location-stack">
         <nav id="crumbs" aria-label="当前位置">
           {root && visibleCrumbs.map((c, i) => (
             <Fragment key={c.id}>
@@ -73,13 +76,15 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
             </Fragment>
           ))}
         </nav>
+        {root && <ClickablePath path={navigation.dir?.path ?? root.path} label="当前完整路径" compact crumbs={crumbs} />}
+        </div>
       )}
       {root && <div className="top-actions">
         <button type="button" className="icon-btn" onClick={() => set({ pathEditing: currentPath(), pathMode: 'go' })} aria-label="输入路径" title={`输入路径（${MOD}L）`}><Icon name="path" /></button>
         <button type="button" className="icon-btn" disabled={refreshing} aria-label="刷新文件" title="刷新文件" onClick={() => void refresh()}><Icon name="refresh" style={refreshing ? { opacity: .4 } : undefined} /></button>
         <span className="toolbar-divider" />
-        <button type="button" className="ghost create-folder" disabled={navigation.moving || !!renaming || editing !== null} onClick={() => void newFolderHere()} title={`在「${navigation.dir?.path ?? root.path}」中新建文件夹`}><Icon name="plus" size={16} /><span>新建文件夹<small>到 {navigation.dir?.name ?? root.name}</small></span></button>
-        <button type="button" className="open-folder" title="选择一个文件夹，打开为新的文件地图" onClick={onPick}><Icon name="folder" size={16} />打开文件夹</button>
+        <button type="button" className="ghost create-folder" disabled={navigation.moving || pathJumping || !!renaming || editing !== null} onClick={() => void newFolderHere()} title={`在「${navigation.dir?.path ?? root.path}」中新建文件夹`}><Icon name="plus" size={16} /><span>新建文件夹<small>到 {navigation.dir?.name ?? root.name}</small></span></button>
+        <button type="button" className="open-folder" disabled={pathJumping} title="选择一个文件夹，打开为新的文件地图" onClick={onPick}><Icon name="folder" size={16} />打开文件夹</button>
       </div>}
     </header>
   )
