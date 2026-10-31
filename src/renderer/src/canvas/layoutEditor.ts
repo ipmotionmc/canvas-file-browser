@@ -2,7 +2,7 @@ import { emptyLayout, type DirectoryLayout, type LayoutWrite, type LayoutItem, t
 import type { FileSource } from '@core/types'
 import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, arrangeChildren, type Geometry, type SpatialNode } from './spatialLayout'
 import type { Node } from './engine'
-import { W0, type Layout } from './layout'
+import { W0, GAP, type Layout } from './layout'
 
 export type ResizeAxis = 'width' | 'height' | 'both'
 export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean }
@@ -89,12 +89,12 @@ export class LayoutEditor {
     setFrame(node, width, height); bubbleLayout(node)
     await this.end()
   }
-  async arrange(node: Node, top: number) {
+  async arrange(node: Node, top: number, rowGap = GAP) {
     const error = this.owner(node).layoutSnapshot.error
     if (error) { this.hooks.notice(error); return }
     if (!this.begin(node, 'both', 0, 0, 1)) return
     this.gesture!.moved = true
-    arrangeChildren(node, top)
+    arrangeChildren(node, top, rowGap)
     await this.end()
   }
   async gallery(node: Node, files: Node[], layout: Layout) {

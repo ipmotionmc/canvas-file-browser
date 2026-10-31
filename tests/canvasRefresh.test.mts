@@ -525,6 +525,56 @@ test('folder header commands arrange only this directory, persist coordinates an
   children.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), sizes[i], 'failed arrange restores the previous placement'))
 })
 
+test('portrait image hit bounds exclude old side margins, keep captions clickable and allow dragging', async t => {
+  const { emptyLayout } = await import('../src/core/directoryLayout.ts')
+  const oldRaf = globalThis.requestAnimationFrame, oldBitmap = globalThis.createImageBitmap
+  let render: FrameRequestCallback = () => {}, selected: Entry | null = null, writes = 0
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  globalThis.createImageBitmap = (async () => ({ width: 120, height: 300, close() {} })) as typeof createImageBitmap
+  const f = fixture(e => { selected = e })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = oldRaf; globalThis.createImageBitmap = oldBitmap })
+  let snapshot = { revision: 'v1', document: { ...emptyLayout(), items: {
+    [file.name]: { x: 200, y: 200, width: 300, height: 210, scale: .3 },
+  } } }
+  f.source.readLayout = async () => structuredClone(snapshot)
+  f.source.thumbnail = async () => new Blob(['portrait'])
+  f.source.saveLayouts = async batch => {
+    writes++
+    const saved = batch.map(w => ({ path: w.path, snapshot: { revision: String(writes), document: structuredClone(w.document) } }))
+    snapshot = saved[0].snapshot as typeof snapshot
+    return { ok: true, snapshots: saved }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  const slot = f.engine.rectOf(file.path)!
+  await frame(); await frame()
+  const image = f.engine.rectOf(file.path)!
+  assert.ok(Math.abs(image.w / image.h - .4) < 1e-8)
+  assert.ok(image.w < slot.w / 2)
+  const oldCamera = f.engine.rectOf(root.path)!
+  pointer('pointerdown', slot.x + 3, slot.y + slot.h / 2)
+  pointer('pointermove', slot.x + 33, slot.y + slot.h / 2)
+  pointer('pointerup', slot.x + 33, slot.y + slot.h / 2)
+  await frame()
+  assert.equal(writes, 0, 'blank side margin pans rather than saving a file move')
+  assert.equal(selected, null)
+  assert.ok(Math.abs(f.engine.rectOf(root.path)!.x - oldCamera.x - 30) < 1e-7)
+  const moved = f.engine.rectOf(file.path)!
+  pointer('pointerdown', moved.x + moved.w / 2, moved.labelY! + 9)
+  pointer('pointerup', moved.x + moved.w / 2, moved.labelY! + 9)
+  assert.equal(selected?.path, file.path, 'filename outside the selection still selects the file')
+  pointer('pointerdown', moved.x + moved.w / 2, moved.y + moved.h / 2)
+  pointer('pointermove', moved.x + moved.w / 2 + 40, moved.y + moved.h / 2 + 15)
+  pointer('pointerup', moved.x + moved.w / 2 + 40, moved.y + moved.h / 2 + 15)
+  await until(() => writes === 1 && !f.engine.layoutEditor.interacting); await frame()
+  const after = f.engine.rectOf(file.path)!
+  assert.ok(Math.abs(after.x - moved.x - 40) < 1e-7)
+  assert.ok(Math.abs(after.y - moved.y - 15) < 1e-7)
+  await f.engine.layoutEditor.undo(); await frame()
+  assert.deepEqual(f.engine.rectOf(file.path), moved)
+})
+
 test('gallery arrangement normalizes file frames, preserves folders and supports exact undo and failed-save recovery', async t => {
   const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
   const f = fixture()

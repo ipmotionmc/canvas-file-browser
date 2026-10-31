@@ -2,8 +2,9 @@ import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@c
 import { LayoutEditor, type LayoutEditState, type ResizeAxis } from './layoutEditor'
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum } from './spatialLayout'
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
-import { W0, H0, HEAD, planGrid, planMap, spanFor, type Layout } from './layout'
+import { W0, H0, HEAD, GAP, planGrid, planMap, spanFor, type Layout } from './layout'
 import { planGallery } from './galleryLayout'
+import { mediaBounds, mediaCaption, type MediaRect } from './mediaGeometry'
 import { group, estimateSlots } from './buckets'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
@@ -65,7 +66,7 @@ export interface Callbacks {
 }
 
 /** 某一项当前在屏幕上的位置，给画布上方的 HTML 覆盖层（比如重命名输入框）定位用 */
-export interface ScreenRect { x: number; y: number; w: number; h: number; kind: 'dir' | 'file'; expanded: boolean }
+export interface ScreenRect { x: number; y: number; w: number; h: number; kind: 'dir' | 'file'; expanded: boolean; labelY?: number }
 
 type State = 'unloaded' | 'loading' | 'loaded' | 'error'
 
@@ -77,6 +78,7 @@ export class Node {
   width = W0; height = H0
   originX = 0; originY = 0; z = 0
   layoutSnapshot: LayoutSnapshot = missingLayout()
+  mediaSize: { revision: string; width: number; height: number } | null = null
   children: Node[] | null = null
   state: State = 'unloaded'
   expanded = false; lastSeen = 0; loadedAt = 0
@@ -607,10 +609,10 @@ export class CanvasEngine {
     const { ctx, VW, VH, cfg } = this
     const sw = node.width * z, sh = node.height * z
     const sx = (node.originX - ox) * z + VW / 2, sy = (node.originY - oy) * z + VH / 2
-    if (sx > VW || sy > VH || sx + sw < 0 || sy + sh < 0) return
+    if (sx > VW || sy > VH || sx + sw < 0 || sy + sh + (node.kind === 'file' ? 22 : 0) < 0) return
     this.drawnCount++
-    this.drawnStack.push({ node, sx, sy, sw, sh })
     if (node.kind === 'file') { this.drawFile(node, sx, sy, sw, sh, alpha); return }
+    this.drawnStack.push({ node, sx, sy, sw, sh })
     if (this.drag?.node === node) alpha *= 0.3
     if (node.ignored) { this.drawIgnored(node, sx, sy, sw, sh, alpha); return }
 
@@ -782,33 +784,39 @@ export class CanvasEngine {
   }
 
   private drawFile(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number) {
-    if (sw < 6) return
+    if (Math.max(sw, sh) < 6) return
     const { ctx } = this
     const type = node.fileType, entry = node.entry!
     const color = TYPE_COLOR[type]
     const media = type === 'image' || type === 'video'
     const detailSize = media ? Math.max(sw, sh) : sw
     const cachedPreview = media ? this.thumbs.peek(entry) : null
+    const knownMedia = media && node.mediaSize?.revision === entryRevision(entry)
     if (this.drag?.node === node) alpha *= 0.3
     ctx.globalAlpha = alpha
-    if (detailSize < 40 && !cachedPreview) {
+    const register = (r: MediaRect) => {
+      const hit = { node, sx: r.x, sy: r.y, sw: r.w, sh: r.h }
+      this.drawnFiles.push(hit); this.drawnStack.push(hit)
+    }
+    if (detailSize < 40 && !cachedPreview && !knownMedia) {
       // 层级 1：只画一个带类型色的小块
       ctx.fillStyle = '#2a303a'; ctx.fillRect(sx, sy, sw, sh)
       ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.7
       const d = Math.max(2, sw * 0.28)
       ctx.fillRect(sx + sw / 2 - d / 2, sy + sh / 2 - d / 2, d, d)
       ctx.globalAlpha = alpha
-      this.drawnFiles.push({ node, sx, sy, sw, sh })
+      register({ x: sx, y: sy, w: sw, h: sh })
       this.drawSelection(node, sx, sy, sw, sh)
       return
     }
-    this.drawnFiles.push({ node, sx, sy, sw, sh })
+    if (!media) register({ x: sx, y: sy, w: sw, h: sh })
     if (isTextual(type) && sw >= MINI_PX) {
       const doc = this.texts.get(entry)
       if (doc instanceof TextDoc) { this.drawText(node, doc, sx, sy, sw, sh, alpha); return }
     }
     this.roundRect(sx, sy, sw, sh, Math.min(6, sw * 0.04))
-    if ((detailSize < this.cfg.thumb && !cachedPreview) || !media) {
+    if ((detailSize < this.cfg.thumb && !cachedPreview && !knownMedia) || !media) {
+      if (media) register({ x: sx, y: sy, w: sw, h: sh })
       // 层级 2：图标 + 类型色（音频、文档一直停在这一级，放大后多显示信息）
       ctx.fillStyle = '#242a34'; ctx.fill()
       ctx.fillStyle = color
@@ -833,12 +841,7 @@ export class CanvasEngine {
       return
     }
 
-    // Images sit directly on the canvas. Labels use screen pixels, not image scale.
-    const hovered = !!this.mouse && this.hitFile(this.mouse.x, this.mouse.y)?.node === node
-    const emphasized = hovered || this.selected === node
-    const labelAlpha = emphasized || (detailSize >= 84 && sw >= 44) ? 1 : 0
-    const caption = Math.min(sh * .25, 23), th = Math.max(1, sh - caption)
-    ctx.save()
+    // Rendering, selection, drag hit testing and rename all share the image rectangle.
     let src: CanvasImageSource | null = null, iw = 0, ih = 0
     if (type === 'video' && detailSize >= HOVER_PLAY_PX && this.video.ready(entry)) {
       src = this.video.el; iw = this.video.el.videoWidth; ih = this.video.el.videoHeight
@@ -848,58 +851,54 @@ export class CanvasEngine {
       if (img) { src = img; iw = img.naturalWidth; ih = img.naturalHeight }
     }
     if (!src) {
-      const t = this.thumbs.get(entry)
-      if (t) { src = t; iw = t.width; ih = t.height }
+      const preview = this.thumbs.get(entry)
+      if (preview) { src = preview; iw = preview.width; ih = preview.height }
     }
+    const revision = entryRevision(entry)
+    if (iw && ih && (node.mediaSize?.revision !== revision || iw >= node.mediaSize.width)) node.mediaSize = { revision, width: iw, height: ih }
+    const dimensions = node.mediaSize?.revision === revision ? node.mediaSize : null
+    const image = mediaBounds({ x: sx, y: sy, w: sw, h: sh }, dimensions?.width ?? 0, dimensions?.height ?? 0)
+    const { x, y, w, h } = image
+    register(image)
+    const caption = mediaCaption(image)
+    // A visible filename remains clickable, but does not enlarge the image's selection.
+    const mouseOver = (r: MediaRect) => !!this.mouse && this.mouse.x >= r.x && this.mouse.x <= r.x + r.w && this.mouse.y >= r.y && this.mouse.y <= r.y + r.h
+    const emphasized = mouseOver(image) || mouseOver(caption) || this.selected === node
+    const showLabel = emphasized || (Math.max(w, h) >= 84 && w >= 44)
+    if (showLabel) this.drawnStack.push({ node, sx: caption.x, sy: caption.y, sw: caption.w, sh: caption.h })
+    ctx.save()
     if (src && iw && ih) {
-      const k = Math.min(sw / iw, th / ih), dw = iw * k, dh = ih * k
-      const x = sx + (sw - dw) / 2, y = sy + th - dh
       ctx.save()
-      this.roundRect(x, y, dw, dh, Math.min(4, dw * .035))
-      ctx.fillStyle = '#ffffff04'; ctx.fill()
-      ctx.clip(); ctx.drawImage(src, x, y, dw, dh)
+      this.roundRect(x, y, w, h, Math.min(3, w * .025))
+      ctx.clip(); ctx.drawImage(src, x, y, w, h)
       ctx.restore()
-      ctx.strokeStyle = emphasized ? '#c1d4cb70' : '#ffffff12'; ctx.lineWidth = 1
-      this.roundRect(x + .5, y + .5, Math.max(1, dw - 1), Math.max(1, dh - 1), Math.min(4, dw * .035)); ctx.stroke()
     } else {
-      ctx.fillStyle = '#ffffff04'; this.roundRect(sx, sy, sw, th, 5); ctx.fill()
-      ctx.fillStyle = '#87999b'; ctx.globalAlpha = alpha * 0.35
-      const ic = Math.min(sw, th) * 0.28
-      this.roundRect(sx + sw / 2 - ic / 2, sy + th / 2 - ic / 2, ic, ic, ic * 0.2); ctx.fill()
+      ctx.fillStyle = '#ffffff04'; this.roundRect(x, y, w, h, 4); ctx.fill()
+      ctx.fillStyle = '#87999b'; ctx.globalAlpha = alpha * .35
+      const size = Math.min(w, h) * .28
+      this.roundRect(x + (w - size) / 2, y + (h - size) / 2, size, size, size * .2); ctx.fill()
       ctx.globalAlpha = alpha
     }
-    if (type === 'video' && sw >= 32 && th >= 24) {
-      const playing = src === this.video.el
-      if (playing) {
-        const v = this.video.el
-        const p = v.duration ? v.currentTime / v.duration : 0
-        ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(sx, sy + th - 3, sw, 3)
-        ctx.fillStyle = ACCENT; ctx.fillRect(sx, sy + th - 3, sw * p, 3)
+    if (type === 'video' && w >= 32 && h >= 24) {
+      if (src === this.video.el) {
+        const video = this.video.el, progress = video.duration ? video.currentTime / video.duration : 0
+        ctx.fillStyle = '#0008'; ctx.fillRect(x, y + h - 3, w, 3)
+        ctx.fillStyle = ACCENT; ctx.fillRect(x, y + h - 3, w * progress, 3)
       } else {
-        const r = Math.max(7, Math.min(22, sw * 0.06))
-        const bx = sx + r + Math.max(6, sw * 0.03), by = sy + th - r - Math.max(6, sw * 0.03)
-        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill()
-        ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath()
-        ctx.moveTo(bx - r * 0.3, by - r * 0.45); ctx.lineTo(bx + r * 0.5, by); ctx.lineTo(bx - r * 0.3, by + r * 0.45); ctx.fill()
+        const r = Math.max(7, Math.min(22, w * .06)), bx = x + r + 6, by = y + h - r - 6
+        ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill()
+        ctx.fillStyle = '#fffffff0'; ctx.beginPath()
+        ctx.moveTo(bx - r * .3, by - r * .45); ctx.lineTo(bx + r * .5, by); ctx.lineTo(bx - r * .3, by + r * .45); ctx.fill()
       }
     }
-    const fs = 11
-    ctx.globalAlpha = alpha * labelAlpha
-    ctx.fillStyle = emphasized ? '#e0e8e5' : '#a4b0b5'; ctx.font = `${fs}px ${FONT}`
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    // 文字贴着格子在屏幕内的可见部分排，放大到格子超出视口时也看得到
-    const vx0 = Math.max(sx, 0), vx1 = Math.min(sx + sw, this.VW), vw = vx1 - vx0
-    const pad = 2
-    const meta = emphasized && vw >= 260 ? fmtSize(entry.size) : ''
-    let metaW = 0
-    if (meta) { ctx.font = `${fs * 0.85}px ${MONO}`; metaW = ctx.measureText(meta).width + 12; ctx.font = `${fs}px ${FONT}` }
-    ctx.fillText(this.fitText(node.name, vw - pad - 2 - metaW), vx0 + pad, sy + th + caption / 2 + 1)
-    if (meta) {
-      ctx.fillStyle = '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'
-      ctx.fillText(meta, vx1 - 2, sy + th + caption / 2 + 1)
+    if (showLabel) {
+      ctx.fillStyle = emphasized ? '#e0e8e5' : '#a4b0b5'; ctx.font = `11px ${FONT}`
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      const left = Math.max(x, 0), right = Math.min(x + w, this.VW)
+      ctx.fillText(this.fitText(node.name, Math.max(0, right - left)), left, caption.y + caption.h / 2)
     }
     ctx.restore()
-    this.drawSelection(node, sx, sy, sw, sh)
+    this.drawSelection(node, x, y, w, h)
   }
 
   /** 刚移动过来：外发光渐隐 */
@@ -1244,7 +1243,12 @@ export class CanvasEngine {
   rectOf(path: string): ScreenRect | null {
     const n = this.root?.entry?.path === path ? this.root : this.findLoaded(path)
     if (!n) return null
-    return { ...this.screenRect(n), kind: n.kind, expanded: n.expanded }
+    const frame = this.screenRect(n)
+    if (n.kind === 'file' && n.entry && n.mediaSize?.revision === entryRevision(n.entry)) {
+      const image = mediaBounds(frame, n.mediaSize.width, n.mediaSize.height)
+      return { ...image, kind: n.kind, expanded: n.expanded, labelY: mediaCaption(image).y }
+    }
+    return { ...frame, kind: n.kind, expanded: n.expanded }
   }
 
   /** 让节点在屏幕上至少 minPx 宽且完整可见；已经满足就不动 */
@@ -1365,7 +1369,7 @@ export class CanvasEngine {
   }
   private hitFile(x: number, y: number) {
     const top = this.hitTop(x, y)
-    return top?.node.kind === 'file' ? top : null
+    return top?.node.kind === 'file' ? this.drawnFiles.findLast(d => d.node === top.node) ?? top : null
   }
   private hitDir(x: number, y: number) {
     const top = this.hitTop(x, y)
@@ -1480,9 +1484,9 @@ export class CanvasEngine {
           this.mouse = { x, y }; setCursor(); return
         }
         const f = this.spaceHeld ? null : this.hitFile(x, y)
-        const d = this.spaceHeld || (f && f.sw >= DRAG_MIN_PX) ? null : this.hitDirHandle(x, y)
+        const d = this.spaceHeld || (f && Math.max(f.sw, f.sh) >= DRAG_MIN_PX) ? null : this.hitDirHandle(x, y)
         if (resize) { press = resize.node; pan = false }
-        else if (f && f.sw >= DRAG_MIN_PX) { press = f.node; pan = false }
+        else if (f && Math.max(f.sw, f.sh) >= DRAG_MIN_PX) { press = f.node; pan = false }
         else if (d) { press = d; pan = false }
         else {
           press = null; pan = true
@@ -1700,7 +1704,7 @@ export class CanvasEngine {
     this.cam = this.camInFrame(this.cam, n.parent ?? n)
     // Reserve a readable toolbar at the current zoom without resizing any child.
     const scale = this.screenRect(n).w / n.width
-    await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale))
+    await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale), Math.max(GAP, 26 / scale))
   }
 
   async galleryFolder(path: string) {

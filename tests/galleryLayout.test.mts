@@ -12,10 +12,10 @@ test('contact sheets handle mixed orientations and extreme ratios without overla
     assert.equal(cells.length, count)
     for (const [i, cell] of cells.entries()) {
       assert.ok([cell.x, cell.y, cell.w, cell.h].every(Number.isFinite))
-      assert.ok(cell.w > 0 && cell.h > 22 && cell.x >= PAD && cell.y >= 88)
+      assert.ok(cell.w > 0 && cell.h > 0 && cell.x >= PAD && cell.y >= 88)
       assert.ok(cell.x + cell.w <= width - PAD + 1e-6)
-      const ratio = Number.isFinite(ratios[i]) ? Math.max(.5, Math.min(2.4, ratios[i])) : 4 / 3
-      assert.ok(Math.abs(cell.w / (cell.h - 22) - ratio) < 1e-6)
+      const ratio = Number.isFinite(ratios[i]) ? ratios[i] : 4 / 3
+      assert.ok(Math.abs(cell.w / cell.h - ratio) < 1e-6)
       for (const b of cells.slice(i + 1)) assert.ok(cell.x + cell.w <= b.x + 1e-6 || b.x + b.w <= cell.x + 1e-6 || cell.y + cell.h <= b.y + 1e-6 || b.y + b.h <= cell.y + 1e-6)
     }
   }

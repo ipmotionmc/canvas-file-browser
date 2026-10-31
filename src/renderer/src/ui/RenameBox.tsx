@@ -40,7 +40,7 @@ function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getSt
       box.style.visibility = 'visible'
       const w = Math.max(180, Math.min(r.w - 12, 380))
       let x: number, y: number
-      if (r.kind === 'file') { x = r.x + r.w / 2 - w / 2; y = r.y + r.h * 0.9 - 14 }       // 文件名栏
+      if (r.kind === 'file') { x = r.x + r.w / 2 - w / 2; y = r.labelY !== undefined ? r.labelY - 5 : r.y + r.h * 0.9 - 14 }
       else if (r.expanded) { x = Math.max(r.x, 0) + 8; y = r.y + (r.w * HEAD_RATIO) / 2 - 14 }   // 展开：标题栏
       else { x = r.x + 4; y = r.y + 3 }                                                     // 收起：左上角名字处
       box.style.transform = `translate(${Math.round(Math.max(8, Math.min(x, innerWidth - w - 8)))}px, ${Math.round(Math.max(52, y))}px)`

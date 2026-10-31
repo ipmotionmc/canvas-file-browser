@@ -1,11 +1,11 @@
 import { W0, H0, HEAD, PAD, GAP, type Cell, type Layout } from './layout'
 
 /** A contact sheet is an initial placement, not a constraint on later free movement.
- * Rows share an image height. Captions have their own space; the last row never stretches.
- * Extreme panoramas use a bounded frame and are contained in it by the renderer. */
+ * Rows share an image height. Captions are outside the node, in the row gap.
+ * Original aspect ratios are retained, including panoramas and tall portraits. */
 export function planGallery(aspects: number[], width = W0, top = HEAD, height = H0): Layout {
   if (!aspects.length) return { cols: 0, rows: 0, cell: 0, cellH: 0, cells: [] }
-  const ratios = aspects.map(r => Number.isFinite(r) && r > 0 ? Math.max(.5, Math.min(2.4, r)) : 4 / 3)
+  const ratios = aspects.map(r => Number.isFinite(r) && r > 0 ? r : 4 / 3)
   const available = Math.max(80, width - PAD * 2), caption = 22
   const pack = (target: number) => {
     const cells: Cell[] = []
@@ -22,7 +22,7 @@ export function planGallery(aspects: number[], width = W0, top = HEAD, height = 
       let x = PAD
       for (let i = start; i < end; i++) {
         const w = ratios[i] * imageH
-        cells.push({ x, y, w, h: imageH + caption })
+        cells.push({ x, y, w, h: imageH })
         x += w + GAP
       }
       y += imageH + caption + GAP; rows++; cols = Math.max(cols, count); start = end
