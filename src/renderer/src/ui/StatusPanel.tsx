@@ -22,6 +22,7 @@ export function StatusPanel() {
   const root = useUi(s => s.root)
   const crumbs = useUi(s => s.crumbs)
   const selected = useUi(s => s.selected)
+  const inspectorOpen = useUi(s => s.inspectorOpen)
   const renaming = useUi(s => s.renaming)
   const [panel, setPanel] = useState<'help' | 'settings' | null>(null)
   const [cfg, setCfg] = useState(() => ({ ...engine!.cfg }))
@@ -43,6 +44,18 @@ export function StatusPanel() {
     window.addEventListener('keydown', escape, true)
     return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', escape, true) }
   }, [panel])
+
+  useEffect(() => {
+    if (!inspectorOpen) return
+    const escape = (event: KeyboardEvent) => {
+      const state = useUi.getState()
+      if (event.key !== 'Escape' || state.renaming || state.pathEditing !== null || state.preview || state.codeFocus) return
+      event.preventDefault(); event.stopImmediatePropagation()
+      state.set({ inspectorOpen: false })
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [inspectorOpen])
 
   const mapX = stats?.map.x ?? 0, mapY = stats?.map.y ?? 0
   const mapW = stats?.map.width ?? 1000, mapH = stats?.map.height ?? 700
@@ -87,9 +100,9 @@ export function StatusPanel() {
       </nav>
       <div className={'gesture-note hud' + (layoutEdit.active ? '' : ' file-mode-note')}>{layoutEdit.active ? '拖动摆放 · 空白平移 · 滚轮缩放' : '移动文件模式 · 拖进文件夹会改变磁盘路径'}</div>
 
-      {selected && <aside className="file-inspector hud" aria-label="选中项">
+      {selected && inspectorOpen && <aside className="file-inspector hud" aria-label="选中项详情">
         <div className="inspector-kind">已选中{selected.kind === 'dir' ? '文件夹' : '文件'}</div>
-        <div className="inspector-title"><Icon name={selected.kind === 'dir' ? 'folder' : 'file'} size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="取消选择" onClick={() => engine?.clearSelection()}><Icon name="close" size={14} /></button></div>
+        <div className="inspector-title"><Icon name={selected.kind === 'dir' ? 'folder' : 'file'} size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="关闭详情" title="关闭详情（Esc），保留选择" onClick={() => useUi.getState().set({ inspectorOpen: false })}><Icon name="close" size={14} /></button></div>
         <p>{selected.kind === 'dir' ? `${selected.childCount ?? 0} 项` : fmtSize(selected.size)}<span>·</span>{new Date(selected.mtime).toLocaleDateString('zh-CN')}</p>
         {selected.kind === 'dir' && <FolderSize key={selected.path} path={selected.path} />}
         <ClickablePath path={selected.path} kind={selected.kind} label="选中项路径" />
@@ -117,7 +130,7 @@ export function StatusPanel() {
               <dt>自由排版</dt><dd>默认直接拖动节点摆放</dd>
               <dt>移动整个文件夹</dt><dd>拖标题栏或边框</dd>
               <dt>收紧多余留白</dt><dd>文件夹菜单 → 收紧容器留白</dd>
-              <dt>调整文件夹尺寸</dt><dd>选中后拖手柄，或在面板输入宽高</dd>
+              <dt>调整文件夹尺寸</dt><dd>选中后拖手柄，或右键 → 文件夹详情与布局</dd>
               <dt>输入路径</dt><dd><kbd>{MOD}L</kbd></dd>
               <dt>回到全局</dt><dd><kbd>{MOD}0</kbd></dd>
             </dl>
@@ -139,8 +152,9 @@ export function StatusPanel() {
             </details>
           </>}
         </aside>}
-        <button className={'icon-btn' + (panel === 'help' ? ' active' : '')} aria-label="浏览指南" aria-expanded={panel === 'help'} title="浏览指南" onClick={() => setPanel(panel === 'help' ? null : 'help')}><Icon name="help" size={18} /></button>
-        <button className={'icon-btn' + (panel === 'settings' ? ' active' : '')} aria-label="浏览设置" aria-expanded={panel === 'settings'} title="浏览设置" onClick={() => setPanel(panel === 'settings' ? null : 'settings')}><Icon name="settings" size={18} /></button>
+        {selected && <button className={'icon-btn' + (inspectorOpen ? ' active' : '')} aria-label="选中项详情" aria-expanded={inspectorOpen} title={`查看「${selected.name}」的详情${selected.kind === 'dir' ? '与布局' : ''}`} onClick={() => { setPanel(null); useUi.getState().set({ inspectorOpen: !inspectorOpen }) }}><Icon name="info" size={18} /></button>}
+        <button className={'icon-btn' + (panel === 'help' ? ' active' : '')} aria-label="浏览指南" aria-expanded={panel === 'help'} title="浏览指南" onClick={() => { useUi.getState().set({ inspectorOpen: false }); setPanel(panel === 'help' ? null : 'help') }}><Icon name="help" size={18} /></button>
+        <button className={'icon-btn' + (panel === 'settings' ? ' active' : '')} aria-label="浏览设置" aria-expanded={panel === 'settings'} title="浏览设置" onClick={() => { useUi.getState().set({ inspectorOpen: false }); setPanel(panel === 'settings' ? null : 'settings') }}><Icon name="settings" size={18} /></button>
       </div>
     </>
   )

@@ -40,7 +40,7 @@ export function App() {
       onLayoutEdit: layoutEdit => set({ layoutEdit }),
       onStats: stats => set({ stats }),
       onOpen: (files, index) => set({ preview: { files, index } }),
-      onSelect: selected => set({ selected }),
+      onSelect: selected => set({ selected, inspectorOpen: !!selected && selected.path === useUi.getState().selected?.path && useUi.getState().inspectorOpen }),
       onEntryChange: (previous, current) => {
         const preview = useUi.getState().preview
         const updated = updatePreview(preview, previous, current)

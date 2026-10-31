@@ -14,6 +14,7 @@ const paths = {
   path: 'M8 5L3 12l5 7m8-14l5 7-5 7M14 3l-4 18',
   settings: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M9 15v6',
   help: 'M9 8a3 3 0 116 0c0 2-3 2-3 4m0 4v.1M22 12a10 10 0 11-20 0 10 10 0 0120 0',
+  info: 'M12 11v6m0-10v.1M22 12a10 10 0 11-20 0 10 10 0 0120 0',
   close: 'M6 6l12 12M6 18L18 6',
   file: 'M14 2H5v20h14V7l-5-5zm0 0v5h5M8 12h8M8 16h5',
   copy: 'M8 8h12v13H8V8zm8-4V2H3v14h2',

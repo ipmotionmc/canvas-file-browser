@@ -33,6 +33,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
       { id: 'compact', label: '收紧容器留白' },
     ],
   })
+  items.push({ id: 'details', label: target?.kind === 'file' ? '查看文件详情' : '文件夹详情与布局…' })
   items.push({ id: 'refresh', label: '刷新文件', accelerator: 'CmdOrCtrl+R' })
   if (target && !isRoot) items.push(sep, { id: 'trash', label: mac ? '移到废纸篓' : '移到回收站', accelerator: mac ? 'Cmd+Backspace' : 'Delete' })
   return items

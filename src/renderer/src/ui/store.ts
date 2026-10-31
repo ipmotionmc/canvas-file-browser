@@ -13,6 +13,7 @@ interface UiState {
   stats: Stats | null
   navigation: NavigationState
   selected: Entry | null
+  inspectorOpen: boolean
   preview: { files: Entry[]; index: number } | null
   pathEditing: string | null     // 路径输入框打开时的初始内容
   pathMode: 'go' | 'root'
@@ -27,7 +28,7 @@ interface UiState {
 
 export const useUi = create<UiState>(set => ({
   layoutEdit: { active: false, busy: false, status: '', canUndo: false },
-  root: null, crumbs: [], stats: null, selected: null, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
+  root: null, crumbs: [], stats: null, selected: null, inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
   navigation: { canBack: false, canForward: false, moving: false, dir: null },
   pathJumping: false, fileBusy: false, fileTask: null,
   set: p => set(p),

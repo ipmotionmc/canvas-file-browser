@@ -217,6 +217,7 @@ export async function trash(entry: Entry) {
 
 export async function contextMenu(ctx: FileMenuContext) {
   const state = useUi.getState(), active = engine
+  state.set({ inspectorOpen: false })
   if (state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming || !active) return
   try {
     const clipboard = await window.desktop.fileClipboardState()
@@ -231,6 +232,7 @@ export async function contextMenu(ctx: FileMenuContext) {
       return
     }
     switch (id) {
+      case 'details': active.selectEntry(t); useUi.getState().set({ inspectorOpen: true }); break
       case 'agent-reference': referenceEntry(t); break
       case 'agent-session': { const agent = useAgent.getState(); agent.select(null); agent.setDirectory(t.kind === 'dir' ? t.path : ctx.dir.path); agent.setView('split'); break }
       case 'arrange': await active.arrangeFolder(t.path); break

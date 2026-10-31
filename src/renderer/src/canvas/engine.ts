@@ -1401,10 +1401,10 @@ export class CanvasEngine {
     const files = node.parent.children.filter(c => c.kind === 'file')
     this.cb.onOpen(files.map(f => f.entry!), files.indexOf(node))
   }
-  /** 预览里切换文件时同步选中 */
+  /** 预览切换或主动查看详情时，只更新选中，不移动视野。 */
   selectEntry(entry: Entry) {
-    const sib = this.selected?.parent?.children?.find(c => c.entry?.id === entry.id)
-    if (sib) this.select(sib)
+    const node = this.findLoaded(entry.path)
+    if (node) this.select(node)
   }
 
   private hitTop(x: number, y: number) {
@@ -1658,8 +1658,11 @@ export class CanvasEngine {
       if (f && f.sw >= 12) { target = f.node; dir = f.node.realDir! ; this.select(f.node) }
       else {
         const d = this.hitDir(x, y)
-        const n = d?.node ?? this.root
-        target = n.virtual ? null : n
+        // Whitespace belongs to a directory for paste/create, but isn't the
+        // directory card itself. Only headers, borders and collapsed cards select.
+        const handle = this.hitDirHandle(x, y, true)
+        const n = handle ?? d?.node ?? this.root
+        target = handle && !handle.virtual ? handle : null
         dir = n.virtual ? n.realDir! : n
         this.select(target)
       }
@@ -1821,7 +1824,7 @@ export class CanvasEngine {
    * 文件夹的「把手」：收起状态下整个框都能按住拖；展开后拖标题栏或边框，框内空白处留给平移。
    * 根目录不能拖；自动分组只在自由摆放中调整视图位置。
    */
-  private hitDirHandle(x: number, y: number): Node | null {
+  private hitDirHandle(x: number, y: number, includeRoot = false): Node | null {
     const top = this.hitTop(x, y)
     // Include a small band outside the frame; an overlapping foreground node still wins.
     const edge = this.drawnDirs.findLast(d => {
@@ -1835,7 +1838,7 @@ export class CanvasEngine {
     const best = this.hitDir(x, y)
     if (!best || best.sw < DRAG_MIN_PX) return null
     const n = best.node
-    if ((!n.parent && !this.layoutEditor.active) || (n.virtual && !this.layoutEditor.active)) return null
+    if ((!n.parent && !this.layoutEditor.active && !includeRoot) || (n.virtual && !this.layoutEditor.active)) return null
     if (!n.expanded) return n
     const head = Math.min(FOLDER_HEADER_HEIGHT, best.sh / 3)
     return y <= best.sy + head ? n : null

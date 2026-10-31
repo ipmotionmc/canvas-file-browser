@@ -47,6 +47,31 @@ function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Call
   return { engine, source, canvas, entries: (next: Entry[]) => { entries = next }, changed: () => listener?.({ root: root.path, paths: [root.path] }) }
 }
 
+test('context menus distinguish a directory background from folder and file targets', async t => {
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}, selected: Entry | null = null
+  let context: Parameters<Callbacks['onContextMenu']>[0] | undefined
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture(entry => { selected = entry }, { onContextMenu: ctx => { context = ctx } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const doc = { ...file, name: 'script.pdf', path: '/project/script.pdf', fileType: 'doc' as const }
+  f.entries([doc])
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); render(performance.now())
+  const r = f.engine.rectOf(root.path)!, item = f.engine.rectOf(doc.path)!
+  const rightClick = (x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event('contextmenu', { cancelable: true }), { button: 2, clientX: x, clientY: y }))
+  rightClick(item.x + item.w / 2, item.y + item.h / 2)
+  assert.equal(selected?.path, doc.path)
+  assert.equal(context?.target?.path, doc.path)
+  rightClick(r.x + 15, r.y + r.h - 15)
+  assert.equal(selected, null, 'empty space must not select the whole directory')
+  assert.equal(context?.target, null)
+  assert.equal(context?.dir.path, root.path, 'create and paste still have the correct directory')
+  f.engine.selectEntry(root)
+  assert.equal(selected?.path, root.path, 'explicit details can select a directory without flying to it')
+  rightClick(r.x + 20, r.y + 10)
+  assert.equal(context?.target?.path, root.path)
+})
+
 test('back and forward restore exact views, discard deleted destinations and reset on a new root', async t => {
   const originalRaf = globalThis.requestAnimationFrame
   let render: FrameRequestCallback = () => {}
