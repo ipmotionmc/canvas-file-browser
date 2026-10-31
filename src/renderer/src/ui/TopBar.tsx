@@ -3,7 +3,8 @@ import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
-import { toast } from './ops'
+import { newFolder, toast } from './ops'
+import { Icon } from './Icon'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
@@ -47,40 +48,33 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
   })
 
+  const visibleCrumbs = crumbs.length > 3 ? [crumbs[0], ...crumbs.slice(-2)] : crumbs
   return (
     <header id="topbar" className={window.desktop.platform === 'darwin' ? 'mac' : ''}>
+      <div className="app-brand"><Icon name="map" size={22} /><span>素材画布<small>文件地图</small></span></div>
       {editing !== null && !preview && root ? (
         <PathBar initial={editing} mode={mode} onClose={() => set({ pathEditing: null })} onRoot={onRoot}
           onBrowse={mode === 'root' ? () => { set({ pathEditing: null }); onPick() } : undefined} />
       ) : (
-        <>
-          <nav id="crumbs" aria-label="当前位置">
-            {root && crumbs.map((c, i) => (
-              <Fragment key={c.id}>
-                {i > 0 && <span className="sep">/</span>}
-                <button type="button" title={c.name} data-crumb-id={c.id} className={i === crumbs.length - 1 ? 'current' : ''} onClick={() => engine?.flyToId(c.id)}>
-                  {c.name}
-                </button>
-              </Fragment>
-            ))}
-          </nav>
-          {root && (
-            <button type="button" className="ghost path-btn" onClick={() => set({ pathEditing: currentPath(), pathMode: 'go' })} title={`输入路径跳转（${MOD}L）`}>
-              输入路径 <kbd>{MOD}L</kbd>
-            </button>
-          )}
-        </>
+        <nav id="crumbs" aria-label="当前位置">
+          {root && visibleCrumbs.map((c, i) => (
+            <Fragment key={c.id}>
+              {i > 0 && <Icon name="chevron" size={12} />}
+              {i === 1 && crumbs.length > 3 && <span title={crumbs.slice(1, -2).map(c => c.name).join(' / ')}>…</span>}
+              <button type="button" title={c.path ?? c.name} data-crumb-id={c.id} className={i === visibleCrumbs.length - 1 ? 'current' : ''} onClick={() => engine?.flyToId(c.id)}>
+                {i === 0 && <Icon name="folder" size={15} />}{c.name}
+              </button>
+            </Fragment>
+          ))}
+        </nav>
       )}
-      {root && (
-        <button type="button" className="ghost refresh-btn" disabled={refreshing} aria-label="刷新文件"
-          title="自动同步外部修改；点击可手动刷新已浏览目录" onClick={() => void refresh()}>
-          {refreshing ? '刷新中…' : '↻ 刷新'}
-        </button>
-      )}
-      {root && (
-        <button type="button" className="ghost" title={root.path}
-          onClick={() => set({ pathEditing: root.path.endsWith('/') ? root.path : root.path + '/', pathMode: 'root' })}>换文件夹…</button>
-      )}
+      {root && <div className="top-actions">
+        <button type="button" className="icon-btn" onClick={() => set({ pathEditing: currentPath(), pathMode: 'go' })} aria-label="输入路径" title={`输入路径（${MOD}L）`}><Icon name="path" /></button>
+        <button type="button" className="icon-btn" disabled={refreshing} aria-label="刷新文件" title="刷新文件" onClick={() => void refresh()}><Icon name="refresh" style={refreshing ? { opacity: .4 } : undefined} /></button>
+        <span className="toolbar-divider" />
+        <button type="button" className="ghost" onClick={() => { const dir = engine?.currentDir(); if (dir) void newFolder(dir) }} title="在当前位置新建文件夹"><Icon name="plus" size={16} />新建文件夹</button>
+        <button type="button" className="open-folder" onClick={() => set({ pathEditing: root.path.endsWith('/') ? root.path : root.path + '/', pathMode: 'root' })}><Icon name="folder" size={16} />打开文件夹</button>
+      </div>}
     </header>
   )
 }

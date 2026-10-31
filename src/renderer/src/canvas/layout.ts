@@ -38,3 +38,45 @@ export function planGrid(spans: number[]): Layout {
   }
   return last!
 }
+
+/** Small directories read as a collection of objects, with breathing room between groups.
+ * Rows have different origins and bounded offsets; hit testing still uses the same rectangles.
+ * Large directories retain the compact layout and existing automatic grouping.
+ */
+export function planMap(weights: number[]): Layout {
+  if (weights.length > 32) return planGrid(weights.map(() => 1))
+  if (!weights.length) return { cols: 0, rows: 0, cell: 0, cellH: 0, cells: [] }
+  const gap = 36, drift = 18, inset = 42, top = 92, bottom = 40
+  const availableW = W0 - inset * 2, availableH = H0 - top - bottom
+  let best: Layout | null = null, bestSize = 0
+  for (let cols = 1; cols <= weights.length; cols++) {
+    const rowCount = Math.ceil(weights.length / cols)
+    let start = 0
+    const rows = Array.from({ length: rowCount }, (_, row) => {
+      const count = Math.floor(weights.length / rowCount) + (row < weights.length % rowCount ? 1 : 0)
+      const items = weights.slice(start, start + count); start += count
+      return items
+    })
+    const units = rows.reduce((sum, row) => sum + Math.max(...row) * H0 / W0, 0)
+    const size = Math.min(420, (availableH - gap * (rows.length - 1) - drift * rows.length) / units,
+      ...rows.map(row => (availableW - gap * (row.length - 1)) / row.reduce((a, b) => a + b, 0)))
+    if (size <= bestSize) continue
+    bestSize = size
+    const cells: Cell[] = []
+    let y = top + (availableH - units * size - gap * (rows.length - 1) - drift * rows.length) / 2
+    rows.forEach((row, r) => {
+      const height = Math.max(...row) * size * H0 / W0
+      const width = row.reduce((a, b) => a + b, 0) * size + gap * (row.length - 1)
+      let x = inset + (availableW - width) * (r % 2 ? 0.65 : 0.35)
+      row.forEach((weight, c) => {
+        const w = weight * size, h = w * H0 / W0
+        const offset = (height - h + drift) * [0.15, 0.85, 0.4][(r + c) % 3]
+        cells.push({ x, y: y + offset, w, h })
+        x += w + gap
+      })
+      y += height + gap + drift
+    })
+    best = { cols, rows: rows.length, cell: size, cellH: size * H0 / W0, cells }
+  }
+  return best!
+}

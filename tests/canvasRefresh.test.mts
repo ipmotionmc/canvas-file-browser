@@ -37,11 +37,36 @@ function fixture(onSelect: Callbacks['onSelect'] = () => {}) {
   }
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 1400, clientHeight: 900,
-    getContext: () => ({ setTransform() {} }),
+    classList: { contains: () => false },
+    getContext: () => new Proxy({ measureText: (text: string) => ({ width: text.length * 7 }) }, {
+      get: (target, key) => key in target ? target[key as keyof typeof target] : () => {},
+    }),
   }) as unknown as HTMLCanvasElement
   const engine = new CanvasEngine(canvas, source, { ...callbacks, onSelect })
   return { engine, source, entries: (next: Entry[]) => { entries = next }, changed: () => listener?.({ root: root.path, paths: [root.path] }) }
 }
+
+test('zoom navigation returns to the same global view and uses the visible directory for file actions', async t => {
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder: Entry = { ...root, id: 'nested', name: 'nested', path: '/project/nested', childCount: 1 }
+  f.source.list = async path => path === root.path ? [folder] : [{ ...file, fileType: 'doc', path: '/project/nested/notes.pdf', name: 'notes.pdf' }]
+  const frame = async () => { await delay(3); render(performance.now()) }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  const overview = f.engine.rectOf(root.path)!
+  await f.engine.reveal(folder.path); await frame()
+  assert.equal(f.engine.currentDir()?.path, folder.path)
+  const beforeZoom = f.engine.rectOf(folder.path)!.w
+  f.engine.zoomBy(1.5); await frame()
+  assert.ok(f.engine.rectOf(folder.path)!.w > beforeZoom)
+  f.engine.overview(); await frame()
+  assert.equal(f.engine.currentDir()?.path, root.path)
+  assert.ok(Math.abs(f.engine.rectOf(root.path)!.w - overview.w) < 1e-8)
+  assert.ok(Math.abs(f.engine.rectOf(root.path)!.x - overview.x) < 1e-8)
+})
 
 test('filesystem updates preserve the camera and selection across an atomic save', async t => {
   let selected: Entry | null = null

@@ -1,58 +1,105 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
 import { fmtSize, type WheelMode } from '../canvas/engine'
+import { Icon } from './Icon'
 
+const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const CONTROLS = [
-  { key: 'expand', label: '展开阈值（px）', min: 120, max: 400, step: 10 },
-  { key: 'thumb', label: '缩略图阈值（px）', min: 50, max: 240, step: 10 },
+  { key: 'expand', label: '放多大展开文件夹', min: 120, max: 400, step: 10 },
+  { key: 'thumb', label: '放多大显示缩略图', min: 50, max: 240, step: 10 },
   { key: 'cache', label: '缓存目录上限', min: 50, max: 1000, step: 50 },
 ] as const
 
 export function StatusPanel() {
   const stats = useUi(s => s.stats)
+  const root = useUi(s => s.root)
+  const crumbs = useUi(s => s.crumbs)
   const selected = useUi(s => s.selected)
+  const [panel, setPanel] = useState<'help' | 'settings' | null>(null)
   const [cfg, setCfg] = useState(() => ({ ...engine!.cfg }))
   const [wheel, setWheel] = useState<WheelMode>(() => engine!.wheelMode)
-  const rows: [string, string | number][] = stats ? [
-    ['帧率', stats.fps], ['本帧绘制节点', stats.drawn], ['已加载目录', stats.loaded],
-    ['已释放目录', stats.unloaded], ['缩略图缓存', stats.thumbs], ['当前深度', stats.depth], ['缩放倍数', stats.zoom],
-  ] : []
+  const popup = useRef<HTMLDivElement>(null)
+  const current = crumbs.at(-1)
+  useEffect(() => {
+    if (!panel) return
+    const close = (e: PointerEvent) => { if (!popup.current?.contains(e.target as HTMLElement)) setPanel(null) }
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setPanel(null) } }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', escape, true)
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', escape, true) }
+  }, [panel])
+
+  const viewport = stats?.map.viewport
+  const x = viewport ? Math.max(0, viewport.x) : 0, y = viewport ? Math.max(0, viewport.y) : 0
+  const w = viewport ? Math.max(0, Math.min(1000, viewport.x + viewport.w) - x) : 1000
+  const h = viewport ? Math.max(0, Math.min(700, viewport.y + viewport.h) - y) : 700
   return (
-    <aside id="panel" className="hud">
-      {selected && (
-        <div className="sel">
-          <div className="sel-name" title={selected.name}>{selected.name}</div>
-          <div className="sel-meta">{fmtSize(selected.size)} · {new Date(selected.mtime).toLocaleString('zh-CN')}</div>
-          <div className="sel-actions">
-            <button type="button" onClick={() => engine?.openPreview()}>预览 <kbd>空格</kbd></button>
-            <button type="button" onClick={() => window.desktop.reveal(selected.path)}>在文件夹中显示</button>
+    <>
+      <div className="map-location hud">
+        {stats && (stats.depth > 0 || parseFloat(stats.zoom) > 1.35) && <div className="minimap-shell">
+          <div className="minimap-heading"><span>全局位置</span><button onClick={() => engine?.overview()} title="回到全局"><Icon name="fit" size={13} /></button></div>
+          <div className="minimap" aria-label="目录全局定位图">
+            {stats.map.nodes.map(node => <button key={node.id} title={node.name} aria-label={`定位到 ${node.name}`} onClick={() => engine?.flyToId(node.id)} style={{ left: `${node.x / 10}%`, top: `${node.y / 7}%`, width: `${node.w / 10}%`, height: `${node.h / 7}%`, background: node.color + '38', borderColor: node.color + '65' }} />)}
+            <div className="minimap-viewport" style={{ left: `${x / 10}%`, top: `${y / 7}%`, width: `${w / 10}%`, height: `${h / 7}%` }} />
           </div>
-        </div>
-      )}
-      <details>
-        <summary>运行状态</summary>
-        {rows.map(([k, v]) => <div className="stat" key={k}><span>{k}</span><span>{v}</span></div>)}
-        <div className="ctl">
-          <label htmlFor="c-wheel">双指 / 滚轮</label>
-          <select id="c-wheel" value={wheel} onChange={e => {
-            const v = e.target.value as WheelMode
-            engine!.wheelMode = v; setWheel(v)
-            try { localStorage.setItem('wheelMode', v) } catch { /* 无存储 */ }
-          }}>
-            <option value="auto">自动识别</option>
-            <option value="trackpad">触控板：双指平移</option>
-            <option value="mouse">鼠标：滚轮缩放</option>
-          </select>
-          {CONTROLS.map(c => (
-            <Fragment key={c.key}>
-              <label htmlFor={'c-' + c.key}>{c.label}</label><output>{cfg[c.key]}</output>
-              <input id={'c-' + c.key} type="range" min={c.min} max={c.max} step={c.step} value={cfg[c.key]}
-                onChange={e => { const v = +e.target.value; engine!.cfg[c.key] = v; setCfg({ ...engine!.cfg }) }} />
-            </Fragment>
-          ))}
-        </div>
-      </details>
-    </aside>
+          <div className="minimap-root" title={root?.path}>{root?.name}</div>
+        </div>}
+        <div className="location-label"><span className="location-dot" /><span title={current?.path}>{current?.name ?? root?.name}</span><span className="location-count">{stats?.count ?? root?.childCount ?? 0} 项</span></div>
+        <div className="location-caption">{stats?.depth ? `第 ${stats.depth} 层 · 缩小看回全局` : '放大看里面，缩小看全局'}</div>
+      </div>
+
+      <nav className="canvas-dock hud" aria-label="画布导航">
+        <button className="dock-overview" onClick={() => engine?.overview()} title={`回到全局（${MOD}0）`}><Icon name="map" size={17} /><span>全局</span></button>
+        <button className="icon-btn" onClick={() => engine?.up()} disabled={crumbs.length < 2} aria-label="返回上一层" title="返回上一层"><Icon name="up" size={17} /></button>
+        <span className="toolbar-divider" />
+        <button className="icon-btn" onClick={() => engine?.zoomBy(1 / 1.5)} aria-label="缩小" title={`缩小（${MOD}−）`}><Icon name="minus" size={18} /></button>
+        <button className="zoom-value" onClick={() => engine?.fitCurrent()} title="适合当前文件夹">{stats?.zoom ?? '1.00×'}</button>
+        <button className="icon-btn" onClick={() => engine?.zoomBy(1.5)} aria-label="放大" title={`放大（${MOD}+）`}><Icon name="plus" size={18} /></button>
+        <span className="toolbar-divider" />
+        <button className="icon-btn" onClick={() => engine?.fitCurrent()} aria-label="适合当前文件夹" title="适合当前文件夹"><Icon name="fit" size={17} /></button>
+      </nav>
+      <div className="gesture-note hud">双指平移 · 捏合缩放 · 双击进入</div>
+
+      {selected && <aside className="file-inspector hud" aria-label="选中文件">
+        <div className="inspector-title"><Icon name="file" size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="取消选择" onClick={() => engine?.clearSelection()}><Icon name="close" size={14} /></button></div>
+        <p>{fmtSize(selected.size)}<span>·</span>{new Date(selected.mtime).toLocaleDateString('zh-CN')}</p>
+        <div className="inspector-actions"><button className="primary" onClick={() => engine?.openPreview()}>预览 <kbd>空格</kbd></button><button title="用默认应用打开" onClick={() => void window.desktop.open(selected.path)}><Icon name="open" size={14} />打开</button></div>
+      </aside>}
+
+      <div className="canvas-options hud" ref={popup}>
+        {panel && <aside className="canvas-popover" aria-label={panel === 'help' ? '浏览指南' : '浏览设置'}>
+          <div className="popover-heading"><strong>{panel === 'help' ? '在文件之间，自由探索' : '浏览设置'}</strong><button className="icon-btn" aria-label="关闭面板" onClick={() => setPanel(null)}><Icon name="close" size={15} /></button></div>
+          {panel === 'help' ? <>
+            <p className="help-intro">每个区域都是一个真实文件夹。往里放大，内容自然出现。</p>
+            <dl className="help-rows">
+              <dt>平移画布</dt><dd>双指滑动 / 拖动空白</dd>
+              <dt>缩放探索</dt><dd>捏合 / 鼠标滚轮</dd>
+              <dt>进入文件夹</dt><dd>双击文件夹</dd>
+              <dt>预览文件</dt><dd>双击 / <kbd>空格</kbd></dd>
+              <dt>输入路径</dt><dd><kbd>{MOD}L</kbd></dd>
+              <dt>回到全局</dt><dd><kbd>{MOD}0</kbd></dd>
+            </dl>
+            <div className="help-foot">拖文件到文件夹内即可移动。右键可以重命名、新建；<kbd>{MOD}Z</kbd> 撤销操作。</div>
+          </> : <>
+            <label className="setting-label" htmlFor="c-wheel">鼠标与触控板</label>
+            <select id="c-wheel" value={wheel} onChange={e => {
+              const v = e.target.value as WheelMode
+              engine!.wheelMode = v; setWheel(v)
+              try { localStorage.setItem('wheelMode', v) } catch { /* 无存储 */ }
+            }}><option value="auto">自动识别输入设备</option><option value="trackpad">触控板：双指平移，捏合缩放</option><option value="mouse">鼠标：滚轮缩放</option></select>
+            <details className="advanced-settings"><summary>高级设置与运行状态</summary>
+              <div className="ctl">{CONTROLS.map(c => <Fragment key={c.key}>
+                <label htmlFor={'c-' + c.key}>{c.label}</label><output>{cfg[c.key]}</output>
+                <input id={'c-' + c.key} type="range" min={c.min} max={c.max} step={c.step} value={cfg[c.key]} onChange={e => { engine!.cfg[c.key] = +e.target.value; setCfg({ ...engine!.cfg }) }} />
+              </Fragment>)}</div>
+              {stats && <div className="diagnostics">{stats.fps} fps · {stats.loaded} 个目录已加载 · {stats.thumbs} 张缩略图</div>}
+            </details>
+          </>}
+        </aside>}
+        <button className={'icon-btn' + (panel === 'help' ? ' active' : '')} aria-label="浏览指南" aria-expanded={panel === 'help'} title="浏览指南" onClick={() => setPanel(panel === 'help' ? null : 'help')}><Icon name="help" size={18} /></button>
+        <button className={'icon-btn' + (panel === 'settings' ? ' active' : '')} aria-label="浏览设置" aria-expanded={panel === 'settings'} title="浏览设置" onClick={() => setPanel(panel === 'settings' ? null : 'settings')}><Icon name="settings" size={18} /></button>
+      </div>
+    </>
   )
 }

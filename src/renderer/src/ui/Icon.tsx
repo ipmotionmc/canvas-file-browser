@@ -1,0 +1,22 @@
+import type { CSSProperties } from 'react'
+
+const paths = {
+  map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2V5zm6-2v16m6-14v16',
+  folder: 'M3 7V5a1 1 0 011-1h5l2 3h9a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V7z',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  up: 'M12 19V5m-6 6l6-6 6 6',
+  fit: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
+  refresh: 'M20 7a9 9 0 10.5 9M20 3v5h-5',
+  path: 'M8 5L3 12l5 7m8-14l5 7-5 7M14 3l-4 18',
+  settings: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M9 15v6',
+  help: 'M9 8a3 3 0 116 0c0 2-3 2-3 4m0 4v.1M22 12a10 10 0 11-20 0 10 10 0 0120 0',
+  close: 'M6 6l12 12M6 18L18 6',
+  file: 'M14 2H5v20h14V7l-5-5zm0 0v5h5M8 12h8M8 16h5',
+  open: 'M14 3h7v7m0-7L10 14M10 3H3v18h18v-7',
+  chevron: 'M9 5l7 7-7 7',
+} as const
+
+export function Icon({ name, size = 18, style }: { name: keyof typeof paths; size?: number; style?: CSSProperties }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>
+}

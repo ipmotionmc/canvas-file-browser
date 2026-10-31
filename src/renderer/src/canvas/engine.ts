@@ -1,5 +1,5 @@
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
-import { W0, H0, HEAD, planGrid, spanFor, type Layout } from './layout'
+import { W0, H0, HEAD, planGrid, planMap, spanFor, type Layout } from './layout'
 import { group, estimateSlots } from './buckets'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
 import { TextStore, TextDoc, COLORS } from './text'
@@ -33,7 +33,11 @@ export type WheelMode = 'auto' | 'trackpad' | 'mouse'
 
 export interface Config { expand: number; thumb: number; cache: number }
 
-export interface Stats { fps: number; drawn: number; loaded: number; unloaded: number; depth: number; zoom: string; thumbs: number }
+export interface MapOverview {
+  nodes: { id: number; name: string; x: number; y: number; w: number; h: number; color: string }[]
+  viewport: { x: number; y: number; w: number; h: number }
+}
+export interface Stats { fps: number; drawn: number; loaded: number; unloaded: number; depth: number; zoom: string; thumbs: number; count: number; map: MapOverview }
 
 export interface Callbacks {
   onPath(path: Node[]): void
@@ -102,8 +106,15 @@ export class Node {
 
 const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
 const TYPE_LABEL: Record<FileType, string> = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文档' }
-const DIR_FILL = ['#1c2027', '#212630', '#262c37']
-const DIR_STROKE = '#39404c'
+const DIR_FILL = ['#171e23', '#1c252b', '#202a30']
+const DIRECTORY_COLORS = ['#86bfb3', '#9aafd4', '#c5ae83', '#b2a1c9', '#8fb9cf', '#b5bc8e']
+function directoryColor(node: Node): string {
+  let branch = node
+  while (branch.parent?.parent) branch = branch.parent
+  let hash = 0
+  for (const char of branch.name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  return DIRECTORY_COLORS[hash % DIRECTORY_COLORS.length]
+}
 const ACCENT = '#e8a33c'
 const FONT = '"IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif'
 const MONO = '"IBM Plex Mono",Menlo,monospace'
@@ -115,7 +126,7 @@ const now = () => performance.now()
 const inside = (x: number, y: number, n: Node) => x >= n.pos.x && x <= n.pos.x + n.s * W0 && y >= n.pos.y && y <= n.pos.y + n.s * H0
 
 export class CanvasEngine {
-  cfg: Config = { expand: 200, thumb: 100, cache: 300 }
+  cfg: Config = { expand: 260, thumb: 60, cache: 300 }
   keyboardEnabled = true
   updatesPaused = false
 
@@ -199,7 +210,7 @@ export class CanvasEngine {
     this.ensureLoaded(this.root)
   }
 
-  private fitZ() { return Math.min(this.VW / W0, this.VH / H0) * 0.9 }
+  private fitZ() { return Math.max(0.1, Math.min((this.VW - 112) / W0, (this.VH - 190) / H0)) }
 
   // ---------- 加载与释放 ----------
   private ensureLoaded(node: Node) {
@@ -328,8 +339,7 @@ export class CanvasEngine {
     node.children = kids
     node.bucketCount = g.buckets.length
     node.childCount = entries.length
-    // 按权重重新布局：文件夹按条目数占更大的格，文件占 1 格
-    node.layout = planGrid(kids.map(k => (k.kind === 'dir' && !k.ignored ? spanFor(k.childCount) : 1)))
+    node.layout = planMap(kids.map(k => k.kind === 'dir' ? 1.2 + spanFor(k.childCount) * 0.1 : 1))
     kids.forEach((c, i) => {
       const cell = node.layout!.cells[i]
       c.pos.x = cell.x; c.pos.y = cell.y; c.s = cell.w / W0
@@ -509,7 +519,8 @@ export class CanvasEngine {
 
     // 展开/折叠状态（滞回）
     node.expanded = node.expanded ? sw >= cfg.expand * COLLAPSE_RATIO : sw >= cfg.expand
-    if (sw >= cfg.expand * PREFETCH_RATIO) this.ensureLoaded(node)   // 预取
+    // Read one visible level for honest folder covers; descendants still wait for zoom.
+    if (sw >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
 
     const [cx, cy, cw, ch] = this.clampRect(sx, sy, sw, sh)
     ctx.globalAlpha = alpha
@@ -527,51 +538,35 @@ export class CanvasEngine {
       return
     }
 
-    // 框体（虚拟分组用偏蓝底色 + 虚线边）
-    ctx.fillStyle = node.virtual ? '#1d2532' : DIR_FILL[node.depth % 3]
-    this.roundRect(cx, cy, cw, ch, Math.min(10, sw * 0.02)); ctx.fill()
-    ctx.strokeStyle = node.virtual ? '#3f5570' : DIR_STROKE; ctx.lineWidth = 1
-    if (node.virtual) ctx.setLineDash([6, 4])
+    // The directory boundary stays visible at every scale; color belongs to its root branch.
+    const tint = directoryColor(node)
+    ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#141c21'
+    this.roundRect(cx, cy, cw, ch, Math.min(24, sw * 0.045)); ctx.fill()
+    ctx.strokeStyle = node.parent ? tint + '50' : '#34444c'; ctx.lineWidth = 1
+    if (node.virtual) ctx.setLineDash([5, 5])
     ctx.stroke(); ctx.setLineDash([])
     this.drawnDirs.push({ node, sx, sy, sw, sh })
 
     if (!node.expanded) {
-      // 层级 2：名字 + 内部小格子（不加载内容，只用 childCount）
-      const fs = Math.max(10, Math.min(18, sw * 0.07))
-      ctx.fillStyle = '#e6e9ee'; ctx.font = `500 ${fs}px ${FONT}`
-      ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-      const showCount = sw >= 110
-      ctx.fillText(this.fitText(node.name, sw - (showCount ? 52 : 16)), sx + 8, sy + 6)
-      if (showCount) {
-        ctx.fillStyle = '#8b94a3'; ctx.font = `${fs * 0.8}px ${MONO}`; ctx.textAlign = 'right'
-        ctx.fillText(String(node.childCount), sx + sw - 8, sy + 7)
-      }
-      // 小格子压缩到固定像素高的标题栏下方，避免被标题盖住
-      const headPx = fs + 12, k = Math.max(0, (sh - headPx - 4) / ((H0 - HEAD) * z))
-      ctx.fillStyle = node.state === 'loaded' ? '#3b4250' : '#2f3540'
-      for (const cell of node.layout!.cells) {
-        ctx.fillRect(sx + cell.x * z, sy + headPx + (cell.y - HEAD) * z * k, Math.max(1, cell.w * z), Math.max(1, cell.h * z * k))
-      }
-      if (node.bucketCount && sw >= 90) {
-        ctx.fillStyle = '#6f8fb3'; ctx.font = `${fs * 0.75}px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'
-        ctx.fillText(`按月份分 ${node.bucketCount} 组`, sx + sw - 8, sy + sh - 6)
-      }
+      this.drawDirectoryCover(node, sx, sy, sw, sh, alpha, tint)
       return
     }
 
-    // 层级 3：展开
-    const hf = Math.max(12, Math.min(20, HEAD * z * 0.4))
-    ctx.fillStyle = '#e6e9ee'; ctx.font = `600 ${hf}px ${FONT}`
+    const hf = Math.max(12, Math.min(18, HEAD * z * 0.4))
+    const hx = Math.max(sx, 0) + Math.max(16, Math.min(28, sw * 0.035))
+    const hy = Math.max(sy, -HEAD * z) + HEAD * z / 2
+    ctx.fillStyle = tint
+    this.roundRect(hx, hy - 5, 4, 10, 2); ctx.fill()
+    ctx.fillStyle = '#e2e9e9'; ctx.font = `500 ${hf}px ${FONT}`
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    const hx = Math.max(sx, 0) + 14, hy = Math.max(sy, -HEAD * z) + HEAD * z / 2
-    const headText = this.fitText(node.name, Math.min(sw, VW) - 160)
-    ctx.fillText(headText, hx, hy)
+    const headText = this.fitText(node.name, Math.min(sw, VW) - 150)
+    ctx.fillText(headText, hx + 14, hy)
     const headW = ctx.measureText(headText).width
-    ctx.fillStyle = '#8b94a3'; ctx.font = `${hf * 0.8}px ${MONO}`
+    ctx.fillStyle = '#85969f'; ctx.font = `${Math.max(10, hf * 0.72)}px ${FONT}`
     let label = node.state === 'loaded' ? `${node.childCount} 项` : node.state === 'loading' ? '加载中…' : node.state === 'error' ? '无法读取' : ''
-    if (node.bucketCount && node.state === 'loaded') label += ` · 按月份分 ${node.bucketCount} 组`
-    if (node.virtual) label += ' · 自动分组'
-    ctx.fillText(label, hx + headW + 14, hy)
+    if (node.bucketCount && node.state === 'loaded') label += ` · ${node.bucketCount} 个分组`
+    if (node.virtual) label += ' · 按月份'
+    ctx.fillText(label, hx + headW + 28, hy)
 
     if (node.state !== 'loaded') {
       // 占位格子
@@ -597,6 +592,55 @@ export class CanvasEngine {
     for (const c of node.children!) {
       this.drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, alpha * fade)
     }
+  }
+
+  /** A cover uses only already loaded children. It never recursively reads a directory. */
+  private drawDirectoryCover(node: Node, x: number, y: number, w: number, h: number, alpha: number, tint: string) {
+    const { ctx } = this
+    const pad = Math.max(10, w * 0.065)
+    const fs = Math.max(10, Math.min(16, w * 0.075))
+    ctx.fillStyle = tint
+    this.roundRect(x + pad, y + pad, 15, 11, 2); ctx.fill()
+    ctx.fillRect(x + pad + 1, y + pad - 2, 6, 3)
+    ctx.fillStyle = '#e2e9e9'; ctx.font = `500 ${fs}px ${FONT}`
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+    ctx.fillText(this.fitText(node.name, w - pad * 2), x + pad, y + pad + 22)
+    if (w < 100) return
+    ctx.fillStyle = '#8e9ea7'; ctx.font = `${Math.max(9, fs * 0.76)}px ${FONT}`
+    const description = node.state === 'error' ? '无法读取' : node.virtual ? `${node.childCount} 项 · 自动分组` : `${node.childCount} 项`
+    ctx.fillText(description, x + pad, y + h - pad - 10)
+    const children = node.children?.slice(0, 3) ?? []
+    const coverY = y + pad + 22 + fs + 12, coverH = y + h - pad - 24 - coverY
+    if (coverH < 14) return
+    if (!children.length) {
+      ctx.fillStyle = tint + '18'
+      this.roundRect(x + pad, coverY, w - pad * 2, coverH, 5); ctx.fill()
+      ctx.fillStyle = '#8e9ea7'; ctx.font = `${Math.max(9, fs * 0.7)}px ${FONT}`
+      ctx.textBaseline = 'middle'
+      ctx.fillText(node.childCount === 0 ? '空文件夹' : '放大探索里面的文件', x + pad + 8, coverY + coverH / 2)
+      return
+    }
+    const cw = (w - pad * 2 - (children.length - 1) * 6) / children.length
+    children.forEach((child, i) => {
+      const px = x + pad + i * (cw + 6)
+      ctx.save()
+      this.roundRect(px, coverY, cw, coverH, 4)
+      ctx.fillStyle = child.kind === 'dir' ? directoryColor(child) + '25' : '#10181e'; ctx.fill(); ctx.clip()
+      const media = child.entry && child.kind === 'file' && ['image', 'video'].includes(child.fileType)
+      const thumb = media ? this.thumbs.get(child.entry!) : null
+      const text = child.entry && child.kind === 'file' && isTextual(child.fileType) ? this.texts.get(child.entry) : null
+      if (thumb) {
+        const k = Math.max(cw / thumb.width, coverH / thumb.height)
+        ctx.drawImage(thumb, px + (cw - thumb.width * k) / 2, coverY + (coverH - thumb.height * k) / 2, thumb.width * k, thumb.height * k)
+      } else if (text instanceof TextDoc && text.bitmap) {
+        ctx.drawImage(text.bitmap, px + 4, coverY + 4, cw - 8, coverH - 8)
+      } else {
+        ctx.fillStyle = child.kind === 'dir' ? tint : TYPE_COLOR[child.fileType]
+        ctx.globalAlpha = alpha * 0.65
+        this.roundRect(px + cw * 0.3, coverY + coverH * 0.28, cw * 0.4, coverH * 0.44, 2); ctx.fill()
+      }
+      ctx.restore()
+    })
   }
 
   private drawFile(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number) {
@@ -1018,13 +1062,29 @@ export class CanvasEngine {
   /** 当前铺满视口的真实目录（相机锚点，穿过自动分组），给快捷键新建文件夹用 */
   currentDir(): Entry | null {
     if (!this.root) return null
-    const a = this.cam.anchor
+    const path = this.currentPath()
+    const a = [...path].reverse().find(n => n.kind === 'dir')!
     return (a.virtual ? a.realDir : a)?.entry ?? this.root.entry
   }
   flyToId(id: number) {
-    const n = this.currentPath().find(n => n.id === id)
+    if (!this.root) return
+    const n = [this.root, ...this.currentPath(), ...(this.root.children ?? [])].find(n => n.id === id)
     if (n) this.flyTo(n)
   }
+  overview() {
+    if (!this.root) return
+    this.unfocus(); this.select(null); this.flyTo(this.root)
+  }
+  fitCurrent() {
+    if (!this.root) return
+    this.flyTo(this.currentPath().at(-1)!)
+  }
+  zoomBy(factor: number) {
+    if (!this.root || !Number.isFinite(factor) || factor <= 0) return
+    const target = this.fly ? { anchor: this.fly.node, ...this.fly.to } : this.cam
+    this.flyTo(target.anchor, { ox: target.ox, oy: target.oy, z: target.z * factor })
+  }
+  clearSelection() { this.select(null) }
   up() {
     if (!this.root) return
     const path = this.currentPath()
@@ -1280,6 +1340,12 @@ export class CanvasEngine {
     on(window, 'keydown', e => {
       if (!this.keyboardEnabled || !this.root) return
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select')) return
+      if ((e.metaKey || e.ctrlKey) && ['0', '-', '=', '+'].includes(e.key)) {
+        e.preventDefault()
+        if (e.key === '0') this.overview()
+        else this.zoomBy(e.key === '-' ? 1 / 1.5 : 1.5)
+        return
+      }
       if (e.key === 'Escape') {
         if (this.drag) { this.cancelDragAndReturn(); press = null; setCursor() }
         else if (this.focus) this.unfocus()
@@ -1514,7 +1580,7 @@ export class CanvasEngine {
     this.texts.frame = this.frameNo
     const { ctx, VW, VH } = this
     ctx.globalAlpha = 1
-    ctx.fillStyle = '#14171c'; ctx.fillRect(0, 0, VW, VH)
+    ctx.fillStyle = '#11181d'; ctx.fillRect(0, 0, VW, VH)
     if (!this.root) return
     this.stepFly()
     this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []
@@ -1525,6 +1591,12 @@ export class CanvasEngine {
     // 从根开始绘制：先把相机换算到根坐标系
     let c = { ...this.cam }
     while (c.anchor.parent) c = this.toParent(c)
+    // A world-aligned dot field makes panning and zooming legible outside the groups.
+    const spacing = 36 * Math.pow(2, Math.log2(c.z / this.fitZ()) % 1)
+    const dx = ((VW / 2 - c.ox * c.z) % spacing + spacing) % spacing
+    const dy = ((VH / 2 - c.oy * c.z) % spacing + spacing) % spacing
+    ctx.fillStyle = '#29343b'
+    for (let x = dx; x < VW; x += spacing) for (let y = dy; y < VH; y += spacing) ctx.fillRect(x, y, 1, 1)
     this.drawNode(this.root, c.ox, c.oy, c.z, 1)
     ctx.globalAlpha = 1
     for (const h of this.drawnDirs) if (h.node.flashAt) this.drawFlash(h.node, h.sx, h.sy, h.sw, h.sh)
@@ -1556,7 +1628,12 @@ export class CanvasEngine {
       this.cb.onStats({
         fps, drawn: this.drawnCount, loaded: this.loadedDirs.size, unloaded: this.unloadCount,
         depth: path.length - 1, thumbs: this.thumbs.size,
+        count: path[path.length - 1].childCount,
         zoom: zr < 1e4 ? zr.toFixed(zr < 10 ? 2 : 0) + '×' : '10^' + Math.log10(zr).toFixed(1),
+        map: {
+          nodes: (this.root.children ?? []).filter(n => n.kind === 'dir').map(n => ({ id: n.id, name: n.name, x: n.pos.x, y: n.pos.y, w: W0 * n.s, h: H0 * n.s, color: n.kind === 'dir' ? directoryColor(n) : TYPE_COLOR[n.fileType] })),
+          viewport: { x: c.ox - VW / (2 * c.z), y: c.oy - VH / (2 * c.z), w: VW / c.z, h: VH / c.z },
+        },
       })
     }
   }
