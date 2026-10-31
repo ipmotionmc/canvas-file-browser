@@ -11,7 +11,7 @@ import { PathBar } from './ui/PathBar'
 import { Toast } from './ui/Toast'
 import { RenameBox } from './ui/RenameBox'
 import { CodeView } from './ui/CodeView'
-import { move, undo, newFolderHere, contextMenu, toast } from './ui/ops'
+import { move, undo, undoLatest, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, toast } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 
 export const source = new IpcSource()
@@ -54,19 +54,30 @@ export function App() {
   const pathEditing = useUi(s => s.pathEditing)
   const renaming = useUi(s => s.renaming)
   const codeFocus = useUi(s => s.codeFocus)
-  useEffect(() => { if (engine) engine.keyboardEnabled = !preview && pathEditing === null && !renaming && !codeFocus }, [preview, pathEditing, renaming, codeFocus])
-  useEffect(() => { if (engine) engine.updatesPaused = !!renaming }, [renaming])
+  const fileBusy = useUi(s => s.fileBusy)
+  useEffect(() => { if (engine) engine.keyboardEnabled = !preview && pathEditing === null && !renaming && !codeFocus && !fileBusy }, [preview, pathEditing, renaming, codeFocus, fileBusy])
+  useEffect(() => { if (engine) engine.updatesPaused = !!renaming || fileBusy }, [renaming, fileBusy])
+  useEffect(() => { resetFileHistory() }, [root?.path])
 
   // ⌘Z 撤销；⇧⌘N 在当前位置新建文件夹
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return
-      if ((e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable="true"]')) return
+      if (e.defaultPrevented || e.repeat || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       const st = useUi.getState()
-      if (st.preview || st.renaming || st.codeFocus || st.pathEditing !== null || !st.root) return
+      if (st.preview || st.renaming || st.codeFocus || st.fileBusy || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
       const k = e.key.toLowerCase()
-      if (k === 'z' && !e.shiftKey) { e.preventDefault(); if (st.layoutEdit.active) void engine?.layoutEditor.undo(); else void undo() }
-      else if (k === 'n' && e.shiftKey) { e.preventDefault(); void newFolderHere() }
+      const mod = e.metaKey || e.ctrlKey, selected = st.selected
+      const dir = selected?.kind === 'dir' ? selected : engine?.currentDir()
+      const editable = selected && selected.path !== st.root.path
+      if ((window.desktop.platform === 'darwin' ? e.metaKey && k === 'backspace' : k === 'delete') && editable) { e.preventDefault(); void trash(selected); return }
+      if (k === 'f2' && editable) { e.preventDefault(); st.set({ renaming: { path: selected.path, name: selected.name, kind: selected.kind, created: false } }); return }
+      if (!mod) return
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undoLatest() }
+      else if (k === 'n') { e.preventDefault(); if (e.shiftKey) void newFolderHere(); else if (dir) void newFile(dir) }
+      else if (k === 'c' && selected && (e.altKey || (window.desktop.platform !== 'darwin' && e.shiftKey))) { e.preventDefault(); void window.desktop.copyText(selected.path).then(() => toast('已复制路径')) }
+      else if ((k === 'c' || k === 'x') && editable) { e.preventDefault(); void copyFiles(selected, k === 'x' ? 'cut' : 'copy') }
+      else if (k === 'v' && dir) { e.preventDefault(); void pasteFiles(dir) }
+      else if (k === 'r') { e.preventDefault(); void engine?.refreshLoaded() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

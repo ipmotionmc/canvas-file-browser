@@ -45,7 +45,14 @@ export interface Resolved {
 export type MoveResult = { ok: true; path: string } | { ok: false; error: string }
 
 /** 右键菜单项：渲染进程描述，主进程用原生菜单弹出，返回被点的 id */
-export type MenuItem = { id: string; label: string; enabled?: boolean; accelerator?: string } | { type: 'separator' }
+export type MenuItem = { id: string; label: string; enabled?: boolean; accelerator?: string; submenu?: MenuItem[] } | { type: 'separator' }
+
+export interface FileClipboardState { count: number; mode: 'copy' | 'cut' }
+export interface PasteResult {
+  mode: 'copy' | 'cut'
+  completed: { from: string; path: string }[]
+  failed: { path: string; error: string }[]
+}
 
 export interface Completion { base: string; items: { name: string; dir: boolean }[] }
 

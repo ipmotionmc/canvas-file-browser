@@ -4,8 +4,11 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell }
 import { createReadStream, promises as fs } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
 import { Readable } from 'node:stream'
-import { listDir, statEntry, resolveInput, complete, moveEntry, makeDir, renameEntry, removeEmptyDir } from './localSource'
+import { listDir, statEntry, resolveInput, complete } from './localSource'
 import type { MenuItem } from '@core/types'
+import type { NewFileKind } from '@core/fileTemplates'
+import { FileOperations } from './fileOperations'
+import { fileClipboard } from './fileClipboard'
 import { thumbnail } from './thumbs'
 import { DirectoryWatcher } from './directoryWatcher'
 
@@ -18,6 +21,7 @@ protocol.registerSchemesAsPrivileged([
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
 const watchers = new Map<number, DirectoryWatcher>()
+const fileOps = new FileOperations(() => rootPath, fileClipboard, path => shell.trashItem(path))
 
 function resetWatchers() {
   for (const watcher of watchers.values()) {
@@ -121,24 +125,25 @@ function registerIpc() {
     await saveConfig()
     return st
   })
-  ipcMain.handle('fs:move', async (_e, src: string, destDir: string, exactName?: string) => {
-    if (!inRoot(src) || !inRoot(destDir) || resolve(src) === resolve(rootPath!)) return { ok: false, error: '只能在当前素材库内移动' }
-    return moveEntry(src, destDir, exactName)
-  })
-  ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) =>
-    inRoot(dir) ? makeDir(dir, name) : { ok: false, error: '只能在当前素材库内新建' })
-  ipcMain.handle('fs:rename', (_e, src: string, name: string) =>
-    inRoot(src) && resolve(src) !== resolve(rootPath!) ? renameEntry(src, name) : { ok: false, error: '不能重命名这一项' })
-  ipcMain.handle('fs:rmdirEmpty', (_e, p: string) =>
-    inRoot(p) && resolve(p) !== resolve(rootPath!) ? removeEmptyDir(p) : { ok: false, error: '不能删除这一项' })
-  ipcMain.handle('clip:write', (_e, text: string) => { clipboard.writeText(String(text)) })
+  ipcMain.handle('fs:move', (_e, src: string, destDir: string, exactName?: string) => fileOps.move(src, destDir, exactName))
+  ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) => fileOps.createFolder(dir, name))
+  ipcMain.handle('fs:rename', (_e, src: string, name: string) => fileOps.rename(src, name))
+  ipcMain.handle('fs:rmdirEmpty', (_e, p: string) => fileOps.removeEmptyFolder(p))
+  ipcMain.handle('fs:createFile', (_e, dir: string, kind: NewFileKind) => fileOps.createFile(dir, kind))
+  ipcMain.handle('fs:trash', (_e, path: string, expectedRevision?: string) => fileOps.trash(path, expectedRevision))
+  ipcMain.handle('clip:files', (_e, path: string, mode: 'copy' | 'cut') => fileOps.copy(path, mode))
+  ipcMain.handle('clip:state', () => fileOps.clipboardState())
+  ipcMain.handle('clip:paste', (_e, dir: string) => fileOps.paste(dir))
+  ipcMain.handle('clip:write', (_e, text: string) => clipboard.writeText(String(text)))
   // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
   ipcMain.handle('menu:popup', (e, items: MenuItem[], x: number, y: number) => new Promise<string | null>(done => {
     let settled = false
     const finish = (v: string | null) => { if (!settled) { settled = true; done(v) } }
-    const menu = Menu.buildFromTemplate(items.map(it => 'type' in it
+    const template = (items: MenuItem[]): Electron.MenuItemConstructorOptions[] => items.map(it => 'type' in it
       ? { type: 'separator' as const }
-      : { label: it.label, enabled: it.enabled !== false, accelerator: it.accelerator, registerAccelerator: false, click: () => finish(it.id) }))
+      : { label: it.label, enabled: it.enabled !== false, accelerator: it.accelerator, registerAccelerator: false,
+          ...(it.submenu ? { submenu: template(it.submenu) } : { click: () => finish(it.id) }) })
+    const menu = Menu.buildFromTemplate(template(items))
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
     // 菜单关闭的回调可能先于 click 触发，稍等再按"没选"处理
     menu.popup({ window: win, x: Math.round(x), y: Math.round(y), callback: () => setTimeout(() => finish(null), 80) })

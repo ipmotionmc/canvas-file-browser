@@ -1300,6 +1300,7 @@ export class CanvasEngine {
     const n = await this.walkTo(newPath)
     if (!n || typeof n === 'string') return
     n.flashAt = now()
+    this.select(n)
     this.focusNode(n, 150)
   }
 

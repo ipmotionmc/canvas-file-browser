@@ -15,7 +15,8 @@ export class LayoutEditor {
   busy = false
   gesture: Gesture | null = null
   private epoch = 0
-  private undoStack: Change[][] = []
+  private undoStack: { changes: Change[]; at: number }[] = []
+  get lastUndoAt() { return this.undoStack.at(-1)?.at ?? 0 }
   private status = '拖动排版 · 文件夹右下角调整尺寸'
   constructor(private source: FileSource, private hooks: {
     beginView?(): void; restoreView?(): void
@@ -76,7 +77,7 @@ export class LayoutEditor {
     if (!changes.length) { this.status = g.previousStatus; this.publish(); return }
     const saved = await this.save(changes, false)
     if (epoch !== this.epoch) return
-    if (saved) { this.undoStack.push(changes); if (this.undoStack.length > 30) this.undoStack.shift() }
+    if (saved) { this.undoStack.push({ changes, at: performance.now() }); if (this.undoStack.length > 30) this.undoStack.shift() }
     else { restoreGeometry(g.before); this.hooks.restoreView?.() }
     this.publish()
     // Reconcile disk even on failure; failed writes must not leave an unsaved visual result.
@@ -114,7 +115,7 @@ export class LayoutEditor {
   }
   async undo() {
     if (this.interacting) return
-    const changes = this.undoStack.at(-1)
+    const changes = this.undoStack.at(-1)?.changes
     if (!changes) return
     // Do not apply an old undo over changes made by another writer.
     if (changes.some(c => JSON.stringify(c.node.layoutSnapshot.document) !== JSON.stringify(c.after))) {

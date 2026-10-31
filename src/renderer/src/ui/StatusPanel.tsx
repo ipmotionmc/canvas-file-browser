@@ -108,6 +108,9 @@ export function StatusPanel() {
               <dt>进入文件夹</dt><dd>双击文件夹</dd>
               <dt>选择文件或文件夹</dt><dd>单击卡片 / 目录标题</dd>
               <dt>回到跳转前的视野</dt><dd>顶部后退 / 前进</dd>
+              <dt>新建文件 / 文件夹</dt><dd>{MOD}N / ⇧{MOD}N</dd>
+              <dt>复制 / 剪切 / 粘贴</dt><dd>{MOD}C / {MOD}X / {MOD}V</dd>
+              <dt>重命名 / 删除</dt><dd>F2 / {window.desktop.platform === 'darwin' ? '⌘⌫' : 'Delete'}</dd>
               <dt>预览文件</dt><dd>双击 / <kbd>空格</kbd></dd>
               <dt>自由排版</dt><dd>默认直接拖动节点摆放</dd>
               <dt>移动整个文件夹</dt><dd>拖标题栏或边框</dd>

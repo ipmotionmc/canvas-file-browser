@@ -1,6 +1,7 @@
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange } from '@core/types'
+import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
+import type { NewFileKind } from '@core/fileTemplates'
 
 const api = {
   readLayout: (path: string): Promise<LayoutSnapshot> => ipcRenderer.invoke('layout:read', path),
@@ -14,6 +15,11 @@ const api = {
   mkdir: (dir: string, name?: string): Promise<MoveResult> => ipcRenderer.invoke('fs:mkdir', dir, name),
   rename: (src: string, name: string): Promise<MoveResult> => ipcRenderer.invoke('fs:rename', src, name),
   rmdirEmpty: (path: string): Promise<MoveResult> => ipcRenderer.invoke('fs:rmdirEmpty', path),
+  createFile: (dir: string, kind: NewFileKind): Promise<MoveResult> => ipcRenderer.invoke('fs:createFile', dir, kind),
+  trash: (path: string, expectedRevision?: string): Promise<MoveResult> => ipcRenderer.invoke('fs:trash', path, expectedRevision),
+  copyFiles: (path: string, mode: 'copy' | 'cut'): Promise<MoveResult> => ipcRenderer.invoke('clip:files', path, mode),
+  fileClipboardState: (): Promise<FileClipboardState> => ipcRenderer.invoke('clip:state'),
+  pasteFiles: (dir: string): Promise<PasteResult> => ipcRenderer.invoke('clip:paste', dir),
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clip:write', text),
   popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipcRenderer.invoke('menu:popup', items, x, y),
   list: (path: string): Promise<Entry[]> => ipcRenderer.invoke('fs:list', path),

@@ -111,7 +111,7 @@ function isDirSync(p: string) {
 async function exists(p: string) { try { await fs.lstat(p); return true } catch { return false } }
 
 /** 目标文件夹里不冲突的名字：a.jpg → a 2.jpg → a 3.jpg */
-async function freeName(dir: string, name: string) {
+export async function freeName(dir: string, name: string) {
   const ext = extname(name), stem = ext ? name.slice(0, -ext.length) : name
   let candidate = name
   for (let i = 2; await exists(join(dir, candidate)); i++) candidate = `${stem} ${i}${ext}`
@@ -128,6 +128,7 @@ const ERR: Record<string, string> = {
  */
 export async function moveEntry(src: string, destDir: string, exactName?: string): Promise<MoveResult> {
   try {
+    if (exactName && invalidName(exactName)) return { ok: false, error: invalidName(exactName)! }
     if (resolve(dirname(src)) === resolve(destDir) && !exactName) return { ok: false, error: '已经在这个文件夹里' }
     const rel = relative(src, destDir)
     if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return { ok: false, error: '不能移动到它自己里面' }
@@ -155,12 +156,24 @@ export async function moveEntry(src: string, destDir: string, exactName?: string
 
 const BAD_NAME = /[\/\\:\0]/
 
+export function invalidName(name: string): string | null {
+  if (!name.trim()) return '名字不能为空'
+  if (BAD_NAME.test(name) || name === '.' || name === '..') return '名字里不能有 / \\ : 这些字符'
+  if (name.startsWith('.')) return '以 . 开头会变成隐藏项'
+  return null
+}
+
 /** 在 dir 下建一个不重名的文件夹，返回路径 */
 export async function makeDir(dir: string, name = '未命名文件夹'): Promise<MoveResult> {
+  name = name.trim()
+  const invalid = invalidName(name)
+  if (invalid) return { ok: false, error: invalid }
   try {
-    const target = await freeName(dir, name)
-    await fs.mkdir(target)
-    return { ok: true, path: target }
+    for (;;) {
+      const target = await freeName(dir, name)
+      try { await fs.mkdir(target); return { ok: true, path: target } }
+      catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
+    }
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code ?? ''
     return { ok: false, error: ERR[code] ?? `新建失败：${(e as Error).message}` }
@@ -170,15 +183,16 @@ export async function makeDir(dir: string, name = '未命名文件夹'): Promise
 /** 同目录内改名；新名字被占用就报错，不自动改名 */
 export async function renameEntry(src: string, name: string): Promise<MoveResult> {
   name = name.trim()
-  if (!name) return { ok: false, error: '名字不能为空' }
-  if (BAD_NAME.test(name) || name === '.' || name === '..') return { ok: false, error: '名字里不能有 / \\ : 这些字符' }
-  if (name.startsWith('.')) return { ok: false, error: '以 . 开头会变成隐藏项' }
+  const invalid = invalidName(name)
+  if (invalid) return { ok: false, error: invalid }
   const target = join(dirname(src), name)
   if (target === src) return { ok: true, path: src }
   try {
     // 只改大小写时（大小写不敏感的磁盘上）目标"存在"的就是自己
-    const same = target.toLowerCase() === src.toLowerCase()
-    if (!same && await exists(target)) return { ok: false, error: `已经有叫「${name}」的项目了` }
+    if (await exists(target)) {
+      const [from, to] = await Promise.all([fs.lstat(src), fs.lstat(target)])
+      if (from.dev !== to.dev || from.ino !== to.ino) return { ok: false, error: `已经有叫「${name}」的项目了` }
+    }
     await fs.rename(src, target)
     return { ok: true, path: target }
   } catch (e) {

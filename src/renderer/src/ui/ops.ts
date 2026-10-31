@@ -1,4 +1,6 @@
-import type { Entry, MenuItem } from '@core/types'
+import { entryRevision, type Entry } from '@core/types'
+import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
+import { fileMenu, type FileMenuContext } from './fileMenu'
 import { engine } from '../App'
 import { useUi } from './store'
 
@@ -11,8 +13,11 @@ type Op =
   | { kind: 'move'; from: string; to: string }
   | { kind: 'mkdir'; path: string }
   | { kind: 'rename'; from: string; to: string }
-const undoStack: Op[] = []
-const push = (op: Op) => { undoStack.push(op); if (undoStack.length > 50) undoStack.shift() }
+  | { kind: 'trash'; path: string }
+  | { kind: 'created-file'; path: string; revision: string }
+  | { kind: 'paste'; mode: 'copy' | 'cut'; files: { from: string; path: string; revision: string }[] }
+const undoStack: (Op & { at: number })[] = []
+const push = (op: Op) => { undoStack.push({ ...op, at: performance.now() }); if (undoStack.length > 50) undoStack.shift() }
 
 let toastId = 0
 export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string } = {}) =>
@@ -54,16 +59,20 @@ export async function move(file: Entry, dest: Entry) {
 export async function newFolderHere() {
   if (!engine || useUi.getState().renaming) return
   if (engine.navigation.moving || useUi.getState().pathJumping) { toast('进入目录后即可新建文件夹'); return }
-  const dir = engine.currentDir()
+  const selected = useUi.getState().selected
+  const dir = selected?.kind === 'dir' ? selected : engine.currentDir()
   if (dir) await newFolder(dir)
 }
 
 export async function newFolder(dir: Entry) {
-  const r = await window.desktop.mkdir(dir.path)
-  if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
-  push({ kind: 'mkdir', path: r.path })
-  await engine?.afterCreate(dir.path, r.path)
-  useUi.getState().set({ renaming: { path: r.path, name: baseOf(r.path), kind: 'dir', created: true } })
+  await fileAction(async current => {
+    const r = await window.desktop.mkdir(dir.path)
+    if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
+    if (!current()) return
+    push({ kind: 'mkdir', path: r.path })
+    await engine?.afterCreate(dir.path, r.path)
+    if (current()) useUi.getState().set({ renaming: { path: r.path, name: baseOf(r.path), kind: 'dir', created: true } })
+  })
 }
 
 /** 提交重命名；返回 true 表示可以关掉输入框 */
@@ -73,16 +82,32 @@ export async function commitRename(path: string, name: string, created: boolean)
   if (!r.ok) { toast(r.error, { kind: 'bad' }); return false }
   // 刚新建的文件夹改名：并进"新建"那一步，撤销时直接删掉
   const last = undoStack[undoStack.length - 1]
-  if (created && last?.kind === 'mkdir' && last.path === path) last.path = r.path
+  if (created && (last?.kind === 'mkdir' || last?.kind === 'created-file') && last.path === path) {
+    last.path = r.path
+    if (last.kind === 'created-file') last.revision = await revisionAt(r.path)
+  }
   else push({ kind: 'rename', from: path, to: r.path })
   await engine?.afterRename(dirOf(path), r.path)
   toast(created ? `已新建「${baseOf(r.path)}」` : `已重命名为「${baseOf(r.path)}」`, { undo: true })
   return true
 }
 
+export async function undoLatest() {
+  if (useUi.getState().fileBusy || engine?.layoutEditor.interacting) return
+  if ((engine?.layoutEditor.lastUndoAt ?? 0) > (undoStack.at(-1)?.at ?? 0)) await engine?.layoutEditor.undo()
+  else await undo()
+}
+
 export async function undo() {
+  await fileAction(() => undoFiles())
+}
+
+async function undoFiles() {
   const op = undoStack.pop()
   if (!op) { toast('没有可以撤销的操作'); return }
+  if (op.kind === 'trash') {
+    undoStack.push(op); toast('删除的项目请到系统废纸篓或回收站中恢复'); return
+  }
   if (op.kind === 'move') {
     const r = await window.desktop.move(op.to, dirOf(op.from), baseOf(op.from))
     if (!r.ok) { undoStack.push(op); toast(`撤销失败：${r.error}`, { kind: 'bad' }); return }
@@ -93,64 +118,128 @@ export async function undo() {
     if (!r.ok) { undoStack.push(op); toast(`撤销失败：${r.error}`, { kind: 'bad' }); return }
     await engine?.refresh([dirOf(op.path)])
     toast(`已撤销新建「${baseOf(op.path)}」`, { kind: 'ok' })
-  } else {
+  } else if (op.kind === 'rename') {
     const r = await window.desktop.rename(op.to, baseOf(op.from))
     if (!r.ok) { undoStack.push(op); toast(`撤销失败：${r.error}`, { kind: 'bad' }); return }
     await engine?.afterRename(dirOf(op.to), r.path)
     toast(`已撤销重命名，改回「${baseOf(op.from)}」`, { kind: 'ok' })
+  } else {
+    const files = op.kind === 'created-file' ? [{ path: op.path, from: '', revision: op.revision }] : [...op.files]
+    for (const file of [...files].reverse()) {
+      const moveBack = op.kind === 'paste' && op.mode === 'cut'
+      const r = moveBack ? await window.desktop.move(file.path, dirOf(file.from), baseOf(file.from)) : await window.desktop.trash(file.path, file.revision)
+      if (!r.ok) { undoStack.push(op); toast(`撤销失败：${r.error}`, { kind: 'bad' }); return }
+      if (op.kind === 'paste') op.files = op.files.filter(f => f.path !== file.path)
+      await engine?.refresh([dirOf(file.path), ...(moveBack ? [dirOf(file.from)] : [])])
+    }
+    toast('已撤销文件操作', { kind: 'ok' })
   }
 }
 
-const MAC = window.desktop.platform === 'darwin'
-const REVEAL = MAC ? '在 Finder 中显示' : '在资源管理器中显示'
+async function revisionAt(path: string) {
+  const resolved = await window.desktop.resolve(path)
+  if (!resolved.entry) throw new Error('文件已不存在，请刷新')
+  return entryRevision(resolved.entry)
+}
 
-/** 右键菜单：按点中的是文件、文件夹还是自动分组给不同的项 */
-export async function contextMenu(ctx: { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean }) {
-  const { target, dir } = ctx
-  const mk: MenuItem = { id: 'mkdir', label: `在「${dir.name}」中新建文件夹`, accelerator: 'Shift+CmdOrCtrl+N' }
-  const sep: MenuItem = { type: 'separator' }
-  let items: MenuItem[]
-  if (target?.kind === 'file') {
-    items = [
-      { id: 'preview', label: '预览', accelerator: 'Space' },
-      { id: 'open', label: '用默认应用打开' },
-      { id: 'reveal', label: REVEAL },
-      sep,
-      { id: 'rename', label: '重命名…' },
-      { id: 'copy', label: '复制路径' },
-      sep,
-      mk,
-    ]
-  } else if (target) {
-    items = [
-      { id: 'arrange', label: '自动整理布局（只调整坐标）', enabled: !!engine?.layoutEditor.active && !engine.layoutEditor.interacting },
-      { id: 'gallery', label: '排列为图片墙（统一预览大小）', enabled: !!engine?.layoutEditor.active && !engine.layoutEditor.interacting },
-      { id: 'compact', label: '收紧容器留白', enabled: !!engine?.layoutEditor.active && !engine.layoutEditor.interacting },
-      sep,
-      mk,
-      sep,
-      { id: 'enter', label: '进入' },
-      { id: 'reveal', label: REVEAL },
-      sep,
-      { id: 'rename', label: '重命名…', enabled: !ctx.isRoot },
-      { id: 'copy', label: '复制路径' },
-    ]
-  } else {
-    // 自动分组：只是视图，操作落到它所在的真实文件夹
-    items = [mk, sep, { id: 'copy', label: `复制「${dir.name}」的路径` }]
-  }
-  const id = await window.desktop.popupMenu(items, ctx.x, ctx.y)
-  const t = target ?? dir
-  switch (id) {
-    case 'arrange': await engine?.arrangeFolder(t.path); break
-    case 'gallery': await engine?.galleryFolder(t.path); break
-    case 'compact': await engine?.compactFolder(t.path); break
-    case 'mkdir': await newFolder(dir); break
-    case 'preview': engine?.previewPath(t.path); break
-    case 'open': await window.desktop.open(t.path); break
-    case 'reveal': await window.desktop.reveal(t.path); break
-    case 'enter': await engine?.reveal(t.path); break
-    case 'copy': await window.desktop.copyText(t.path); toast('已复制路径'); break
-    case 'rename': useUi.getState().set({ renaming: { path: t.path, name: t.name, kind: t.kind, created: false } }); break
-  }
+export function resetFileHistory() { undoStack.length = 0 }
+
+/** Keep late results from one library from changing selection in another. */
+async function fileAction(action: (current: () => boolean) => Promise<void>) {
+  const state = useUi.getState(), active = engine, root = state.root
+  if (!active || !root || state.fileBusy || state.renaming || active.layoutEditor.interacting) return
+  state.set({ fileBusy: true })
+  try { await action(() => engine === active && useUi.getState().root === root) }
+  catch (error) { toast(error instanceof Error ? error.message : '文件操作失败，请重试', { kind: 'bad' }) }
+  finally { state.set({ fileBusy: false }) }
+}
+
+export async function newFile(dir: Entry, kind: NewFileKind = 'text') {
+  await fileAction(async current => {
+    const r = await window.desktop.createFile(dir.path, kind)
+    if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
+    if (!current()) return
+    push({ kind: 'created-file', path: r.path, revision: await revisionAt(r.path) })
+    await engine?.afterCreate(dir.path, r.path)
+    if (!current()) return
+    useUi.getState().set({ renaming: { path: r.path, name: baseOf(r.path), kind: 'file', created: true } })
+    toast('文件已创建，输入名称后按回车', { undo: true })
+  })
+}
+
+export async function copyFiles(entry: Entry, mode: 'copy' | 'cut') {
+  await fileAction(async () => {
+    const r = await window.desktop.copyFiles(entry.path, mode)
+    if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
+    toast(mode === 'cut' ? `已剪切「${entry.name}」，粘贴后移动` : `已复制「${entry.name}」，可粘贴到其他文件夹`)
+  })
+}
+
+export async function pasteFiles(dir: Entry) {
+  await fileAction(async current => {
+    toast(`正在粘贴到「${dir.name}」…`)
+    const result = await window.desktop.pasteFiles(dir.path)
+    if (!current()) return
+    if (result.completed.length) {
+      const files = await Promise.all(result.completed.map(async file => ({ ...file, revision: await revisionAt(file.path) })))
+      push({ kind: 'paste', mode: result.mode, files })
+      await engine?.refresh([dir.path, ...result.completed.map(f => dirOf(f.from))])
+      const last = result.completed.at(-1)!
+      await engine?.afterCreate(dir.path, last.path)
+      if (current()) {
+        const resolved = await window.desktop.resolve(last.path)
+        if (resolved.entry) engine?.selectEntry(resolved.entry)
+      }
+    }
+    const count = result.completed.length
+    const failed = result.failed.length ? `；${result.failed.length} 项失败：${result.failed[0].error}` : ''
+    toast(count ? `已${result.mode === 'cut' ? '移动' : '粘贴'} ${count} 项${failed}` : (result.failed[0]?.error ?? '没有可粘贴的文件'),
+      { kind: result.failed.length ? 'bad' : 'ok', undo: count > 0 })
+  })
+}
+
+export async function trash(entry: Entry) {
+  await fileAction(async current => {
+    const r = await window.desktop.trash(entry.path)
+    if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
+    if (!current()) return
+    push({ kind: 'trash', path: entry.path })
+    await engine?.refresh([dirOf(entry.path)])
+    toast(`已将「${entry.name}」移到${window.desktop.platform === 'darwin' ? '废纸篓，可在 Finder 中放回' : '回收站，可从中恢复'}`, { kind: 'ok' })
+  })
+}
+
+export async function contextMenu(ctx: FileMenuContext) {
+  const state = useUi.getState(), active = engine
+  if (state.fileBusy || state.renaming || !active) return
+  try {
+    const clipboard = await window.desktop.fileClipboardState()
+    if (engine !== active || useUi.getState().root !== state.root) return
+    const items = fileMenu(ctx, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, window.desktop.platform === 'darwin')
+    const id = await window.desktop.popupMenu(items, ctx.x, ctx.y)
+    if (!id || engine !== active || useUi.getState().root !== state.root) return
+    const t = ctx.target ?? ctx.dir
+    if (id.startsWith('new:')) {
+      const template = FILE_TEMPLATES.find(t => t.id === id.slice(4))
+      if (template) await newFile(ctx.dir, template.id)
+      return
+    }
+    switch (id) {
+      case 'arrange': await active.arrangeFolder(t.path); break
+      case 'gallery': await active.galleryFolder(t.path); break
+      case 'compact': await active.compactFolder(t.path); break
+      case 'mkdir': await newFolder(ctx.dir); break
+      case 'preview': active.previewPath(t.path); break
+      case 'open': { const error = await window.desktop.open(t.path); if (error) toast(error, { kind: 'bad' }); break }
+      case 'reveal': await window.desktop.reveal(t.path); break
+      case 'enter': await active.reveal(t.path); break
+      case 'copy-path': await window.desktop.copyText(t.path); toast('已复制路径'); break
+      case 'copy-files': await copyFiles(t, 'copy'); break
+      case 'cut': await copyFiles(t, 'cut'); break
+      case 'paste': await pasteFiles(ctx.dir); break
+      case 'trash': await trash(t); break
+      case 'refresh': await active.refreshLoaded(); break
+      case 'rename': useUi.getState().set({ renaming: { path: t.path, name: t.name, kind: t.kind, created: false } }); break
+    }
+  } catch (error) { toast(error instanceof Error ? error.message : '无法打开菜单，请重试', { kind: 'bad' }) }
 }
