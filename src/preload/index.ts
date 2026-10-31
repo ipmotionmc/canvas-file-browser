@@ -3,8 +3,22 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
+import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSendInput, AgentSession, AgentSnapshot } from '@core/agent'
 
 const api = {
+  agent: {
+    snapshot: (): Promise<AgentSnapshot> => ipcRenderer.invoke('agent:snapshot'),
+    detect: (): Promise<AgentInstallation[]> => ipcRenderer.invoke('agent:detect'),
+    create: (provider: AgentProvider, cwd: string): Promise<AgentSession> => ipcRenderer.invoke('agent:create', provider, cwd),
+    send: (input: AgentSendInput): Promise<AgentSession> => ipcRenderer.invoke('agent:send', input),
+    stop: (sessionId: string): Promise<void> => ipcRenderer.invoke('agent:stop', sessionId),
+    answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipcRenderer.invoke('agent:answer', sessionId, requestId, answer),
+    onEvent: (listener: (event: AgentEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, event: AgentEvent) => listener(event)
+      ipcRenderer.on('agent:event', handler)
+      return () => { ipcRenderer.removeListener('agent:event', handler) }
+    },
+  },
   readLayout: (path: string): Promise<LayoutSnapshot> => ipcRenderer.invoke('layout:read', path),
   saveLayouts: (writes: LayoutWrite[]): Promise<LayoutSaveResult> => ipcRenderer.invoke('layout:save', writes),
   root: (): Promise<Entry | null> => ipcRenderer.invoke('fs:root'),

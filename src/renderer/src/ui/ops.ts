@@ -4,6 +4,8 @@ import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
 import { fileMenu, type FileMenuContext } from './fileMenu'
 import { engine } from '../App'
 import { useUi } from './store'
+import { referenceEntry } from '../agent/actions'
+import { useAgent } from '../agent/store'
 
 // 改动磁盘的操作都在这里：移动、新建文件夹、重命名，以及它们的撤销和右键菜单
 
@@ -229,6 +231,8 @@ export async function contextMenu(ctx: FileMenuContext) {
       return
     }
     switch (id) {
+      case 'agent-reference': referenceEntry(t); break
+      case 'agent-session': { const agent = useAgent.getState(); agent.select(null); agent.setDirectory(t.kind === 'dir' ? t.path : ctx.dir.path); agent.setView('split'); break }
       case 'arrange': await active.arrangeFolder(t.path); break
       case 'gallery': await active.galleryFolder(t.path); break
       case 'compact': await active.compactFolder(t.path); break

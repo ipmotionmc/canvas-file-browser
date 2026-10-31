@@ -80,6 +80,34 @@ test('back and forward restore exact views, discard deleted destinations and res
   assert.equal(f.engine.navigation.canForward, false)
 })
 
+test('reviewing multiple Agent deliveries restores the original view and survives a root change', async t => {
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const a = { ...root, id: 'a', name: 'a', path: '/project/a', childCount: 0 }
+  const b = { ...root, id: 'b', name: 'b', path: '/project/b', childCount: 0 }
+  f.source.list = async path => path === root.path ? [a, b] : []
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const rect = () => { const r = f.engine.rectOf(root.path)!; return [r.x, r.y, r.w, r.h] }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  f.engine.bottomInset = 220
+  f.engine.overview(); await frame()
+  const fitted = rect()
+  assert.ok(fitted[1] >= 84 && fitted[1] + fitted[3] <= 900 - 220 - 80, 'directory fits above the Agent composer')
+  f.engine.zoomBy(1.25); await frame()
+  const origin = rect()
+  f.engine.beginDeliveryReview(); await f.engine.reveal(a.path); await frame()
+  f.engine.beginDeliveryReview(); await f.engine.reveal(b.path); await frame()
+  f.engine.endDeliveryReview(); await frame()
+  rect().forEach((value, i) => assert.ok(Math.abs(value - origin[i]) < 1e-7))
+  f.engine.beginDeliveryReview()
+  f.engine.setRoot({ ...root, id: 'other', path: '/other', name: 'other' })
+  f.engine.endDeliveryReview(); await f.engine.refreshLoaded(); await frame()
+  assert.equal(f.engine.navigation.dir?.path, '/other')
+})
+
 test('path navigation frames visible media rather than its padded slot and preserves exact back navigation', async t => {
   const { entryRevision } = await import('../src/core/types.ts')
   const oldRaf = globalThis.requestAnimationFrame

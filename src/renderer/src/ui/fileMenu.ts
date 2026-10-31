@@ -13,6 +13,8 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     { id: 'open', label: target.kind === 'file' ? '用默认应用打开' : (mac ? '在 Finder 中打开' : '在资源管理器中打开') },
     { id: 'reveal', label: mac ? '在 Finder 中显示' : '在资源管理器中显示' }, sep,
   )
+  items.push({ id: 'agent-reference', label: target?.kind === 'file' ? '让 Agent 使用这个文件' : '让 Agent 使用这个文件夹' })
+  items.push({ id: 'agent-session', label: '在此目录新建 Agent 会话' }, sep)
   items.push(
     { id: 'new-file', label: '新建文件', submenu: FILE_TEMPLATES.map(t => ({ id: `new:${t.id}`, label: t.label, ...(t.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) })) },
     { id: 'mkdir', label: '新建文件夹', accelerator: 'Shift+CmdOrCtrl+N' },

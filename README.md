@@ -5,9 +5,11 @@
 ```
 src/core/                 FileSource 接口、Entry 类型、扩展名 → 文件类型
 src/main/                 Electron 主进程：窗口、IPC、本地目录读取、缩略图、cfb:// 文件协议
+src/main/agents/          本机 Agent 发现、协议适配、任务生命周期、会话持久化、目录变化核对
 src/preload/              暴露给渲染进程的受限 API
 src/renderer/src/canvas/  画布核心（从原型搬过来）：相机、布局、分桶、缩略图/原图/悬停视频
 src/renderer/src/ui/      React 界面：路径导航、缩放工具栏、全局定位图、预览层
+src/renderer/src/agent/   Agent 会话、三种工作区布局、文件引用与交付定位
 prototype/index.html      最初的单文件原型，假数据，双击用浏览器打开
 docs/                     设计文档与整体方案
 ```
@@ -20,6 +22,25 @@ npm run dev
 ```
 
 首次启动选择一个素材文件夹，之后会记住。`npm run build && npm start` 跑构建产物，`npm run typecheck` 做类型检查。
+
+## 本机 Agent 创作
+
+先在终端安装并登录 Codex 或 Claude Code，再启动客户端。程序从 PATH、常见安装位置和 nvm/fnm 中发现 CLI；不会执行 shell 配置文件，也不要求在界面填写 API Key。未检测到时，可安装完成后点击「重新检测」。每次会话固定使用一个 Agent 和工作目录；新建会话可以更换。
+
+1. 打开素材目录。输入框左上角可选择画布根目录、当前浏览目录或选中文件夹作为新会话环境。发送后工作目录固定，浏览其他文件夹不会改变任务目标。
+2. 输入任务，例如「帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV」。右键文件选「交给 Agent」或点击输入区的加号，可以引用画布选中的文件。
+3. Agent 实际读取和写入本地文件。侧栏显示流式回复、工具执行和需要回答的请求；可以停止任务。停止会保留已经写入的文件。
+4. 完成后显示「本轮目录变化」，点击文件在画布中定位；连续查看多个成果后仍能回到开始查看前的位置。文件监听和任务结束刷新会更新画布，不主动移动镜头。
+
+顶部有「画布 / 侧栏 / 对话」三种布局，共享同一个会话和输入草稿。画布模式保留底部输入框；侧栏可拖动分隔线调宽；对话模式用于长任务。`⌘J`（Windows 为 Ctrl+J）切换完整对话和画布。会话列表按更新时间排列，切换会话不会重复执行任务。
+
+Codex 使用本机 CLI 的 [App Server stdio 协议](https://learn.chatgpt.com/docs/app-server)，采用 workspace-write 沙箱，命令或文件审批在界面中确认。Claude Code 使用官方 [Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript)，指定本机已安装的 CLI，沿用原有登录与用户/项目设置；允许写入本会话目录内的文件，其他请求遵循 CLI 权限规则和界面审批。Claude 的目录检查不等同于操作系统沙箱。界面只允许本次操作，不自动永久放宽权限。
+
+会话记录保存在 Electron `userData/agent-sessions.json`，采用原子写入；原生 Agent 会话 ID 用于续聊。客户端重启会恢复记录，意外中断的任务标为停止，不自动重跑。同一个目录及其父子目录不能同时运行多个写入任务。
+
+「本轮目录变化」核对任务前后的文件元数据，包含同期手动修改，并非 Git diff 或撤销快照。忽略隐藏目录、构建产物和 `layout.json`，最多扫描 50,000 项、展示 300 项；不完整时会提示。Agent 修改暂不纳入文件浏览器的撤销历史。Codex 的额外权限授权和 MCP 登录/表单交互尚未接入，遇到时会明确拒绝并显示说明。
+
+协议与任务管理见 [本机 Agent 架构](docs/local-agents.md)。`prototype/canvas-agent/` 保留早期静态设计稿；真实 Agent 功能在 Electron 客户端中使用。
 
 ## 文件地图
 

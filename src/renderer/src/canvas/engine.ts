@@ -148,6 +148,8 @@ export class CanvasEngine {
   readonly layoutEditor: LayoutEditor
   cfg: Config = { expand: 260, thumb: 60, cache: 300 }
   keyboardEnabled = true
+  /** Space occupied by an overlay composer, without changing camera coordinates. */
+  bottomInset = 0
   updatesPaused = false
 
   private ctx: CanvasRenderingContext2D
@@ -164,6 +166,7 @@ export class CanvasEngine {
   private backViews: ViewPosition[] = []
   private forwardViews: ViewPosition[] = []
   private readerOrigin: ViewPosition | null = null
+  private deliveryOrigin: ViewPosition | null = null
   private mouse: { x: number; y: number } | null = null
   private galleryPreparing = false
   private thumbs: ThumbStore; private hires: HiresStore; private video: HoverVideo
@@ -245,14 +248,20 @@ export class CanvasEngine {
     this.unfocus()
     this.selected = null; this.cb.onSelect(null); this.fly = null
     this.backViews = []; this.forwardViews = []
+    this.deliveryOrigin = null
     this.root = new Node(entry.name, 'dir', null, entry)
-    this.cam = { anchor: this.root, ox: W0 / 2, oy: H0 / 2, z: this.fitZ() }
+    this.cam = { anchor: this.root, ...this.fitView(this.root) }
     this.lastCrumbKey = ''
     this.ensureLoaded(this.root)
     this.publishNavigation()
   }
 
-  private fitZ(node = this.root) { return Math.max(0.000001, Math.min((this.VW - 112) / (node?.width ?? W0), (this.VH - 190) / (node?.height ?? H0))) }
+  private fitZ(node = this.root) { return Math.max(0.000001, Math.min((this.VW - 112) / (node?.width ?? W0), (this.VH - 190 - this.bottomInset) / (node?.height ?? H0))) }
+
+  private fitView(node: Node) {
+    const z = this.fitZ(node)
+    return { ox: node.originX + node.width / 2, oy: node.originY + node.height / 2 + this.bottomInset / (2 * z), z }
+  }
 
   toggleLayout() { return this.setLayoutMode(!this.layoutEditor.active) }
 
@@ -289,7 +298,7 @@ export class CanvasEngine {
       if (this.layoutEditor.interacting) { node.state = 'unloaded'; return }
       if (snapshot) node.layoutSnapshot = snapshot
       this.rebuild(node, entries)
-      if (node === this.root && !node.loadedAt && !this.fly) this.cam = { anchor: node, ox: node.originX + node.width / 2, oy: node.originY + node.height / 2, z: this.fitZ(node) }
+      if (node === this.root && !node.loadedAt && !this.fly) this.cam = { anchor: node, ...this.fitView(node) }
       node.state = 'loaded'; node.loadedAt = now()
       this.loadedDirs.add(node)
     }
@@ -1131,7 +1140,7 @@ export class CanvasEngine {
 
   // ---------- 飞行动画 ----------
   /** 飞到 node；to 是 node 自身坐标系里的目标相机，默认适配视口 */
-  flyTo(node: Node, to = { ox: node.originX + node.width / 2, oy: node.originY + node.height / 2, z: this.fitZ(node) }) {
+  flyTo(node: Node, to = this.fitView(node)) {
     const from = this.camInFrame(this.cam, node)
     const dist = Math.abs(Math.log(to.z / from.z)) + Math.hypot(from.ox - to.ox, from.oy - to.oy) * from.z / this.VW
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1169,7 +1178,7 @@ export class CanvasEngine {
   private publishNavigation() { this.cb.onNavigation?.(this.navigation) }
 
   /** Explicit directory jumps remember the exact previous camera, including pan and zoom. */
-  private navigateTo(node: Node, to = { ox: node.originX + node.width / 2, oy: node.originY + node.height / 2, z: this.fitZ(node) }) {
+  private navigateTo(node: Node, to = this.fitView(node)) {
     const before = this.captureView(), local = this.camInFrame(before.cam, node)
     if (Math.abs(local.z / to.z - 1) > 0.001 || Math.hypot(local.ox - to.ox, local.oy - to.oy) * to.z > 1) {
       this.backViews.push(before)
@@ -1194,6 +1203,17 @@ export class CanvasEngine {
     this.forwardViews.push(this.captureView()); this.restoreView(view)
   }
 
+  beginDeliveryReview() {
+    if (this.root && !this.deliveryOrigin) this.deliveryOrigin = this.captureView()
+  }
+
+  endDeliveryReview() {
+    const origin = this.deliveryOrigin
+    this.deliveryOrigin = null
+    this.closeReader()
+    if (origin && this.attached(origin.cam.anchor)) this.restoreView(origin)
+  }
+
   forward() {
     if (!this.root) return
     this.pruneHistory()
@@ -1215,8 +1235,8 @@ export class CanvasEngine {
   private focusDestination(n: Node, preferredSize: number) {
     const dir = n.parent!, box = frameBox(n)
     const rect = this.visibleRect(n, { x: box.x, y: box.y, w: box.width, h: box.height })
-    const area = focusArea(this.VW, this.VH, n.kind === 'file' ? 22 : 0)
-    const fit = { ox: dir.originX + dir.width / 2, oy: dir.originY + dir.height / 2, z: this.fitZ(dir) }
+    const area = focusArea(this.VW, this.VH - this.bottomInset, n.kind === 'file' ? 22 : 0)
+    const fit = this.fitView(dir)
     const fitted = { x: (rect.x - fit.ox) * fit.z + this.VW / 2, y: (rect.y - fit.oy) * fit.z + this.VH / 2, w: rect.w * fit.z, h: rect.h * fit.z }
     if (Math.max(fitted.w, fitted.h) >= preferredSize && withinFocusArea(fitted, area)) return fit
     return focusCamera(rect, area, this.VW, this.VH, preferredSize)
@@ -1287,7 +1307,7 @@ export class CanvasEngine {
   /** 让节点完整可见并达到目标长边；已经满足就不动。 */
   private focusNode(n: Node, minPx: number) {
     const r = this.visibleRect(n, this.screenRect(n))
-    const area = focusArea(this.VW, this.VH, n.kind === 'file' ? 22 : 0)
+    const area = focusArea(this.VW, this.VH - this.bottomInset, n.kind === 'file' ? 22 : 0)
     if (Math.max(r.w, r.h) >= minPx && withinFocusArea(r, area)) return
     const dir = n.parent
     if (!dir) { this.flyTo(n); return }

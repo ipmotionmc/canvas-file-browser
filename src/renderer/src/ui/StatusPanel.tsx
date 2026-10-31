@@ -7,6 +7,7 @@ import { fmtSize, type WheelMode } from '../canvas/engine'
 import { Icon } from './Icon'
 import { newFolder } from './ops'
 import { ClickablePath } from './ClickablePath'
+import { referenceEntry } from '../agent/actions'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const CONTROLS = [
@@ -93,6 +94,7 @@ export function StatusPanel() {
         {selected.kind === 'dir' && <FolderSize key={selected.path} path={selected.path} />}
         <ClickablePath path={selected.path} kind={selected.kind} label="选中项路径" />
         <div className="inspector-actions"><button className="primary" onClick={() => engine?.openPreview()}>{selected.kind === 'dir' ? '进入' : '预览'} <kbd>{selected.kind === 'dir' ? 'Enter' : '空格'}</kbd></button>
+          <button onClick={() => referenceEntry(selected)}><Icon name="spark" size={14} />交给 Agent</button>
           {selected.kind === 'dir' ? <button disabled={!!renaming} title={`在「${selected.name}」中新建子文件夹`} onClick={() => void newFolder(selected)}><Icon name="plus" size={14} />新建子文件夹</button> : <button title="用默认应用打开" onClick={() => void window.desktop.open(selected.path)}><Icon name="open" size={14} />系统打开</button>}
         </div>
       </aside>}

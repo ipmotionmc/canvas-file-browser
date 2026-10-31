@@ -1,0 +1,83 @@
+import type { AgentSession, AgentSink } from '@core/agent'
+import { cliEnvironment, executablePaths } from './discovery'
+import { scopedPath } from './files'
+import { WORKSPACE_INSTRUCTIONS } from './codex'
+import { ClaudeTextMessages } from './claudeText'
+
+/** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal): Promise<void> {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk/core')
+  if (signal.aborted) throw new Error('任务已停止')
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal.addEventListener('abort', abort, { once: true })
+  let stderr = ''
+  let receivedResult = false
+  const textMessages = new ClaudeTextMessages(sink.message)
+  const tools = new Map<string, { title: string; input: string }>()
+  const run = query({ prompt, options: {
+    pathToClaudeCodeExecutable: executable,
+    cwd: session.cwd,
+    env: cliEnvironment(executable, await executablePaths()),
+    abortController: controller,
+    resume: session.providerSessionId,
+    settingSources: ['user', 'project', 'local'],
+    permissionMode: 'default',
+    includePartialMessages: true,
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS },
+    stderr: data => { stderr = (stderr + data).slice(-4000) },
+    canUseTool: async (name, input) => {
+      if (signal.aborted) return { behavior: 'deny', message: '用户已停止任务' }
+      // Normal file creation/editing is the user's request. Resolve symlinks before
+      // auto-accepting; commands and changes outside cwd still get a visible decision.
+      if (['Write', 'Edit', 'NotebookEdit'].includes(name)) {
+        const path = input.file_path ?? input.notebook_path
+        if (typeof path === 'string' && await scopedPath(session.cwd, path)) return { behavior: 'allow', updatedInput: input }
+      }
+      if (name === 'AskUserQuestion' && Array.isArray(input.questions)) {
+        const questions = input.questions.map((q: any, index: number) => ({ id: String(index), question: String(q.question), multiple: !!q.multiSelect, options: Array.isArray(q.options) ? q.options.map((o: any) => String(o.label)) : [] }))
+        const response = await sink.request({ kind: 'question', title: 'Claude Code 需要补充信息', detail: '', questions })
+        if (!response.approved) return { behavior: 'deny', message: '用户跳过了问题，请根据现有信息继续或在对话里说明限制。' }
+        return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(questions.map(q => [q.question, (response.answers?.[q.id] ?? []).join(', ')])) } }
+      }
+      const response = await sink.request({ kind: 'approval', title: `Claude Code 请求使用 ${name}`, detail: JSON.stringify(input, null, 2).slice(0, 30000) })
+      return response.approved ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: '用户拒绝了本次操作。' }
+    },
+  } })
+  try {
+    for await (const event of run) {
+      if (signal.aborted) break
+      const data = event as any
+      if (data.session_id) sink.sessionId(data.session_id)
+      if (data.type === 'system' && data.subtype === 'init') sink.activity('Claude Code 正在处理任务')
+      if (data.type === 'stream_event') {
+        textMessages.stream(data.event)
+      }
+      if (data.type === 'assistant') {
+        if (data.error) throw new Error(data.message?.content?.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n') || data.error)
+        textMessages.complete(data.message)
+        for (const block of data.message?.content ?? []) {
+          if (block.type === 'tool_use') {
+            const title = block.name
+            const input = JSON.stringify(block.input, null, 2)
+            tools.set(block.id, { title, input })
+            sink.tool(block.id, title, input, 'running')
+            sink.activity(['Write', 'Edit'].includes(title) ? '正在写入文件' : `正在使用 ${title}`)
+          }
+        }
+      }
+      if (data.type === 'user') for (const block of data.message?.content ?? []) {
+        if (block.type !== 'tool_result') continue
+        const tool = tools.get(block.tool_use_id)
+        const output = typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
+        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed')
+      }
+      if (data.type === 'result') {
+        receivedResult = true
+        if (data.is_error || data.subtype !== 'success') throw new Error(data.errors?.join('\n') || data.result || 'Claude Code 未完成任务')
+        if (Array.isArray(data.permission_denials) && data.permission_denials.length) sink.tool('permission-denials', '部分操作未获授权', data.permission_denials.map((d: any) => d.tool_name).join('、'), 'failed')
+      }
+    }
+    if (!receivedResult && !signal.aborted) throw new Error(`Claude Code 未返回完成结果${stderr ? '\n' + stderr : ''}`)
+  } finally { signal.removeEventListener('abort', abort); run.close() }
+}

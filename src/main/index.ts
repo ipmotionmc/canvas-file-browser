@@ -12,6 +12,8 @@ import { FileOperations } from './fileOperations'
 import { fileClipboard } from './fileClipboard'
 import { thumbnail } from './thumbs'
 import { DirectoryWatcher } from './directoryWatcher'
+import { registerAgentIpc } from './agents/ipc'
+import type { AgentService } from './agents/service'
 
 // 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
 const SCHEME = 'cfb'
@@ -21,6 +23,7 @@ protocol.registerSchemesAsPrivileged([
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
+let agents: AgentService | undefined
 const watchers = new Map<number, DirectoryWatcher>()
 const fileOps = new FileOperations(() => rootPath, fileClipboard, path => shell.trashItem(path))
 const fileTasks = new WeakMap<Electron.WebContents, FileTaskProgress>()
@@ -205,9 +208,17 @@ app.whenReady().then(async () => {
   await loadConfig()
   protocol.handle(SCHEME, serveFile)
   registerIpc()
+  agents = await registerAgentIpc(() => rootPath)
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
-app.on('before-quit', () => { for (const watcher of watchers.values()) watcher.dispose() })
+let shuttingDown = false
+app.on('before-quit', event => {
+  for (const watcher of watchers.values()) watcher.dispose()
+  if (!shuttingDown && agents) {
+    event.preventDefault(); shuttingDown = true
+    void agents.dispose().catch(error => console.error('Unable to save agent sessions', error)).finally(() => app.quit())
+  }
+})

@@ -20,6 +20,11 @@ const paths = {
   open: 'M14 3h7v7m0-7L10 14M10 3H3v18h18v-7',
   chevron: 'M9 5l7 7-7 7',
   down: 'M5 9l7 7 7-7',
+  chat: 'M5 4h14a2 2 0 012 2v11a2 2 0 01-2 2H8l-5 3V6a2 2 0 012-2zM7 9h10M7 13h6',
+  sidebar: 'M3 4h18v16H3zM15 4v16',
+  spark: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z',
+  check: 'M5 12l4 4L19 6',
+  clock: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7v5l3 2',
 } as const
 
 export function Icon({ name, size = 18, style }: { name: keyof typeof paths; size?: number; style?: CSSProperties }) {

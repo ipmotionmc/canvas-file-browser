@@ -8,6 +8,7 @@ import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { taskFinished } from '@core/fileTask'
 import { Icon } from './Icon'
 import { LocationTrail } from './LocationTrail'
+import { WorkspaceControls } from '../agent/AgentWorkspace'
 
 export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Entry) => void }) {
   const layoutEdit = useUi(s => s.layoutEdit)
@@ -108,6 +109,7 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
           <button type="button" className="toolbar-open" aria-label="打开其他文件夹" disabled={pathJumping || !!renaming || fileBusy} title="选择其他文件夹，打开为新的文件地图" onClick={onPick}><Icon name="folder" size={16} /><span>打开文件夹</span></button>
         </div>
       </>}
+      <WorkspaceControls />
     </header>
   )
 }

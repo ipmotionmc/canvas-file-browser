@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import type { Entry } from '@core/types'
 import { taskFinished } from '@core/fileTask'
 import { CanvasEngine } from './canvas/engine'
@@ -15,6 +15,8 @@ import { RenameBox } from './ui/RenameBox'
 import { CodeView } from './ui/CodeView'
 import { move, undo, undoLatest, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, toast } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
+import { connectAgentStore, useAgent } from './agent/store'
+import { AgentWorkspace, AgentCanvasReview } from './agent/AgentWorkspace'
 
 export const source = new IpcSource()
 export let engine: CanvasEngine | null = null
@@ -24,6 +26,12 @@ export function App() {
   const root = useUi(s => s.root)
   const preview = useUi(s => s.preview)
   const set = useUi(s => s.set)
+  const workspaceView = useAgent(s => s.view)
+  const sidebarWidth = useAgent(s => s.sidebarWidth)
+  const sessionsOpen = useAgent(s => s.drawer)
+
+  useEffect(() => connectAgentStore(() => { void engine?.refreshLoaded() }), [])
+  useEffect(() => { useAgent.getState().setReviewing(false) }, [root?.path])
 
   useEffect(() => {
     const e = new CanvasEngine(canvasRef.current!, source, {
@@ -45,6 +53,7 @@ export function App() {
     })
     try { e.wheelMode = (localStorage.getItem('wheelMode') as typeof e.wheelMode) || 'auto' } catch { /* 无存储 */ }
     engine = e
+    e.bottomInset = useAgent.getState().view === 'canvas' ? 175 : 0
     let alive = true
     source.root().then(r => { if (alive && r) { set({ root: r }); e.setRoot(r) } })
     const onFocus = () => { if (!useUi.getState().renaming) void e.refreshLoaded() }
@@ -57,7 +66,7 @@ export function App() {
   const renaming = useUi(s => s.renaming)
   const codeFocus = useUi(s => s.codeFocus)
   const fileBusy = useUi(s => s.fileBusy || !!s.fileTask && !taskFinished(s.fileTask))
-  useEffect(() => { if (engine) engine.keyboardEnabled = !preview && pathEditing === null && !renaming && !codeFocus && !fileBusy }, [preview, pathEditing, renaming, codeFocus, fileBusy])
+  useEffect(() => { if (engine) engine.keyboardEnabled = workspaceView !== 'conversation' && !sessionsOpen && !preview && pathEditing === null && !renaming && !codeFocus && !fileBusy }, [preview, pathEditing, renaming, codeFocus, fileBusy, workspaceView, sessionsOpen])
   useEffect(() => { if (engine) engine.updatesPaused = !!renaming || fileBusy }, [renaming, fileBusy])
   useEffect(() => { resetFileHistory() }, [root?.path])
 
@@ -66,7 +75,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       const st = useUi.getState()
-      if (st.preview || st.renaming || st.codeFocus || st.fileBusy || (st.fileTask && !taskFinished(st.fileTask)) || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
+      if (useAgent.getState().view === 'conversation' || useAgent.getState().drawer || st.preview || st.renaming || st.codeFocus || st.fileBusy || (st.fileTask && !taskFinished(st.fileTask)) || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
       const k = e.key.toLowerCase()
       const mod = e.metaKey || e.ctrlKey, selected = st.selected
       const dir = selected?.kind === 'dir' ? selected : engine?.currentDir()
@@ -92,9 +101,9 @@ export function App() {
   }
 
   return (
-    <>
+    <main className={'workspace-root workspace-' + workspaceView} style={{ '--agent-width': `${sidebarWidth}px` } as CSSProperties}>
+      <div className="canvas-surface">
       <canvas id="stage" ref={canvasRef} />
-      <TopBar onPick={pick} onRoot={openRoot} />
       {root ? (
         <div className={codeFocus ? 'hud-hidden' : ''}>
           <StatusPanel />
@@ -114,6 +123,10 @@ export function App() {
       <RenameBox />
       <Toast onUndo={() => void undo()} />
       <FileTask />
+      <AgentCanvasReview />
+      </div>
+      <TopBar onPick={pick} onRoot={openRoot} />
+      <AgentWorkspace />
       {preview && (
         <Preview
           files={preview.files}
@@ -123,6 +136,6 @@ export function App() {
           onClose={() => set({ preview: null })}
         />
       )}
-    </>
+    </main>
   )
 }
