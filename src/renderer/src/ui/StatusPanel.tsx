@@ -24,6 +24,13 @@ export function StatusPanel() {
   const [panel, setPanel] = useState<'help' | 'settings' | null>(null)
   const [cfg, setCfg] = useState(() => ({ ...engine!.cfg }))
   const [wheel, setWheel] = useState<WheelMode>(() => engine!.wheelMode)
+  const [showMinimap, setShowMinimap] = useState(() => {
+    try { return localStorage.getItem('showMinimap') !== 'false' } catch { return true }
+  })
+  const changeMinimap = (visible: boolean) => {
+    setShowMinimap(visible)
+    try { localStorage.setItem('showMinimap', String(visible)) } catch { /* 无存储 */ }
+  }
   const popup = useRef<HTMLDivElement>(null)
   const current = crumbs.at(-1)
   useEffect(() => {
@@ -44,8 +51,11 @@ export function StatusPanel() {
   return (
     <>
       <div className="map-location hud">
-        {stats && (stats.depth > 0 || parseFloat(stats.zoom) > 1.35) && <div className="minimap-shell">
-          <div className="minimap-heading"><span>全局位置</span><button onClick={() => engine?.overview()} title="回到全局"><Icon name="fit" size={13} /></button></div>
+        {showMinimap && stats && (stats.depth > 0 || parseFloat(stats.zoom) > 1.35) && <div className="minimap-shell">
+          <div className="minimap-heading"><span>全局位置</span><div className="minimap-actions">
+            <button onClick={() => engine?.overview()} aria-label="回到全局" title="回到全局"><Icon name="fit" size={13} /></button>
+            <button onClick={() => changeMinimap(false)} aria-label="关闭小地图" title="关闭小地图，可在浏览设置中重新打开"><Icon name="close" size={13} /></button>
+          </div></div>
           <div className="minimap" aria-label="目录全局定位图">
             {stats.map.nodes.map(node => <button key={node.id} title={node.name} aria-label={`定位到 ${node.name}`} onClick={() => engine?.flyToId(node.id)} style={{ left: `${(node.x - mapX) / mapW * 100}%`, top: `${(node.y - mapY) / mapH * 100}%`, width: `${node.w / mapW * 100}%`, height: `${node.h / mapH * 100}%`, background: node.color + '38', borderColor: node.color + '65' }} />)}
             <div className="minimap-viewport" style={{ left: `${(x - mapX) / mapW * 100}%`, top: `${(y - mapY) / mapH * 100}%`, width: `${w / mapW * 100}%`, height: `${h / mapH * 100}%` }} />
@@ -99,6 +109,7 @@ export function StatusPanel() {
             </dl>
             <div className="help-foot">切换「移动文件」后，拖进文件夹可改变磁盘位置。右键可以重命名、新建；<kbd>{MOD}Z</kbd> 撤销操作。</div>
           </> : <>
+            <label className="setting-toggle"><span>显示小地图<small>放大或进入子目录时显示</small></span><input type="checkbox" checked={showMinimap} onChange={e => changeMinimap(e.target.checked)} /></label>
             <label className="setting-label" htmlFor="c-wheel">鼠标与触控板</label>
             <select id="c-wheel" value={wheel} onChange={e => {
               const v = e.target.value as WheelMode
