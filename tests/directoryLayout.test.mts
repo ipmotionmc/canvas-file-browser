@@ -166,3 +166,16 @@ test('negative coordinates expand nested frames left/up without rebasing other c
   assert.deepEqual(geometry(folder), original.get(folder))
   assert.equal(root.originX, 0); assert.equal(root.originY, 0)
 })
+
+test('month view layouts validate and round-trip without treating group labels as paths', async t => {
+  const dir = await directory(t), label = '2026-03 (1/2)'
+  const view = { ...emptyLayout(), grouping: { mode: 'month' as const, groups: {
+    [label]: { x: 80, y: 90, width: 300, height: 210, scale: .3, items: document().items },
+  } } }
+  assert.deepEqual(parseDirectoryLayout(view), view)
+  assert.equal((await saveLayouts([{ path: dir, expectedRevision: null, document: view }])).ok, true)
+  assert.deepEqual((await readLayout(dir)).document, view)
+  assert.deepEqual(await fs.readdir(dir), ['layout.json'], 'no month folders are created')
+  assert.throws(() => parseDirectoryLayout({ ...view, grouping: { mode: 'month', groups: { [label]: { ...view.grouping.groups[label], width: NaN } } } }))
+  assert.throws(() => parseDirectoryLayout({ ...view, grouping: { mode: 'month', groups: { [label]: { ...view.grouping.groups[label], items: { '../outside': document().items['照片.png'] } } } } }))
+})

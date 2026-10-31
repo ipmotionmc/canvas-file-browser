@@ -524,3 +524,123 @@ test('folder header commands arrange only this directory, persist coordinates an
   await f.engine.arrangeFolder(folder.path); await frame()
   children.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), sizes[i], 'failed arrange restores the previous placement'))
 })
+
+test('grouped real folders drag by their outer border and compact without moving contents or siblings', async t => {
+  const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
+  const { geometry } = await import('../src/renderer/src/canvas/spatialLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder = { ...root, id: 'many', name: 'many', path: root.path + '/many', childCount: 205 }
+  const peer = { ...file, id: 'peer', fileType: 'doc' as const, name: 'peer.pdf', path: root.path + '/peer.pdf' }
+  const entries = Array.from({ length: 205 }, (_, i) => ({ ...peer, id: String(i), name: `${i}.pdf`, path: folder.path + `/${i}.pdf`, mtime: new Date(2026, 2, 1).getTime() }))
+  let snapshot = { revision: 'r1', document: { ...emptyLayout(), items: {
+    many: { x: 30, y: 100, width: 600, height: 500, scale: .4 },
+    [peer.name]: { x: 700, y: 120, width: 200, height: 140, scale: .2 },
+  } } }
+  const writes: string[] = []
+  f.source.list = async path => path === root.path ? [folder, peer] : entries
+  f.source.readLayout = async path => path === root.path ? structuredClone(snapshot) : missingLayout()
+  f.source.saveLayouts = async batch => {
+    assert.equal(batch.length, 1); assert.equal(batch[0].path, root.path)
+    writes.push(batch[0].path)
+    snapshot = { revision: `v${writes.length}`, document: structuredClone(batch[0].document) }
+    return { ok: true, snapshots: [{ path: root.path, snapshot }] }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.refreshLoaded(); await frame()
+  const node = (f.engine as unknown as { root: import('../src/renderer/src/canvas/engine.ts').Node }).root.children!.find(n => n.entry?.path === folder.path)!
+  assert.equal(node.bucketCount, 2)
+  const groups = node.children!.map(geometry), original = f.engine.rectOf(folder.path)!, sibling = f.engine.rectOf(peer.path)!
+  // Click just outside the left frame, where the user's screenshot marks the drag handle.
+  const x = original.x - 3, y = original.y + 75
+  pointer('pointerdown', x, y); pointer('pointermove', x + 55, y + 30); pointer('pointerup', x + 55, y + 30)
+  await until(() => writes.length === 1 && !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  const moved = f.engine.rectOf(folder.path)!
+  assert.ok(Math.abs(moved.x - original.x - 55) < 1e-7)
+  assert.ok(Math.abs(moved.y - original.y - 30) < 1e-7)
+  assert.deepEqual(f.engine.rectOf(peer.path), sibling)
+  assert.deepEqual(node.children!.map(geometry), groups)
+  await f.engine.layoutEditor.undo(); await frame()
+  assert.deepEqual(f.engine.rectOf(folder.path), original)
+  await f.engine.compactFolder(folder.path); await frame()
+  const compact = f.engine.rectOf(folder.path)!
+  assert.ok(compact.w < original.w && compact.h < original.h)
+  assert.equal(compact.x, original.x); assert.equal(compact.y, original.y)
+  assert.equal(node.bucketCount, 2, 'compacting keeps automatic grouping and lazy content')
+  assert.deepEqual(node.children!.map(geometry), groups)
+  assert.deepEqual(f.engine.rectOf(peer.path), sibling)
+  await f.engine.layoutEditor.undo(); await frame()
+  assert.deepEqual(f.engine.rectOf(folder.path), original)
+})
+
+test('month groups and their files drag, save and undo within the real owning directory while keeping lazy grouping', async t => {
+  const { emptyLayout, missingLayout, parseDirectoryLayout } = await import('../src/core/directoryLayout.ts')
+  const { geometry } = await import('../src/renderer/src/canvas/spatialLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}, diskMoves = 0
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture(() => {}, { onMove: () => { diskMoves++ } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  type Node = import('../src/renderer/src/canvas/engine.ts').Node
+  const internal = f.engine as unknown as { root: Node; screenRect(n: Node): { x: number; y: number; w: number; h: number } }
+  const folder = { ...root, id: 'many', name: 'many', path: root.path + '/many', childCount: 205 }
+  const entries = Array.from({ length: 205 }, (_, i) => ({ ...file, fileType: 'doc' as const, id: String(i), name: `${i}.pdf`, path: folder.path + `/${i}.pdf`, mtime: new Date(2026, 2, 1).getTime() }))
+  const snapshots = new Map<string, import('../src/core/directoryLayout.ts').LayoutSnapshot>([
+    [root.path, { revision: 'r1', document: { ...emptyLayout(), items: { many: { x: 30, y: 80, width: 800, height: 450, scale: .25 } } } }],
+  ])
+  let writes = 0, fail = false
+  f.source.list = async path => path === root.path ? [folder] : entries
+  f.source.readLayout = async path => structuredClone(snapshots.get(path) ?? missingLayout())
+  f.source.saveLayouts = async batch => {
+    writes++
+    if (fail) return { ok: false, error: 'fixture denied' }
+    const saved = batch.map(w => {
+      assert.ok([root.path, folder.path].includes(w.path), 'never write to a synthetic month path')
+      return { path: w.path, snapshot: { revision: `v${writes}`, document: structuredClone(parseDirectoryLayout(w.document)) } }
+    })
+    saved.forEach(s => snapshots.set(s.path, s.snapshot)); return { ok: true, snapshots: saved }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    const count = writes
+    pointer('pointerdown', x, y); pointer('pointermove', x + dx, y + dy); pointer('pointerup', x + dx, y + dy)
+    await until(() => writes > count && !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.refreshLoaded(); await frame()
+  const parent = internal.root.children![0], group = parent.children![0], other = parent.children![1]
+  assert.ok(group.virtual); assert.equal(group.children, null)
+  const original = geometry(group), stable = geometry(other), r = internal.screenRect(group)
+  await drag(r.x + r.w / 2, r.y + r.h / 2, 55, 30)
+  const saved = snapshots.get(folder.path)!.document!
+  assert.equal(saved.grouping?.mode, 'month')
+  assert.equal(Object.keys(saved.items).length, 0, 'view groups are separate from physical filename entries')
+  assert.ok(saved.grouping!.groups[group.name].x > original.x)
+  assert.equal(group.children, null, 'dragging a group does not eagerly load its contents')
+  assert.equal(parent.bucketCount, 2)
+  assert.deepEqual(geometry(other), stable)
+  const moved = geometry(group)
+  await f.engine.refreshLoaded(); await frame(); assert.deepEqual(geometry(group), moved)
+  await f.engine.setLayoutMode(false); await f.engine.setLayoutMode(true)
+  assert.equal(parent.bucketCount, 2, 'switching drag modes never flattens the view')
+  await f.engine.layoutEditor.undo(); await frame(); assert.deepEqual(geometry(group), original)
+  // Opening a real file through a month group still resolves its original disk path.
+  assert.equal(await f.engine.reveal(entries[0].path), null); await frame()
+  const child = group.children!.find(n => n.entry?.path === entries[0].path)!
+  const oldChild = geometry(child), cr = f.engine.rectOf(entries[0].path)!
+  await drag(cr.x + cr.w / 2, cr.y + cr.h / 2, 40, 20)
+  assert.notEqual(geometry(child).x, oldChild.x)
+  assert.equal(snapshots.get(folder.path)!.document!.grouping!.groups[group.name].items![child.name].x, child.pos.x)
+  await f.engine.layoutEditor.undo(); await frame(); assert.deepEqual(geometry(child), oldChild)
+  // A failed view edit restores geometry and never changes physical files.
+  const before = parent.children!.map(geometry)
+  fail = true; await f.engine.arrangeFolder(folder.path); await frame()
+  assert.deepEqual(parent.children!.map(geometry), before)
+  assert.equal(diskMoves, 0)
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.refreshLoaded(); await frame()
+  assert.equal(internal.root.children![0].bucketCount, 2, 'a fresh canvas restores the grouped representation')
+})

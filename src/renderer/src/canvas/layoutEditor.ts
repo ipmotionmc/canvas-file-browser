@@ -1,4 +1,4 @@
-import { emptyLayout, type DirectoryLayout, type LayoutWrite } from '@core/directoryLayout'
+import { emptyLayout, type DirectoryLayout, type LayoutWrite, type LayoutItem, type GroupLayout } from '@core/directoryLayout'
 import type { FileSource } from '@core/types'
 import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, arrangeChildren, type Geometry, type SpatialNode } from './spatialLayout'
 import type { Node } from './engine'
@@ -28,8 +28,7 @@ export class LayoutEditor {
   begin(node: Node, resize: ResizeAxis | false, x: number, y: number, zoom: number) {
     const root = this.hooks.root()
     if (!root || (!node.parent && !resize) || !this.active || this.busy) return false
-    const parent = node.parent ?? node
-    if (parent.virtual || parent.children?.some(c => c.virtual)) { this.hooks.notice('请先进入所属的真实目录，再开启排版。'); return false }
+    const parent = this.owner(node.parent ?? node)
     if (parent.layoutSnapshot.error) { this.hooks.notice(`${parent.name}：${parent.layoutSnapshot.error}`); return false }
 
     this.hooks.beginView?.()
@@ -70,13 +69,7 @@ export class LayoutEditor {
     const affected = new Set<Node>()
     for (const [spatial, old] of g.before) {
       const n = spatial as Node
-      if (!sameGeometry(old, geometry(n))) affected.add(n.parent ?? n)
-    }
-    if ([...affected].some(n => n.virtual || n.children?.some(c => c.virtual))) {
-      restoreGeometry(g.before); this.hooks.restoreView?.()
-      this.status = '本次扩展未保存'
-      this.hooks.notice('外层含有自动分组，请先在外层开启排版，或将当前目录打开为独立画布。')
-      this.publish(); return
+      if (!sameGeometry(old, geometry(n))) affected.add(this.owner(n.parent ?? n))
     }
     const changes = [...affected].map(node => ({ node, before: this.document(node, g.before), after: this.document(node) }))
     if (!changes.length) { this.status = g.previousStatus; this.publish(); return }
@@ -96,10 +89,8 @@ export class LayoutEditor {
     await this.end()
   }
   async arrange(node: Node, top: number) {
-    if (node.layoutSnapshot.error) { this.hooks.notice(node.layoutSnapshot.error); return }
-    if (node.virtual || node.children?.some(c => c.virtual)) {
-      this.hooks.notice('请先进入这个目录并点击「自由摆放」，再整理布局。'); return
-    }
+    const error = this.owner(node).layoutSnapshot.error
+    if (error) { this.hooks.notice(error); return }
     if (!this.begin(node, 'both', 0, 0, 1)) return
     this.gesture!.moved = true
     arrangeChildren(node, top)
@@ -118,16 +109,36 @@ export class LayoutEditor {
     if (saved) this.undoStack.pop()
     this.publish(); await this.hooks.refresh(changes.map(c => c.node.entry!.path))
   }
-  private document(node: Node, positions?: Map<SpatialNode, Geometry>): DirectoryLayout {
-    const old = node.layoutSnapshot.document ?? emptyLayout()
+  private owner(node: Node): Node { return node.virtual ? this.owner(node.parent!) : node }
+  private items(node: Node, old: Record<string, LayoutItem>, positions?: Map<SpatialNode, Geometry>) {
     const items: DirectoryLayout['items'] = Object.create(null)
     for (const c of node.children ?? []) {
       if (!c.entry) continue
-      const prior = (Object.hasOwn(old.items, c.name) ? old.items[c.name] : undefined) ?? Object.values(old.items).find(v => v.id === c.entry!.id)
+      const prior = (Object.hasOwn(old, c.name) ? old[c.name] : undefined) ?? Object.values(old).find(v => v.id === c.entry!.id)
       items[c.name] = { ...prior, ...(positions?.get(c) ?? geometry(c)), id: c.entry.id }
     }
+    return items
+  }
+  private document(node: Node, positions?: Map<SpatialNode, Geometry>): DirectoryLayout {
+    const old = node.layoutSnapshot.document ?? emptyLayout()
+    const items = this.items(node, old.items, positions)
+    const groups: Record<string, GroupLayout> = Object.create(null)
+    for (const c of node.children ?? []) if (c.virtual) {
+      const prior = old.grouping?.groups[c.name]
+      // An unopened bucket keeps its saved inner layout without forcing any file loads.
+      const hiddenItems: Record<string, LayoutItem> = Object.create(null)
+      for (const entry of c.items ?? []) {
+        const savedItems = prior?.items ?? {}
+        const item = (Object.hasOwn(savedItems, entry.name) ? savedItems[entry.name] : undefined) ?? Object.values(savedItems).find(v => v.id === entry.id)
+        if (item) hiddenItems[entry.name] = { ...item, id: entry.id }
+      }
+      const inner = c.children ? this.items(c, prior?.items ?? {}, positions) : hiddenItems
+      groups[c.name] = { ...prior, ...(positions?.get(c) ?? geometry(c)), ...(c.children || prior?.items ? { items: inner } : {}) }
+    }
+    const { grouping: previousGrouping, ...base } = old
+    const grouped = node.bucketCount > 0 || !!previousGrouping
     const frame = positions?.get(node) ?? geometry(node)
-    return { ...old, ...(!node.parent ? { canvas: { x: frame.originX ?? 0, y: frame.originY ?? 0, width: frame.width / frame.scale, height: frame.height / frame.scale } } : {}), items }
+    return { ...base, ...(grouped ? { grouping: { ...previousGrouping, mode: 'month' as const, groups } } : {}), ...(!node.parent ? { canvas: { x: frame.originX ?? 0, y: frame.originY ?? 0, width: frame.width / frame.scale, height: frame.height / frame.scale } } : {}), items }
   }
   private async save(changes: Change[], undo: boolean) {
     if (!this.source.saveLayouts) return false

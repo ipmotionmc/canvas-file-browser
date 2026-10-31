@@ -124,6 +124,7 @@ export async function contextMenu(ctx: { x: number; y: number; target: Entry | n
   } else if (target) {
     items = [
       { id: 'arrange', label: '自动整理布局（只调整坐标）', enabled: !!engine?.layoutEditor.active && !engine.layoutEditor.interacting },
+      { id: 'compact', label: '收紧容器留白', enabled: !!engine?.layoutEditor.active && !engine.layoutEditor.interacting },
       sep,
       mk,
       sep,
@@ -141,6 +142,7 @@ export async function contextMenu(ctx: { x: number; y: number; target: Entry | n
   const t = target ?? dir
   switch (id) {
     case 'arrange': await engine?.arrangeFolder(t.path); break
+    case 'compact': await engine?.compactFolder(t.path); break
     case 'mkdir': await newFolder(dir); break
     case 'preview': engine?.previewPath(t.path); break
     case 'open': await window.desktop.open(t.path); break

@@ -18,8 +18,11 @@ export interface DirectoryLayout {
   version: 1
   canvas?: { x?: number; y?: number; width: number; height: number }
   items: Record<string, LayoutItem>
+  /** View-only month buckets; names are labels, never filesystem paths. */
+  grouping?: { mode: 'month'; groups: Record<string, GroupLayout>; [key: string]: unknown }
   [key: string]: unknown
 }
+export interface GroupLayout extends LayoutItem { items?: Record<string, LayoutItem> }
 export interface LayoutSnapshot {
   document: DirectoryLayout | null
   revision: string | null
@@ -38,15 +41,28 @@ export function parseDirectoryLayout(value: unknown): DirectoryLayout {
     throw new Error('layout.json 不是受支持的画布布局（需要 format 和 version: 1），已保留原文件。')
   }
   if (value.canvas !== undefined && (!object(value.canvas) || !number(value.canvas.width, 240) || !number(value.canvas.height, 160) || (value.canvas.x !== undefined && !number(value.canvas.x, -1e8)) || (value.canvas.y !== undefined && !number(value.canvas.y, -1e8)))) throw new Error('画布尺寸无效。')
-  if (Object.keys(value.items).length > 10000) throw new Error('布局条目超过 10000 项。')
-  for (const [name, item] of Object.entries(value.items)) {
-    if (!name || name === '.' || name === '..' || name === LAYOUT_FILE || /[/\\\0]/.test(name)) throw new Error('布局只能引用本目录下的文件名。')
-    if (!object(item) || !number(item.x, -1e8) || !number(item.y, -1e8) || !number(item.width, 1) || !number(item.height, 1)
-      || (item.scale !== undefined && !number(item.scale, 0.000001, 10000))
-      || (item.originX !== undefined && !number(item.originX, -1e8))
-      || (item.originY !== undefined && !number(item.originY, -1e8))
-      || (item.z !== undefined && !number(item.z, -1e8))
-      || (item.id !== undefined && typeof item.id !== 'string')) throw new Error(`「${name}」的布局坐标或尺寸无效。`)
+  let count = 0
+  const checkItems = (items: Record<string, unknown>, groups = false) => {
+    count += Object.keys(items).length
+    if (count > 10000) throw new Error('布局条目超过 10000 项。')
+    for (const [name, item] of Object.entries(items)) {
+      if (!name || name.length > 255 || name.includes('\0') || (!groups && (name === '.' || name === '..' || name === LAYOUT_FILE || /[/\\]/.test(name)))) throw new Error('布局只能引用本目录下的文件名或分组标签。')
+      if (!object(item) || !number(item.x, -1e8) || !number(item.y, -1e8) || !number(item.width, 1) || !number(item.height, 1)
+        || (item.scale !== undefined && !number(item.scale, 0.000001, 10000))
+        || (item.originX !== undefined && !number(item.originX, -1e8))
+        || (item.originY !== undefined && !number(item.originY, -1e8))
+        || (item.z !== undefined && !number(item.z, -1e8))
+        || (item.id !== undefined && typeof item.id !== 'string')) throw new Error(`「${name}」的布局坐标或尺寸无效。`)
+      if (groups && item.items !== undefined) {
+        if (!object(item.items)) throw new Error('分组内部布局无效。')
+        checkItems(item.items)
+      }
+    }
+  }
+  checkItems(value.items)
+  if (value.grouping !== undefined) {
+    if (!object(value.grouping) || value.grouping.mode !== 'month' || !object(value.grouping.groups)) throw new Error('自动分组布局无效。')
+    checkItems(value.grouping.groups, true)
   }
   return value as unknown as DirectoryLayout
 }

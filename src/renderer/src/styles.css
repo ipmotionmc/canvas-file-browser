@@ -332,10 +332,12 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .layout-banner span { color: #a5beb4; font-size: 11px; white-space: nowrap; }
 .layout-banner button { font-size: 11px; margin-left: 10px; border-color: #567468; }
 
+#stage.layout-moving { cursor: grabbing; }
 #stage.resizing-width { cursor: ew-resize; }
 #stage.resizing-height { cursor: ns-resize; }
 #stage.resizing-both { cursor: nwse-resize; }
 #stage.header-action { cursor: pointer; }
+#stage.folder-grab { cursor: grab; }
 
 .drag-modes { display: flex; flex-shrink: 0; padding: 3px; border: 1px solid #39484e; border-radius: 10px; background: #10191d; }
 .drag-modes button { border: 0; background: transparent; color: #8c9ca3; padding: 7px 9px; font-size: 12px; white-space: nowrap; }
@@ -351,3 +353,4 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .folder-size-fields button { font-size: 11px; padding: 7px 9px; }
 .folder-size-hint { line-height: 1.5; margin-top: 7px; }
 .folder-arrange { width: 100%; margin-top: 10px; font-size: 11px; color: #c4e2d5; background: #293f38; border-color: #4c6c5e; }
+.folder-compact { width: 100%; margin-top: 6px; font-size: 11px; background: transparent; color: #b2c8ce; }

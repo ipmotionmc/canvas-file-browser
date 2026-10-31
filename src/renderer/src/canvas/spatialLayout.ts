@@ -80,7 +80,8 @@ export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, 
   const saved: SpatialNode[] = [], fresh: SpatialNode[] = []
   const used = new Set<LayoutItem>()
   children.forEach((n, i) => {
-    const byName = document && Object.hasOwn(document.items, n.name) ? document.items[n.name] : undefined
+    const records = n.entry ? document?.items : document?.grouping?.groups
+    const byName = records && Object.hasOwn(records, n.name) ? records[n.name] : undefined
     const item = byName ?? (n.entry ? Object.values(document?.items ?? {}).find(r => r.id === n.entry!.id && !used.has(r)) : undefined)
     if (item) {
       used.add(item)

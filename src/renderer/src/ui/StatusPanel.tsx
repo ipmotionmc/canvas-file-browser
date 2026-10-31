@@ -103,6 +103,8 @@ export function StatusPanel() {
               <dt>回到跳转前的视野</dt><dd>顶部后退 / 前进</dd>
               <dt>预览文件</dt><dd>双击 / <kbd>空格</kbd></dd>
               <dt>自由排版</dt><dd>默认直接拖动节点摆放</dd>
+              <dt>移动整个文件夹</dt><dd>拖标题栏或边框</dd>
+              <dt>收紧多余留白</dt><dd>文件夹菜单 → 收紧容器留白</dd>
               <dt>调整文件夹尺寸</dt><dd>选中后拖手柄，或在面板输入宽高</dd>
               <dt>输入路径</dt><dd><kbd>{MOD}L</kbd></dd>
               <dt>回到全局</dt><dd><kbd>{MOD}0</kbd></dd>

@@ -1,4 +1,4 @@
-import { missingLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
+import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
 import { LayoutEditor, type LayoutEditState, type ResizeAxis } from './layoutEditor'
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum } from './spatialLayout'
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
@@ -76,7 +76,6 @@ export class Node {
   width = W0; height = H0
   originX = 0; originY = 0; z = 0
   layoutSnapshot: LayoutSnapshot = missingLayout()
-  manualLayout = false
   children: Node[] | null = null
   state: State = 'unloaded'
   expanded = false; lastSeen = 0; loadedAt = 0
@@ -256,19 +255,9 @@ export class CanvasEngine {
       if (dir.virtual) dir = dir.realDir!
       if (!(await this.load(dir)) || root !== this.root || this.disposed) return
       if (dir.layoutSnapshot.error) { this.cb.onNotice(dir.layoutSnapshot.error); return }
-      // Custom layouts have real files as children; month buckets are only an automatic view.
-      if (dir.bucketCount) {
-        const entries = await this.source.list(dir.entry!.path)
-        if (root !== this.root || this.disposed) return
-        dir.manualLayout = true
-        this.rebuild(dir, entries); this.flyTo(dir)
-      }
+      // Editing a view never changes grouping or eagerly loads all of its files.
     }
     if (this.layoutEditor.active !== active) this.layoutEditor.toggle()
-    if (!this.layoutEditor.active) {
-      const paths = [...this.loadedDirs].filter(n => n.manualLayout).map(n => { n.manualLayout = false; return n.entry!.path })
-      if (paths.length) await this.refresh(paths)
-    }
   }
 
   private async readDirectory(node: Node) {
@@ -376,7 +365,8 @@ export class CanvasEngine {
     const byPath = new Map<string, Node>()
     for (const c of node.children ?? []) old.set(c.entry ? 'e' + c.entry.id : 'b' + c.name, c)
     for (const c of node.children ?? []) if (c.entry) byPath.set(c.entry.path, c)
-    const g = node.items || node.manualLayout || node.layoutSnapshot.document ? { direct: entries, buckets: [] } : group(entries)
+    const doc = node.layoutSnapshot.document
+    const g = node.items || (doc && !doc.grouping) ? { direct: entries, buckets: [] } : group(entries)
     const kids: Node[] = []
     for (const e of g.direct) {
       // Atomic saves replace the inode; retain the file's selection and camera node.
@@ -427,7 +417,9 @@ export class CanvasEngine {
     this.root.height = this.root.layoutSnapshot.document?.canvas?.height ?? H0
     const visit = (node: Node) => {
       if (!node.children || !node.layout) return
-      applyDirectoryLayout(node.children, node.layout, node.layoutSnapshot.document)
+      const groupItems = node.virtual ? node.parent?.layoutSnapshot.document?.grouping?.groups[node.name]?.items : undefined
+      const document = node.virtual ? (groupItems ? { ...emptyLayout(), items: groupItems } : null) : node.layoutSnapshot.document
+      applyDirectoryLayout(node.children, node.layout, document)
       node.children.forEach(visit)
       if (expandFrame(node)) bubbleLayout(node)
     }
@@ -687,22 +679,27 @@ export class CanvasEngine {
     const { ctx } = this, tint = directoryColor(node)
     const actions = node.virtual ? [] : h.actions
     ctx.save(); ctx.globalAlpha = alpha
-    ctx.fillStyle = this.selected === node ? '#293c40' : '#202e35'
+    ctx.fillStyle = this.selected === node ? '#293c40' : '#1d2a31'
     this.roundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 1, 8); ctx.fill()
     ctx.fillRect(h.x + 1, h.y + h.h / 2, h.w - 2, h.h / 2)
     ctx.fillStyle = tint + '45'; ctx.fillRect(h.x + 1, h.y + h.h - 1, h.w - 2, 1)
-    ctx.fillStyle = tint; this.roundRect(h.x + 12, h.y + 12, 4, 10, 2); ctx.fill()
+    // A grip communicates that the whole header moves the group, not just its title.
+    ctx.fillStyle = tint
+    if (node.parent && (!node.virtual || this.layoutEditor.active)) {
+      for (const dx of [12, 17]) for (const dy of [11, 16, 21]) { this.roundRect(h.x + dx, h.y + dy, 2, 2, 1); ctx.fill() }
+    } else { this.roundRect(h.x + 12, h.y + 12, 4, 10, 2); ctx.fill() }
     const titleEnd = Math.min(h.x + h.w - 12, ...actions.map(a => a.x - 10))
-    const available = Math.max(0, titleEnd - h.x - 26)
+    const available = Math.max(0, titleEnd - h.x - 30)
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `500 12px ${FONT}`
-    const countSpace = available > 140 ? 54 : 0
+    const countSpace = available > 280 && node.bucketCount ? 110 : available > 140 ? 54 : 0
     const title = this.fitText(node.name, Math.max(0, available - countSpace))
-    ctx.fillStyle = '#e2e9e9'; ctx.fillText(title, h.x + 26, h.y + h.h / 2)
+    ctx.fillStyle = '#e2e9e9'; ctx.fillText(title, h.x + 30, h.y + h.h / 2)
     const titleWidth = ctx.measureText(title).width
     if (countSpace) {
       ctx.fillStyle = '#92a6ae'; ctx.font = `10px ${FONT}`
-      const label = node.state === 'loading' ? '加载中' : node.state === 'error' ? '读取失败' : `${node.childCount} 项`
-      ctx.fillText(label, h.x + 34 + titleWidth, h.y + h.h / 2)
+      const label = node.state === 'loading' ? '加载中' : node.state === 'error' ? '读取失败'
+        : node.bucketCount && countSpace > 54 ? `${node.childCount} 项 · ${node.bucketCount} 个分组` : `${node.childCount} 项`
+      ctx.fillText(label, h.x + 38 + titleWidth, h.y + h.h / 2)
     }
     for (const a of actions) {
       const enabled = !this.layoutEditor.interacting && (a.action === 'menu' || this.layoutEditor.active)
@@ -725,8 +722,14 @@ export class CanvasEngine {
     const hasHeader = !!folderHeader({ x, y, w, h }, this.VW)
     if (!hasHeader) {
       ctx.fillStyle = tint
-      this.roundRect(x + pad, y + pad, 15, 11, 2); ctx.fill()
-      ctx.fillRect(x + pad + 1, y + pad - 2, 6, 3)
+      if (node.virtual) {
+        // Stacked sheets denote a view grouping, distinct from a filesystem folder.
+        ctx.globalAlpha = alpha * .45; this.roundRect(x + pad + 4, y + pad - 3, 13, 10, 2); ctx.fill()
+        ctx.globalAlpha = alpha; this.roundRect(x + pad, y + pad + 2, 13, 10, 2); ctx.fill()
+      } else {
+        this.roundRect(x + pad, y + pad, 15, 11, 2); ctx.fill()
+        ctx.fillRect(x + pad + 1, y + pad - 2, 6, 3)
+      }
       ctx.fillStyle = '#e2e9e9'; ctx.font = `500 ${fs}px ${FONT}`
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'
       ctx.fillText(this.fitText(node.name, w - pad * 2), x + pad, y + pad + 22)
@@ -734,7 +737,7 @@ export class CanvasEngine {
     if (w < 100) return
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'
     ctx.fillStyle = '#8e9ea7'; ctx.font = `${Math.max(9, fs * 0.76)}px ${FONT}`
-    const description = node.state === 'error' ? '无法读取' : node.virtual ? `${node.childCount} 项 · 自动分组` : `${node.childCount} 项`
+    const description = node.state === 'error' ? '无法读取' : node.virtual ? `${node.childCount} 项 · 月份视图` : `${node.childCount} 项`
     ctx.fillText(description, x + pad, y + h - pad - 10)
     const children = node.children?.slice(0, 3) ?? []
     const coverY = hasHeader ? y + FOLDER_HEADER_HEIGHT + 10 : y + pad + 22 + fs + 12, coverH = y + h - pad - 24 - coverY
@@ -1425,12 +1428,16 @@ export class CanvasEngine {
       canvas.classList.toggle('dragging', pan && pointers.size > 0)
       canvas.classList.toggle('space', this.spaceHeld)
       canvas.classList.toggle('moving', !!this.drag || !!this.layoutEditor.gesture)
+      canvas.classList.toggle('layout-moving', !!this.layoutEditor.gesture && !this.layoutEditor.gesture.resize)
       const axis = !this.spaceHeld && this.layoutEditor.active
         ? this.layoutEditor.gesture?.resize || (this.mouse && this.resizeHandleAt(this.mouse.x, this.mouse.y)?.axis) : null
       for (const direction of ['width', 'height', 'both']) canvas.classList.toggle(`resizing-${direction}`, axis === direction)
       const action = !this.spaceHeld && this.mouse ? this.hitHeaderAction(this.mouse.x, this.mouse.y) : null
+      const folder = !this.spaceHeld && !action && this.mouse ? this.hitDirHandle(this.mouse.x, this.mouse.y) : null
+      canvas.classList.toggle('folder-grab', !!folder?.parent && !this.layoutEditor.interacting && !axis)
       canvas.classList.toggle('header-action', !!action && !this.layoutEditor.interacting)
-      canvas.title = action?.action === 'arrange' ? '按当前宽度整理，只改变坐标；可撤销' : action ? '文件夹快捷菜单' : ''
+      canvas.title = action?.action === 'arrange' ? '按当前宽度整理，只改变坐标；可撤销' : action ? '文件夹快捷菜单'
+        : folder?.parent ? (folder.virtual ? '拖动月份分组，只改变画布位置；双击查看内容' : '拖动标题栏或边框，移动整个文件夹；空格拖动平移画布') : ''
     }
 
     on(canvas, 'pointerdown', e => {
@@ -1650,6 +1657,16 @@ export class CanvasEngine {
     await this.layoutEditor.resize(n, width, height)
   }
 
+  async compactFolder(path: string) {
+    const root = this.root, n = root?.entry?.path === path ? root : this.findLoaded(path)
+    if (!n || n.kind !== 'dir' || n.virtual || this.layoutEditor.interacting) return
+    if (!(await this.load(n)) || root !== this.root || !this.attached(n) || this.layoutEditor.interacting) return
+    if (!this.layoutEditor.active) { this.cb.onNotice('切换到「自由摆放」即可调整容器。'); return }
+    const min = contentMinimum(n)
+    this.cam = this.camInFrame(this.cam, n.parent ?? n)
+    await this.layoutEditor.resize(n, min.width * n.s, min.height * n.s)
+  }
+
   async arrangeFolder(path: string) {
     const root = this.root, n = root?.entry?.path === path ? root : this.findLoaded(path)
     if (!n || n.kind !== 'dir' || n.virtual || this.layoutEditor.interacting) return
@@ -1663,7 +1680,7 @@ export class CanvasEngine {
 
   private resizeHandles() {
     const n = this.selected
-    if (!n || n.kind !== 'dir' || n.virtual || n.state !== 'loaded') return []
+    if (!n || n.kind !== 'dir' || n.state !== 'loaded') return []
     const r = this.screenRect(n)
     return [
       { node: n, axis: 'both' as ResizeAxis, x: r.x + r.w, y: r.y + r.h },
@@ -1694,14 +1711,24 @@ export class CanvasEngine {
   }
 
   /**
-   * 文件夹的「把手」：收起状态下整个框都能按住拖；展开后只有标题栏能拖，框内空白处留给平移。
-   * 根目录和自动分组不能拖。
+   * 文件夹的「把手」：收起状态下整个框都能按住拖；展开后拖标题栏或边框，框内空白处留给平移。
+   * 根目录不能拖；自动分组只在自由摆放中调整视图位置。
    */
   private hitDirHandle(x: number, y: number): Node | null {
+    const top = this.hitTop(x, y)
+    // Include a small band outside the frame; an overlapping foreground node still wins.
+    const edge = this.drawnDirs.findLast(d => {
+      const n = d.node
+      if (!n.parent || (n.virtual && !this.layoutEditor.active) || d.sw < DRAG_MIN_PX || (top && !CanvasEngine.contains(top.node, n))) return false
+      if (top && top.node !== n && top.sh <= FOLDER_HEADER_HEIGHT) return false
+      return x >= d.sx - 6 && x <= d.sx + d.sw + 6 && y >= d.sy - 6 && y <= d.sy + d.sh + 6
+        && (Math.abs(x - d.sx) <= 6 || Math.abs(x - d.sx - d.sw) <= 6 || Math.abs(y - d.sy) <= 6 || Math.abs(y - d.sy - d.sh) <= 6)
+    })
+    if (edge) return edge.node
     const best = this.hitDir(x, y)
     if (!best || best.sw < DRAG_MIN_PX) return null
     const n = best.node
-    if ((!n.parent && !this.layoutEditor.active) || n.virtual) return null
+    if ((!n.parent && !this.layoutEditor.active) || (n.virtual && !this.layoutEditor.active)) return null
     if (!n.expanded) return n
     const head = Math.min(FOLDER_HEADER_HEIGHT, best.sh / 3)
     return y <= best.sy + head ? n : null
