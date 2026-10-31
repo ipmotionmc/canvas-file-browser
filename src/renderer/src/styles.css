@@ -256,6 +256,46 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
+/* File tasks stay attached to the workspace without blocking canvas navigation. */
+.file-task-card {
+  position: absolute; z-index: 8; right: 24px; bottom: 92px; width: 316px; max-width: calc(100vw - 64px);
+  padding: 18px; border: 1px solid #b5d1c526; border-radius: 16px;
+  background: linear-gradient(145deg, #29332ff5, #1c2328fa 65%); backdrop-filter: blur(24px);
+  box-shadow: 0 18px 50px #0005, 0 1px 0 #ffffff08 inset; font-size: 12px;
+  animation: task-appear .22s ease-out;
+}
+.task-heading { display: flex; align-items: center; gap: 11px; }
+.task-symbol { display: grid; place-items: center; width: 37px; height: 37px; flex: none; border: 1px solid #b5d1c523; border-radius: 11px; background: #a4c3b60c; color: #badacd; font-size: 21px; }
+.task-heading-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.task-heading-text strong { font-size: 13px; font-weight: 550; color: #edf3f0; }
+.task-heading-text > span { color: #97aaa4; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-heading .icon-btn { align-self: flex-start; color: #8eaaa0; margin: -5px -5px 0 0; }
+.task-progress-label { display: flex; justify-content: space-between; align-items: baseline; margin: 21px 0 9px; font-variant-numeric: tabular-nums; }
+.task-progress-label > span { font-size: 11px; color: #a7b8b2; }
+.task-progress-label strong { color: #d0e7dc; font-size: 16px; font-weight: 500; }
+.task-track { height: 5px; border-radius: 8px; overflow: hidden; background: #ffffff0c; }
+.task-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #719f8c, #b8dccc); box-shadow: 0 0 12px #a4c3b630; transition: width .16s linear; }
+.task-track.indeterminate .task-fill { width: 35%; animation: task-travel 1.5s ease-in-out infinite; }
+.task-current { display: flex; align-items: center; gap: 6px; margin-top: 12px; min-height: 18px; color: #a2b0b5; font-size: 11px; }
+.task-current > svg { flex: none; opacity: .65; }
+.task-current > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.task-footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #ffffff09; margin-top: 14px; padding-top: 11px; font-size: 10px; color: #7e918b; font-variant-numeric: tabular-nums; }
+.file-task-card.problem { border-color: #c7a37145; }
+.file-task-card.problem .task-symbol { color: #dfb988; border-color: #c7a37130; }
+.task-current > .task-error { margin-top: 5px; color: #dfb988; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; }
+.file-task-pill { position: absolute; z-index: 8; right: 24px; bottom: 92px; display: flex; align-items: center; gap: 9px; max-width: calc(100vw - 48px); padding: 10px 13px; border: 1px solid #b5d1c52b; border-radius: 11px; background: #202a27f5; box-shadow: 0 8px 30px #0004; font-size: 11px; }
+.task-indicator { display: grid; place-items: center; color: #b8dccc; }
+.task-pill-percent { color: #a7cbbb; margin-left: 5px; font-variant-numeric: tabular-nums; }
+#root:has(.file-task-card) .file-inspector { visibility: hidden; pointer-events: none; }
+#root:has(.file-task-pill) .file-inspector { bottom: 146px; }
+@keyframes task-appear { from { opacity: 0; transform: translateY(8px); } }
+@keyframes task-travel { from { transform: translateX(-105%); } to { transform: translateX(390%); } }
+@media (prefers-reduced-motion: reduce) {
+  .file-task-card, .task-track.indeterminate .task-fill { animation: none; }
+  .task-fill { transition: none; }
+  .task-track.indeterminate .task-fill { width: 100%; opacity: .35; }
+}
+
 /* ---------- 画布上原地改名 ---------- */
 .rename { position: absolute; left: 0; top: 0; z-index: 4; will-change: transform; }
 .rename input {

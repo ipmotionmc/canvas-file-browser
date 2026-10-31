@@ -1,4 +1,5 @@
 import { entryRevision, type Entry } from '@core/types'
+import { taskFinished } from '@core/fileTask'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
 import { fileMenu, type FileMenuContext } from './fileMenu'
 import { engine } from '../App'
@@ -47,12 +48,15 @@ export async function jumpToPath(path: string) {
 }
 
 export async function move(file: Entry, dest: Entry) {
-  const r = await window.desktop.move(file.path, dest.path)
-  if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
-  push({ kind: 'move', from: file.path, to: r.path })
-  await engine?.afterMove(dirOf(file.path), dest.path, r.path)
-  const renamed = baseOf(r.path) !== file.name ? `（同名，已改为「${baseOf(r.path)}」）` : ''
-  toast(`已移动到「${dest.name}」${renamed}`, { undo: true, goto: r.path })
+  await fileAction(async current => {
+    const r = await window.desktop.move(file.path, dest.path)
+    if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
+    if (!current()) return
+    push({ kind: 'move', from: file.path, to: r.path })
+    await engine?.afterMove(dirOf(file.path), dest.path, r.path)
+    const renamed = baseOf(r.path) !== file.name ? `（同名，已改为「${baseOf(r.path)}」）` : ''
+    toast(`已移动到「${dest.name}」${renamed}`, { undo: true, goto: r.path })
+  })
 }
 
 /** 新建文件夹，建好后马上进入重命名 */
@@ -147,7 +151,7 @@ export function resetFileHistory() { undoStack.length = 0 }
 /** Keep late results from one library from changing selection in another. */
 async function fileAction(action: (current: () => boolean) => Promise<void>) {
   const state = useUi.getState(), active = engine, root = state.root
-  if (!active || !root || state.fileBusy || state.renaming || active.layoutEditor.interacting) return
+  if (!active || !root || state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming || active.layoutEditor.interacting) return
   state.set({ fileBusy: true })
   try { await action(() => engine === active && useUi.getState().root === root) }
   catch (error) { toast(error instanceof Error ? error.message : '文件操作失败，请重试', { kind: 'bad' }) }
@@ -177,7 +181,7 @@ export async function copyFiles(entry: Entry, mode: 'copy' | 'cut') {
 
 export async function pasteFiles(dir: Entry) {
   await fileAction(async current => {
-    toast(`正在粘贴到「${dir.name}」…`)
+    useUi.getState().set({ toast: null })
     const result = await window.desktop.pasteFiles(dir.path)
     if (!current()) return
     if (result.completed.length) {
@@ -211,7 +215,7 @@ export async function trash(entry: Entry) {
 
 export async function contextMenu(ctx: FileMenuContext) {
   const state = useUi.getState(), active = engine
-  if (state.fileBusy || state.renaming || !active) return
+  if (state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming || !active) return
   try {
     const clipboard = await window.desktop.fileClipboardState()
     if (engine !== active || useUi.getState().root !== state.root) return

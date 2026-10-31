@@ -2,6 +2,7 @@ import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/direct
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
+import type { FileTaskProgress } from '@core/fileTask'
 
 const api = {
   readLayout: (path: string): Promise<LayoutSnapshot> => ipcRenderer.invoke('layout:read', path),
@@ -20,6 +21,12 @@ const api = {
   copyFiles: (path: string, mode: 'copy' | 'cut'): Promise<MoveResult> => ipcRenderer.invoke('clip:files', path, mode),
   fileClipboardState: (): Promise<FileClipboardState> => ipcRenderer.invoke('clip:state'),
   pasteFiles: (dir: string): Promise<PasteResult> => ipcRenderer.invoke('clip:paste', dir),
+  currentFileTask: (): Promise<FileTaskProgress | null> => ipcRenderer.invoke('fs:currentTask'),
+  onFileTask: (listener: (task: FileTaskProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, task: FileTaskProgress) => listener(task)
+    ipcRenderer.on('fs:taskProgress', handler)
+    return () => { ipcRenderer.removeListener('fs:taskProgress', handler) }
+  },
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clip:write', text),
   popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipcRenderer.invoke('menu:popup', items, x, y),
   list: (path: string): Promise<Entry[]> => ipcRenderer.invoke('fs:list', path),

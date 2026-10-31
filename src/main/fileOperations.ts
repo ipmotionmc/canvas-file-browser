@@ -1,8 +1,10 @@
-import { promises as fs, constants } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { promises as fs } from 'node:fs'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
 import { entryRevision, type FileClipboardState, type MoveResult, type PasteResult } from '@core/types'
+import { FileTask, type ProgressListener } from './fileTask'
+import { planCopy, copyPlanned, verifyCopySource, CopyCollision, type CopyPlan } from './fileTransfer'
 import { freeName, makeDir, moveEntry, renameEntry, removeEmptyDir, statEntry } from './localSource'
 
 export interface FileClipboard {
@@ -70,13 +72,43 @@ export class FileOperations {
     } catch (e) { return { ok: false, error: errorText(e) } }
   }
 
-  async move(path: string, dir: string, exactName?: string): Promise<MoveResult> {
+  async move(path: string, dir: string, exactName?: string, progress?: ProgressListener): Promise<MoveResult> {
+    if (this.busy) return { ok: false, error: '文件操作进行中，请稍候' }
+    this.busy = true
+    const task = new FileTask('move', dir, progress)
     try {
       const root = this.root()
       if (!root) throw new Error('还没有打开素材库')
       await this.item(root, path); await this.directory(root, dir)
-      return await moveEntry(path, dir, exactName)
-    } catch (e) { return { ok: false, error: errorText(e) } }
+      task.update({ phase: 'running', itemsTotal: 1, currentName: basename(path) })
+      const result = await this.moveWithProgress(path, dir, task, exactName)
+      task.finish(result.ok ? 1 : 0, result.ok ? 0 : 1, result.ok ? undefined : result.error)
+      return result
+    } catch (e) {
+      const error = errorText(e)
+      task.finish(0, 1, error)
+      return { ok: false, error }
+    } finally { this.busy = false }
+  }
+
+  private async moveWithProgress(path: string, dir: string, task: FileTask, exactName?: string) {
+    let copied = false
+    const result = await moveEntry(path, dir, exactName, async (from, target) => {
+      // Same-volume rename needs no traversal. Only enumerate when a cross-disk copy is required.
+      task.update({ phase: 'preparing', itemsTotal: task.state.itemsTotal - 1 })
+      const plan = await planCopy(from, task)
+      task.update({ phase: 'running' })
+      await copyPlanned(plan, target, task)
+      task.update({ phase: 'finishing' })
+      try { await verifyCopySource(plan) }
+      catch (error) {
+        await fs.rm(target, { recursive: true, force: true }).catch(() => {})
+        throw error
+      }
+      copied = true
+    })
+    if (result.ok && !copied) task.advance(0, 1)
+    return result
   }
 
   async removeEmptyFolder(path: string): Promise<MoveResult> {
@@ -114,42 +146,68 @@ export class FileOperations {
     catch { return { count: 0, mode: 'copy' } }
   }
 
-  async paste(dir: string): Promise<PasteResult> {
+  async paste(dir: string, progress?: ProgressListener): Promise<PasteResult> {
     const result: PasteResult = { mode: 'copy', completed: [], failed: [] }
     if (this.busy) { result.failed.push({ path: dir, error: '文件操作进行中，请稍候' }); return result }
     this.busy = true
+    const task = new FileTask('copy', dir, progress)
     try {
       const root = this.root()
       if (!root) throw new Error('还没有打开素材库')
       await this.directory(root, dir)
       const data = await this.contents()
       result.mode = data.mode
+      task.update({ kind: data.mode === 'cut' ? 'move' : 'copy' })
       if (!data.paths.length) throw new Error('剪贴板里没有可粘贴的文件')
+      const plans = new Map<string, CopyPlan>()
+      const valid: string[] = []
       for (const from of data.paths) {
+        const before = { itemsTotal: task.state.itemsTotal, bytesTotal: task.state.bytesTotal }
+        try {
+          const st = await fs.lstat(from)
+          if (st.isDirectory()) {
+            const [src, dest] = await Promise.all([fs.realpath(from), fs.realpath(dir)])
+            if (inside(src, dest)) throw new Error('不能把文件夹放进它自己里面')
+          }
+          if (data.mode === 'copy') plans.set(from, await planCopy(from, task))
+          else task.discover(0)
+          valid.push(from)
+        } catch (e) { task.update(before); result.failed.push({ path: from, error: errorText(e) }) }
+      }
+      task.update({ phase: 'running' })
+      for (const from of valid) {
         try {
           await this.directory(root, dir)
-          const [src, dest, st] = await Promise.all([fs.realpath(from), fs.realpath(dir), fs.lstat(from)])
-          if (st.isDirectory() && inside(src, dest)) throw new Error('不能把文件夹放进它自己里面')
+          task.update({ phase: 'running', currentName: basename(from) })
           let path: string
           if (data.mode === 'cut') {
-            const moved = await moveEntry(from, dir)
+            const moved = await this.moveWithProgress(from, dir, task)
             if (!moved.ok) throw new Error(moved.error)
             path = moved.path
-          } else path = await copyEntry(from, dir)
+          } else path = await copyEntry(plans.get(from)!, dir, task)
           result.completed.push({ from, path })
           if (data.mode === 'cut' && this.cut?.token === data.token) this.cut.paths = this.cut.paths.filter(p => p !== from)
         } catch (e) { result.failed.push({ path: from, error: errorText(e) }) }
       }
+      task.update({ phase: 'finishing' })
       if (data.mode === 'cut' && this.cut?.token === data.token && !this.cut.paths.length) {
         this.cut = null
         await this.clipboard.clear(data.token!)
       }
     } catch (e) { result.failed.push({ path: dir, error: errorText(e) }) }
-    finally { this.busy = false }
+    finally {
+      this.busy = false
+      const first = result.failed[0]
+      task.finish(result.completed.length, result.failed.length, first ? `${basename(first.path)}：${first.error}` : undefined)
+    }
     return result
   }
 
-  async trash(path: string, expectedRevision?: string): Promise<MoveResult> {
+  async trash(path: string, expectedRevision?: string, progress?: ProgressListener): Promise<MoveResult> {
+    if (this.busy) return { ok: false, error: '文件操作进行中，请稍候' }
+    this.busy = true
+    const task = new FileTask('trash', dirname(path), progress)
+    task.update({ currentName: basename(path), itemsTotal: 1 })
     try {
       const root = this.root()
       if (!root) throw new Error('还没有打开素材库')
@@ -158,34 +216,26 @@ export class FileOperations {
         const entry = await statEntry(path, false)
         if (!entry || entryRevision(entry) !== expectedRevision) throw new Error('文件已修改或替换，未撤销这次新建或复制')
       }
+      task.update({ phase: 'finishing' })
       await this.trashItem(resolve(path))
+      task.advance(0, 1)
+      task.finish(1, 0)
       return { ok: true, path }
-    } catch (e) { return { ok: false, error: errorText(e) } }
+    } catch (e) {
+      const error = errorText(e)
+      task.finish(0, 1, error)
+      return { ok: false, error }
+    } finally { this.busy = false }
   }
 }
 
-/** Reserve the destination before copying: never merge into or overwrite a concurrent file. */
-async function copyEntry(from: string, dir: string): Promise<string> {
-  const st = await fs.lstat(from)
-  if (!st.isDirectory() && !st.isFile() && !st.isSymbolicLink()) throw new Error('不支持复制这种文件类型')
+/** Retry only a reservation collision, never an error inside a partially copied tree. */
+async function copyEntry(plan: CopyPlan, dir: string, task: FileTask): Promise<string> {
   for (;;) {
-    const path = await freeName(dir, basename(from))
-    let reserved = false
-    try {
-      if (st.isDirectory()) {
-        await fs.mkdir(path); reserved = true
-        await fs.cp(from, path, { recursive: true, force: false, errorOnExist: true, preserveTimestamps: true, verbatimSymlinks: true })
-      } else if (st.isSymbolicLink()) {
-        await fs.symlink(await fs.readlink(from), path)
-      } else {
-        const handle = await fs.open(path, 'wx'); await handle.close(); reserved = true
-        await fs.copyFile(from, path, constants.COPYFILE_FICLONE)
-        await fs.utimes(path, st.atime, st.mtime)
-      }
-      return path
-    } catch (e) {
-      if (reserved) await fs.rm(path, { recursive: true, force: true }).catch(() => {})
-      if (!reserved && (e as NodeJS.ErrnoException).code === 'EEXIST') continue
+    const path = await freeName(dir, basename(plan.path))
+    try { await copyPlanned(plan, path, task); return path }
+    catch (e) {
+      if (e instanceof CopyCollision && e.destination === path) continue
       throw e
     }
   }

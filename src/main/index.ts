@@ -7,6 +7,7 @@ import { Readable } from 'node:stream'
 import { listDir, statEntry, resolveInput, complete } from './localSource'
 import type { MenuItem } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
+import { taskFinished, type FileTaskProgress } from '@core/fileTask'
 import { FileOperations } from './fileOperations'
 import { fileClipboard } from './fileClipboard'
 import { thumbnail } from './thumbs'
@@ -22,6 +23,12 @@ const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
 const watchers = new Map<number, DirectoryWatcher>()
 const fileOps = new FileOperations(() => rootPath, fileClipboard, path => shell.trashItem(path))
+const fileTasks = new WeakMap<Electron.WebContents, FileTaskProgress>()
+const progressFor = (sender: Electron.WebContents) => (task: FileTaskProgress) => {
+  if (sender.isDestroyed()) return
+  fileTasks.set(sender, task)
+  sender.send('fs:taskProgress', task)
+}
 
 function resetWatchers() {
   for (const watcher of watchers.values()) {
@@ -125,15 +132,19 @@ function registerIpc() {
     await saveConfig()
     return st
   })
-  ipcMain.handle('fs:move', (_e, src: string, destDir: string, exactName?: string) => fileOps.move(src, destDir, exactName))
+  ipcMain.handle('fs:move', (e, src: string, destDir: string, exactName?: string) => fileOps.move(src, destDir, exactName, progressFor(e.sender)))
   ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) => fileOps.createFolder(dir, name))
   ipcMain.handle('fs:rename', (_e, src: string, name: string) => fileOps.rename(src, name))
   ipcMain.handle('fs:rmdirEmpty', (_e, p: string) => fileOps.removeEmptyFolder(p))
   ipcMain.handle('fs:createFile', (_e, dir: string, kind: NewFileKind) => fileOps.createFile(dir, kind))
-  ipcMain.handle('fs:trash', (_e, path: string, expectedRevision?: string) => fileOps.trash(path, expectedRevision))
+  ipcMain.handle('fs:trash', (e, path: string, expectedRevision?: string) => fileOps.trash(path, expectedRevision, progressFor(e.sender)))
   ipcMain.handle('clip:files', (_e, path: string, mode: 'copy' | 'cut') => fileOps.copy(path, mode))
   ipcMain.handle('clip:state', () => fileOps.clipboardState())
-  ipcMain.handle('clip:paste', (_e, dir: string) => fileOps.paste(dir))
+  ipcMain.handle('clip:paste', (e, dir: string) => fileOps.paste(dir, progressFor(e.sender)))
+  ipcMain.handle('fs:currentTask', e => {
+    const task = fileTasks.get(e.sender)
+    return task && !taskFinished(task) ? task : null
+  })
   ipcMain.handle('clip:write', (_e, text: string) => clipboard.writeText(String(text)))
   // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
   ipcMain.handle('menu:popup', (e, items: MenuItem[], x: number, y: number) => new Promise<string | null>(done => {

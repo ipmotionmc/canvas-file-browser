@@ -126,7 +126,7 @@ const ERR: Record<string, string> = {
  * 把 src 移到 destDir 下。exactName 用于撤销：必须还原成原名，被占用就报错而不是改名。
  * 同一磁盘直接 rename；跨磁盘先复制再删除。
  */
-export async function moveEntry(src: string, destDir: string, exactName?: string): Promise<MoveResult> {
+export async function moveEntry(src: string, destDir: string, exactName?: string, copyAcrossDisks?: (src: string, target: string) => Promise<void>): Promise<MoveResult> {
   try {
     if (exactName && invalidName(exactName)) return { ok: false, error: invalidName(exactName)! }
     if (resolve(dirname(src)) === resolve(destDir) && !exactName) return { ok: false, error: '已经在这个文件夹里' }
@@ -142,7 +142,8 @@ export async function moveEntry(src: string, destDir: string, exactName?: string
       await fs.rename(src, target)
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
-      await fs.cp(src, target, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true })
+      if (copyAcrossDisks) await copyAcrossDisks(src, target)
+      else await fs.cp(src, target, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true })
       await fs.rm(src, { recursive: true })
     }
     return { ok: true, path: target }

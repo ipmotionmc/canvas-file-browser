@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Entry } from '@core/types'
+import { taskFinished } from '@core/fileTask'
 import { CanvasEngine } from './canvas/engine'
 import { IpcSource } from './sources/ipcSource'
 import { useUi } from './ui/store'
@@ -9,6 +10,7 @@ import { StatusPanel } from './ui/StatusPanel'
 import { Preview } from './ui/Preview'
 import { PathBar } from './ui/PathBar'
 import { Toast } from './ui/Toast'
+import { FileTask } from './ui/FileTask'
 import { RenameBox } from './ui/RenameBox'
 import { CodeView } from './ui/CodeView'
 import { move, undo, undoLatest, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, toast } from './ui/ops'
@@ -54,7 +56,7 @@ export function App() {
   const pathEditing = useUi(s => s.pathEditing)
   const renaming = useUi(s => s.renaming)
   const codeFocus = useUi(s => s.codeFocus)
-  const fileBusy = useUi(s => s.fileBusy)
+  const fileBusy = useUi(s => s.fileBusy || !!s.fileTask && !taskFinished(s.fileTask))
   useEffect(() => { if (engine) engine.keyboardEnabled = !preview && pathEditing === null && !renaming && !codeFocus && !fileBusy }, [preview, pathEditing, renaming, codeFocus, fileBusy])
   useEffect(() => { if (engine) engine.updatesPaused = !!renaming || fileBusy }, [renaming, fileBusy])
   useEffect(() => { resetFileHistory() }, [root?.path])
@@ -64,7 +66,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       const st = useUi.getState()
-      if (st.preview || st.renaming || st.codeFocus || st.fileBusy || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
+      if (st.preview || st.renaming || st.codeFocus || st.fileBusy || (st.fileTask && !taskFinished(st.fileTask)) || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
       const k = e.key.toLowerCase()
       const mod = e.metaKey || e.ctrlKey, selected = st.selected
       const dir = selected?.kind === 'dir' ? selected : engine?.currentDir()
@@ -111,6 +113,7 @@ export function App() {
       <CodeView />
       <RenameBox />
       <Toast onUndo={() => void undo()} />
+      <FileTask />
       {preview && (
         <Preview
           files={preview.files}
