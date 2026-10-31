@@ -36,14 +36,17 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (useUi.getState().codeFocus || useUi.getState().renaming) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && !useUi.getState().preview) {
         e.preventDefault(); if (useUi.getState().root) set({ pathEditing: currentPath(), pathMode: 'go' })
       }
     }
     // 在画布上直接粘贴一个路径，也打开输入框
     const onPaste = (e: ClipboardEvent) => {
-      if (useUi.getState().pathEditing !== null || useUi.getState().preview) return
-      if ((e.target as HTMLElement)?.closest?.('input,textarea')) return
+      const state = useUi.getState()
+      if (state.pathEditing !== null || state.preview || state.codeFocus || state.renaming) return
+      const target = e.target as HTMLElement | null
+      if (target?.isContentEditable || target?.closest?.('input,textarea,select')) return
       const t = e.clipboardData?.getData('text')?.trim()
       if (!useUi.getState().root) return   // 空状态页有自己的输入框
       if (t && /^(\/|~|file:\/\/|[A-Za-z]:\\)/.test(t) && !t.includes('\n')) { e.preventDefault(); set({ pathEditing: t, pathMode: 'go' }) }

@@ -80,6 +80,68 @@ test('back and forward restore exact views, discard deleted destinations and res
   assert.equal(f.engine.navigation.canForward, false)
 })
 
+test('path navigation frames visible media rather than its padded slot and preserves exact back navigation', async t => {
+  const { entryRevision } = await import('../src/core/types.ts')
+  const oldRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}, selected: Entry | null = null
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  const f = fixture(entry => { selected = entry })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = oldRaf })
+  const panorama = { ...file, id: 'panorama', name: 'panorama.png', path: '/project/panorama.png' }
+  f.entries([file, panorama])
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  const internal = f.engine as unknown as { root: import('../src/renderer/src/canvas/engine.ts').Node }
+  const nodes = internal.root.children!
+  for (const node of nodes) {
+    node.s = .1; node.width = 1000; node.height = 700
+    node.mediaSize = { revision: entryRevision(node.entry!), width: node.entry!.id === file.id ? 100 : 6000, height: node.entry!.id === file.id ? 6000 : 100 }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  await frame()
+  const before = f.engine.rectOf(root.path)!
+  for (const entry of [file, panorama]) {
+    assert.equal(await f.engine.reveal(entry.path), null); await frame()
+    assert.equal(selected?.path, entry.path)
+    const rect = f.engine.rectOf(entry.path)!
+    assert.ok(Math.abs(Math.max(rect.w, rect.h) - 320) < .01)
+    assert.ok(Math.abs(rect.x + rect.w / 2 - 700) < .01)
+    assert.ok(rect.y >= 84 && rect.labelY! + 18 <= 812, 'picture and filename clear the top bar and bottom dock')
+  }
+  f.engine.back(); await frame()
+  assert.equal(selected?.path, file.path)
+  f.engine.back(); await frame()
+  const after = f.engine.rectOf(root.path)!
+  for (const key of ['x', 'y', 'w', 'h'] as const) assert.ok(Math.abs(after[key] - before[key]) < 1e-7)
+})
+
+test('an unvisited image is measured before path focus and a root switch cancels the pending jump', async t => {
+  const oldRaf = globalThis.requestAnimationFrame, oldBitmap = globalThis.createImageBitmap
+  let render: FrameRequestCallback = () => {}, selected: Entry | null = null
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  globalThis.createImageBitmap = (async () => ({ width: 100, height: 6000, close() {} })) as typeof createImageBitmap
+  const f = fixture(entry => { selected = entry })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = oldRaf; globalThis.createImageBitmap = oldBitmap })
+  const requests: ((blob: Blob | null) => void)[] = []
+  f.source.thumbnail = () => new Promise(resolve => requests.push(resolve))
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  const pending = f.engine.reveal(file.path)
+  await until(() => requests.length === 1)
+  assert.equal(selected, null, 'no premature camera jump using placeholder dimensions')
+  requests[0](new Blob(['portrait'])); await pending
+  await delay(3); render(performance.now())
+  const r = f.engine.rectOf(file.path)!
+  assert.ok(Math.abs(r.h - 320) < .01)
+  assert.ok(Math.abs(r.y + r.h / 2 - 437) < .01)
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  const abandoned = f.engine.reveal(file.path)
+  await until(() => requests.length === 2)
+  f.engine.setRoot({ ...root, id: 'other', name: 'other', path: '/other' })
+  await abandoned
+  requests[1](new Blob(['late'])); await delay(3)
+  assert.equal(selected, null)
+  assert.equal(f.engine.navigation.canBack, false)
+})
+
 test('single-click selects a folder, double-click enters, and closing a text preview restores the map', async t => {
   const originalRaf = globalThis.requestAnimationFrame
   let render: FrameRequestCallback = () => {}

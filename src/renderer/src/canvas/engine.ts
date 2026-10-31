@@ -5,6 +5,7 @@ import { entryRevision, isTextual, type Entry, type FileSource, type FileType } 
 import { W0, H0, HEAD, GAP, planGrid, planMap, spanFor, type Layout } from './layout'
 import { planGallery } from './galleryLayout'
 import { mediaBounds, mediaCaption, type MediaRect } from './mediaGeometry'
+import { focusArea, focusCamera, withinFocusArea } from './focusGeometry'
 import { group, estimateSlots } from './buckets'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
@@ -17,7 +18,7 @@ const COLLAPSE_RATIO = 0.75       // 折叠阈值 = 展开阈值 × 0.75（滞�
 const PREFETCH_RATIO = 0.75       // 预取阈值
 const HIRES_PX = 480              // 图片屏幕宽度超过它换原图
 const HOVER_PLAY_PX = 160         // 视频屏幕宽度超过它，悬停时播放
-const FOCUS_PX = 320              // 路径跳转到文件时，文件至少放到这么宽
+const FOCUS_PX = 320              // 路径跳转到文件时，可见内容长边的目标尺寸
 const DRAG_MIN_PX = 40            // 文件小于这个宽度时按住拖动是平移，不是拖文件
 const DRAG_START_PX = 4           // 按下后移动超过它才算开始拖
 const SPRING_MS = 800             // 拖着东西停在收起的文件夹上这么久，自动飞进去
@@ -230,11 +231,16 @@ export class CanvasEngine {
     cancelAnimationFrame(this.raf)
     this.disposers.forEach(d => d())
     this.video.set(null)
+    this.thumbs.dispose()
+    this.hires.dispose()
   }
 
   setRoot(entry: Entry) {
     this.layoutEditor.reset()
     if (this.root) this.unloadDir(this.root)
+    this.thumbs.clear()
+    this.hires.clear()
+    this.video.set(null)
     this.dirtyPaths.clear()
     this.unfocus()
     this.selected = null; this.cb.onSelect(null); this.fly = null
@@ -1196,12 +1202,29 @@ export class CanvasEngine {
     this.backViews.push(this.captureView()); this.restoreView(view)
   }
 
-  /** 飞到文件所在目录并选中它；目录适配视口时文件太小，就以文件为中心放大到至少 FOCUS_PX */
+  private mediaDimensions(n: Node) {
+    if (n.kind !== 'file' || !n.entry || !['image', 'video'].includes(n.entry.fileType ?? '')) return null
+    return n.mediaSize?.revision === entryRevision(n.entry) ? n.mediaSize : this.thumbs.peek(n.entry)
+  }
+
+  private visibleRect(n: Node, frame: MediaRect) {
+    const size = this.mediaDimensions(n)
+    return size ? mediaBounds(frame, size.width, size.height) : frame
+  }
+
+  private focusDestination(n: Node, preferredSize: number) {
+    const dir = n.parent!, box = frameBox(n)
+    const rect = this.visibleRect(n, { x: box.x, y: box.y, w: box.width, h: box.height })
+    const area = focusArea(this.VW, this.VH, n.kind === 'file' ? 22 : 0)
+    const fit = { ox: dir.originX + dir.width / 2, oy: dir.originY + dir.height / 2, z: this.fitZ(dir) }
+    const fitted = { x: (rect.x - fit.ox) * fit.z + this.VW / 2, y: (rect.y - fit.oy) * fit.z + this.VH / 2, w: rect.w * fit.z, h: rect.h * fit.z }
+    if (Math.max(fitted.w, fitted.h) >= preferredSize && withinFocusArea(fitted, area)) return fit
+    return focusCamera(rect, area, this.VW, this.VH, preferredSize)
+  }
+
+  /** 保留可读的目录全景，否则聚焦可见内容，长图与文件名也完整留在视口内。 */
   private focusFile(file: Node) {
-    const dir = file.parent!
-    const fit = this.fitZ(dir), fw = file.s * file.width
-    if (fit * fw >= FOCUS_PX) { this.navigateTo(dir); return }
-    this.navigateTo(dir, { ox: file.pos.x + fw / 2, oy: file.pos.y + file.s * file.height / 2, z: FOCUS_PX / fw })
+    this.navigateTo(file.parent!, this.focusDestination(file, FOCUS_PX))
   }
 
   /**
@@ -1212,7 +1235,17 @@ export class CanvasEngine {
     const node = await this.walkTo(target)
     if (typeof node === 'string') return node
     if (!node) return null
-    if (node.kind === 'file') { this.focusFile(node); this.select(node) }
+    if (node.kind === 'file') {
+      // A path can reach a picture before it has ever been drawn. Resolve its
+      // thumbnail dimensions first, so the initial jump uses the visible image.
+      if (node.entry && ['image', 'video'].includes(node.entry.fileType ?? '') && !this.mediaDimensions(node)) {
+        const root = this.root, revision = entryRevision(node.entry)
+        const [size] = await this.thumbs.prepare([node.entry])
+        if (this.disposed || this.root !== root || !this.attached(node)) return null
+        if (size && entryRevision(node.entry) === revision) node.mediaSize = { revision, ...size }
+      }
+      this.focusFile(node); this.select(node)
+    }
     else this.navigateTo(node)
     return null
   }
@@ -1244,22 +1277,21 @@ export class CanvasEngine {
     const n = this.root?.entry?.path === path ? this.root : this.findLoaded(path)
     if (!n) return null
     const frame = this.screenRect(n)
-    if (n.kind === 'file' && n.entry && n.mediaSize?.revision === entryRevision(n.entry)) {
-      const image = mediaBounds(frame, n.mediaSize.width, n.mediaSize.height)
+    if (this.mediaDimensions(n)) {
+      const image = this.visibleRect(n, frame)
       return { ...image, kind: n.kind, expanded: n.expanded, labelY: mediaCaption(image).y }
     }
     return { ...frame, kind: n.kind, expanded: n.expanded }
   }
 
-  /** 让节点在屏幕上至少 minPx 宽且完整可见；已经满足就不动 */
+  /** 让节点完整可见并达到目标长边；已经满足就不动。 */
   private focusNode(n: Node, minPx: number) {
-    const r = this.screenRect(n)
-    if (r.w >= minPx && r.x >= 0 && r.y >= 48 && r.x + r.w <= this.VW && r.y + r.h <= this.VH) return
+    const r = this.visibleRect(n, this.screenRect(n))
+    const area = focusArea(this.VW, this.VH, n.kind === 'file' ? 22 : 0)
+    if (Math.max(r.w, r.h) >= minPx && withinFocusArea(r, area)) return
     const dir = n.parent
     if (!dir) { this.flyTo(n); return }
-    const fit = this.fitZ(dir), nw = n.s * n.width
-    if (fit * nw >= minPx) { this.flyTo(dir); return }
-    this.flyTo(dir, { ox: n.pos.x + n.originX * n.s + nw / 2, oy: n.pos.y + (n.originY + n.height / 2) * n.s, z: minPx / nw })
+    this.flyTo(dir, this.focusDestination(n, minPx))
   }
 
   /** 新建完成：刷新目录，把新文件夹带到眼前并高亮 */

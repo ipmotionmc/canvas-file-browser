@@ -1,0 +1,77 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setImmediate as tick } from 'node:timers/promises'
+import { HiresStore, ThumbStore } from '../src/renderer/src/canvas/media.ts'
+import type { Entry, FileSource } from '../src/core/types.ts'
+
+const entries: Entry[] = Array.from({ length: 14 }, (_, i) => ({ id: String(i), path: `/test/${i}.tiff`, name: `${i}.tiff`, kind: 'file', fileType: 'image', size: 1, mtime: 1 }))
+function pendingSource() {
+  const requests: ((blob: Blob | null) => void)[] = []
+  const source: FileSource = { root: async () => null, list: async () => [], contentUrl: e => e.path,
+    thumbnail: () => new Promise(resolve => requests.push(resolve)) }
+  return { source, requests }
+}
+
+test('large-image eviction, decode failures and disposal release URLs, including late completions', async t => {
+  const originalImage = globalThis.Image, originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL
+  const images: FakeImage[] = [], created: string[] = [], revoked: string[] = []
+  class FakeImage {
+    src = ''; complete = true; naturalWidth = 200; onerror: (() => void) | null = null
+    constructor() { images.push(this) }
+    removeAttribute() { this.src = '' }
+  }
+  globalThis.Image = FakeImage as unknown as typeof Image
+  URL.createObjectURL = () => { const url = `blob:${created.length}`; created.push(url); return url }
+  URL.revokeObjectURL = url => { revoked.push(url) }
+  t.after(() => { globalThis.Image = originalImage; URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke })
+  const { source, requests } = pendingSource(), store = new HiresStore(source)
+  for (const entry of entries.slice(0, 13)) store.get(entry)
+  requests[0](new Blob(['evicted'])); await tick()
+  assert.equal(images[0].src, '', 'an evicted request must not restart decoding')
+  assert.deepEqual(revoked, ['blob:0'])
+  requests[1](new Blob(['invalid'])); await tick()
+  images[1].onerror!()
+  assert.equal(images[1].src, '')
+  assert.ok(revoked.includes('blob:1'), 'decode failure releases its URL')
+  store.get(entries[1]); assert.equal(requests.length, 13, 'failed decoding is not retried every frame')
+  requests[2](new Blob(['loaded'])); await tick()
+  assert.ok(store.get(entries[2]))
+  store.dispose()
+  assert.equal(images[2].src, '')
+  for (const complete of requests.slice(3)) complete(new Blob(['late']))
+  await tick()
+  assert.deepEqual([...revoked].sort(), [...created].sort(), 'each created URL is released exactly once')
+  store.get(entries[13]); assert.equal(requests.length, 13)
+})
+
+test('clearing thumbnails settles waiting layouts and old completions cannot overwrite a fresh request', async t => {
+  const originalBitmap = globalThis.createImageBitmap
+  const closed: number[] = []
+  let bitmapId = 0
+  globalThis.createImageBitmap = (async () => {
+    const id = ++bitmapId
+    return { width: id * 100, height: 200, close() { closed.push(id) } }
+  }) as typeof createImageBitmap
+  t.after(() => { globalThis.createImageBitmap = originalBitmap })
+  const { source, requests } = pendingSource(), store = new ThumbStore(source)
+  const first = store.prepare(entries)
+  assert.equal(requests.length, 6)
+  store.clear()
+  assert.deepEqual(await first, entries.map(() => null))
+  const fresh = store.prepare([entries[0]])
+  requests[0](new Blob(['stale'])); await tick()
+  assert.equal(requests.length, 7, 'fresh work waits for a free slot; total concurrency stays bounded')
+  assert.equal(store.size, 0)
+  assert.deepEqual(closed, [1])
+  requests[6](new Blob(['fresh'])); await tick()
+  assert.deepEqual(await fresh, [{ width: 200, height: 200 }])
+  requests[1](new Blob(['late'])); await tick()
+  assert.equal(store.peek(entries[0])?.width, 200)
+  store.dispose()
+  requests.slice(2, 6).forEach(resolve => resolve(new Blob(['disposed'])))
+  await tick()
+  assert.equal(store.size, 0)
+  assert.equal(new Set(closed).size, bitmapId)
+  assert.equal(closed.length, bitmapId, 'each bitmap is closed once')
+  assert.deepEqual(await store.prepare([entries[0]]), [null])
+})

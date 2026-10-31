@@ -18,6 +18,8 @@ export class ThumbStore {
   private inFlight = new Set<string>()
   private waiters = new Map<string, ((image: Img | null) => void)[]>()
   private running = 0
+  private generation = 0
+  private disposed = false
   frame = 0
 
   constructor(private source: FileSource) {}
@@ -25,8 +27,19 @@ export class ThumbStore {
   get size() { return this.cache.size }
   peek(entry: Entry) { return this.cache.get(key(entry)) ?? null }
 
+  clear() {
+    this.generation++
+    this.cache.forEach(image => { if ('close' in image) image.close() })
+    this.cache.clear(); this.failed.clear(); this.queue.clear(); this.inFlight.clear()
+    this.waiters.forEach(waiting => waiting.forEach(resolve => resolve(null)))
+    this.waiters.clear()
+  }
+
+  dispose() { this.disposed = true; this.clear() }
+
   /** Explicit contact-sheet arrangement shares the bounded thumbnail queue. */
   prepare(entries: Entry[]): Promise<({ width: number; height: number } | null)[]> {
+    if (this.disposed) return Promise.resolve(entries.map(() => null))
     return Promise.all(entries.map(entry => new Promise<{ width: number; height: number } | null>(resolve => {
       const k = key(entry), cached = this.peek(entry)
       const dimensions = (image: Img | null) => resolve(image ? { width: image.width, height: image.height } : null)
@@ -39,6 +52,7 @@ export class ThumbStore {
 
   /** 有就返回并刷新 LRU；没有就登记请求（按最近一次需要的帧号排优先级） */
   get(entry: Entry): Img | null {
+    if (this.disposed) return null
     const k = key(entry)
     const hit = this.cache.get(k)
     if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit }
@@ -47,7 +61,7 @@ export class ThumbStore {
   }
 
   private pump() {
-    while (this.running < CONCURRENCY && this.queue.size) {
+    while (!this.disposed && this.running < CONCURRENCY && this.queue.size) {
       let best: string | null = null, bestFrame = -1
       for (const [k, v] of this.queue) {
         if (v.frame < this.frame - STALE_FRAMES && !this.waiters.has(k)) { this.queue.delete(k); continue }
@@ -58,7 +72,9 @@ export class ThumbStore {
       this.queue.delete(best)
       this.inFlight.add(best)
       this.running++
+      const generation = this.generation
       this.load(entry).catch(() => null).then(img => {
+        if (generation !== this.generation) { if (img && 'close' in img) img.close(); return }
         const k = key(entry)
         if (img) {
           this.cache.set(k, img)
@@ -69,7 +85,10 @@ export class ThumbStore {
         } else this.failed.add(k)
         this.waiters.get(k)?.forEach(resolve => resolve(img))
         this.waiters.delete(k)
-      }).finally(() => { this.inFlight.delete(key(entry)); this.running--; this.pump() })
+      }).finally(() => {
+        if (generation === this.generation) this.inFlight.delete(key(entry))
+        this.running--; this.pump()
+      })
     }
   }
 
@@ -122,22 +141,45 @@ export async function largeImageUrl(source: FileSource, entry: Entry): Promise<s
 export class HiresStore {
   private cache = new Map<string, HTMLImageElement>()
   private failed = new Set<string>()
+  private disposed = false
   constructor(private source: FileSource) {}
 
+  private release(image: HTMLImageElement) {
+    image.onerror = null
+    if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src)
+    image.removeAttribute('src')
+  }
+
+  clear() {
+    this.cache.forEach(image => this.release(image))
+    this.cache.clear(); this.failed.clear()
+  }
+
+  dispose() { this.disposed = true; this.clear() }
+
   get(entry: Entry): HTMLImageElement | null {
+    if (this.disposed) return null
     const k = key(entry)
     const hit = this.cache.get(k)
     if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit.complete && hit.naturalWidth ? hit : null }
     if (this.failed.has(k)) return null
     const img = new Image()
     img.decoding = 'async'
-    img.onerror = () => { this.cache.delete(k); this.failed.add(k) }
+    const fail = () => {
+      if (this.cache.get(k) !== img) return
+      this.cache.delete(k); this.failed.add(k); this.release(img)
+    }
+    img.onerror = fail
     this.cache.set(k, img)
-    largeImageUrl(this.source, entry).then(url => { if (url) img.src = url; else { this.cache.delete(k); this.failed.add(k) } })
+    largeImageUrl(this.source, entry).then(url => {
+      // An evicted/replaced request may still finish. It no longer owns a cache slot.
+      if (this.cache.get(k) !== img) { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); return }
+      if (url) img.src = url
+      else fail()
+    }, fail)
     while (this.cache.size > HIRES_CAP) {
       const [oldK, old] = this.cache.entries().next().value!
-      if (old.src.startsWith('blob:')) URL.revokeObjectURL(old.src)
-      old.removeAttribute('src'); this.cache.delete(oldK)
+      this.cache.delete(oldK); this.release(old)
     }
     return null
   }
