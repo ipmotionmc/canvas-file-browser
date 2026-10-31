@@ -3,7 +3,7 @@ import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
-import { newFolder, toast } from './ops'
+import { newFolderHere, toast } from './ops'
 import { Icon } from './Icon'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
@@ -14,6 +14,8 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
   const editing = useUi(s => s.pathEditing)
   const mode = useUi(s => s.pathMode)
   const preview = useUi(s => s.preview)
+  const navigation = useUi(s => s.navigation)
+  const renaming = useUi(s => s.renaming)
   const set = useUi(s => s.set)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -52,6 +54,10 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
   return (
     <header id="topbar" className={window.desktop.platform === 'darwin' ? 'mac' : ''}>
       <div className="app-brand"><Icon name="map" size={22} /><span>素材画布<small>文件地图</small></span></div>
+      {root && <nav className="history-nav" aria-label="浏览历史">
+        <button className="icon-btn" aria-label="后退" title={`回到跳转前的位置（${window.desktop.platform === 'darwin' ? '⌘[' : 'Alt+←'}）`} disabled={!navigation.canBack} onClick={() => engine?.back()}><Icon name="back" size={17} /></button>
+        <button className="icon-btn" aria-label="前进" title={`前进（${window.desktop.platform === 'darwin' ? '⌘]' : 'Alt+→'}）`} disabled={!navigation.canForward} onClick={() => engine?.forward()}><Icon name="forward" size={17} /></button>
+      </nav>}
       {editing !== null && !preview && root ? (
         <PathBar initial={editing} mode={mode} onClose={() => set({ pathEditing: null })} onRoot={onRoot}
           onBrowse={mode === 'root' ? () => { set({ pathEditing: null }); onPick() } : undefined} />
@@ -72,8 +78,8 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
         <button type="button" className="icon-btn" onClick={() => set({ pathEditing: currentPath(), pathMode: 'go' })} aria-label="输入路径" title={`输入路径（${MOD}L）`}><Icon name="path" /></button>
         <button type="button" className="icon-btn" disabled={refreshing} aria-label="刷新文件" title="刷新文件" onClick={() => void refresh()}><Icon name="refresh" style={refreshing ? { opacity: .4 } : undefined} /></button>
         <span className="toolbar-divider" />
-        <button type="button" className="ghost" onClick={() => { const dir = engine?.currentDir(); if (dir) void newFolder(dir) }} title="在当前位置新建文件夹"><Icon name="plus" size={16} />新建文件夹</button>
-        <button type="button" className="open-folder" onClick={() => set({ pathEditing: root.path.endsWith('/') ? root.path : root.path + '/', pathMode: 'root' })}><Icon name="folder" size={16} />打开文件夹</button>
+        <button type="button" className="ghost create-folder" disabled={navigation.moving || !!renaming || editing !== null} onClick={() => void newFolderHere()} title={`在「${navigation.dir?.path ?? root.path}」中新建文件夹`}><Icon name="plus" size={16} /><span>新建文件夹<small>到 {navigation.dir?.name ?? root.name}</small></span></button>
+        <button type="button" className="open-folder" title="选择一个文件夹，打开为新的文件地图" onClick={onPick}><Icon name="folder" size={16} />打开文件夹</button>
       </div>}
     </header>
   )

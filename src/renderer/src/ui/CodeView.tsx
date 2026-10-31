@@ -10,6 +10,7 @@ import { entryRevision, type Entry } from '@core/types'
 import { engine, source } from '../App'
 import { useUi } from './store'
 import { loadFullText } from '../canvas/text'
+import { Icon } from './Icon'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const LATCH_MS = 250
@@ -37,6 +38,16 @@ function View({ entry }: { entry: Entry }) {
   const viewRef = useRef<EditorView | null>(null)
   const [note, setNote] = useState('')
 
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as HTMLElement)?.closest?.('.cm-editor')) {
+        e.preventDefault(); engine?.closeReader()
+      }
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [])
+
   // 读全文、建编辑器
   useEffect(() => {
     let alive = true
@@ -52,7 +63,7 @@ function View({ entry }: { entry: Entry }) {
           extensions: [
             lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), bracketMatching(),
             highlightSelectionMatches(), search({ top: true }),
-            keymap.of([...searchKeymap, { key: 'Escape', run: () => { engine?.unfocus(); return true } }, ...defaultKeymap]),
+            keymap.of([...searchKeymap, { key: 'Escape', run: () => { engine?.closeReader(); return true } }, ...defaultKeymap]),
             EditorState.readOnly.of(true),
             oneDark, theme, syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
             lang.of([]),
@@ -131,9 +142,13 @@ function View({ entry }: { entry: Entry }) {
   }, [entry])
 
   return (
+    <>
+    <div className="reader-tools"><span title={entry.path}>{entry.name}</span><button onClick={() => engine?.closeReader()}><Icon name="back" size={14} />返回画布 <kbd>Esc</kbd></button></div>
     <div className="codeview" ref={boxRef} style={{ visibility: 'hidden' }}>
       <div className="cv-host" ref={hostRef} />
-      <div className="cv-hint">{note ? note + ' · ' : ''}{MOD}F 搜索 · Esc 退出</div>
+      <div className="cv-hint">{note ? note + ' · ' : ''}{MOD}F 搜索 · Esc 返回画布</div>
     </div>
+    {note && <div className="reader-note" role="status">{note}</div>}
+    </>
   )
 }

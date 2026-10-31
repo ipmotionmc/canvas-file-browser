@@ -90,7 +90,7 @@ export function PathBar({ initial, onClose, onRoot, mode = 'go', inline = false,
   let status: { cls: string; text: string }
   if (error) status = { cls: 'bad', text: error }
   else if (busy) status = { cls: '', text: '跳转中…' }
-  else if (!res || !res.path) status = { cls: '', text: mode === 'root' ? '输入文件夹路径，支持 ~/…，Tab 补全' : '可以输入绝对路径、~/…，或相对素材库的路径' }
+  else if (!res || !res.path) status = { cls: '', text: mode === 'root' ? '输入文件夹路径，支持 ~/…，Tab 补全' : '可以输入绝对路径、~/…，或相对当前根目录的路径' }
   else if (!res.exists && items.length) status = { cls: '', text: `${items.length >= 30 ? '30+' : items.length} 个匹配 · Tab 补全` }
   else if (!res.exists) status = { cls: 'bad', text: '不存在' }
   else if (res.hidden) status = { cls: 'bad', text: '隐藏项，画布里不显示' }
@@ -99,10 +99,10 @@ export function PathBar({ initial, onClose, onRoot, mode = 'go', inline = false,
     const what = e.kind === 'dir' ? `文件夹 · ${e.childCount ?? 0} 项` : `${TYPE_LABEL[e.fileType ?? 'doc']} · ${fmtSize(e.size)}`
     const dirName = e.kind === 'dir' ? e.name : parentOf(res.path).split(/[/\\]/).pop()
     status = mode === 'root'
-      ? { cls: 'ok', text: e.kind === 'dir' ? `${what} · 回车设为素材库` : `${what} · 回车把「${dirName}」设为素材库并定位到它` }
+      ? { cls: 'ok', text: e.kind === 'dir' ? `${what} · 回车打开为新地图` : `${what} · 回车把「${dirName}」打开为新地图并定位到文件` }
       : res.inRoot
       ? { cls: 'ok', text: `${what} · 回车跳转` }
-      : { cls: 'warn', text: `${what} · 不在当前素材库内，回车把「${e.kind === 'dir' ? e.name : parentOf(res.path).split(/[/\\]/).pop()}」设为素材库` }
+      : { cls: 'warn', text: `${what} · 不在当前地图内，回车将「${e.kind === 'dir' ? e.name : parentOf(res.path).split(/[/\\]/).pop()}」打开为新地图` }
   }
 
   return (

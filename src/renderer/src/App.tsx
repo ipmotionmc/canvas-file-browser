@@ -11,7 +11,7 @@ import { PathBar } from './ui/PathBar'
 import { Toast } from './ui/Toast'
 import { RenameBox } from './ui/RenameBox'
 import { CodeView } from './ui/CodeView'
-import { move, undo, newFolder, contextMenu, toast } from './ui/ops'
+import { move, undo, newFolderHere, contextMenu, toast } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 
 export const source = new IpcSource()
@@ -26,6 +26,7 @@ export function App() {
   useEffect(() => {
     const e = new CanvasEngine(canvasRef.current!, source, {
       onPath: path => set({ crumbs: path.map(n => ({ id: n.id, name: n.name, path: n.entry?.path })) }),
+      onNavigation: navigation => set({ navigation }),
       onStats: stats => set({ stats }),
       onOpen: (files, index) => set({ preview: { files, index } }),
       onSelect: selected => set({ selected }),
@@ -59,12 +60,12 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return
-      if ((e.target as HTMLElement)?.closest?.('input,textarea')) return
+      if ((e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable="true"]')) return
       const st = useUi.getState()
-      if (st.preview || st.renaming || !st.root) return
+      if (st.preview || st.renaming || st.codeFocus || st.pathEditing !== null || !st.root) return
       const k = e.key.toLowerCase()
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undo() }
-      else if (k === 'n' && e.shiftKey) { e.preventDefault(); const d = engine?.currentDir(); if (d) void newFolder(d) }
+      else if (k === 'n' && e.shiftKey) { e.preventDefault(); void newFolderHere() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

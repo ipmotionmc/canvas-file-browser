@@ -26,7 +26,7 @@ async function until(predicate: () => boolean) {
   assert.ok(predicate())
 }
 
-function fixture(onSelect: Callbacks['onSelect'] = () => {}) {
+function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Callbacks> = {}) {
   let entries: Entry[] = [file]
   let listener: ((event: DirectoryChange) => void) | null = null
   const source: FileSource = {
@@ -37,14 +37,83 @@ function fixture(onSelect: Callbacks['onSelect'] = () => {}) {
   }
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 1400, clientHeight: 900,
-    classList: { contains: () => false },
+    classList: { contains: () => false, toggle() {} },
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
     getContext: () => new Proxy({ measureText: (text: string) => ({ width: text.length * 7 }) }, {
       get: (target, key) => key in target ? target[key as keyof typeof target] : () => {},
     }),
   }) as unknown as HTMLCanvasElement
-  const engine = new CanvasEngine(canvas, source, { ...callbacks, onSelect })
-  return { engine, source, entries: (next: Entry[]) => { entries = next }, changed: () => listener?.({ root: root.path, paths: [root.path] }) }
+  const engine = new CanvasEngine(canvas, source, { ...callbacks, ...extra, onSelect })
+  return { engine, source, canvas, entries: (next: Entry[]) => { entries = next }, changed: () => listener?.({ root: root.path, paths: [root.path] }) }
 }
+
+test('back and forward restore exact views, discard deleted destinations and reset on a new root', async t => {
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const a = { ...root, id: 'a', name: 'a', path: '/project/a', childCount: 0 }
+  const b = { ...root, id: 'b', name: 'b', path: '/project/b', childCount: 0 }
+  let dirs = [a, b]
+  f.source.list = async path => path === root.path ? dirs : []
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const rect = () => { const r = f.engine.rectOf(root.path)!; return [r.x, r.y, r.w, r.h] }
+  const same = (expected: number[]) => rect().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-7))
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  const start = rect()
+  await f.engine.reveal(a.path); await frame()
+  f.engine.zoomBy(1.25); await frame()
+  const aView = rect()
+  await f.engine.reveal(b.path); await frame()
+  const bView = rect()
+  f.engine.back(); await frame(); same(aView)
+  f.engine.forward(); await frame(); same(bView)
+  f.engine.back(); await frame(); same(aView)
+  f.engine.overview(); await frame(); same(start)
+  assert.equal(f.engine.navigation.canForward, false)
+  // Removing a directory must not leave a traversable stale node in history.
+  dirs = [b]; await f.engine.refreshLoaded()
+  f.engine.back(); await frame(); same(start)
+  f.engine.setRoot({ ...root, id: 'other', path: '/other', name: 'other' })
+  assert.equal(f.engine.navigation.canBack, false)
+  assert.equal(f.engine.navigation.canForward, false)
+})
+
+test('single-click selects a folder, double-click enters, and closing a text preview restores the map', async t => {
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  let selected: Entry | null = null, focused: Entry | null = null
+  const f = fixture(entry => { selected = entry }, { onFocus: entry => { focused = entry } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder = { ...root, id: 'nested', name: 'nested', path: '/project/nested', childCount: 1 }
+  const doc: Entry = { ...file, name: 'notes.txt', path: '/project/nested/notes.txt', fileType: 'text' }
+  f.source.list = async path => path === root.path ? [folder] : [doc]
+  const frame = async () => { await delay(3); render(performance.now()) }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  const r = f.engine.rectOf(folder.path)!
+  const click = () => {
+    for (const type of ['pointerdown', 'pointerup']) {
+      f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: r.x + 18, clientY: r.y + 10 }))
+    }
+  }
+  click()
+  assert.equal(selected?.path, folder.path)
+  assert.equal(f.engine.navigation.moving, false)
+  click(); await frame()
+  assert.equal(f.engine.currentDir()?.path, folder.path)
+  assert.equal(selected, null)
+  await f.engine.refreshLoaded()
+  const before = f.engine.rectOf(root.path)!
+  f.engine.previewPath(doc.path); await frame()
+  assert.equal(focused?.path, doc.path)
+  assert.equal(f.engine.currentDir()?.path, folder.path)
+  f.engine.closeReader(); await frame()
+  assert.equal(focused, null)
+  const after = f.engine.rectOf(root.path)!
+  assert.ok(Math.abs(after.w - before.w) < 1e-7 && Math.abs(after.x - before.x) < 1e-7)
+})
 
 test('zoom navigation returns to the same global view and uses the visible directory for file actions', async t => {
   const originalRaf = globalThis.requestAnimationFrame

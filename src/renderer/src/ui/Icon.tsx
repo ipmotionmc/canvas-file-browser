@@ -6,6 +6,8 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   up: 'M12 19V5m-6 6l6-6 6 6',
+  back: 'M19 12H5m7-7l-7 7 7 7',
+  forward: 'M5 12h14m-7-7l7 7-7 7',
   fit: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
   refresh: 'M20 7a9 9 0 10.5 9M20 3v5h-5',
   path: 'M8 5L3 12l5 7m8-14l5 7-5 7M14 3l-4 18',

@@ -38,9 +38,11 @@ export interface MapOverview {
   viewport: { x: number; y: number; w: number; h: number }
 }
 export interface Stats { fps: number; drawn: number; loaded: number; unloaded: number; depth: number; zoom: string; thumbs: number; count: number; map: MapOverview }
+export interface NavigationState { canBack: boolean; canForward: boolean; moving: boolean; dir: Entry | null }
 
 export interface Callbacks {
   onPath(path: Node[]): void
+  onNavigation?(state: NavigationState): void
   onStats(s: Stats): void
   onOpen(files: Entry[], index: number): void
   onSelect(entry: Entry | null): void
@@ -120,6 +122,7 @@ const FONT = '"IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif'
 const MONO = '"IBM Plex Mono",Menlo,monospace'
 
 interface Cam { anchor: Node; ox: number; oy: number; z: number }
+interface ViewPosition { cam: Cam; selected: Node | null }
 interface Hit { node: Node; sx: number; sy: number; sw: number; sh: number }
 
 const now = () => performance.now()
@@ -140,6 +143,9 @@ export class CanvasEngine {
   private drawnDirs: Hit[] = []; private drawnFiles: Hit[] = []
   private fly: { node: Node; from: Cam; to: { ox: number; oy: number; z: number }; t0: number; dur: number } | null = null
   private selected: Node | null = null
+  private backViews: ViewPosition[] = []
+  private forwardViews: ViewPosition[] = []
+  private readerOrigin: ViewPosition | null = null
   private mouse: { x: number; y: number } | null = null
   private thumbs: ThumbStore; private hires: HiresStore; private video: HoverVideo
   private raf = 0
@@ -204,10 +210,12 @@ export class CanvasEngine {
     this.dirtyPaths.clear()
     this.unfocus()
     this.selected = null; this.cb.onSelect(null); this.fly = null
+    this.backViews = []; this.forwardViews = []
     this.root = new Node(entry.name, 'dir', null, entry)
     this.cam = { anchor: this.root, ox: W0 / 2, oy: H0 / 2, z: this.fitZ() }
     this.lastCrumbKey = ''
     this.ensureLoaded(this.root)
+    this.publishNavigation()
   }
 
   private fitZ() { return Math.max(0.1, Math.min((this.VW - 112) / W0, (this.VH - 190) / H0)) }
@@ -425,7 +433,11 @@ export class CanvasEngine {
     if (this.loadedDirs.size <= this.cfg.cache) return
     const protectedSet = new Set<Node>()
     for (let a: Node | null = this.cam.anchor; a; a = a.parent) protectedSet.add(a)
-    for (let a: Node | null = this.selected?.parent ?? null; a; a = a.parent) protectedSet.add(a)
+    for (let a: Node | null = this.selected; a; a = a.parent) protectedSet.add(a)
+    this.pruneHistory()
+    for (const view of [...this.backViews, ...this.forwardViews, ...(this.readerOrigin ? [this.readerOrigin] : [])]) {
+      for (let a: Node | null = view.cam.anchor; a; a = a.parent) protectedSet.add(a)
+    }
     const candidates = [...this.loadedDirs].filter(d => !protectedSet.has(d)).sort((a, b) => a.lastSeen - b.lastSeen)
     const target = Math.floor(this.cfg.cache * 0.8)
     for (const d of candidates) {
@@ -926,16 +938,24 @@ export class CanvasEngine {
   // ---------- 聚焦阅读 ----------
   /** 飞过去让代码格子铺满，然后通知界面盖上真正的编辑器 */
   focusText(node: Node) {
+    const origin = this.readerOrigin ?? this.captureView()
     this.select(node)
     if (this.focus && this.focus !== node) this.unfocus()
+    this.readerOrigin = origin
     this.pendingFocus = node
     this.flyTo(node)
   }
 
   unfocus() {
     const had = this.focus
-    this.focus = null; this.pendingFocus = null
+    this.focus = null; this.pendingFocus = null; this.readerOrigin = null
     if (had) this.cb.onFocus(null)
+  }
+
+  closeReader() {
+    const origin = this.readerOrigin
+    this.unfocus()
+    if (origin && this.attached(origin.cam.anchor)) this.restoreView(origin)
   }
 
   /** 编辑器覆盖层的位置：代码区（不含底部名字栏）和对应的字号 */
@@ -955,6 +975,7 @@ export class CanvasEngine {
   private currentPath(): Node[] {
     const VW = this.VW
     let c = { ...this.cam }
+    if (c.anchor.kind === 'file') c = this.toParent(c)
     while (c.anchor.parent && !(c.ox >= 0 && c.ox <= W0 && c.oy >= 0 && c.oy <= H0)) c = this.toParent(c)
     const path = this.ancestors(c.anchor)
     for (;;) {
@@ -974,14 +995,78 @@ export class CanvasEngine {
     const dist = Math.abs(Math.log(to.z / from.z)) + Math.hypot(from.ox - to.ox, from.oy - to.oy) * from.z / this.VW
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.fly = { node, from, to, t0: now(), dur: reduce ? 1 : Math.min(1100, 350 + dist * 160) }
+    this.publishNavigation()
+  }
+
+  private attached(node: Node): boolean {
+    let n = node
+    while (n.parent) {
+      if (!n.parent.children?.includes(n)) return false
+      n = n.parent
+    }
+    return n === this.root
+  }
+
+  private captureView(): ViewPosition {
+    // Anchor history to the directory the user sees, not the floating rendering origin.
+    // Parent reflow then preserves the local view, and deleted destinations can be removed.
+    const cam = this.fly ? { anchor: this.fly.node, ...this.fly.to }
+      : this.camInFrame(this.cam, this.currentPath().at(-1)!)
+    return { cam, selected: this.selected }
+  }
+
+  private pruneHistory() {
+    this.backViews = this.backViews.filter(v => this.attached(v.cam.anchor))
+    this.forwardViews = this.forwardViews.filter(v => this.attached(v.cam.anchor))
+  }
+
+  get navigation(): NavigationState {
+    this.pruneHistory()
+    return { canBack: this.backViews.length > 0, canForward: this.forwardViews.length > 0, moving: !!this.fly || !!this.drag, dir: this.currentDir() }
+  }
+
+  private publishNavigation() { this.cb.onNavigation?.(this.navigation) }
+
+  /** Explicit directory jumps remember the exact previous camera, including pan and zoom. */
+  private navigateTo(node: Node, to = { ox: W0 / 2, oy: H0 / 2, z: this.fitZ() }) {
+    const before = this.captureView(), local = this.camInFrame(before.cam, node)
+    if (Math.abs(local.z / to.z - 1) > 0.001 || Math.hypot(local.ox - to.ox, local.oy - to.oy) * to.z > 1) {
+      this.backViews.push(before)
+      if (this.backViews.length > 40) this.backViews.shift()
+      this.forwardViews = []
+    }
+    this.unfocus(); this.select(null)
+    this.flyTo(node, to)
+  }
+
+  private restoreView(view: ViewPosition) {
+    this.unfocus()
+    this.select(view.selected && this.attached(view.selected) ? view.selected : null)
+    this.flyTo(view.cam.anchor, view.cam)
+  }
+
+  back() {
+    if (!this.root) return
+    this.pruneHistory()
+    const view = this.backViews.pop()
+    if (!view) return
+    this.forwardViews.push(this.captureView()); this.restoreView(view)
+  }
+
+  forward() {
+    if (!this.root) return
+    this.pruneHistory()
+    const view = this.forwardViews.pop()
+    if (!view) return
+    this.backViews.push(this.captureView()); this.restoreView(view)
   }
 
   /** 飞到文件所在目录并选中它；目录适配视口时文件太小，就以文件为中心放大到至少 FOCUS_PX */
   private focusFile(file: Node) {
     const dir = file.parent!
     const fit = this.fitZ(), fw = file.s * W0
-    if (fit * fw >= FOCUS_PX) { this.flyTo(dir); return }
-    this.flyTo(dir, { ox: file.pos.x + fw / 2, oy: file.pos.y + file.s * H0 / 2, z: FOCUS_PX / fw })
+    if (fit * fw >= FOCUS_PX) { this.navigateTo(dir); return }
+    this.navigateTo(dir, { ox: file.pos.x + fw / 2, oy: file.pos.y + file.s * H0 / 2, z: FOCUS_PX / fw })
   }
 
   /**
@@ -992,8 +1077,8 @@ export class CanvasEngine {
     const node = await this.walkTo(target)
     if (typeof node === 'string') return node
     if (!node) return null
-    if (node.kind === 'file') { this.select(node); this.focusFile(node) }
-    else { this.select(null); this.flyTo(node) }
+    if (node.kind === 'file') { this.focusFile(node); this.select(node) }
+    else this.navigateTo(node)
     return null
   }
 
@@ -1069,11 +1154,11 @@ export class CanvasEngine {
   flyToId(id: number) {
     if (!this.root) return
     const n = [this.root, ...this.currentPath(), ...(this.root.children ?? [])].find(n => n.id === id)
-    if (n) this.flyTo(n)
+    if (n) this.navigateTo(n)
   }
   overview() {
     if (!this.root) return
-    this.unfocus(); this.select(null); this.flyTo(this.root)
+    this.navigateTo(this.root)
   }
   fitCurrent() {
     if (!this.root) return
@@ -1088,7 +1173,7 @@ export class CanvasEngine {
   up() {
     if (!this.root) return
     const path = this.currentPath()
-    this.flyTo(path.length > 1 ? path[path.length - 2] : this.root)
+    this.navigateTo(path.length > 1 ? path[path.length - 2] : this.root)
   }
   private stepFly() {
     const fly = this.fly
@@ -1106,6 +1191,7 @@ export class CanvasEngine {
       if (this.pendingFocus === fly.node) { this.focus = fly.node; this.pendingFocus = null; this.cb.onFocus(fly.node.entry) }
     }
     this.normalize()
+    if (k >= 1) this.publishNavigation()
   }
 
   // ---------- 选中与预览 ----------
@@ -1115,7 +1201,9 @@ export class CanvasEngine {
   }
   /** 打开预览：列表是同一目录（或同一分组）下的所有文件 */
   openPreview(node: Node | null = this.selected) {
-    if (!node || node.kind !== 'file' || !node.parent?.children) return
+    if (!node) return
+    if (node.kind === 'dir') { node.opened = true; this.ensureLoaded(node); this.navigateTo(node); return }
+    if (!node.parent?.children) return
     if (isTextual(node.fileType)) { this.focusText(node); return }
     const files = node.parent.children.filter(c => c.kind === 'file')
     this.cb.onOpen(files.map(f => f.entry!), files.indexOf(node))
@@ -1293,15 +1381,10 @@ export class CanvasEngine {
           // 双击：两次都是没移动的点击才算。不用浏览器的 dblclick，它在拖动后也会触发
           lastClick = null
           this.doubleClick(x, y)
-        } else if (this.hitLabel(x, y)) {
-          const lab = this.hitLabel(x, y)!
-          lastClick = null
-          lab.node.scroll = Math.max(0, lab.line - 3)
-          this.focusText(lab.node)
         } else {
           lastClick = { t, x, y }
-          // 点击：选中文件，点空白取消选中
-          const hit = press?.kind === 'file' ? { node: press, sw: DRAG_MIN_PX } : press ? null : this.hitFile(x, y)
+          // File cards and folder headers select; group whitespace remains a pan surface.
+          const hit = press ? { node: press, sw: DRAG_MIN_PX } : this.hitFile(x, y)
           this.select(hit && hit.sw >= 12 ? hit.node : null)
         }
       } else lastClick = null
@@ -1332,6 +1415,7 @@ export class CanvasEngine {
         const n = d?.node ?? this.root
         target = n.virtual ? null : n
         dir = n.virtual ? n.realDir! : n
+        this.select(target)
       }
       this.cb.onContextMenu({ x: e.clientX, y: e.clientY, target: target?.entry ?? null, dir: dir.entry!, isRoot: target === this.root })
     })
@@ -1339,7 +1423,13 @@ export class CanvasEngine {
 
     on(window, 'keydown', e => {
       if (!this.keyboardEnabled || !this.root) return
-      if ((e.target as HTMLElement)?.closest?.('input,textarea,select')) return
+      if ((e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
+      if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement)?.closest?.('button')) return
+      if (((e.metaKey || e.ctrlKey) && ['[', ']'].includes(e.key)) || (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
+        e.preventDefault()
+        if (e.key === '[' || e.key === 'ArrowLeft') this.back(); else this.forward()
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && ['0', '-', '=', '+'].includes(e.key)) {
         e.preventDefault()
         if (e.key === '0') this.overview()
@@ -1348,7 +1438,7 @@ export class CanvasEngine {
       }
       if (e.key === 'Escape') {
         if (this.drag) { this.cancelDragAndReturn(); press = null; setCursor() }
-        else if (this.focus) this.unfocus()
+        else if (this.focus) this.closeReader()
         else if (this.selected) this.select(null); else this.up()
       } else if (e.key === ' ' && this.drag) {
         // 拖动中按空格：立刻飞进指针下的文件夹，不用等
@@ -1376,14 +1466,18 @@ export class CanvasEngine {
   private doubleClick(x: number, y: number) {
     if (!this.root) return
     const f = this.hitFile(x, y)
-    if (f && f.sw >= 12) { this.select(f.node); this.openPreview(f.node); return }
+    if (f && f.sw >= 12) {
+      const label = this.hitLabel(x, y)
+      if (label?.node === f.node) f.node.scroll = Math.max(0, label.line - 3)
+      this.select(f.node); this.openPreview(f.node); return
+    }
     const d = this.hitDir(x, y)
-    if (d) { if (d.node.ignored) { d.node.opened = true; this.ensureLoaded(d.node) } this.flyTo(d.node) }
+    if (d) { if (d.node.ignored) { d.node.opened = true; this.ensureLoaded(d.node) } this.navigateTo(d.node) }
   }
 
   // ---------- 拖文件 ----------
   private startDrag(node: Node) {
-    this.select(node.kind === 'file' ? node : null)
+    this.select(node)
     this.drag = { node, target: null, reason: '', via: '', home: { ...this.cam }, hover: null, hoverSince: 0, hoverX: 0, hoverY: 0, edgeSince: Infinity, crumbEl: null, clientX: 0, clientY: 0 }
   }
 
@@ -1599,7 +1693,7 @@ export class CanvasEngine {
     for (let x = dx; x < VW; x += spacing) for (let y = dy; y < VH; y += spacing) ctx.fillRect(x, y, 1, 1)
     this.drawNode(this.root, c.ox, c.oy, c.z, 1)
     ctx.globalAlpha = 1
-    for (const h of this.drawnDirs) if (h.node.flashAt) this.drawFlash(h.node, h.sx, h.sy, h.sw, h.sh)
+    for (const h of this.drawnDirs) this.drawSelection(h.node, h.sx, h.sy, h.sw, h.sh)
     if (this.hold) {
       // 长按拿起文件夹的进度（开头一小段不画，免得普通点击也闪一下）
       const k = (now() - this.hold.t0) / LONG_PRESS_MS
@@ -1619,10 +1713,11 @@ export class CanvasEngine {
     if (this.frameNo % 30 === 0) this.evictIfNeeded()
 
     const path = this.currentPath()
-    const key = path.map(n => n.id).join('/')
-    if (key !== this.lastCrumbKey) { this.lastCrumbKey = key; this.cb.onPath(path) }
+    const key = JSON.stringify(path.map(n => [n.id, n.name, n.entry?.path]))
+    if (key !== this.lastCrumbKey) { this.lastCrumbKey = key; this.cb.onPath(path); this.publishNavigation() }
 
     if (this.frameNo % 10 === 0) {
+      this.publishNavigation()
       const fps = Math.round(1000 / (this.fpsAcc / this.fpsN)); this.fpsAcc = 0; this.fpsN = 0
       const zr = c.z / this.fitZ()
       this.cb.onStats({

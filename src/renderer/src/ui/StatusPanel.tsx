@@ -3,6 +3,7 @@ import { engine } from '../App'
 import { useUi } from './store'
 import { fmtSize, type WheelMode } from '../canvas/engine'
 import { Icon } from './Icon'
+import { newFolder } from './ops'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const CONTROLS = [
@@ -16,6 +17,7 @@ export function StatusPanel() {
   const root = useUi(s => s.root)
   const crumbs = useUi(s => s.crumbs)
   const selected = useUi(s => s.selected)
+  const renaming = useUi(s => s.renaming)
   const [panel, setPanel] = useState<'help' | 'settings' | null>(null)
   const [cfg, setCfg] = useState(() => ({ ...engine!.cfg }))
   const [wheel, setWheel] = useState<WheelMode>(() => engine!.wheelMode)
@@ -54,17 +56,21 @@ export function StatusPanel() {
         <button className="icon-btn" onClick={() => engine?.up()} disabled={crumbs.length < 2} aria-label="返回上一层" title="返回上一层"><Icon name="up" size={17} /></button>
         <span className="toolbar-divider" />
         <button className="icon-btn" onClick={() => engine?.zoomBy(1 / 1.5)} aria-label="缩小" title={`缩小（${MOD}−）`}><Icon name="minus" size={18} /></button>
-        <button className="zoom-value" onClick={() => engine?.fitCurrent()} title="适合当前文件夹">{stats?.zoom ?? '1.00×'}</button>
+        <output className="zoom-value" title="相对于全局视图的缩放倍数">{stats?.zoom ?? '1.00×'}</output>
         <button className="icon-btn" onClick={() => engine?.zoomBy(1.5)} aria-label="放大" title={`放大（${MOD}+）`}><Icon name="plus" size={18} /></button>
         <span className="toolbar-divider" />
         <button className="icon-btn" onClick={() => engine?.fitCurrent()} aria-label="适合当前文件夹" title="适合当前文件夹"><Icon name="fit" size={17} /></button>
       </nav>
-      <div className="gesture-note hud">双指平移 · 捏合缩放 · 双击进入</div>
+      <div className="gesture-note hud">单击选中 · 双击进入或预览 · 拖动空白平移</div>
 
-      {selected && <aside className="file-inspector hud" aria-label="选中文件">
-        <div className="inspector-title"><Icon name="file" size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="取消选择" onClick={() => engine?.clearSelection()}><Icon name="close" size={14} /></button></div>
-        <p>{fmtSize(selected.size)}<span>·</span>{new Date(selected.mtime).toLocaleDateString('zh-CN')}</p>
-        <div className="inspector-actions"><button className="primary" onClick={() => engine?.openPreview()}>预览 <kbd>空格</kbd></button><button title="用默认应用打开" onClick={() => void window.desktop.open(selected.path)}><Icon name="open" size={14} />打开</button></div>
+      {selected && <aside className="file-inspector hud" aria-label="选中项">
+        <div className="inspector-kind">已选中{selected.kind === 'dir' ? '文件夹' : '文件'}</div>
+        <div className="inspector-title"><Icon name={selected.kind === 'dir' ? 'folder' : 'file'} size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="取消选择" onClick={() => engine?.clearSelection()}><Icon name="close" size={14} /></button></div>
+        <p>{selected.kind === 'dir' ? `${selected.childCount ?? 0} 项` : fmtSize(selected.size)}<span>·</span>{new Date(selected.mtime).toLocaleDateString('zh-CN')}</p>
+        <div className="inspector-path" title={selected.path}>{selected.path}</div>
+        <div className="inspector-actions"><button className="primary" onClick={() => engine?.openPreview()}>{selected.kind === 'dir' ? '进入' : '预览'} <kbd>{selected.kind === 'dir' ? 'Enter' : '空格'}</kbd></button>
+          {selected.kind === 'dir' ? <button disabled={!!renaming} title={`在「${selected.name}」中新建子文件夹`} onClick={() => void newFolder(selected)}><Icon name="plus" size={14} />新建子文件夹</button> : <button title="用默认应用打开" onClick={() => void window.desktop.open(selected.path)}><Icon name="open" size={14} />系统打开</button>}
+        </div>
       </aside>}
 
       <div className="canvas-options hud" ref={popup}>
@@ -76,6 +82,8 @@ export function StatusPanel() {
               <dt>平移画布</dt><dd>双指滑动 / 拖动空白</dd>
               <dt>缩放探索</dt><dd>捏合 / 鼠标滚轮</dd>
               <dt>进入文件夹</dt><dd>双击文件夹</dd>
+              <dt>选择文件或文件夹</dt><dd>单击卡片 / 目录标题</dd>
+              <dt>回到跳转前的视野</dt><dd>顶部后退 / 前进</dd>
               <dt>预览文件</dt><dd>双击 / <kbd>空格</kbd></dd>
               <dt>输入路径</dt><dd><kbd>{MOD}L</kbd></dd>
               <dt>回到全局</dt><dd><kbd>{MOD}0</kbd></dd>

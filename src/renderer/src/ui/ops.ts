@@ -28,6 +28,13 @@ export async function move(file: Entry, dest: Entry) {
 }
 
 /** 新建文件夹，建好后马上进入重命名 */
+export async function newFolderHere() {
+  if (!engine || useUi.getState().renaming) return
+  if (engine.navigation.moving) { toast('进入目录后即可新建文件夹'); return }
+  const dir = engine.currentDir()
+  if (dir) await newFolder(dir)
+}
+
 export async function newFolder(dir: Entry) {
   const r = await window.desktop.mkdir(dir.path)
   if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
