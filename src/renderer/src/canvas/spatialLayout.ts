@@ -1,5 +1,5 @@
 import type { DirectoryLayout, LayoutItem } from '@core/directoryLayout'
-import { W0, H0, PAD, HEAD, type Layout } from './layout'
+import { W0, H0, PAD, HEAD, GAP, type Layout } from './layout'
 
 /** Uniform coordinate transforms keep nested images/text undistorted. Frames are independently sized. */
 export interface SpatialNode {
@@ -58,6 +58,20 @@ export function bubbleLayout(changed: SpatialNode) {
 export function setFrame(n: SpatialNode, width: number, height: number) {
   const min = contentMinimum(n)
   n.width = Math.max(min.width, width / n.s); n.height = Math.max(min.height, height / n.s)
+}
+
+/** Explicit arrange command: wrap at the current frame width, changing positions only.
+ * Frame offsets and each child's content scale, dimensions and stacking remain untouched. */
+export function arrangeChildren(n: SpatialNode, top = HEAD) {
+  const left = (n.originX ?? 0) + PAD, right = (n.originX ?? 0) + n.width - PAD
+  let x = left, y = (n.originY ?? 0) + Math.max(HEAD, top), rowHeight = 0
+  for (const child of n.children ?? []) {
+    const box = frameBox(child)
+    if (x > left && x + box.width > right) { x = left; y += rowHeight + GAP; rowHeight = 0 }
+    child.pos = { x: x - (child.originX ?? 0) * child.s, y: y - (child.originY ?? 0) * child.s }
+    x += box.width + GAP; rowHeight = Math.max(rowHeight, box.height)
+  }
+  expandFrame(n); bubbleLayout(n)
 }
 
 export interface LayoutChild extends SpatialNode { name: string; entry: { id: string } | null }

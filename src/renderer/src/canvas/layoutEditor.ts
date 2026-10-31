@@ -1,6 +1,6 @@
 import { emptyLayout, type DirectoryLayout, type LayoutWrite } from '@core/directoryLayout'
 import type { FileSource } from '@core/types'
-import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, type Geometry, type SpatialNode } from './spatialLayout'
+import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, arrangeChildren, type Geometry, type SpatialNode } from './spatialLayout'
 import type { Node } from './engine'
 
 export type ResizeAxis = 'width' | 'height' | 'both'
@@ -79,7 +79,7 @@ export class LayoutEditor {
       this.publish(); return
     }
     const changes = [...affected].map(node => ({ node, before: this.document(node, g.before), after: this.document(node) }))
-    if (!changes.length) return
+    if (!changes.length) { this.status = g.previousStatus; this.publish(); return }
     const saved = await this.save(changes, false)
     if (epoch !== this.epoch) return
     if (saved) { this.undoStack.push(changes); if (this.undoStack.length > 30) this.undoStack.shift() }
@@ -93,6 +93,16 @@ export class LayoutEditor {
     if (!this.begin(node, 'both', 0, 0, 1)) return
     this.gesture!.moved = true
     setFrame(node, width, height); bubbleLayout(node)
+    await this.end()
+  }
+  async arrange(node: Node, top: number) {
+    if (node.layoutSnapshot.error) { this.hooks.notice(node.layoutSnapshot.error); return }
+    if (node.virtual || node.children?.some(c => c.virtual)) {
+      this.hooks.notice('请先进入这个目录并点击「自由摆放」，再整理布局。'); return
+    }
+    if (!this.begin(node, 'both', 0, 0, 1)) return
+    this.gesture!.moved = true
+    arrangeChildren(node, top)
     await this.end()
   }
   async undo() {

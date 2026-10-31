@@ -34,6 +34,9 @@ export function FolderSize({ path }: { path: string }) {
       <button type="submit" disabled={disabled}>{saving ? '保存中' : '应用'}</button>
     </div>
     <div className="folder-size-hint">{!mode.active ? '切换到自由摆放后可调整' : !size.ready ? '正在读取内部内容…' : `最小 ${format(size.minWidth)} × ${format(size.minHeight)}，保留全部内容`}</div>
-    {mode.active && <div className="folder-size-hint">也可拖右侧、底部或右下角手柄</div>}
+    {mode.active && <>
+      <div className="folder-size-hint">调整外框保留摆放；整理只改变坐标</div>
+      <button className="folder-arrange" type="button" disabled={disabled} onClick={() => { void engine?.arrangeFolder(path) }}>按当前宽度自动整理</button>
+    </>}
   </form>
 }

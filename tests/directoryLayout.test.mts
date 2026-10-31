@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { emptyLayout, parseDirectoryLayout } from '../src/core/directoryLayout.ts'
 import { readLayout, saveLayouts, layoutDirectoryInRoot } from '../src/main/layoutRepository.ts'
-import { bubbleLayout, geometry, assignGeometry, snapshotGeometry, restoreGeometry, setFrame, applyDirectoryLayout, type SpatialNode } from '../src/renderer/src/canvas/spatialLayout.ts'
+import { bubbleLayout, geometry, assignGeometry, snapshotGeometry, restoreGeometry, setFrame, applyDirectoryLayout, arrangeChildren, frameBox, type SpatialNode } from '../src/renderer/src/canvas/spatialLayout.ts'
+import { folderHeader, FOLDER_HEADER_HEIGHT } from '../src/renderer/src/canvas/folderHeader.ts'
 import { planMap } from '../src/renderer/src/canvas/layout.ts'
 
 async function directory(t: Parameters<Parameters<typeof test>[1]>[0]) {
@@ -68,6 +69,43 @@ function node(parent: SpatialNode | null, x: number, y: number, w: number, h: nu
   const n = { parent, pos: { x, y }, s: scale, width: w, height: h, children: [] as SpatialNode[] }
   parent?.children?.push(n); return n
 }
+test('explicit arrange wraps using current width, retaining sizes, origins, layers and nested content', () => {
+  const root = node(null, 0, 0, 2000, 1600)
+  const folder = node(root, 100, 100, 700, 600, .5)
+  folder.originX = -150; folder.originY = -80
+  const sibling = node(root, 450, 100, 800, 600, .4)
+  const a = node(folder, 100, 100, 600, 420, .5)
+  const nested = node(a, 50, 75, 100, 100)
+  const b = node(folder, 100, 100, 500, 300, .5)
+  b.originX = -20; b.originY = -30; b.z = 8
+  const c = node(folder, 100, 100, 400, 300, .5)
+  const before = snapshotGeometry(root)
+  arrangeChildren(folder)
+  assert.equal(frameBox(a).y, frameBox(b).y)
+  assert.ok(frameBox(b).x >= frameBox(a).x + frameBox(a).width)
+  assert.ok(frameBox(c).y > frameBox(a).y + frameBox(a).height)
+  for (const child of [a, b, c]) {
+    const { x, y, ...size } = geometry(child), { x: oldX, y: oldY, ...oldSize } = before.get(child)!
+    assert.deepEqual(size, oldSize)
+  }
+  assert.deepEqual(geometry(nested), before.get(nested))
+  assert.deepEqual(geometry(sibling), before.get(sibling))
+  // A wider frame changes only the packing coordinates on the next explicit arrange.
+  setFrame(folder, 500, 300); arrangeChildren(folder)
+  assert.equal(frameBox(a).y, frameBox(c).y)
+  assert.equal(folder.width, 1000)
+  assert.deepEqual(geometry(sibling), before.get(sibling))
+})
+
+test('folder header keeps screen height and action sizes through zoom and frame resizing', () => {
+  const small = folderHeader({ x: 20, y: 80, w: 300, h: 200 }, 1200)!
+  const large = folderHeader({ x: -100, y: 50, w: 1800, h: 900 }, 1200)!
+  assert.equal(small.h, FOLDER_HEADER_HEIGHT)
+  assert.equal(large.h, small.h)
+  assert.deepEqual(large.actions.map(a => [a.w, a.h]), small.actions.map(a => [a.w, a.h]))
+  assert.ok(large.actions.every(a => a.x >= 0 && a.x + a.w <= 1200))
+  assert.equal(folderHeader({ x: 0, y: 0, w: 40, h: 30 }, 1200), null)
+})
 test('nested expansion permits overlap while preserving all sibling geometry and content', () => {
   const root = node(null, 0, 0, 1000, 700)
   const folder = node(root, 40, 80, 1000, 700, .4)

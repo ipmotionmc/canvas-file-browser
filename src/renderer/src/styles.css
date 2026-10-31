@@ -330,6 +330,7 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 #stage.resizing-width { cursor: ew-resize; }
 #stage.resizing-height { cursor: ns-resize; }
 #stage.resizing-both { cursor: nwse-resize; }
+#stage.header-action { cursor: pointer; }
 
 .drag-modes { display: flex; flex-shrink: 0; padding: 3px; border: 1px solid #39484e; border-radius: 10px; background: #10191d; }
 .drag-modes button { border: 0; background: transparent; color: #8c9ca3; padding: 7px 9px; font-size: 12px; white-space: nowrap; }
@@ -344,3 +345,4 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .folder-size-fields input { width: 100%; min-width: 0; box-sizing: border-box; padding: 7px; border: 1px solid #49616c; border-radius: 6px; background: #15252d; color: #deebe8; font: 11px var(--font-mono); }
 .folder-size-fields button { font-size: 11px; padding: 7px 9px; }
 .folder-size-hint { line-height: 1.5; margin-top: 7px; }
+.folder-arrange { width: 100%; margin-top: 10px; font-size: 11px; color: #c4e2d5; background: #293f38; border-color: #4c6c5e; }

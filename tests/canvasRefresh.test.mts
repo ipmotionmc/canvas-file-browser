@@ -458,3 +458,69 @@ test('folder side handles and numeric sizes change one frame without moving its 
   assert.equal(snapshots.get(root.path)!.document.canvas!.width, 1500)
   assert.deepEqual(f.engine.rectOf(child.path), contents)
 })
+
+test('folder header commands arrange only this directory, persist coordinates and undo without scaling', async t => {
+  const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
+  const { folderHeader } = await import('../src/renderer/src/canvas/folderHeader.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  let menu: Parameters<Callbacks['onContextMenu']>[0] | null = null
+  const f = fixture(() => {}, { onContextMenu: ctx => { menu = ctx } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder = { ...root, id: 'folder', name: 'folder', path: root.path + '/folder', childCount: 3 }
+  const peer = { ...file, fileType: 'doc' as const, id: 'peer', name: 'peer.pdf', path: root.path + '/peer.pdf' }
+  const children = [1, 2, 3].map(id => ({ ...peer, id: String(id), name: `${id}.pdf`, path: folder.path + `/${id}.pdf` }))
+  const snapshots = new Map([
+    [root.path, { revision: 'r1', document: { ...emptyLayout(), items: {
+      folder: { x: 30, y: 100, width: 600, height: 420, scale: .6 },
+      [peer.name]: { x: 700, y: 120, width: 200, height: 140, scale: .2 },
+    } } }],
+    [folder.path, { revision: 'f1', document: { ...emptyLayout(), items: Object.fromEntries(children.map((c, i) => [c.name,
+      { x: 100, y: 150, width: [420, 460, 300][i], height: [240, 250, 260][i], scale: [.42, .46, .3][i], z: i },
+    ])) } }],
+  ])
+  const original = structuredClone(snapshots.get(folder.path)!.document)
+  let writesCount = 0, fail = false
+  f.source.list = async path => path === root.path ? [folder, peer] : children
+  f.source.readLayout = async path => structuredClone(snapshots.get(path) ?? missingLayout())
+  f.source.saveLayouts = async writes => {
+    writesCount++
+    if (fail) return { ok: false, error: 'read-only fixture' }
+    const saved = writes.map(w => ({ path: w.path, snapshot: { revision: `v${writesCount}`, document: structuredClone(w.document) } }))
+    saved.forEach(s => snapshots.set(s.path, s.snapshot)); return { ok: true, snapshots: saved }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  const click = (action: 'menu' | 'arrange') => {
+    const h = folderHeader(f.engine.rectOf(folder.path)!, f.canvas.clientWidth)!
+    const a = h.actions.find(a => a.action === action)!
+    pointer('pointerdown', a.x + a.w / 2, a.y + a.h / 2)
+    pointer('pointerup', a.x + a.w / 2, a.y + a.h / 2)
+  }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.refreshLoaded(); await frame()
+  const sibling = f.engine.rectOf(peer.path)!, oldFolder = f.engine.rectOf(folder.path)!
+  const sizes = children.map(c => f.engine.rectOf(c.path)!)
+  click('menu')
+  assert.equal(menu?.target?.path, folder.path)
+  assert.equal(menu?.dir.path, folder.path)
+  assert.equal(writesCount, 0, 'menu click must not drag or save a layout')
+  click('arrange')
+  await until(() => writesCount === 1 && !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  const arranged = snapshots.get(folder.path)!.document
+  assert.equal(arranged.items['1.pdf'].y, arranged.items['2.pdf'].y)
+  assert.ok(arranged.items['3.pdf'].y > arranged.items['1.pdf'].y)
+  assert.deepEqual(f.engine.rectOf(peer.path), sibling)
+  assert.deepEqual(f.engine.rectOf(folder.path), oldFolder)
+  children.forEach((c, i) => {
+    const r = f.engine.rectOf(c.path)!
+    assert.equal(r.w, sizes[i].w); assert.equal(r.h, sizes[i].h)
+    assert.equal(arranged.items[c.name].scale, original.items[c.name].scale)
+    assert.equal(arranged.items[c.name].z, original.items[c.name].z)
+  })
+  await f.engine.layoutEditor.undo(); await frame()
+  children.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), sizes[i]))
+  fail = true
+  await f.engine.arrangeFolder(folder.path); await frame()
+  children.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), sizes[i], 'failed arrange restores the previous placement'))
+})
