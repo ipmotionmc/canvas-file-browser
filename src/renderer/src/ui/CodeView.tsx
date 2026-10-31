@@ -6,7 +6,7 @@ import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/sea
 import { defaultKeymap } from '@codemirror/commands'
 import { languages } from '@codemirror/language-data'
 import { oneDark } from '@codemirror/theme-one-dark'
-import type { Entry } from '@core/types'
+import { entryRevision, type Entry } from '@core/types'
 import { engine, source } from '../App'
 import { useUi } from './store'
 import { loadFullText } from '../canvas/text'
@@ -28,7 +28,7 @@ const theme = EditorView.theme({
  */
 export function CodeView() {
   const entry = useUi(s => s.codeFocus)
-  return entry ? <View key={entry.path + ':' + entry.mtime} entry={entry} /> : null
+  return entry ? <View key={entryRevision(entry)} entry={entry} /> : null
 }
 
 function View({ entry }: { entry: Entry }) {

@@ -21,7 +21,14 @@ export interface FileSource {
   thumbnail(entry: Entry, size: number): Promise<Blob | null>
   /** 原文件的可访问 URL，用于大图和视频播放 */
   contentUrl(entry: Entry): string
+  watchDirectories?(root: string, paths: string[]): Promise<void>
+  onDirectoryChange?(listener: (event: DirectoryChange) => void): () => void
 }
+
+export interface DirectoryChange { root: string; paths: string[] }
+
+/** Cache identity also changes on replacement, rename and same-timestamp size changes. */
+export const entryRevision = (e: Entry) => [e.id, e.path, e.mtime, e.size].join(':')
 
 /** 路径输入框的校验结果 */
 export interface Resolved {

@@ -1,0 +1,109 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { CanvasEngine, type Callbacks } from '../src/renderer/src/canvas/engine.ts'
+import type { Entry, FileSource, DirectoryChange } from '../src/core/types.ts'
+
+// Exercise the real loading/reconciliation engine; drawing and OS input are idle.
+Object.assign(globalThis, {
+  window: Object.assign(new EventTarget(), { devicePixelRatio: 1 }),
+  document: { createElement: () => ({ pause() {}, load() {}, removeAttribute() {} }) },
+  ResizeObserver: class { observe() {} disconnect() {} },
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame: () => {},
+  matchMedia: () => ({ matches: true }),
+})
+
+const root: Entry = { id: 'root', path: '/project', name: 'project', kind: 'dir', size: 0, mtime: 1 }
+const file: Entry = { id: 'image', path: '/project/photo.png', name: 'photo.png', kind: 'file', fileType: 'image', size: 10, mtime: 1 }
+const callbacks: Callbacks = {
+  onPath() {}, onStats() {}, onOpen() {}, onSelect() {}, onMove() {}, onNotice() {}, onFocus() {}, onContextMenu() {},
+}
+
+async function until(predicate: () => boolean) {
+  const deadline = Date.now() + 2000
+  while (!predicate() && Date.now() < deadline) await delay(20)
+  assert.ok(predicate())
+}
+
+function fixture(onSelect: Callbacks['onSelect'] = () => {}) {
+  let entries: Entry[] = [file]
+  let listener: ((event: DirectoryChange) => void) | null = null
+  const source: FileSource = {
+    root: async () => root, list: async () => entries,
+    thumbnail: async () => null, contentUrl: entry => entry.path,
+    watchDirectories: async () => {},
+    onDirectoryChange: callback => { listener = callback; return () => { listener = null } },
+  }
+  const canvas = Object.assign(new EventTarget(), {
+    clientWidth: 1400, clientHeight: 900,
+    getContext: () => ({ setTransform() {} }),
+  }) as unknown as HTMLCanvasElement
+  const engine = new CanvasEngine(canvas, source, { ...callbacks, onSelect })
+  return { engine, source, entries: (next: Entry[]) => { entries = next }, changed: () => listener?.({ root: root.path, paths: [root.path] }) }
+}
+
+test('filesystem updates preserve the camera and selection across an atomic save', async t => {
+  let selected: Entry | null = null
+  const f = fixture(entry => { selected = entry })
+  t.after(() => f.engine.dispose())
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  f.engine.previewPath(file.path)
+  const before = f.engine.rectOf(file.path)
+  const updated = { ...file, id: 'replaced-inode', mtime: 2, size: 20 }
+  f.entries([updated]); f.changed()
+  await until(() => selected?.id === updated.id)
+  assert.deepEqual(f.engine.rectOf(file.path), before)
+  f.entries([]); f.changed()
+  await until(() => f.engine.rectOf(file.path) === null)
+  assert.equal(selected, null)
+})
+
+test('a late read from the previous root cannot replace the current directory', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  let release!: (entries: Entry[]) => void
+  let started = false
+  f.source.list = path => path === root.path
+    ? new Promise(resolve => { release = resolve; started = true })
+    : Promise.resolve([{ ...file, id: 'new', path: '/other/new.png', name: 'new.png' }])
+  const pending = f.engine.refresh([root.path])
+  await until(() => started)
+  f.engine.setRoot({ ...root, id: 'other', path: '/other', name: 'other' })
+  await f.engine.refreshLoaded()
+  release([file]); await pending
+  assert.equal(f.engine.rectOf(file.path), null)
+  assert.ok(f.engine.rectOf('/other/new.png'))
+})
+
+test('a newer refresh wins when reads finish out of order', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  let release!: (entries: Entry[]) => void
+  let started = false
+  f.source.list = () => new Promise(resolve => { release = resolve; started = true })
+  const stale = f.engine.refresh([root.path]); await until(() => started)
+  f.source.list = async () => [{ ...file, path: '/project/new.png', name: 'new.png' }]
+  await f.engine.refresh([root.path])
+  release([file]); await stale
+  assert.equal(f.engine.rectOf(file.path), null)
+  assert.ok(f.engine.rectOf('/project/new.png'))
+})
+
+test('updates wait during rename, and unreadable directories recover', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  f.engine.updatesPaused = true
+  f.entries([]); f.changed(); await delay(180)
+  assert.ok(f.engine.rectOf(file.path))
+  f.engine.updatesPaused = false
+  await until(() => f.engine.rectOf(file.path) === null)
+  f.source.list = async () => { throw new Error('temporarily missing') }
+  assert.equal(await f.engine.refreshLoaded(), false)
+  f.source.list = async () => [file]
+  assert.equal(await f.engine.refreshLoaded(), true)
+  assert.ok(f.engine.rectOf(file.path))
+})

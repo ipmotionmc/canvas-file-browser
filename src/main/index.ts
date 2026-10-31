@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import { listDir, statEntry, resolveInput, complete, moveEntry, makeDir, renameEntry, removeEmptyDir } from './localSource'
 import type { MenuItem } from '@core/types'
 import { thumbnail } from './thumbs'
+import { DirectoryWatcher } from './directoryWatcher'
 
 // 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
 const SCHEME = 'cfb'
@@ -14,6 +15,14 @@ protocol.registerSchemesAsPrivileged([
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
+const watchers = new Map<number, DirectoryWatcher>()
+
+function resetWatchers() {
+  for (const watcher of watchers.values()) {
+    if (rootPath) watcher.reset(rootPath)
+    else watcher.dispose()
+  }
+}
 
 async function loadConfig() {
   try { rootPath = JSON.parse(await fs.readFile(configFile(), 'utf8')).root ?? null } catch { rootPath = null }
@@ -79,6 +88,7 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: '选择素材文件夹' })
     if (r.canceled || !r.filePaths[0]) return null
     rootPath = r.filePaths[0]
+    resetWatchers()
     await saveConfig()
     return statEntry(rootPath)
   })
@@ -88,6 +98,7 @@ function registerIpc() {
     const st = await statEntry(p)
     if (!st || st.kind !== 'dir') return null
     rootPath = p
+    resetWatchers()
     await saveConfig()
     return st
   })
@@ -116,6 +127,19 @@ function registerIpc() {
   ipcMain.handle('fs:list', async (_e, p: string) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
     return listDir(p)
+  })
+  ipcMain.handle('fs:watch', (e, root: string, paths: string[]) => {
+    if (!rootPath || root !== rootPath || !Array.isArray(paths)) return
+    let watcher = watchers.get(e.sender.id)
+    if (!watcher) {
+      watcher = new DirectoryWatcher(rootPath, event => {
+        if (!e.sender.isDestroyed()) e.sender.send('fs:changed', event)
+      })
+      const id = e.sender.id
+      watchers.set(id, watcher)
+      e.sender.once('destroyed', () => { watchers.get(id)?.dispose(); watchers.delete(id) })
+    }
+    return watcher.setDirectories(paths.filter(p => typeof p === 'string' && inRoot(p)).slice(0, 4096))
   })
   ipcMain.handle('fs:thumb', async (_e, p: string, mtime: number, fileSize: number, size: number, fileType: string) => {
     if (!inRoot(p)) return null
@@ -151,3 +175,4 @@ app.whenReady().then(async () => {
 })
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+app.on('before-quit', () => { for (const watcher of watchers.values()) watcher.dispose() })

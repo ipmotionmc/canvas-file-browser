@@ -1,4 +1,4 @@
-import type { Entry, FileSource } from '@core/types'
+import { entryRevision, type Entry, type FileSource } from '@core/types'
 
 // 代码 / 文本文件在画布上的内容：解码、轻量着色、符号提取、缩略色条。
 // 着色和符号都是按行的正则级别实现，目标是"远看认得出、近看读得顺"，不追求编译器级准确。
@@ -278,7 +278,7 @@ function layoutMini(L: number): Mini {
 
 // ---------- 加载 ----------
 
-const key = (e: Entry) => e.id + ':' + e.mtime
+const key = entryRevision
 
 /** 画布用的文本缓存：和缩略图一样按"最近一次需要的帧"排优先级，看不见的请求直接丢 */
 export class TextStore {

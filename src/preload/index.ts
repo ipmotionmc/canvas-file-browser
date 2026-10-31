@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Entry, Resolved, Completion, MoveResult, MenuItem } from '@core/types'
+import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange } from '@core/types'
 
 const api = {
   root: (): Promise<Entry | null> => ipcRenderer.invoke('fs:root'),
@@ -14,6 +14,12 @@ const api = {
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clip:write', text),
   popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipcRenderer.invoke('menu:popup', items, x, y),
   list: (path: string): Promise<Entry[]> => ipcRenderer.invoke('fs:list', path),
+  watchDirectories: (root: string, paths: string[]): Promise<void> => ipcRenderer.invoke('fs:watch', root, paths),
+  onDirectoryChange: (listener: (event: DirectoryChange) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, change: DirectoryChange) => listener(change)
+    ipcRenderer.on('fs:changed', handler)
+    return () => { ipcRenderer.removeListener('fs:changed', handler) }
+  },
   thumb: (path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Uint8Array | null> =>
     ipcRenderer.invoke('fs:thumb', path, mtime, fileSize, size, fileType),
   reveal: (path: string): Promise<void> => ipcRenderer.invoke('fs:reveal', path),

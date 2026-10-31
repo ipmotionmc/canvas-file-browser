@@ -1,4 +1,4 @@
-import { isTextual, type Entry, type FileSource, type FileType } from '@core/types'
+import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, HEAD, planGrid, spanFor, type Layout } from './layout'
 import { group, estimateSlots } from './buckets'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
@@ -40,6 +40,7 @@ export interface Callbacks {
   onStats(s: Stats): void
   onOpen(files: Entry[], index: number): void
   onSelect(entry: Entry | null): void
+  onEntryChange?(previous: Entry, current: Entry | null): void
   /** 拖拽放下：把 file 移到 dest。由界面层调用数据源执行，完成后回调 afterMove */
   onMove(file: Entry, dest: Entry): void
   /** 给用户的一句提示（比如拖放被拒绝的原因） */
@@ -116,6 +117,7 @@ const inside = (x: number, y: number, n: Node) => x >= n.pos.x && x <= n.pos.x +
 export class CanvasEngine {
   cfg: Config = { expand: 200, thumb: 100, cache: 300 }
   keyboardEnabled = true
+  updatesPaused = false
 
   private ctx: CanvasRenderingContext2D
   private VW = 0; private VH = 0; private dpr = 1
@@ -133,6 +135,13 @@ export class CanvasEngine {
   private lastCrumbKey = ''
   private fpsAcc = 0; private fpsN = 0; private lastT = now()
   private disposers: (() => void)[] = []
+  private disposed = false
+  private observedDirs = new Set<Node>()
+  private watchQueued = false
+  private watchWaiters: (() => void)[] = []
+  private dirtyPaths = new Set<string>()
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null
+  private refreshing = false
   wheelMode: WheelMode = 'auto'
   private hold: { x: number; y: number; t0: number } | null = null   // 长按计时中，画一个进度圈
   private texts: TextStore
@@ -159,6 +168,9 @@ export class CanvasEngine {
     this.hires = new HiresStore(source)
     this.video = new HoverVideo(source)
     this.texts = new TextStore(source)
+    if (source.onDirectoryChange) this.disposers.push(source.onDirectoryChange(event => {
+      if (event.root === this.root?.entry?.path) this.queueRefresh(event.paths)
+    }))
     this.bindInput()
     const ro = new ResizeObserver(() => this.resize())
     ro.observe(canvas)
@@ -168,13 +180,18 @@ export class CanvasEngine {
   }
 
   dispose() {
+    this.disposed = true
+    if (this.refreshTimer) clearTimeout(this.refreshTimer)
+    if (this.root?.entry) void this.source.watchDirectories?.(this.root.entry.path, []).catch(() => {})
     cancelAnimationFrame(this.raf)
     this.disposers.forEach(d => d())
     this.video.set(null)
   }
 
   setRoot(entry: Entry) {
-    for (const d of [...this.loadedDirs]) this.unloadDir(d)
+    if (this.root) this.unloadDir(this.root)
+    this.dirtyPaths.clear()
+    this.unfocus()
     this.selected = null; this.cb.onSelect(null); this.fly = null
     this.root = new Node(entry.name, 'dir', null, entry)
     this.cam = { anchor: this.root, ox: W0 / 2, oy: H0 / 2, z: this.fitZ() }
@@ -186,7 +203,7 @@ export class CanvasEngine {
 
   // ---------- 加载与释放 ----------
   private ensureLoaded(node: Node) {
-    if (node.kind !== 'dir' || node.state !== 'unloaded' || node.ignored) return
+    if (this.disposed || node.kind !== 'dir' || node.state !== 'unloaded' || node.ignored) return
     node.state = 'loading'
     const token = ++node.token
     const finish = (entries: Entry[]) => {
@@ -196,9 +213,63 @@ export class CanvasEngine {
       this.loadedDirs.add(node)
     }
     if (node.items) finish(node.items)
-    else node.pending = this.source.list(node.entry!.path).then(finish, () => {
-      if (node.token === token) node.state = 'error'
-    }).finally(() => { if (node.token === token) node.pending = null })
+    else {
+      this.observedDirs.add(node)
+      // Install the watcher before the first read so an early write is not missed.
+      node.pending = this.syncWatches().then(async () => {
+        if (node.token !== token || this.disposed) return
+        try { finish(await this.source.list(node.entry!.path)) }
+        catch { if (node.token === token) node.state = 'error' }
+      }).finally(() => { if (node.token === token) node.pending = null })
+    }
+  }
+
+  private syncWatches(): Promise<void> {
+    return new Promise(resolve => {
+      this.watchWaiters.push(resolve)
+      if (this.watchQueued) return
+      this.watchQueued = true
+      queueMicrotask(() => {
+        this.watchQueued = false
+        const waiters = this.watchWaiters.splice(0)
+        const root = this.root?.entry?.path
+        const ready = !this.disposed && root
+          ? this.source.watchDirectories?.(root, [...this.observedDirs].map(d => d.entry!.path))
+          : undefined
+        Promise.resolve(ready).catch(() => {
+          this.cb.onNotice('自动更新暂不可用，可以使用顶部刷新按钮。')
+        }).finally(() => waiters.forEach(done => done()))
+      })
+    })
+  }
+
+  private queueRefresh(paths: string[]) {
+    if (this.disposed) return
+    paths.forEach(path => this.dirtyPaths.add(path))
+    if (this.refreshTimer || this.refreshing) return
+    this.refreshTimer = setTimeout(async () => {
+      this.refreshTimer = null
+      if (this.drag || this.hold || this.fly || this.updatesPaused) { this.queueRefresh([]); return }
+      const root = this.root
+      const dirty = [...this.dirtyPaths]; this.dirtyPaths.clear()
+      this.refreshing = true
+      try {
+        await Promise.all([...this.observedDirs].filter(d => dirty.includes(d.entry!.path)).map(d => d.pending))
+        if (root === this.root && !this.disposed) await this.refresh(dirty)
+      } finally {
+        this.refreshing = false
+        if (this.dirtyPaths.size) this.queueRefresh([])
+      }
+    }, 100)
+  }
+
+  /** Explicit refresh and foreground recovery share the same incremental update path. */
+  async refreshLoaded() {
+    const root = this.root
+    if (!root) return true
+    await Promise.all([...this.observedDirs].map(d => d.pending))
+    if (root !== this.root || this.disposed) return true
+    return this.refresh([...this.observedDirs].map(d => d.entry!.path))
   }
 
   /** 等目录加载完；加载中被释放会重试 */
@@ -218,15 +289,25 @@ export class CanvasEngine {
    */
   private rebuild(node: Node, entries: Entry[]) {
     const old = new Map<string, Node>()
+    const byPath = new Map<string, Node>()
     for (const c of node.children ?? []) old.set(c.entry ? 'e' + c.entry.id : 'b' + c.name, c)
+    for (const c of node.children ?? []) if (c.entry) byPath.set(c.entry.path, c)
     const g = node.items ? { direct: entries, buckets: [] } : group(entries)
     const kids: Node[] = []
     for (const e of g.direct) {
-      const r = old.get('e' + e.id)
+      // Atomic saves replace the inode; retain the file's selection and camera node.
+      const samePath = byPath.get(e.path)
+      const r = old.get('e' + e.id) ?? (e.kind === 'file' && samePath?.entry && old.has('e' + samePath.entry.id) ? samePath : undefined)
       if (r && r.kind === e.kind) {
-        old.delete('e' + e.id)
+        old.delete('e' + r.entry!.id)
+        const previous = r.entry!
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
         r.entry = e; r.name = e.name
+        if (entryRevision(previous) !== entryRevision(e)) {
+          if (this.selected === r) this.cb.onSelect(e)
+          if (this.focus === r) this.cb.onFocus(e)
+          this.cb.onEntryChange?.(previous, e)
+        }
         if (r.kind === 'dir') { r.childCount = r.state === 'loaded' ? r.childCount : e.childCount ?? 0; if (r.state !== 'loaded') r.placeholder() }
         kids.push(r)
       } else kids.push(new Node(e.name, e.kind, node, e))
@@ -241,8 +322,8 @@ export class CanvasEngine {
       } else kids.push(new Node(b.name, 'dir', node, null, b.items))
     }
     for (const r of old.values()) {
+      this.removed(r)
       if (r.kind === 'dir') this.unloadDir(r)
-      if (this.selected === r) this.select(null)
     }
     node.children = kids
     node.bucketCount = g.buckets.length
@@ -255,25 +336,49 @@ export class CanvasEngine {
     })
   }
 
+  private removed(node: Node) {
+    if (this.fly?.node === node) this.fly = null
+    if (node.entry) this.cb.onEntryChange?.(node.entry, null)
+    if (this.selected === node) this.select(null)
+    if (this.focus === node || this.pendingFocus === node) this.unfocus()
+    node.children?.forEach(child => this.removed(child))
+  }
+
   /** 重新读取这些目录。它们的上一级也刷新，因为条目数变了会影响在上一级里占几格 */
   async refresh(dirPaths: string[]) {
+    const root = this.root
+    if (!root || this.disposed) return true
     const want = new Set(dirPaths)
     const todo = new Set<Node>()
-    for (const d of this.loadedDirs) {
-      if (d.virtual) continue
+    for (const d of this.observedDirs) {
       if (want.has(d.entry!.path)) { todo.add(d); const p = d.realDir; if (p) todo.add(p) }
     }
     // 没加载的目标目录：找到它所在的已加载目录去刷新
     for (const d of [...this.loadedDirs]) for (const c of d.children ?? []) {
       if (c.kind === 'dir' && c.entry && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
     }
+    let success = true
     await Promise.all([...todo].map(async d => {
+      if (d.pending) await d.pending
+      if (root !== this.root || this.disposed || !this.observedDirs.has(d)) return
+      const token = ++d.token, path = d.entry!.path
       try {
-        const entries = await this.source.list(d.entry!.path)
-        if (d.state === 'loaded') this.rebuild(d, entries)
-      } catch { /* 目录没了，下次加载会报错 */ }
+        const entries = await this.source.list(path)
+        if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
+          this.rebuild(d, entries); d.state = 'loaded'; this.loadedDirs.add(d)
+        }
+      } catch {
+        if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
+          this.rebuild(d, []); d.state = 'error'; success = false
+        }
+      }
     }))
-    this.reattachCam()
+    if (root === this.root && !this.disposed) {
+      this.reattachCam()
+      this.lastCrumbKey = ''
+      if (!success) this.cb.onNotice('部分目录暂时无法读取；恢复后会自动更新，也可以手动刷新。')
+    }
+    return success
   }
 
   /** 锚点被移出树时，沿父链退到仍在树里的节点 */
@@ -300,8 +405,10 @@ export class CanvasEngine {
     node.children?.forEach(c => { if (c.kind === 'dir') this.unloadDir(c) })
     if (node.state === 'loaded') this.unloadCount++
     if (this.selected && this.selected.parent === node) { this.selected = null; this.cb.onSelect(null) }
+    if (this.focus?.parent === node || this.pendingFocus?.parent === node) this.unfocus()
     node.children = null; node.state = 'unloaded'; node.expanded = false; node.token++
     this.loadedDirs.delete(node)
+    if (this.observedDirs.delete(node)) void this.syncWatches()
   }
 
   private evictIfNeeded() {

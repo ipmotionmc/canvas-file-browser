@@ -11,6 +11,7 @@ import { Toast } from './ui/Toast'
 import { RenameBox } from './ui/RenameBox'
 import { CodeView } from './ui/CodeView'
 import { move, undo, newFolder, contextMenu, toast } from './ui/ops'
+import { updatePreview } from './ui/previewChanges'
 
 export const source = new IpcSource()
 export let engine: CanvasEngine | null = null
@@ -27,6 +28,11 @@ export function App() {
       onStats: stats => set({ stats }),
       onOpen: (files, index) => set({ preview: { files, index } }),
       onSelect: selected => set({ selected }),
+      onEntryChange: (previous, current) => {
+        const preview = useUi.getState().preview
+        const updated = updatePreview(preview, previous, current)
+        if (updated !== preview) set({ preview: updated })
+      },
       onMove: (file, dest) => { void move(file, dest) },
       onContextMenu: ctx => { void contextMenu(ctx) },
       onNotice: text => toast(text, { kind: 'bad' }),
@@ -34,8 +40,11 @@ export function App() {
     })
     try { e.wheelMode = (localStorage.getItem('wheelMode') as typeof e.wheelMode) || 'auto' } catch { /* 无存储 */ }
     engine = e
-    source.root().then(r => { if (r) { set({ root: r }); e.setRoot(r) } })
-    return () => { e.dispose(); engine = null }
+    let alive = true
+    source.root().then(r => { if (alive && r) { set({ root: r }); e.setRoot(r) } })
+    const onFocus = () => { if (!useUi.getState().renaming) void e.refreshLoaded() }
+    window.addEventListener('focus', onFocus)
+    return () => { alive = false; window.removeEventListener('focus', onFocus); e.dispose(); engine = null }
   }, [set])
 
   // 预览或路径输入打开时画布不响应键盘
@@ -43,6 +52,7 @@ export function App() {
   const renaming = useUi(s => s.renaming)
   const codeFocus = useUi(s => s.codeFocus)
   useEffect(() => { if (engine) engine.keyboardEnabled = !preview && pathEditing === null && !renaming && !codeFocus }, [preview, pathEditing, renaming, codeFocus])
+  useEffect(() => { if (engine) engine.updatesPaused = !!renaming }, [renaming])
 
   // ⌘Z 撤销；⇧⌘N 在当前位置新建文件夹
   useEffect(() => {

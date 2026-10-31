@@ -1,4 +1,4 @@
-import { browserPlayable, type Entry, type FileSource } from '@core/types'
+import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 
 // 画布用到的三类媒体：缩略图（LRU 1500）、放大后的原图（LRU 12）、悬停播放的视频（全局一个）
 
@@ -9,7 +9,7 @@ const HIRES_CAP = 12
 const CONCURRENCY = 6
 const STALE_FRAMES = 45      // 请求后这么多帧没再被画到就放弃
 
-const key = (e: Entry) => e.id + ':' + e.mtime
+const key = entryRevision
 
 export class ThumbStore {
   private cache = new Map<string, Img>()
@@ -138,12 +138,12 @@ export class HoverVideo {
 
   set(entry: Entry | null) {
     if (entry && (this.failed.has(key(entry)) || !browserPlayable(entry.name))) entry = null
-    if (entry?.id === this.current?.id) return
+    if ((!entry && !this.current) || (entry && this.current && key(entry) === key(this.current))) return
     this.current = entry
     if (entry) { this.el.src = this.source.contentUrl(entry); this.el.play().catch(() => {}) }
     else { this.el.pause(); this.el.removeAttribute('src'); this.el.load() }
   }
 
   /** 当前是否可以画这个文件的视频帧 */
-  ready(entry: Entry) { return this.current?.id === entry.id && this.el.readyState >= 2 && this.el.videoWidth > 0 }
+  ready(entry: Entry) { return !!this.current && key(this.current) === key(entry) && this.el.readyState >= 2 && this.el.videoWidth > 0 }
 }

@@ -1,8 +1,9 @@
-import { Fragment, useEffect } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
+import { toast } from './ops'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
@@ -13,6 +14,14 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
   const mode = useUi(s => s.pathMode)
   const preview = useUi(s => s.preview)
   const set = useUi(s => s.set)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const refresh = async () => {
+    if (!engine || refreshing) return
+    setRefreshing(true)
+    try { if (await engine.refreshLoaded()) toast('已刷新文件，保留当前视野。', { kind: 'ok' }) }
+    finally { setRefreshing(false) }
+  }
 
   const currentPath = () => {
     const p = [...crumbs].reverse().find(c => c.path)?.path ?? root?.path ?? ''
@@ -61,6 +70,12 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
             </button>
           )}
         </>
+      )}
+      {root && (
+        <button type="button" className="ghost refresh-btn" disabled={refreshing} aria-label="刷新文件"
+          title="自动同步外部修改；点击可手动刷新已浏览目录" onClick={() => void refresh()}>
+          {refreshing ? '刷新中…' : '↻ 刷新'}
+        </button>
       )}
       {root && (
         <button type="button" className="ghost" title={root.path}

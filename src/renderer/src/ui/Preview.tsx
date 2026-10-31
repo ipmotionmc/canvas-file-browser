@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { browserPlayable, type Entry, type FileSource } from '@core/types'
+import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 import { fmtSize } from '../canvas/engine'
 import { largeImageUrl } from '../canvas/media'
 
@@ -19,7 +19,8 @@ export function Preview({ files, index, source, onIndex, onClose }: Props) {
   const [info, setInfo] = useState('')
   const [actual, setActual] = useState(false)   // 图片：适应窗口 / 实际大小
 
-  useEffect(() => { setInfo(''); setActual(false) }, [entry.id])
+  const revision = entryRevision(entry)
+  useEffect(() => { setInfo(''); setActual(false) }, [revision])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -62,7 +63,7 @@ export function Preview({ files, index, source, onIndex, onClose }: Props) {
       </header>
 
       <div className={'pv-body' + (actual ? ' actual' : '')} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-        <Body key={entry.id} entry={entry} url={url} playable={playable} actual={actual} setInfo={setInfo} source={source} />
+        <Body key={revision} entry={entry} url={url} playable={playable} actual={actual} setInfo={setInfo} source={source} />
       </div>
 
       {files.length > 1 && (
