@@ -11,6 +11,8 @@ import { engine, source } from '../App'
 import { useUi } from './store'
 import { loadFullText } from '../canvas/text'
 import { Icon } from './Icon'
+import { isCsv } from '@core/csvTable'
+import { CsvView } from '../table/CsvView'
 
 const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const LATCH_MS = 250
@@ -29,10 +31,13 @@ const theme = EditorView.theme({
  */
 export function CodeView() {
   const entry = useUi(s => s.codeFocus)
-  return entry ? <View key={entryRevision(entry)} entry={entry} /> : null
+  const [raw, setRaw] = useState(false)
+  useEffect(() => { setRaw(false) }, [entry?.path])
+  if (!entry) return null
+  return isCsv(entry.name) && !raw ? <CsvView key={entry.path} entry={entry} onRaw={() => setRaw(true)} /> : <View key={entryRevision(entry)} entry={entry} onTable={isCsv(entry.name) ? () => setRaw(false) : undefined} />
 }
 
-function View({ entry }: { entry: Entry }) {
+function View({ entry, onTable }: { entry: Entry; onTable?: () => void }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -143,7 +148,7 @@ function View({ entry }: { entry: Entry }) {
 
   return (
     <>
-    <div className="reader-tools"><span title={entry.path}>{entry.name}</span><button onClick={() => engine?.closeReader()}><Icon name="back" size={14} />返回画布 <kbd>Esc</kbd></button></div>
+    <div className="reader-tools"><span title={entry.path}>{entry.name}</span>{onTable && <button onClick={onTable}>表格视图</button>}<button onClick={() => engine?.closeReader()}><Icon name="back" size={14} />返回画布 <kbd>Esc</kbd></button></div>
     <div className="codeview" ref={boxRef} style={{ visibility: 'hidden' }}>
       <div className="cv-host" ref={hostRef} />
       <div className="cv-hint">{note ? note + ' · ' : ''}{MOD}F 搜索 · Esc 返回画布</div>

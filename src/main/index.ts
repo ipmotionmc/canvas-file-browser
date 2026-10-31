@@ -14,6 +14,8 @@ import { thumbnail } from './thumbs'
 import { DirectoryWatcher } from './directoryWatcher'
 import { registerAgentIpc } from './agents/ipc'
 import type { AgentService } from './agents/service'
+import { CsvRepository } from './csvRepository'
+import type { CsvSchema } from '@core/csvTable'
 
 // 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
 const SCHEME = 'cfb'
@@ -26,6 +28,7 @@ let rootPath: string | null = null
 let agents: AgentService | undefined
 const watchers = new Map<number, DirectoryWatcher>()
 const fileOps = new FileOperations(() => rootPath, fileClipboard, path => shell.trashItem(path))
+const csvFiles = new CsvRepository(() => rootPath)
 const fileTasks = new WeakMap<Electron.WebContents, FileTaskProgress>()
 const progressFor = (sender: Electron.WebContents) => (task: FileTaskProgress) => {
   if (sender.isDestroyed()) return
@@ -98,6 +101,9 @@ async function serveFileInner(req: Request): Promise<Response> {
 }
 
 function registerIpc() {
+  ipcMain.handle('csv:read', (_event, path: string) => csvFiles.read(path))
+  ipcMain.handle('csv:schema', (_event, path: string, schema: CsvSchema, revision: string | null) => csvFiles.save(path, schema, revision))
+  ipcMain.handle('csv:attachments', (_event, path: string, references: string[]) => csvFiles.attachments(path, references))
   ipcMain.handle('layout:read', async (_e, dir: string) => {
     if (!rootPath || !inRoot(dir)) throw new Error('布局目录不在当前素材库内')
     await layoutDirectoryInRoot(rootPath, dir)

@@ -3,6 +3,8 @@ import { entryRevision, type DirectoryChange, type Entry, type FileSource } from
 
 /** 桌面端数据源：经 preload 暴露的 IPC 走到主进程读本地磁盘 */
 export class IpcSource implements FileSource {
+  readCsv(path: string) { return window.desktop.csv.read(path) }
+  csvAttachments(path: string, references: string[]) { return window.desktop.csv.attachments(path, references) }
   readLayout(path: string) { return window.desktop.readLayout(path) }
   saveLayouts(writes: LayoutWrite[]) { return window.desktop.saveLayouts(writes) }
   root() { return window.desktop.root() }

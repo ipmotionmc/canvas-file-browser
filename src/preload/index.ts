@@ -4,8 +4,14 @@ import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
 import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSendInput, AgentSession, AgentSnapshot } from '@core/agent'
+import type { CsvAttachment, CsvSchema, CsvSchemaResult, CsvSnapshot } from '@core/csvTable'
 
 const api = {
+  csv: {
+    read: (path: string): Promise<CsvSnapshot> => ipcRenderer.invoke('csv:read', path),
+    saveSchema: (path: string, schema: CsvSchema, revision: string | null): Promise<CsvSchemaResult> => ipcRenderer.invoke('csv:schema', path, schema, revision),
+    attachments: (path: string, references: string[]): Promise<CsvAttachment[]> => ipcRenderer.invoke('csv:attachments', path, references),
+  },
   agent: {
     snapshot: (): Promise<AgentSnapshot> => ipcRenderer.invoke('agent:snapshot'),
     detect: (): Promise<AgentInstallation[]> => ipcRenderer.invoke('agent:detect'),

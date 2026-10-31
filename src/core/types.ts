@@ -1,4 +1,5 @@
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from './directoryLayout'
+import type { CsvSnapshot, CsvAttachment } from './csvTable'
 // 画布层与数据源之间的边界。画布只认这里的类型，不直接碰文件系统。
 
 export type FileType = 'video' | 'image' | 'audio' | 'code' | 'text' | 'doc'
@@ -16,6 +17,8 @@ export interface Entry {
 }
 
 export interface FileSource {
+  readCsv?(path: string): Promise<CsvSnapshot>
+  csvAttachments?(path: string, references: string[]): Promise<CsvAttachment[]>
   readLayout?(path: string): Promise<LayoutSnapshot>
   saveLayouts?(writes: LayoutWrite[]): Promise<LayoutSaveResult>
   root(): Promise<Entry | null>

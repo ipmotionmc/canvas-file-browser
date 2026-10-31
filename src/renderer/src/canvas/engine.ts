@@ -10,6 +10,7 @@ import { group, estimateSlots } from './buckets'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
 import { TextStore, TextDoc, COLORS } from './text'
+import { drawCsvPreview } from './csvPreview'
 
 // 画布核心：从原型搬过来的相机（浮动原点）、归一化、三级语义缩放、滞回、预取、LRU 释放。
 // 数据换成 FileSource，缩略图换成真实图片，加了选中、悬停播放视频、放大换原图。
@@ -460,6 +461,7 @@ export class CanvasEngine {
 
   /** 重新读取这些目录。它们的上一级也刷新，因为条目数变了会影响在上一级里占几格 */
   async refresh(dirPaths: string[]) {
+    this.texts.invalidateCsv()
     const root = this.root
     if (!root || this.disposed) return true
     if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
@@ -979,7 +981,8 @@ export class CanvasEngine {
     const [kx, ky, kw, kh] = this.clampRect(sx, sy, sw, sh)
     this.roundRect(kx, ky, kw, kh, Math.min(6, sw * 0.04)); ctx.clip()
     ctx.fillStyle = '#1b1f26'; ctx.fillRect(kx, ky, kw, kh)
-    if (code) this.drawCode(node, doc, sx, sy, sw, ch)
+    if (doc.table) drawCsvPreview(ctx, doc, sx, sy, sw, ch)
+    else if (code) this.drawCode(node, doc, sx, sy, sw, ch)
     else {
       const pad = Math.max(2, sw * 0.03)
       if (doc.bitmap) ctx.drawImage(doc.bitmap, sx + pad, sy + pad, sw - pad * 2, ch - pad * 2)
@@ -991,7 +994,7 @@ export class CanvasEngine {
     ctx.fillStyle = TYPE_COLOR[node.fileType]; ctx.fillRect(sx, by, Math.max(3, sw * 0.012), barH)
     const fs = Math.max(10, Math.min(14, barH * 0.5, sw * 0.075))
     const vx0 = Math.max(sx, 0), vx1 = Math.min(sx + sw, this.VW), vw = vx1 - vx0
-    const meta = vw >= 220 ? `${doc.lines.length}${doc.truncated ? '+' : ''} 行` : ''
+    const meta = vw >= 220 ? doc.table ? `${doc.table.rows.length}${doc.truncated ? '+' : ''} 条 · ${doc.table.headers.length} 列` : `${doc.lines.length}${doc.truncated ? '+' : ''} 行` : ''
     ctx.textBaseline = 'middle'
     let metaW = 0
     if (meta) { ctx.font = `${fs * 0.85}px ${MONO}`; metaW = ctx.measureText(meta).width + 12 }

@@ -10,6 +10,7 @@ src/preload/              暴露给渲染进程的受限 API
 src/renderer/src/canvas/  画布核心（从原型搬过来）：相机、布局、分桶、缩略图/原图/悬停视频
 src/renderer/src/ui/      React 界面：路径导航、缩放工具栏、全局定位图、预览层
 src/renderer/src/agent/   Agent 会话、三种工作区布局、文件引用与交付定位
+src/renderer/src/table/   CSV 表格阅读、字段设置与相对路径图片附件
 prototype/index.html      最初的单文件原型，假数据，双击用浏览器打开
 docs/                     设计文档与整体方案
 ```
@@ -112,6 +113,14 @@ npm run build
 - `⌘Z` 按最近的操作撤销文件操作或画布排版。支持新建、复制、剪切移动、重命名；撤销新建文件夹只删除空目录，撤销新建文件和复制使用废纸篓，并检查目标是否已被修改或替换。
 
 菜单描述在 `ui/fileMenu.ts`，文件模板在 `core/fileTemplates.ts`，磁盘操作和剪贴板分别在 `main/fileOperations.ts`、`main/fileClipboard.ts`。系统文件剪贴板使用 Electron 的 [`text/uri-list` 文件格式](https://www.electronjs.org/docs/latest/api/clipboard-item#files-the-texturi-list-mime-type)；剪切标记单独使用原生格式，避免和普通复制路径混淆。
+
+## CSV 表格与分镜表
+
+CSV / TSV 在画布中显示表格缩略预览，双击进入可滚动的表格视图。支持文本、数字、单选、多选和附件字段，自动识别后可点击列标题修改类型、选项与列宽，也可以搜索、排序或切回原文。单元格内容只读，由 Agent 或外部软件修改；保存后随文件监听更新。
+
+图片附件使用相对于 CSV 的本地路径，例如 `参考图/镜头01.png`，直接显示缩略图并可点击放大。多选和多个附件用 `|` 分隔，也支持 JSON 字符串数组。图片必须位于当前素材库内，缺失或无法显示时保留路径并提示原因。
+
+CSV 仍是普通文件；字段设置独立保存在 `分镜表.csv.schema.json`，不会重写 CSV 内容。格式约定和限制见 [CSV 表格与附件](docs/csv-tables.md)。Codex 和 Claude 共用此约定，可直接生成适合查看的分镜表。
 
 ## 代码与文本文件
 

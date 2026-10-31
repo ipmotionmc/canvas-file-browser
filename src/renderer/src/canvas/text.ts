@@ -1,4 +1,8 @@
 import { entryRevision, type Entry, type FileSource } from '@core/types'
+import { csvColumns, csvDelimiter, csvValues, isCsv, parseCsv, type CsvColumn, type CsvData, type CsvSchema } from '@core/csvTable'
+import { drawCsvPreview } from './csvPreview'
+import { decodeText } from '@core/textEncoding'
+export { decodeText } from '@core/textEncoding'
 
 // 代码 / 文本文件在画布上的内容：解码、轻量着色、符号提取、缩略色条。
 // 着色和符号都是按行的正则级别实现，目标是"远看认得出、近看读得顺"，不追求编译器级准确。
@@ -8,21 +12,6 @@ const MAX_LINES = 20000
 const CAP = 300                    // 缓存的文件数
 const CONCURRENCY = 4
 const STALE_FRAMES = 45
-
-// ---------- 解码 ----------
-
-/** 有 \0 视为二进制；UTF-8 解出很多替换字符就改用 GBK（Excel/Windows 导出的中文文本常见） */
-export function decodeText(buf: ArrayBuffer): string | null {
-  const bytes = new Uint8Array(buf)
-  const head = bytes.subarray(0, 8192)
-  for (let i = 0; i < head.length; i++) if (head[i] === 0) return null
-  let text = new TextDecoder('utf-8').decode(bytes)
-  const bad = (text.match(/\uFFFD/g) ?? []).length
-  if (bad > 4 && bad > text.length / 2000) {
-    try { text = new TextDecoder('gbk').decode(bytes) } catch { /* 保留 UTF-8 结果 */ }
-  }
-  return text.replace(/^\uFEFF/, '')
-}
 
 // ---------- 语言族 ----------
 
@@ -206,6 +195,10 @@ export interface Mini { cols: number; rows: number; W: number; H: number; rowH: 
 const MINI_W = 240, MINI_H = 150, MINI_LINES = 4000
 
 export class TextDoc {
+  table: CsvData | null = null
+  tableSchema: CsvSchema = { version: 1, columns: [] }
+  tableColumns: CsvColumn[] = []
+  tableImages = new Map<string, ImageBitmap>()
   lines: string[]
   fam: Fam
   symbols: Sym[]
@@ -215,6 +208,7 @@ export class TextDoc {
   private tokCache = new Map<number, Tok[]>()
 
   constructor(text: string, public name: string, public truncated: boolean) {
+    if (isCsv(name)) { try { this.table = parseCsv(text, csvDelimiter(name)); this.tableColumns = csvColumns(this.table, this.tableSchema) } catch { /* Malformed files retain a raw text preview. */ } }
     const raw = text.split(/\r?\n/)
     if (raw.length > 1 && raw[raw.length - 1] === '') raw.pop()
     this.lines = raw.slice(0, MAX_LINES).map(l => l.replace(/\t/g, '  '))
@@ -242,6 +236,7 @@ export class TextDoc {
   async renderMini() {
     const { cols, rows, rowH, colW, cw, W, H } = this.mini
     const c = new OffscreenCanvas(W, H), g = c.getContext('2d')!
+    if (this.table) { drawCsvPreview(g, this, 0, 0, W, H); this.bitmap = await createImageBitmap(c); return }
     const n = Math.min(this.lines.length, MINI_LINES)
     for (let i = 0; i < n; i++) {
       const line = this.lines[i]
@@ -285,9 +280,17 @@ export class TextStore {
   private cache = new Map<string, TextDoc | 'binary'>()
   private queue = new Map<string, { entry: Entry; frame: number }>()
   private running = 0
+  private csvGeneration = 0
   frame = 0
 
   constructor(private source: FileSource) {}
+
+  /** CSV sidecars and relative images can change without changing the CSV inode. */
+  invalidateCsv() {
+    this.csvGeneration++
+    for (const [key, doc] of this.cache) if (doc !== 'binary' && isCsv(doc.name)) { this.cache.delete(key); this.release(doc) }
+  }
+  private release(doc: TextDoc | 'binary') { if (doc !== 'binary') { doc.bitmap?.close(); for (const image of doc.tableImages.values()) image.close() } }
 
   get(entry: Entry): TextDoc | 'binary' | null {
     const k = key(entry)
@@ -308,11 +311,13 @@ export class TextStore {
       const { entry } = this.queue.get(best)!
       this.queue.delete(best)
       this.running++
+      const generation = this.csvGeneration
       this.load(entry).then(doc => {
+        if (isCsv(entry.name) && generation !== this.csvGeneration) { this.release(doc); return }
         this.cache.set(key(entry), doc)
         while (this.cache.size > CAP) {
           const [k, old] = this.cache.entries().next().value!
-          this.cache.delete(k); if (old !== 'binary') old.bitmap?.close()
+          this.cache.delete(k); this.release(old)
         }
       }).finally(() => { this.running--; this.pump() })
     }
@@ -320,6 +325,25 @@ export class TextStore {
 
   private async load(entry: Entry): Promise<TextDoc | 'binary'> {
     try {
+      if (isCsv(entry.name) && this.source.readCsv) {
+        try {
+          const snapshot = await this.source.readCsv(entry.path)
+          const doc = new TextDoc(snapshot.text, entry.name, false)
+          doc.tableSchema = snapshot.schema
+          if (doc.table) doc.tableColumns = csvColumns(doc.table, doc.tableSchema)
+          if (doc.table && this.source.csvAttachments) {
+            const fields = csvColumns(doc.table, doc.tableSchema).filter(field => field.type === 'attachment')
+            const references = [...new Set(doc.table.rows.slice(0, 8).flatMap(row => fields.flatMap(field => csvValues(row[field.index] ?? '').slice(0, 2))))].slice(0, 24)
+            const attachments = await this.source.csvAttachments(entry.path, references)
+            await Promise.all(attachments.map(async attachment => {
+              if (!attachment.url) return
+              try { const response = await fetch(attachment.url); if (response.ok) doc.tableImages.set(attachment.reference, await createImageBitmap(await response.blob(), { resizeWidth: 160, resizeQuality: 'medium' })) } catch { /* Broken images remain visible as attachment labels. */ }
+            }))
+          }
+          await doc.renderMini()
+          return doc
+        } catch { /* Raw preview remains available when table parsing or metadata fails. */ }
+      }
       const res = await fetch(this.source.contentUrl(entry), { headers: { Range: `bytes=0-${PEEK_BYTES - 1}` } })
       const text = decodeText(await res.arrayBuffer())
       if (text === null) return 'binary'

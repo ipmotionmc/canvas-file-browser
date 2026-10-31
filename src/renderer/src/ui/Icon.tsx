@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 
 const paths = {
+  table: 'M3 4h18v16H3zM3 9h18M3 14h18M9 4v16M15 4v16',
   gallery: 'M3 3h7v11H3zM14 3h7v6h-7zM14 13h7v8h-7zM3 18h7v3H3z',
   map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2V5zm6-2v16m6-14v16',
   folder: 'M3 7V5a1 1 0 011-1h5l2 3h9a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V7z',
