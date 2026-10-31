@@ -19,6 +19,7 @@ const paths = {
   copy: 'M8 8h12v13H8V8zm8-4V2H3v14h2',
   open: 'M14 3h7v7m0-7L10 14M10 3H3v18h18v-7',
   chevron: 'M9 5l7 7-7 7',
+  down: 'M5 9l7 7 7-7',
 } as const
 
 export function Icon({ name, size = 18, style }: { name: keyof typeof paths; size?: number; style?: CSSProperties }) {
