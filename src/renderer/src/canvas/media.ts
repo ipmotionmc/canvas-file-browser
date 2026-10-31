@@ -15,19 +15,34 @@ export class ThumbStore {
   private cache = new Map<string, Img>()
   private failed = new Set<string>()
   private queue = new Map<string, { entry: Entry; frame: number }>()
+  private inFlight = new Set<string>()
+  private waiters = new Map<string, ((image: Img | null) => void)[]>()
   private running = 0
   frame = 0
 
   constructor(private source: FileSource) {}
 
   get size() { return this.cache.size }
+  peek(entry: Entry) { return this.cache.get(key(entry)) ?? null }
+
+  /** Explicit contact-sheet arrangement shares the bounded thumbnail queue. */
+  prepare(entries: Entry[]): Promise<({ width: number; height: number } | null)[]> {
+    return Promise.all(entries.map(entry => new Promise<{ width: number; height: number } | null>(resolve => {
+      const k = key(entry), cached = this.peek(entry)
+      const dimensions = (image: Img | null) => resolve(image ? { width: image.width, height: image.height } : null)
+      if (cached || this.failed.has(k)) { dimensions(cached); return }
+      const waiting = this.waiters.get(k) ?? []
+      waiting.push(dimensions); this.waiters.set(k, waiting)
+      this.get(entry)
+    })))
+  }
 
   /** 有就返回并刷新 LRU；没有就登记请求（按最近一次需要的帧号排优先级） */
   get(entry: Entry): Img | null {
     const k = key(entry)
     const hit = this.cache.get(k)
     if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit }
-    if (!this.failed.has(k)) { this.queue.set(k, { entry, frame: this.frame }); this.pump() }
+    if (!this.failed.has(k) && !this.inFlight.has(k)) { this.queue.set(k, { entry, frame: this.frame }); this.pump() }
     return null
   }
 
@@ -35,14 +50,15 @@ export class ThumbStore {
     while (this.running < CONCURRENCY && this.queue.size) {
       let best: string | null = null, bestFrame = -1
       for (const [k, v] of this.queue) {
-        if (v.frame < this.frame - STALE_FRAMES) { this.queue.delete(k); continue }
+        if (v.frame < this.frame - STALE_FRAMES && !this.waiters.has(k)) { this.queue.delete(k); continue }
         if (v.frame > bestFrame) { best = k; bestFrame = v.frame }
       }
       if (!best) return
       const { entry } = this.queue.get(best)!
       this.queue.delete(best)
+      this.inFlight.add(best)
       this.running++
-      this.load(entry).then(img => {
+      this.load(entry).catch(() => null).then(img => {
         const k = key(entry)
         if (img) {
           this.cache.set(k, img)
@@ -51,7 +67,9 @@ export class ThumbStore {
             this.cache.delete(oldK); if ('close' in old) old.close()
           }
         } else this.failed.add(k)
-      }).finally(() => { this.running--; this.pump() })
+        this.waiters.get(k)?.forEach(resolve => resolve(img))
+        this.waiters.delete(k)
+      }).finally(() => { this.inFlight.delete(key(entry)); this.running--; this.pump() })
     }
   }
 

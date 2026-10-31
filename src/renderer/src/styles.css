@@ -1,11 +1,11 @@
 :root {
   color-scheme: dark;
-  --bg: #11181d;
-  --surface: #1b252c;
-  --line: #344149;
+  --bg: #14181c;
+  --surface: #20262c;
+  --line: #343d43;
   --text: #e2e9e9;
   --muted: #8e9ea7;
-  --accent: #e8a33c;
+  --accent: #a4c3b6;
   --video: #e8a33c;
   --image: #3fb8af;
   --audio: #9b7be8;
@@ -68,12 +68,13 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .open-folder:hover { background: #324b4d; border-color: #71988e; }
 #topbar .pathbar { margin-top: 14px; }
 
-.canvas-dock { bottom: 32px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 3px; padding: 7px; background: rgba(25,36,43,.94); border: 1px solid #3c4d55; border-radius: 14px; box-shadow: 0 8px 32px #0005; backdrop-filter: blur(16px); }
+.canvas-dock { bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; background: rgba(26,32,37,.94); border: 1px solid #ffffff18; border-radius: 11px; box-shadow: 0 4px 20px #0003; backdrop-filter: blur(16px); }
 .canvas-dock .dock-overview { display: flex; align-items: center; gap: 7px; color: #bedbd2; font-size: 12px; border-color: transparent; background: #2b4144; border-radius: 8px; height: 34px; padding: 0 11px; }
 .canvas-dock .dock-overview:hover { background: #375456; }
 .zoom-value { min-width: 61px; height: 34px; background: transparent; border-color: transparent; color: #b5c4cb; font: 11px var(--font-mono); padding: 0 5px; }
 .zoom-value:hover { border-color: transparent; background: #29373f; }
-.gesture-note { bottom: 12px; left: 50%; transform: translateX(-50%); color: #768a96; font-size: 10px; letter-spacing: .05em; white-space: nowrap; pointer-events: none; }
+.gesture-note { bottom: 9px; left: 50%; transform: translateX(-50%); color: #768a96; font-size: 9px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.canvas-dock:hover + .gesture-note, .canvas-dock:focus-within + .gesture-note, .gesture-note.file-mode-note { opacity: 1; }
 .map-location { bottom: 26px; left: 26px; max-width: calc(50vw - 210px); }
 .location-label { display: flex; align-items: center; gap: 7px; font-size: 11px; }
 .location-label > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -325,12 +326,15 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 /* Layout editing is a distinct mode: moving a card here never moves its file. */
 .layout-toggle { display: flex; gap: 7px; align-items: center; white-space: nowrap; }
 .layout-toggle.active { color: #c1eadb; border-color: #739f91; background: #294239; }
-.layout-banner { position: fixed; left: 50%; top: 82px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid #52776c; border-radius: 13px; background: rgba(22, 39, 34, .96); box-shadow: 0 6px 30px #0003; pointer-events: auto; }
-.layout-indicator { width: 7px; height: 7px; border-radius: 50%; background: #a1d3be; flex-shrink: 0; }
-.layout-banner > div { display: flex; flex-direction: column; gap: 3px; }
-.layout-banner strong { color: #d5eee4; font-size: 12px; font-weight: 550; }
-.layout-banner span { color: #a5beb4; font-size: 11px; white-space: nowrap; }
-.layout-banner button { font-size: 11px; margin-left: 10px; border-color: #567468; }
+.layout-status { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 10px; color: #91a59d; }
+.layout-status > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layout-indicator { width: 4px; height: 4px; border-radius: 50%; background: #95b4a5; flex-shrink: 0; }
+.layout-indicator.saving { background: #d7b97f; }
+.layout-status button { font-size: 10px; padding: 1px 5px; background: transparent; border-color: transparent; color: #b5c8c0; flex-shrink: 0; }
+.layout-status button:hover:not(:disabled) { background: #ffffff0a; }
+.gallery-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 9px; border-color: transparent; background: transparent; font-size: 11px; color: #b6c5c0; white-space: nowrap; }
+.gallery-button:hover:not(:disabled) { background: #ffffff0a; border-color: transparent; }
+.folder-size > .gallery-button { width: 100%; border: 1px solid #ffffff15; margin-top: 6px; }
 
 #stage.layout-moving { cursor: grabbing; }
 #stage.resizing-width { cursor: ew-resize; }

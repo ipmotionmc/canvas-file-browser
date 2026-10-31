@@ -74,7 +74,7 @@ export function arrangeChildren(n: SpatialNode, top = HEAD) {
   expandFrame(n); bubbleLayout(n)
 }
 
-export interface LayoutChild extends SpatialNode { name: string; entry: { id: string } | null }
+export interface LayoutChild extends SpatialNode { name: string; kind?: 'file' | 'dir'; entry: { id: string } | null }
 /** Stored coordinates win; new files fill free space without rearranging existing items. */
 export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, document: DirectoryLayout | null) {
   const saved: SpatialNode[] = [], fresh: SpatialNode[] = []
@@ -92,6 +92,14 @@ export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, 
     }
   })
   if (document && saved.length) {
+    // Newly added files inherit the collection's typical visual area instead of shrinking
+    // with every increase in file count. Existing hand-placed nodes remain exact.
+    const areas = saved.filter(n => (n as LayoutChild).kind === 'file').map(n => n.width * n.height * n.s * n.s).sort((a, b) => a - b)
+    const area = areas[Math.floor(areas.length / 2)]
+    if (area) for (const n of fresh) if ((n as LayoutChild).kind === 'file') {
+      const factor = Math.sqrt(area / (n.width * n.height * n.s * n.s))
+      n.s *= factor
+    }
     const placed = saved.map(frameBox)
     for (const n of fresh) {
       const r = frameBox(n)

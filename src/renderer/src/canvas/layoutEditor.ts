@@ -2,6 +2,7 @@ import { emptyLayout, type DirectoryLayout, type LayoutWrite, type LayoutItem, t
 import type { FileSource } from '@core/types'
 import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, arrangeChildren, type Geometry, type SpatialNode } from './spatialLayout'
 import type { Node } from './engine'
+import { W0, type Layout } from './layout'
 
 export type ResizeAxis = 'width' | 'height' | 'both'
 export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean }
@@ -94,6 +95,21 @@ export class LayoutEditor {
     if (!this.begin(node, 'both', 0, 0, 1)) return
     this.gesture!.moved = true
     arrangeChildren(node, top)
+    await this.end()
+  }
+  async gallery(node: Node, files: Node[], layout: Layout) {
+    const error = this.owner(node).layoutSnapshot.error
+    if (error) { this.hooks.notice(error); return }
+    if (!this.begin(node, 'both', 0, 0, 1)) return
+    this.gesture!.moved = true
+    files.forEach((file, i) => {
+      const cell = layout.cells[i]
+      file.pos = { x: cell.x + node.originX, y: cell.y + node.originY }
+      file.s = cell.w / W0; file.width = W0; file.height = cell.h / file.s
+      file.originX = 0; file.originY = 0
+    })
+    // Keep the user's outer frame; only grow when necessary, without moving siblings.
+    bubbleLayout(files[0] ?? node)
     await this.end()
   }
   async undo() {

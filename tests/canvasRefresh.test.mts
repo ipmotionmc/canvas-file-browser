@@ -525,6 +525,44 @@ test('folder header commands arrange only this directory, persist coordinates an
   children.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), sizes[i], 'failed arrange restores the previous placement'))
 })
 
+test('gallery arrangement normalizes file frames, preserves folders and supports exact undo and failed-save recovery', async t => {
+  const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  const folder = { ...root, id: 'folder', name: 'folder', path: root.path + '/folder', childCount: 5 }
+  const files = [1, 2, 3].map(i => ({ ...file, id: String(i), name: `${i}.tiff`, path: root.path + `/${i}.tiff` }))
+  const initial = { ...emptyLayout(), items: {
+    folder: { x: 30, y: 60, width: 180, height: 126, scale: .18, z: 1 },
+    ...Object.fromEntries(files.map((f, i) => [f.name, { x: 50 + i * 250, y: 300, width: i ? 90 : 280, height: i ? 63 : 196, scale: i ? .09 : .28, z: i + 2 }]))
+  } }
+  let snapshot = { revision: 'v1', document: initial }, writes = 0, fail = false, childReads = 0
+  f.source.list = async path => { if (path === root.path) return [folder, ...files]; childReads++; return [] }
+  f.source.readLayout = async path => path === root.path ? structuredClone(snapshot) : missingLayout()
+  f.source.saveLayouts = async batch => {
+    writes++
+    if (fail) return { ok: false, error: 'read-only test' }
+    const saved = batch.map(w => ({ path: w.path, snapshot: { revision: String(writes), document: structuredClone(w.document) } }))
+    snapshot = saved.find(s => s.path === root.path)!.snapshot as typeof snapshot
+    return { ok: true, snapshots: saved }
+  }
+  f.engine.setRoot(root); await f.engine.refreshLoaded()
+  const folderBefore = f.engine.rectOf(folder.path)!, before = files.map(c => f.engine.rectOf(c.path)!)
+  await f.engine.galleryFolder(root.path)
+  const arranged = snapshot.document
+  assert.equal(writes, 1)
+  assert.equal(childReads, 0, 'arranging files never reads subdirectory contents')
+  const frames = files.map(c => arranged.items[c.name as keyof typeof arranged.items])
+  assert.equal(frames[0].width, frames[1].width)
+  assert.equal(frames[0].height, frames[2].height)
+  assert.ok(frames[0].y > 60 + 126)
+  assert.deepEqual(f.engine.rectOf(folder.path), folderBefore)
+  await f.engine.layoutEditor.undo()
+  files.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), before[i]))
+  assert.deepEqual(f.engine.rectOf(folder.path), folderBefore)
+  fail = true; await f.engine.galleryFolder(root.path)
+  files.forEach((c, i) => assert.deepEqual(f.engine.rectOf(c.path), before[i]))
+})
+
 test('grouped real folders drag by their outer border and compact without moving contents or siblings', async t => {
   const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
   const { geometry } = await import('../src/renderer/src/canvas/spatialLayout.ts')

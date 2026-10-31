@@ -1,4 +1,5 @@
 import { FolderSize } from './FolderSize'
+import { GalleryButton } from './GalleryButton'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
@@ -64,6 +65,11 @@ export function StatusPanel() {
         </div>}
         <div className="location-label"><span className="location-dot" /><span title={current?.path}>{current?.name ?? root?.name}</span><span className="location-count">{stats?.count ?? root?.childCount ?? 0} 项</span></div>
         <div className="location-caption">{stats?.depth ? `第 ${stats.depth} 层 · 缩小看回全局` : '放大看里面，缩小看全局'}</div>
+        {layoutEdit.active && (layoutEdit.canUndo || layoutEdit.busy) && <div className="layout-status" role="status">
+          <span className={'layout-indicator' + (layoutEdit.busy ? ' saving' : '')} />
+          <span title={layoutEdit.status}>{layoutEdit.busy ? '正在保存…' : layoutEdit.status.startsWith('已撤销') ? '已撤销' : layoutEdit.status.startsWith('已保存') ? '布局已保存' : layoutEdit.status}</span>
+          <button disabled={!layoutEdit.canUndo || layoutEdit.busy} onClick={() => void engine?.layoutEditor.undo()} title={`${MOD}Z`}>撤销</button>
+        </div>}
       </div>
 
       <nav className="canvas-dock hud" aria-label="画布导航">
@@ -75,9 +81,10 @@ export function StatusPanel() {
         <button className="icon-btn" onClick={() => engine?.zoomBy(1.5)} aria-label="放大" title={`放大（${MOD}+）`}><Icon name="plus" size={18} /></button>
         <span className="toolbar-divider" />
         <button className="icon-btn" onClick={() => engine?.fitCurrent()} aria-label="适合当前文件夹" title="适合当前文件夹"><Icon name="fit" size={17} /></button>
+        <span className="toolbar-divider" />
+        <GalleryButton path={current?.path ?? root?.path} />
       </nav>
-      <div className="gesture-note hud">{layoutEdit.active ? '拖动节点自由摆放 · 拖动空白平移 · 滚轮缩放' : '移动文件模式 · 拖进文件夹会改变磁盘路径'}</div>
-      {layoutEdit.active && (layoutEdit.canUndo || layoutEdit.busy) && <div className="layout-banner hud" role="status"><span className="layout-indicator" /><div><strong>自由排版</strong><span>{layoutEdit.status}</span></div><button disabled={!layoutEdit.canUndo || layoutEdit.busy} onClick={() => void engine?.layoutEditor.undo()} title={`${MOD}Z`}>撤销排版</button></div>}
+      <div className={'gesture-note hud' + (layoutEdit.active ? '' : ' file-mode-note')}>{layoutEdit.active ? '拖动摆放 · 空白平移 · 滚轮缩放' : '移动文件模式 · 拖进文件夹会改变磁盘路径'}</div>
 
       {selected && <aside className="file-inspector hud" aria-label="选中项">
         <div className="inspector-kind">已选中{selected.kind === 'dir' ? '文件夹' : '文件'}</div>

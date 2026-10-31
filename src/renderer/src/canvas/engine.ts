@@ -3,8 +3,9 @@ import { LayoutEditor, type LayoutEditState, type ResizeAxis } from './layoutEdi
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum } from './spatialLayout'
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, HEAD, planGrid, planMap, spanFor, type Layout } from './layout'
+import { planGallery } from './galleryLayout'
 import { group, estimateSlots } from './buckets'
-import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction, type HeaderRect } from './folderHeader'
+import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
 import { TextStore, TextDoc, COLORS } from './text'
 
@@ -117,7 +118,7 @@ export class Node {
 
 const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
 const TYPE_LABEL: Record<FileType, string> = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文档' }
-const DIR_FILL = ['#171e23', '#1c252b', '#202a30']
+const DIR_FILL = ['#1b2025', '#1d2329', '#20262c']
 const DIRECTORY_COLORS = ['#86bfb3', '#9aafd4', '#c5ae83', '#b2a1c9', '#8fb9cf', '#b5bc8e']
 function directoryColor(node: Node): string {
   let branch = node
@@ -126,7 +127,7 @@ function directoryColor(node: Node): string {
   for (const char of branch.name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
   return DIRECTORY_COLORS[hash % DIRECTORY_COLORS.length]
 }
-const ACCENT = '#e8a33c'
+const ACCENT = '#9bbdb3'
 const FONT = '"IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif'
 const MONO = '"IBM Plex Mono",Menlo,monospace'
 
@@ -154,7 +155,6 @@ export class CanvasEngine {
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
   private drawnStack: Hit[] = []
-  private drawnHeaderActions: (HeaderRect & { node: Node; action: FolderAction })[] = []
   private drawnDirs: Hit[] = []; private drawnFiles: Hit[] = []
   private fly: { node: Node; from: Cam; to: { ox: number; oy: number; z: number }; t0: number; dur: number } | null = null
   private selected: Node | null = null
@@ -162,6 +162,7 @@ export class CanvasEngine {
   private forwardViews: ViewPosition[] = []
   private readerOrigin: ViewPosition | null = null
   private mouse: { x: number; y: number } | null = null
+  private galleryPreparing = false
   private thumbs: ThumbStore; private hires: HiresStore; private video: HoverVideo
   private raf = 0
   private lastCrumbKey = ''
@@ -403,7 +404,13 @@ export class CanvasEngine {
     node.bucketCount = g.buckets.length
     node.childCount = entries.length
     if (this.selected === node) this.select(node)
-    node.layout = planMap(kids.map(k => k.kind === 'dir' ? 1.2 + spanFor(k.childCount) * 0.1 : 1))
+    const mediaCount = kids.filter(k => k.kind === 'file' && (k.fileType === 'image' || k.fileType === 'video')).length
+    node.layout = mediaCount >= Math.max(1, kids.length * .6)
+      ? planGallery(kids.map(k => {
+        const image = k.entry && this.thumbs.peek(k.entry)
+        return image ? image.width / image.height : k.kind === 'dir' ? W0 / H0 : 4 / 3
+      }))
+      : planMap(kids.map(k => k.kind === 'dir' ? 1.2 + spanFor(k.childCount) * 0.1 : 1))
     this.reflowLayouts()
   }
 
@@ -630,9 +637,9 @@ export class CanvasEngine {
 
     // The directory boundary stays visible at every scale; color belongs to its root branch.
     const tint = directoryColor(node)
-    ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#141c21'
-    this.roundRect(cx, cy, cw, ch, Math.min(24, sw * 0.045)); ctx.fill()
-    ctx.strokeStyle = node.parent ? tint + '50' : '#34444c'; ctx.lineWidth = 1
+    ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#171c21'
+    this.roundRect(cx, cy, cw, ch, Math.min(14, sw * 0.035)); ctx.fill()
+    ctx.strokeStyle = node.parent ? tint + '2c' : '#30383e'; ctx.lineWidth = 1
     if (node.virtual) ctx.setLineDash([5, 5])
     ctx.stroke(); ctx.setLineDash([])
     this.drawnDirs.push({ node, sx, sy, sw, sh })
@@ -677,12 +684,14 @@ export class CanvasEngine {
     const h = folderHeader({ x: sx, y: sy, w: sw, h: sh }, this.VW)
     if (!h || h.w <= 0 || h.y + h.h < 0 || h.y > this.VH) return
     const { ctx } = this, tint = directoryColor(node)
-    const actions = node.virtual ? [] : h.actions
+    const hovered = !!this.mouse && this.mouse.x >= h.x && this.mouse.x <= h.x + h.w && this.mouse.y >= h.y && this.mouse.y <= h.y + h.h
+    const active = hovered || this.selected === node
+    const actions = node.virtual || !active ? [] : h.actions
     ctx.save(); ctx.globalAlpha = alpha
-    ctx.fillStyle = this.selected === node ? '#293c40' : '#1d2a31'
+    ctx.fillStyle = this.selected === node ? '#283632' : '#20282d'
     this.roundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 1, 8); ctx.fill()
     ctx.fillRect(h.x + 1, h.y + h.h / 2, h.w - 2, h.h / 2)
-    ctx.fillStyle = tint + '45'; ctx.fillRect(h.x + 1, h.y + h.h - 1, h.w - 2, 1)
+    ctx.fillStyle = tint + (active ? '30' : '12'); ctx.fillRect(h.x + 1, h.y + h.h - 1, h.w - 2, 1)
     // A grip communicates that the whole header moves the group, not just its title.
     ctx.fillStyle = tint
     if (node.parent && (!node.virtual || this.layoutEditor.active)) {
@@ -693,7 +702,7 @@ export class CanvasEngine {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `500 12px ${FONT}`
     const countSpace = available > 280 && node.bucketCount ? 110 : available > 140 ? 54 : 0
     const title = this.fitText(node.name, Math.max(0, available - countSpace))
-    ctx.fillStyle = '#e2e9e9'; ctx.fillText(title, h.x + 30, h.y + h.h / 2)
+    ctx.fillStyle = active ? '#e0e8e5' : '#b4c0c1'; ctx.fillText(title, h.x + 30, h.y + h.h / 2)
     const titleWidth = ctx.measureText(title).width
     if (countSpace) {
       ctx.fillStyle = '#92a6ae'; ctx.font = `10px ${FONT}`
@@ -704,11 +713,10 @@ export class CanvasEngine {
     for (const a of actions) {
       const enabled = !this.layoutEditor.interacting && (a.action === 'menu' || this.layoutEditor.active)
       const hover = this.mouse && this.mouse.x >= a.x && this.mouse.x <= a.x + a.w && this.mouse.y >= a.y && this.mouse.y <= a.y + a.h
-      ctx.fillStyle = hover && enabled ? '#40574f' : '#2b3b3f'
+      ctx.fillStyle = hover && enabled ? '#35483f' : '#ffffff06'
       this.roundRect(a.x, a.y, a.w, a.h, 5); ctx.fill()
       ctx.fillStyle = enabled ? '#d0e6dc' : '#657a7d'; ctx.font = `${a.action === 'menu' ? 17 : 11}px ${FONT}`
       ctx.textAlign = 'center'; ctx.fillText(a.action === 'menu' ? '···' : '自动整理', a.x + a.w / 2, a.y + a.h / 2)
-      this.drawnHeaderActions.push({ ...a, node })
     }
     this.drawnStack.push({ node, sx: h.x, sy: h.y, sw: h.w, sh: h.h })
     ctx.restore()
@@ -778,9 +786,12 @@ export class CanvasEngine {
     const { ctx } = this
     const type = node.fileType, entry = node.entry!
     const color = TYPE_COLOR[type]
+    const media = type === 'image' || type === 'video'
+    const detailSize = media ? Math.max(sw, sh) : sw
+    const cachedPreview = media ? this.thumbs.peek(entry) : null
     if (this.drag?.node === node) alpha *= 0.3
     ctx.globalAlpha = alpha
-    if (sw < 40) {
+    if (detailSize < 40 && !cachedPreview) {
       // 层级 1：只画一个带类型色的小块
       ctx.fillStyle = '#2a303a'; ctx.fillRect(sx, sy, sw, sh)
       ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.7
@@ -796,9 +807,8 @@ export class CanvasEngine {
       const doc = this.texts.get(entry)
       if (doc instanceof TextDoc) { this.drawText(node, doc, sx, sy, sw, sh, alpha); return }
     }
-    const media = type === 'image' || type === 'video'
     this.roundRect(sx, sy, sw, sh, Math.min(6, sw * 0.04))
-    if (sw < this.cfg.thumb || !media) {
+    if ((detailSize < this.cfg.thumb && !cachedPreview) || !media) {
       // 层级 2：图标 + 类型色（音频、文档一直停在这一级，放大后多显示信息）
       ctx.fillStyle = '#242a34'; ctx.fill()
       ctx.fillStyle = color
@@ -823,15 +833,17 @@ export class CanvasEngine {
       return
     }
 
-    // 层级 3：缩略图 + 文件名
-    ctx.save(); ctx.clip()
-    const th = sh * 0.8
-    ctx.fillStyle = '#101318'; ctx.fillRect(sx, sy, sw, th)
+    // Images sit directly on the canvas. Labels use screen pixels, not image scale.
+    const hovered = !!this.mouse && this.hitFile(this.mouse.x, this.mouse.y)?.node === node
+    const emphasized = hovered || this.selected === node
+    const labelAlpha = emphasized || (detailSize >= 84 && sw >= 44) ? 1 : 0
+    const caption = Math.min(sh * .25, 23), th = Math.max(1, sh - caption)
+    ctx.save()
     let src: CanvasImageSource | null = null, iw = 0, ih = 0
-    if (type === 'video' && sw >= HOVER_PLAY_PX && this.video.ready(entry)) {
+    if (type === 'video' && detailSize >= HOVER_PLAY_PX && this.video.ready(entry)) {
       src = this.video.el; iw = this.video.el.videoWidth; ih = this.video.el.videoHeight
     }
-    if (!src && type === 'image' && sw >= HIRES_PX) {
+    if (!src && type === 'image' && detailSize >= HIRES_PX) {
       const img = this.hires.get(entry)
       if (img) { src = img; iw = img.naturalWidth; ih = img.naturalHeight }
     }
@@ -840,16 +852,23 @@ export class CanvasEngine {
       if (t) { src = t; iw = t.width; ih = t.height }
     }
     if (src && iw && ih) {
-      // contain：放大时看到完整画面
       const k = Math.min(sw / iw, th / ih), dw = iw * k, dh = ih * k
-      ctx.drawImage(src, sx + (sw - dw) / 2, sy + (th - dh) / 2, dw, dh)
+      const x = sx + (sw - dw) / 2, y = sy + th - dh
+      ctx.save()
+      this.roundRect(x, y, dw, dh, Math.min(4, dw * .035))
+      ctx.fillStyle = '#ffffff04'; ctx.fill()
+      ctx.clip(); ctx.drawImage(src, x, y, dw, dh)
+      ctx.restore()
+      ctx.strokeStyle = emphasized ? '#c1d4cb70' : '#ffffff12'; ctx.lineWidth = 1
+      this.roundRect(x + .5, y + .5, Math.max(1, dw - 1), Math.max(1, dh - 1), Math.min(4, dw * .035)); ctx.stroke()
     } else {
-      ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.35
+      ctx.fillStyle = '#ffffff04'; this.roundRect(sx, sy, sw, th, 5); ctx.fill()
+      ctx.fillStyle = '#87999b'; ctx.globalAlpha = alpha * 0.35
       const ic = Math.min(sw, th) * 0.28
       this.roundRect(sx + sw / 2 - ic / 2, sy + th / 2 - ic / 2, ic, ic, ic * 0.2); ctx.fill()
       ctx.globalAlpha = alpha
     }
-    if (type === 'video') {
+    if (type === 'video' && sw >= 32 && th >= 24) {
       const playing = src === this.video.el
       if (playing) {
         const v = this.video.el
@@ -864,21 +883,20 @@ export class CanvasEngine {
         ctx.moveTo(bx - r * 0.3, by - r * 0.45); ctx.lineTo(bx + r * 0.5, by); ctx.lineTo(bx - r * 0.3, by + r * 0.45); ctx.fill()
       }
     }
-    ctx.fillStyle = '#242a34'; ctx.fillRect(sx, sy + th, sw, sh - th)
-    ctx.fillStyle = color; ctx.fillRect(sx, sy + th, Math.max(3, sw * 0.012), sh - th)
-    const fs = Math.max(10, Math.min(15, sw * 0.075))
-    ctx.fillStyle = '#e6e9ee'; ctx.font = `${fs}px ${FONT}`
+    const fs = 11
+    ctx.globalAlpha = alpha * labelAlpha
+    ctx.fillStyle = emphasized ? '#e0e8e5' : '#a4b0b5'; ctx.font = `${fs}px ${FONT}`
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     // 文字贴着格子在屏幕内的可见部分排，放大到格子超出视口时也看得到
     const vx0 = Math.max(sx, 0), vx1 = Math.min(sx + sw, this.VW), vw = vx1 - vx0
-    const pad = 8 + sw * 0.012
-    const meta = vw >= 260 ? fmtSize(entry.size) : ''
+    const pad = 2
+    const meta = emphasized && vw >= 260 ? fmtSize(entry.size) : ''
     let metaW = 0
     if (meta) { ctx.font = `${fs * 0.85}px ${MONO}`; metaW = ctx.measureText(meta).width + 12; ctx.font = `${fs}px ${FONT}` }
-    ctx.fillText(this.fitText(node.name, vw - pad - 10 - metaW), vx0 + pad, sy + th + (sh - th) / 2)
+    ctx.fillText(this.fitText(node.name, vw - pad - 2 - metaW), vx0 + pad, sy + th + caption / 2 + 1)
     if (meta) {
       ctx.fillStyle = '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'
-      ctx.fillText(meta, vx1 - 10, sy + th + (sh - th) / 2)
+      ctx.fillText(meta, vx1 - 2, sy + th + caption / 2 + 1)
     }
     ctx.restore()
     this.drawSelection(node, sx, sy, sw, sh)
@@ -902,7 +920,7 @@ export class CanvasEngine {
     this.drawFlash(node, sx, sy, sw, sh)
     if (node !== this.selected) return
     ctx.save(); ctx.globalAlpha = 1
-    ctx.strokeStyle = ACCENT; ctx.lineWidth = 2
+    ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5
     this.roundRect(sx - 1, sy - 1, sw + 2, sh + 2, Math.min(7, sw * 0.04) + 1); ctx.stroke()
     ctx.restore()
   }
@@ -1337,7 +1355,13 @@ export class CanvasEngine {
   }
   private hitHeaderAction(x: number, y: number) {
     const top = this.hitTop(x, y)
-    return this.drawnHeaderActions.findLast(a => a.node === top?.node && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) ?? null
+    // Compute from the current pointer, so a quick click also works before the hover frame.
+    if (!top || top.node.kind !== 'dir' || top.node.virtual || top.node.ignored) return null
+    const rect = this.drawnDirs.findLast(d => d.node === top.node)
+    if (!rect) return null
+    const header = folderHeader({ x: rect.sx, y: rect.sy, w: rect.sw, h: rect.sh }, this.VW)
+    const action = header?.actions.find(a => x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h)
+    return action ? { ...action, node: top.node } : null
   }
   private hitFile(x: number, y: number) {
     const top = this.hitTop(x, y)
@@ -1437,7 +1461,8 @@ export class CanvasEngine {
       canvas.classList.toggle('folder-grab', !!folder?.parent && !this.layoutEditor.interacting && !axis)
       canvas.classList.toggle('header-action', !!action && !this.layoutEditor.interacting)
       canvas.title = action?.action === 'arrange' ? '按当前宽度整理，只改变坐标；可撤销' : action ? '文件夹快捷菜单'
-        : folder?.parent ? (folder.virtual ? '拖动月份分组，只改变画布位置；双击查看内容' : '拖动标题栏或边框，移动整个文件夹；空格拖动平移画布') : ''
+        : folder?.parent ? (folder.virtual ? '拖动月份分组，只改变画布位置；双击查看内容' : '拖动标题栏或边框，移动整个文件夹；空格拖动平移画布')
+        : this.mouse ? this.hitFile(this.mouse.x, this.mouse.y)?.node.name ?? '' : ''
     }
 
     on(canvas, 'pointerdown', e => {
@@ -1678,6 +1703,31 @@ export class CanvasEngine {
     await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale))
   }
 
+  async galleryFolder(path: string) {
+    const root = this.root, n = root?.entry?.path === path ? root : this.findLoaded(path)
+    if (!n || n.virtual || n.kind !== 'dir' || this.galleryPreparing || this.layoutEditor.interacting) return
+    if (!(await this.load(n)) || root !== this.root || !this.attached(n) || this.layoutEditor.interacting) return
+    if (!this.layoutEditor.active) { this.cb.onNotice('切换到「自由摆放」即可排列图片墙。'); return }
+    const files = n.children!.filter(c => c.kind === 'file')
+    if (!files.length) { this.cb.onNotice('进入含有图片或视频的目录后，可以排列图片墙。'); return }
+    const revision = n.layoutSnapshot.revision, children = n.children
+    this.galleryPreparing = true
+    try {
+      const media = files.filter(c => c.fileType === 'image' || c.fileType === 'video')
+      const previews = await this.thumbs.prepare(media.map(c => c.entry!))
+      if (root !== this.root || this.disposed || !this.attached(n)) return
+      if (this.layoutEditor.interacting || !this.layoutEditor.active || n.children !== children || n.layoutSnapshot.revision !== revision) {
+        this.cb.onNotice('目录或布局已变化，请重新排列图片墙。'); return
+      }
+      const ratios = new Map(media.map((c, i) => [c, previews[i] ? previews[i]!.width / previews[i]!.height : 4 / 3]))
+      this.cam = this.camInFrame(this.cam, n.parent ?? n)
+      const scale = this.screenRect(n).w / n.width
+      const top = Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 18) / scale,
+        ...n.children!.filter(c => c.kind === 'dir').map(c => { const box = frameBox(c); return box.y + box.height + 28 - n.originY }))
+      await this.layoutEditor.gallery(n, files, planGallery(files.map(c => ratios.get(c) ?? 4 / 3), n.width, top, Math.max(H0, n.height)))
+    } finally { this.galleryPreparing = false }
+  }
+
   private resizeHandles() {
     const n = this.selected
     if (!n || n.kind !== 'dir' || n.state !== 'loaded') return []
@@ -1696,10 +1746,10 @@ export class CanvasEngine {
   private drawLayoutHandles() {
     if (!this.layoutEditor.active) return
     const { ctx } = this
-    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = '#c4efdc'; ctx.strokeStyle = '#19332e'; ctx.lineWidth = 2
+    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = '#b9d1c6'; ctx.strokeStyle = '#19332e'; ctx.lineWidth = 1.5
     for (const h of this.resizeHandles()) {
-      const w = h.axis === 'height' ? 24 : 16, height = h.axis === 'width' ? 24 : 16
-      this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 4); ctx.fill(); ctx.stroke()
+      const w = h.axis === 'height' ? 16 : 9, height = h.axis === 'width' ? 16 : 9
+      this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 3); ctx.fill(); ctx.stroke()
     }
     ctx.restore()
   }
@@ -1934,7 +1984,6 @@ export class CanvasEngine {
     this.stepFly()
     this.stepLayoutDrag(elapsed)
     this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []; this.drawnStack = []
-    this.drawnHeaderActions = []
     // 聚焦中的代码格子缩小到画不出代码了，就退出聚焦；飞行被打断则放弃等待聚焦
     if (this.focus && this.screenRect(this.focus).w < CODE_PX) this.unfocus()
     if (this.pendingFocus && !this.fly) this.pendingFocus = null
@@ -1966,7 +2015,7 @@ export class CanvasEngine {
 
     // 悬停播放：鼠标下足够大的视频（平移、拖文件时不播）
     const hv = this.mouse && !this.drag && !this.canvas.classList.contains('dragging') ? this.hitFile(this.mouse.x, this.mouse.y) : null
-    this.video.set(hv && hv.node.fileType === 'video' && hv.sw >= HOVER_PLAY_PX ? hv.node.entry : null)
+    this.video.set(hv && hv.node.fileType === 'video' && Math.max(hv.sw, hv.sh) >= HOVER_PLAY_PX ? hv.node.entry : null)
 
     if (this.frameNo % 30 === 0) this.evictIfNeeded()
 

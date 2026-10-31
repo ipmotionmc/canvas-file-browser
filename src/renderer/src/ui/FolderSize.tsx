@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
+import { GalleryButton } from './GalleryButton'
 
 const format = (value: number) => String(Math.ceil(value * 10) / 10)
 
@@ -37,6 +38,7 @@ export function FolderSize({ path }: { path: string }) {
     {mode.active && <>
       <div className="folder-size-hint">调整外框保留摆放；整理只改变坐标</div>
       <button className="folder-arrange" type="button" disabled={disabled} onClick={() => { void engine?.arrangeFolder(path) }}>按当前宽度自动整理</button>
+      <GalleryButton path={path} />
       <button className="folder-compact" type="button" disabled={disabled} title="收紧右侧和底部留白，内部节点保持原位和原大小" onClick={() => { void engine?.compactFolder(path) }}>收紧容器留白</button>
     </>}
   </form>
