@@ -1,0 +1,25 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Entry, Resolved, Completion, MoveResult, MenuItem } from '@core/types'
+
+const api = {
+  root: (): Promise<Entry | null> => ipcRenderer.invoke('fs:root'),
+  pickRoot: (): Promise<Entry | null> => ipcRenderer.invoke('fs:pickRoot'),
+  resolve: (input: string): Promise<Resolved> => ipcRenderer.invoke('fs:resolve', input),
+  complete: (input: string): Promise<Completion> => ipcRenderer.invoke('fs:complete', input),
+  setRoot: (path: string): Promise<Entry | null> => ipcRenderer.invoke('fs:setRoot', path),
+  move: (src: string, destDir: string, exactName?: string): Promise<MoveResult> => ipcRenderer.invoke('fs:move', src, destDir, exactName),
+  mkdir: (dir: string, name?: string): Promise<MoveResult> => ipcRenderer.invoke('fs:mkdir', dir, name),
+  rename: (src: string, name: string): Promise<MoveResult> => ipcRenderer.invoke('fs:rename', src, name),
+  rmdirEmpty: (path: string): Promise<MoveResult> => ipcRenderer.invoke('fs:rmdirEmpty', path),
+  copyText: (text: string): Promise<void> => ipcRenderer.invoke('clip:write', text),
+  popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipcRenderer.invoke('menu:popup', items, x, y),
+  list: (path: string): Promise<Entry[]> => ipcRenderer.invoke('fs:list', path),
+  thumb: (path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Uint8Array | null> =>
+    ipcRenderer.invoke('fs:thumb', path, mtime, fileSize, size, fileType),
+  reveal: (path: string): Promise<void> => ipcRenderer.invoke('fs:reveal', path),
+  open: (path: string): Promise<string> => ipcRenderer.invoke('fs:open', path),
+  platform: process.platform,
+}
+
+export type DesktopApi = typeof api
+contextBridge.exposeInMainWorld('desktop', api)

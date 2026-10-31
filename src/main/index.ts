@@ -1,0 +1,153 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { createReadStream, promises as fs } from 'node:fs'
+import { join, relative, isAbsolute, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { listDir, statEntry, resolveInput, complete, moveEntry, makeDir, renameEntry, removeEmptyDir } from './localSource'
+import type { MenuItem } from '@core/types'
+import { thumbnail } from './thumbs'
+
+// 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
+const SCHEME = 'cfb'
+protocol.registerSchemesAsPrivileged([
+  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+])
+
+const configFile = () => join(app.getPath('userData'), 'config.json')
+let rootPath: string | null = null
+
+async function loadConfig() {
+  try { rootPath = JSON.parse(await fs.readFile(configFile(), 'utf8')).root ?? null } catch { rootPath = null }
+  if (rootPath) { try { if (!(await fs.stat(rootPath)).isDirectory()) rootPath = null } catch { rootPath = null } }
+}
+async function saveConfig() {
+  await fs.writeFile(configFile(), JSON.stringify({ root: rootPath }, null, 2))
+}
+
+/** 只允许访问当前根目录之内的路径 */
+function inRoot(p: string): boolean {
+  if (!rootPath) return false
+  const rel = relative(rootPath, resolve(p))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+const MIME: Record<string, string> = {
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+  avif: 'image/avif', svg: 'image/svg+xml', heic: 'image/heic',
+  mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac',
+}
+
+// 页面来自 file:// 或 dev server，对 cfb:// 属于跨源；只读、且只给根目录内的文件，放开即可
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' }
+
+async function serveFile(req: Request): Promise<Response> {
+  const res = await serveFileInner(req)
+  for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v)
+  return res
+}
+
+async function serveFileInner(req: Request): Promise<Response> {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204 })
+  const url = new URL(req.url)
+  const p = decodeURIComponent(url.pathname.slice(1))
+  if (!inRoot(p)) return new Response('forbidden', { status: 403 })
+  let st
+  try { st = await fs.stat(p) } catch { return new Response('not found', { status: 404 }) }
+  if (!st.isFile()) return new Response('not a file', { status: 400 })
+  const type = MIME[p.slice(p.lastIndexOf('.') + 1).toLowerCase()] ?? 'application/octet-stream'
+  const range = req.headers.get('range')
+  const m = range && /bytes=(\d*)-(\d*)/.exec(range)
+  if (m && st.size > 0) {
+    let start = m[1] ? +m[1] : st.size - +m[2]
+    let end = m[1] && m[2] ? +m[2] : st.size - 1
+    start = Math.max(0, start); end = Math.min(end, st.size - 1)
+    if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } })
+    const body = Readable.toWeb(createReadStream(p, { start, end })) as ReadableStream
+    return new Response(body, {
+      status: 206,
+      headers: { 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes' },
+    })
+  }
+  const body = Readable.toWeb(createReadStream(p)) as ReadableStream
+  return new Response(body, { headers: { 'Content-Type': type, 'Content-Length': String(st.size), 'Accept-Ranges': 'bytes' } })
+}
+
+function registerIpc() {
+  ipcMain.handle('fs:root', async () => (rootPath ? statEntry(rootPath) : null))
+  ipcMain.handle('fs:pickRoot', async e => {
+    const win = BrowserWindow.fromWebContents(e.sender)!
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: '选择素材文件夹' })
+    if (r.canceled || !r.filePaths[0]) return null
+    rootPath = r.filePaths[0]
+    await saveConfig()
+    return statEntry(rootPath)
+  })
+  ipcMain.handle('fs:resolve', (_e, input: string) => resolveInput(input, rootPath))
+  ipcMain.handle('fs:complete', (_e, input: string) => complete(input, rootPath))
+  ipcMain.handle('fs:setRoot', async (_e, p: string) => {
+    const st = await statEntry(p)
+    if (!st || st.kind !== 'dir') return null
+    rootPath = p
+    await saveConfig()
+    return st
+  })
+  ipcMain.handle('fs:move', async (_e, src: string, destDir: string, exactName?: string) => {
+    if (!inRoot(src) || !inRoot(destDir) || resolve(src) === resolve(rootPath!)) return { ok: false, error: '只能在当前素材库内移动' }
+    return moveEntry(src, destDir, exactName)
+  })
+  ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) =>
+    inRoot(dir) ? makeDir(dir, name) : { ok: false, error: '只能在当前素材库内新建' })
+  ipcMain.handle('fs:rename', (_e, src: string, name: string) =>
+    inRoot(src) && resolve(src) !== resolve(rootPath!) ? renameEntry(src, name) : { ok: false, error: '不能重命名这一项' })
+  ipcMain.handle('fs:rmdirEmpty', (_e, p: string) =>
+    inRoot(p) && resolve(p) !== resolve(rootPath!) ? removeEmptyDir(p) : { ok: false, error: '不能删除这一项' })
+  ipcMain.handle('clip:write', (_e, text: string) => { clipboard.writeText(String(text)) })
+  // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
+  ipcMain.handle('menu:popup', (e, items: MenuItem[], x: number, y: number) => new Promise<string | null>(done => {
+    let settled = false
+    const finish = (v: string | null) => { if (!settled) { settled = true; done(v) } }
+    const menu = Menu.buildFromTemplate(items.map(it => 'type' in it
+      ? { type: 'separator' as const }
+      : { label: it.label, enabled: it.enabled !== false, accelerator: it.accelerator, registerAccelerator: false, click: () => finish(it.id) }))
+    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
+    // 菜单关闭的回调可能先于 click 触发，稍等再按"没选"处理
+    menu.popup({ window: win, x: Math.round(x), y: Math.round(y), callback: () => setTimeout(() => finish(null), 80) })
+  }))
+  ipcMain.handle('fs:list', async (_e, p: string) => {
+    if (!inRoot(p)) throw new Error('路径不在当前根目录内')
+    return listDir(p)
+  })
+  ipcMain.handle('fs:thumb', async (_e, p: string, mtime: number, fileSize: number, size: number, fileType: string) => {
+    if (!inRoot(p)) return null
+    return thumbnail(p, mtime, fileSize, size, fileType)
+  })
+  ipcMain.handle('fs:reveal', (_e, p: string) => { if (inRoot(p)) shell.showItemInFolder(p) })
+  ipcMain.handle('fs:open', (_e, p: string) => { if (inRoot(p)) return shell.openPath(p) })
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1400, height: 900, minWidth: 640, minHeight: 480,
+    backgroundColor: '#14171c',
+    title: '素材画布',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+app.whenReady().then(async () => {
+  await loadConfig()
+  protocol.handle(SCHEME, serveFile)
+  registerIpc()
+  createWindow()
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+})
+
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

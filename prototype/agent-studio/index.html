@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<!--
+  FRAME / 本地创作工作室 — 产品交互原型
+  Design: extend the existing dark file canvas with warm film amber, teal CSV selection,
+  and a file-first workspace. Plain CSV is the source; storyboard is an optional view.
+  This local prototype uses fictional data and simulated Codex / generation events.
+  No model calls or filesystem writes. CSV and layout exports are real downloads.
+-->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FRAME — 本地创作工作室 · 设计 Demo</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./spatial.css">
+  <link rel="stylesheet" href="./agent-workspace.css">
+  <link rel="stylesheet" href="./session-environment.css">
+</head>
+<body class="agent-first session-layout" data-workspace-view="agent">
+  <svg class="symbol-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M8 9v11M15 9v11"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 12h8M8 16h6"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4m-11-8 4 3-4 3Z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8V4Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V5a2 2 0 0 1 4 0v7-9a2 2 0 0 1 4 0v9-6a2 2 0 0 1 4 0v10c0 4-3 6-7 6-3 0-5-2-7-5l-3-4a2 2 0 0 1 3-2l2 2Z"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m5 3 15 10-7 1-3 7L5 3Z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  </svg>
+
+  <div class="app-shell" data-screen-label="FRAME 创作工作室">
+    <header class="titlebar">
+      <div class="brand"><span class="brand-mark"><i></i><i></i><i></i><i></i></span><b>FRAME</b><span class="brand-label">创作工作室</span></div>
+      <nav class="workspace-modes" aria-label="工作区视图"><button data-studio-view="agent" aria-pressed="true"><svg><use href="#i-spark"/></svg>会话</button><button data-studio-view="canvas" aria-pressed="false"><svg><use href="#i-grid"/></svg>环境</button></nav>
+      <div class="title-actions"><span class="prototype-pill">交互原型</span><button class="icon-btn" data-action="help" title="使用说明" aria-label="使用说明">?</button><button class="icon-btn" data-action="settings" title="外观与布局" aria-label="外观与布局"><svg><use href="#i-sliders"/></svg></button></div>
+    </header>
+
+    <aside class="sidebar session-sidebar" aria-label="Agent 会话列表">
+      <div class="session-list-heading"><strong>会话</strong><button class="icon-btn" data-agent-action="toggle-sessions" title="收起会话列表" aria-label="收起会话列表"><svg><use href="#i-close"/></svg></button></div>
+      <button class="new-session" data-action="new-chat"><svg><use href="#i-plus"/></svg>新会话</button>
+      <div class="session-section-label">最后一班列车 <span id="session-count">3</span></div>
+      <div id="session-list" class="session-list"></div>
+      <div class="session-sidebar-bottom"><span class="eyebrow">工作环境</span><button data-agent-action="environment"><svg><use href="#i-folder"/></svg><span><b>最后一班列车</b><small>本地目录 · 多会话共用</small></span><svg><use href="#i-chevron"/></svg></button><span class="session-storage-note">会话独立保存 · 文件共享</span></div>
+      <span id="task-count" hidden>0</span>
+    </aside>
+
+    <main class="workspace" aria-label="会话的工作环境" data-environment-view="canvas">
+      <div class="environment-heading"><span class="environment-icon"><svg><use href="#i-folder"/></svg></span><div><small>ENVIRONMENT</small><strong>最后一班列车 <span>本地</span></strong></div><button class="icon-btn" data-action="find-files" title="在环境中查找文件" aria-label="在环境中查找文件"><svg><use href="#i-search"/></svg></button><button class="icon-btn" data-action="export-layout" title="导出画布布局" aria-label="导出画布布局"><svg><use href="#i-down"/></svg></button></div>
+      <nav class="environment-tabs" aria-label="环境视图"><button data-environment-tab="canvas" aria-selected="true"><svg><use href="#i-grid"/></svg>目录画布</button><button data-environment-tab="changes" aria-selected="false"><svg><use href="#i-code"/></svg>本轮修改 <span id="changes-count">0</span></button><span class="environment-sharing">会话共享文件</span></nav>
+      <section class="environment-canvas" aria-label="环境目录画布">
+      <div class="workspace-bar">
+        <nav class="breadcrumbs" aria-label="目录路径"><button class="icon-btn view-back" data-action="view-back" aria-label="返回上一视野" title="返回上一视野 · Esc" disabled><svg><use href="#i-arrow"/></svg></button><button class="project-crumb" data-action="overview"><svg><use href="#i-folder"/></svg>最后一班列车</button><svg class="chev"><use href="#i-chevron"/></svg><span id="crumb-label">项目目录</span></nav>
+        <div class="workspace-actions"><span class="save-status" id="save-status"><span class="tiny-dot"></span>演示更改已保存</span><button class="subtle-btn" data-action="import"><svg><use href="#i-plus"/></svg>导入</button><button class="subtle-btn narrow-agent-toggle" data-action="toggle-narrow-agent" aria-expanded="false"><svg><use href="#i-spark"/></svg>创作助手</button></div>
+      </div>
+      <div class="canvas-agent-status" id="canvas-agent-status"><span class="agent-signal"></span><span id="canvas-agent-label">项目目录 · 文件与 Agent 同步</span><button data-agent-action="follow" aria-pressed="false" title="开启后，画布跟随当前执行步骤">跟随 Agent</button></div>
+      <div class="canvas-stage" id="stage" tabindex="0" aria-label="无限画布，滚轮缩放，拖动空白处平移">
+        <div class="canvas-world" id="world">
+          <div class="project-caption"><span class="project-kicker">SHORT FILM / 001</span><div><h1>最后一班列车</h1><span>一个雨夜，一封迟到的信。</span></div></div>
+
+          <section class="folder-group script-group" id="group-script" data-group="script" data-path="01_剧本与分镜" style="left:48px;top:182px">
+            <div class="group-title"><svg><use href="#i-folder"/></svg><strong>01_剧本与分镜</strong><span>2 个文件</span><button class="icon-btn" data-action="focus-group" data-target="script" aria-label="聚焦剧本与分镜"><svg><use href="#i-fit"/></svg></button></div>
+            <div class="sheet-document file-card selected-document spatial-node" id="sheet-document" data-node="storyboard" data-path="分镜.csv" data-x="0" data-y="146" style="width:704px">
+              <div class="document-heading"><span class="file-type-icon"><svg><use href="#i-table"/></svg></span><div><strong id="document-name">分镜.csv</strong><span><b id="row-count">6</b> 个镜头 <i>·</i> UTF-8</span></div><div class="segmented"><button class="active" data-view="table">表格</button><button data-view="cards">分镜</button><button data-view="raw">原文</button></div><button class="icon-btn" data-action="export-csv" aria-label="下载 CSV" title="下载 CSV"><svg><use href="#i-down"/></svg></button></div>
+              <div class="sheet-tools"><span><span class="tiny-dot"></span>分镜表 <span class="quiet">字段已识别</span></span><button data-action="edit-sheet" id="edit-sheet"><svg><use href="#i-table"/></svg>编辑内容</button></div>
+              <div id="sheet-content"></div>
+              <div class="sheet-footer"><span id="selection-label">已选择 S003、S004</span><button data-action="generate"><svg><use href="#i-spark"/></svg>生成选中镜头</button></div>
+            </div>
+            <button class="brief-file spatial-node" data-node="story" data-path="故事.md" data-x="20" data-y="4" data-file="brief"><span class="brief-label"><svg><use href="#i-doc"/></svg>故事.md <span>01 / 故事起点</span></span><strong>有些话，要赶在末班车之前。</strong><span class="brief-excerpt">她回到海边的小站，手里的信已被雨水打湿。<br>远处，一束暖黄的灯光穿过雨幕。</span></button>
+          </section>
+
+          <section class="folder-group reference-group" id="group-reference" data-group="reference" data-path="02_参考素材" style="left:812px;top:104px">
+            <div class="group-title"><svg><use href="#i-folder"/></svg><strong>02_参考素材</strong><span>3 个文件 · 1 个目录</span><button class="icon-btn" data-action="focus-group" data-target="reference" aria-label="聚焦参考素材"><svg><use href="#i-fit"/></svg></button></div>
+            <div class="reference-grid">
+              <button class="asset-card spatial-node" data-node="station" data-path="海边车站.png" data-x="0" data-y="0" style="width:280px" data-image="0"><div class="film-still still-0"><span class="asset-badge">场景</span></div><div class="asset-meta"><strong>海边车站.png</strong><span>768 × 512</span></div></button>
+              <section class="folder-group nested-group" id="group-character" data-group="character" data-path="02_参考素材/角色设定" data-expand-px="180" style="left:304px;top:208px">
+                <div class="group-title"><svg><use href="#i-folder"/></svg><strong>角色设定</strong><span>1 个文件</span><button class="icon-btn" data-action="focus-group" data-target="character" aria-label="聚焦角色设定"><svg><use href="#i-fit"/></svg></button></div>
+                <button class="asset-card spatial-node" data-node="character" data-path="女主角_定妆.png" data-x="0" data-y="0" style="width:185px" data-image="1"><div class="film-still still-1"><span class="asset-badge">角色</span></div><div class="asset-meta"><strong>女主角_定妆.png</strong><span>768 × 512</span></div></button>
+              </section>
+              <button class="asset-card spatial-node" data-node="letter" data-path="一封来信.png" data-x="6" data-y="288" style="width:176px" data-image="2"><div class="film-still still-2"><span class="asset-badge">道具</span></div><div class="asset-meta"><strong>一封来信.png</strong><span>768 × 512</span></div></button>
+              <button class="asset-card spatial-node" data-node="train" data-path="末班列车.png" data-x="228" data-y="416" style="width:240px" data-image="3"><div class="film-still still-3"><span class="asset-badge">场景</span></div><div class="asset-meta"><strong>末班列车.png</strong><span>768 × 512</span></div></button>
+            </div>
+            <div class="reference-note"><span class="swatch teal-swatch"></span><span class="swatch amber-swatch"></span><p>冷青色雨夜 · 暖色灯光<br><span>保持角色、光线与场景一致</span></p></div>
+          </section>
+
+          <section class="folder-group output-group" id="group-output" data-group="output" data-path="03_生成片段" style="left:134px;top:838px">
+            <div class="group-title"><svg><use href="#i-folder"/></svg><strong>03_生成片段</strong><span id="output-count">0 个文件</span><button class="icon-btn" data-action="focus-group" data-target="output" aria-label="聚焦生成片段"><svg><use href="#i-fit"/></svg></button></div>
+            <div class="output-content" id="output-content"><div class="output-placeholder"><span class="placeholder-icon"><svg><use href="#i-film"/></svg></span><strong>下一个镜头，从这里开始。</strong><p>选中分镜，让 Agent 生成片段。</p><button class="subtle-btn" data-action="generate"><svg><use href="#i-spark"/></svg>生成 S003、S004</button></div><div class="output-format"><span>输出位置</span><code>03_生成片段/</code><span>镜头会保留编号与参考图关联</span></div></div>
+          </section>
+
+          <section class="folder-group code-group" id="group-code" data-group="code" data-path="04_制作脚本" style="left:934px;top:824px">
+            <div class="group-title"><svg><use href="#i-folder"/></svg><strong>04_制作脚本</strong><span>1 个文件</span><button class="icon-btn" data-action="focus-group" data-target="code" aria-label="聚焦制作脚本"><svg><use href="#i-fit"/></svg></button></div>
+            <button class="code-card spatial-node" data-node="code" data-path="compose.tsx" data-x="0" data-y="0" data-file="code"><div><svg><use href="#i-code"/></svg><strong>compose.tsx</strong><span>TSX</span></div><pre><span class="syntax-purple">import</span> { Sequence } <span class="syntax-purple">from</span> <span class="syntax-green">'remotion'</span>;
+
+<span class="syntax-purple">const</span> shots = <span class="syntax-blue">readCSV</span>(<span class="syntax-green">'分镜.csv'</span>);
+<span class="syntax-purple">export const</span> <span class="syntax-yellow">Film</span> = () =&gt; (
+  &lt;<span class="syntax-yellow">Timeline</span> shots={shots} /&gt;
+);</pre><footer><span>Agent 可继续编写与修改</span><svg><use href="#i-chevron"/></svg></footer></button>
+          </section>
+          <div class="snap-guide vertical" id="guide-x" hidden></div><div class="snap-guide horizontal" id="guide-y" hidden></div>
+        </div>
+        <div class="drag-feedback" id="drag-feedback" aria-live="off" hidden></div>
+        <button class="undo-layout" data-action="undo-layout" hidden><span>已移动文件</span><b>撤销</b><kbd>⌘Z</kbd></button>
+
+        <button class="canvas-ask" data-agent-action="ask-selection"><svg><use href="#i-spark"/></svg><span>将当前选择交给 Agent</span></button>
+        <div class="canvas-hint">群组内自由摆放 <span>·</span> 放大目录，逐层展开 <span>·</span> <kbd>空格</kbd> 平移</div>
+        <div class="canvas-dock"><button class="icon-btn active" data-action="pointer" aria-label="选择工具" title="选择工具"><svg><use href="#i-pointer"/></svg></button><button class="icon-btn" data-action="hand" aria-label="平移工具" title="平移工具"><svg><use href="#i-hand"/></svg></button><i></i><button class="icon-btn" data-action="zoom-out" aria-label="缩小"><svg><use href="#i-minus"/></svg></button><button class="zoom-readout" data-action="reset-zoom" title="回到 100%">80%</button><button class="icon-btn" data-action="zoom-in" aria-label="放大"><svg><use href="#i-plus"/></svg></button><i></i><button class="icon-btn" data-action="overview" aria-label="适合画布" title="适合画布"><svg><use href="#i-fit"/></svg></button></div>
+        <button class="minimap" data-action="overview" aria-label="返回全览"><span id="map-nodes"></span><span id="map-viewport"></span></button>
+      </div>
+      </section>
+      <section id="environment-changes" class="environment-changes" aria-label="本轮文件修改" hidden></section>
+    </main>
+
+    <aside class="agent-panel" aria-label="Agent 工作台">
+      <div class="agent-heading"><button class="icon-btn session-drawer-toggle" data-agent-action="toggle-sessions" aria-label="打开会话列表" title="会话列表"><svg><use href="#i-grid"/></svg></button><span class="agent-logo"><svg><use href="#i-spark"/></svg></span><strong id="session-title">雨夜短片制作</strong><span class="agent-ready" id="agent-ready">就绪</span><button class="icon-btn" data-action="tasks" title="本会话执行记录" aria-label="本会话执行记录"><svg><use href="#i-clock"/></svg></button></div>
+      <div class="session-environment-link"><button data-agent-action="environment" title="查看会话使用的环境"><svg><use href="#i-folder"/></svg>最后一班列车 <span>本地环境</span><svg><use href="#i-chevron"/></svg></button></div>
+      <button class="agent-connection" data-action="connection"><span class="connection-dot"></span><strong>Codex</strong><span>本地 CLI</span><span class="demo-badge">演示模式</span><svg><use href="#i-chevron"/></svg></button>
+      <div class="messages" id="messages" aria-live="polite" aria-label="Agent 对话"></div>
+      <div class="composer-wrap"><div class="selection-context" id="selection-context"></div><form id="chat-form"><textarea id="prompt-input" placeholder="说说下一步想做什么…" aria-label="给创作助手发送消息" rows="3"></textarea><div class="composer-tools"><button type="button" class="icon-btn" data-action="attach" aria-label="引用文件" title="引用文件与当前选择"><svg><use href="#i-plus"/></svg></button><button type="button" class="scope-control" data-agent-action="scope" title="切换本次任务的引用范围"><svg><use href="#i-folder"/></svg><span id="scope-label">当前选择</span><svg><use href="#i-chevron"/></svg></button><button type="submit" id="send-button" class="send-btn" aria-label="发送"><svg><use href="#i-arrow"/></svg></button></div></form><div class="composer-footnote"><span>Enter 发送 · Shift Enter 换行</span><span>演示 · 未连接模型</span></div></div>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <dialog id="modal"><div class="modal-heading"><div id="modal-title"></div><button class="icon-btn" data-action="close-modal" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div><div id="modal-content"></div></dialog>
+  <input type="file" id="csv-picker" accept=".csv,text/csv" hidden>
+  <script src="./directory-runtime.js"></script>
+  <script src="./agent-adapter.js"></script>
+  <script src="./app.js"></script>
+  <script src="./session-store.js"></script>
+  <script src="./agent-workspace.js"></script>
+</body>
+</html>

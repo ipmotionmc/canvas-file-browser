@@ -1,0 +1,9 @@
+node_modules
+out
+dist
+.DS_Store
+*.tsbuildinfo
+demo/*.mov
+demo/*.mp4
+prototype/**/.history/
+/*.docx

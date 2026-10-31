@@ -1,0 +1,24 @@
+import { create } from 'zustand'
+import type { Entry } from '@core/types'
+import type { Stats } from '../canvas/engine'
+
+export interface Crumb { id: number; name: string; path?: string }   // 自动分组没有 path
+
+interface UiState {
+  root: Entry | null
+  crumbs: Crumb[]
+  stats: Stats | null
+  selected: Entry | null
+  preview: { files: Entry[]; index: number } | null
+  pathEditing: string | null     // 路径输入框打开时的初始内容
+  pathMode: 'go' | 'root'
+  codeFocus: Entry | null
+  renaming: { path: string; name: string; kind: 'dir' | 'file'; created: boolean } | null
+  toast: { id: number; text: string; kind?: 'ok' | 'bad'; undo?: boolean; goto?: string } | null
+  set: (p: Partial<UiState>) => void
+}
+
+export const useUi = create<UiState>(set => ({
+  root: null, crumbs: [], stats: null, selected: null, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
+  set: p => set(p),
+}))

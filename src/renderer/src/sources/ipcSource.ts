@@ -1,0 +1,12 @@
+import type { Entry, FileSource } from '@core/types'
+
+/** 桌面端数据源：经 preload 暴露的 IPC 走到主进程读本地磁盘 */
+export class IpcSource implements FileSource {
+  root() { return window.desktop.root() }
+  list(path: string) { return window.desktop.list(path) }
+  async thumbnail(entry: Entry, size: number) {
+    const buf = await window.desktop.thumb(entry.path, entry.mtime, entry.size, size, entry.fileType ?? 'doc')
+    return buf ? new Blob([buf as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : null
+  }
+  contentUrl(entry: Entry) { return 'cfb://local/' + encodeURIComponent(entry.path) }
+}

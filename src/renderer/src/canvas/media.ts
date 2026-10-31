@@ -1,0 +1,149 @@
+import { browserPlayable, type Entry, type FileSource } from '@core/types'
+
+// 画布用到的三类媒体：缩略图（LRU 1500）、放大后的原图（LRU 12）、悬停播放的视频（全局一个）
+
+type Img = ImageBitmap | HTMLImageElement
+const THUMB_SIZE = 320
+const THUMB_CAP = 1500
+const HIRES_CAP = 12
+const CONCURRENCY = 6
+const STALE_FRAMES = 45      // 请求后这么多帧没再被画到就放弃
+
+const key = (e: Entry) => e.id + ':' + e.mtime
+
+export class ThumbStore {
+  private cache = new Map<string, Img>()
+  private failed = new Set<string>()
+  private queue = new Map<string, { entry: Entry; frame: number }>()
+  private running = 0
+  frame = 0
+
+  constructor(private source: FileSource) {}
+
+  get size() { return this.cache.size }
+
+  /** 有就返回并刷新 LRU；没有就登记请求（按最近一次需要的帧号排优先级） */
+  get(entry: Entry): Img | null {
+    const k = key(entry)
+    const hit = this.cache.get(k)
+    if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit }
+    if (!this.failed.has(k)) { this.queue.set(k, { entry, frame: this.frame }); this.pump() }
+    return null
+  }
+
+  private pump() {
+    while (this.running < CONCURRENCY && this.queue.size) {
+      let best: string | null = null, bestFrame = -1
+      for (const [k, v] of this.queue) {
+        if (v.frame < this.frame - STALE_FRAMES) { this.queue.delete(k); continue }
+        if (v.frame > bestFrame) { best = k; bestFrame = v.frame }
+      }
+      if (!best) return
+      const { entry } = this.queue.get(best)!
+      this.queue.delete(best)
+      this.running++
+      this.load(entry).then(img => {
+        const k = key(entry)
+        if (img) {
+          this.cache.set(k, img)
+          while (this.cache.size > THUMB_CAP) {
+            const [oldK, old] = this.cache.entries().next().value!
+            this.cache.delete(oldK); if ('close' in old) old.close()
+          }
+        } else this.failed.add(k)
+      }).finally(() => { this.running--; this.pump() })
+    }
+  }
+
+  private async load(entry: Entry): Promise<Img | null> {
+    try {
+      const blob = await this.source.thumbnail(entry, THUMB_SIZE)
+      if (blob) return await createImageBitmap(blob)
+    } catch { /* 原生侧失败，走兜底 */ }
+    if (!browserPlayable(entry.name)) return null
+    const url = this.source.contentUrl(entry)
+    try {
+      if (entry.fileType === 'image') {
+        const blob = await (await fetch(url)).blob()
+        return await createImageBitmap(blob, { resizeWidth: THUMB_SIZE, resizeQuality: 'medium' })
+      }
+      if (entry.fileType === 'video') return await videoFrame(url)
+    } catch { /* 解码失败 */ }
+    return null
+  }
+}
+
+/** 渲染进程兜底：用 <video> 抽一帧 */
+function videoFrame(url: string): Promise<ImageBitmap | null> {
+  return new Promise(resolve => {
+    const v = document.createElement('video')
+    v.muted = true; v.preload = 'auto'; v.src = url
+    const done = (r: ImageBitmap | null) => { clearTimeout(timer); v.removeAttribute('src'); v.load(); resolve(r) }
+    const timer = setTimeout(() => done(null), 8000)
+    v.onerror = () => done(null)
+    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 0) * 0.1) }
+    v.onseeked = () => {
+      const w = THUMB_SIZE, h = Math.round(w * v.videoHeight / Math.max(1, v.videoWidth))
+      const c = document.createElement('canvas'); c.width = w; c.height = h || Math.round(w * 9 / 16)
+      c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
+      createImageBitmap(c).then(done, () => done(null))
+    }
+  })
+}
+
+/** 大图地址：浏览器能解码就直接读原文件，否则（HEIC、TIFF…）让原生侧生成 2048px 的 JPEG。调用方负责释放 blob: 地址 */
+export async function largeImageUrl(source: FileSource, entry: Entry): Promise<string | null> {
+  if (browserPlayable(entry.name)) return source.contentUrl(entry)
+  try {
+    const blob = await source.thumbnail(entry, 2048)
+    return blob ? URL.createObjectURL(blob) : null
+  } catch { return null }
+}
+
+/** 放大到一定程度后换原图 */
+export class HiresStore {
+  private cache = new Map<string, HTMLImageElement>()
+  private failed = new Set<string>()
+  constructor(private source: FileSource) {}
+
+  get(entry: Entry): HTMLImageElement | null {
+    const k = key(entry)
+    const hit = this.cache.get(k)
+    if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit.complete && hit.naturalWidth ? hit : null }
+    if (this.failed.has(k)) return null
+    const img = new Image()
+    img.decoding = 'async'
+    img.onerror = () => { this.cache.delete(k); this.failed.add(k) }
+    this.cache.set(k, img)
+    largeImageUrl(this.source, entry).then(url => { if (url) img.src = url; else { this.cache.delete(k); this.failed.add(k) } })
+    while (this.cache.size > HIRES_CAP) {
+      const [oldK, old] = this.cache.entries().next().value!
+      if (old.src.startsWith('blob:')) URL.revokeObjectURL(old.src)
+      old.removeAttribute('src'); this.cache.delete(oldK)
+    }
+    return null
+  }
+}
+
+/** 悬停播放：全局只有一个 <video>，静音循环 */
+export class HoverVideo {
+  readonly el = document.createElement('video')
+  current: Entry | null = null
+  private failed = new Set<string>()
+
+  constructor(private source: FileSource) {
+    this.el.muted = true; this.el.loop = true; this.el.playsInline = true; this.el.preload = 'auto'
+    this.el.onerror = () => { if (this.current) this.failed.add(key(this.current)); this.set(null) }
+  }
+
+  set(entry: Entry | null) {
+    if (entry && (this.failed.has(key(entry)) || !browserPlayable(entry.name))) entry = null
+    if (entry?.id === this.current?.id) return
+    this.current = entry
+    if (entry) { this.el.src = this.source.contentUrl(entry); this.el.play().catch(() => {}) }
+    else { this.el.pause(); this.el.removeAttribute('src'); this.el.load() }
+  }
+
+  /** 当前是否可以画这个文件的视频帧 */
+  ready(entry: Entry) { return this.current?.id === entry.id && this.el.readyState >= 2 && this.el.videoWidth > 0 }
+}

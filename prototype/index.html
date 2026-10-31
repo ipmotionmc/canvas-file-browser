@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+</head>
+<body>
+<title>素材画布</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #14171c;
+    --surface: #1c2027;
+    --line: #2c323c;
+    --text: #e6e9ee;
+    --muted: #8b94a3;
+    --accent: #e8a33c;
+    --video: #e8a33c;
+    --image: #3fb8af;
+    --audio: #9b7be8;
+    --doc: #8a96a8;
+    --font-ui: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--font-ui); overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+  }
+  #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
+
+  .hud { position: absolute; z-index: 2; pointer-events: none; }
+  .hud > * { pointer-events: auto; }
+
+  #crumbs {
+    top: calc(env(safe-area-inset-top, 0px) + 12px); left: 16px; right: 16px;
+    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    font-size: 13px;
+  }
+  #crumbs button {
+    appearance: none; border: 1px solid var(--line); background: rgba(28,32,39,.92);
+    color: var(--text); font: inherit; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+    max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #crumbs button:hover, #crumbs button:focus-visible { border-color: var(--accent); outline: none; }
+  #crumbs button.current { border-color: var(--accent); color: var(--accent); }
+  #crumbs .sep { color: var(--muted); padding: 0 2px; }
+
+  #panel {
+    right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    width: 236px; background: rgba(28,32,39,.94); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px 14px; font-size: 12px;
+    display: grid; gap: 8px;
+  }
+  #panel h2 { margin: 0 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  .stat { display: flex; justify-content: space-between; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .stat span:last-child { color: var(--accent); }
+  .ctl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin-top: 2px; }
+  .ctl label { color: var(--muted); }
+  .ctl output { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 0; }
+  #panel details summary { cursor: pointer; color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+
+  #hint {
+    left: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 46ch;
+  }
+  #hint kbd { font-family: var(--font-mono); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+
+  @media (max-width: 640px) {
+    #panel { width: auto; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
+    #hint { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
+</style>
+
+<canvas id="stage"></canvas>
+
+<nav id="crumbs" class="hud" aria-label="当前位置"></nav>
+
+<aside id="panel" class="hud">
+  <h2>运行状态</h2>
+  <div class="stat"><span>帧率</span><span id="s-fps">—</span></div>
+  <div class="stat"><span>本帧绘制节点</span><span id="s-drawn">—</span></div>
+  <div class="stat"><span>已加载目录</span><span id="s-loaded">—</span></div>
+  <div class="stat"><span>已释放目录</span><span id="s-unloaded">0</span></div>
+  <div class="stat"><span>当前深度</span><span id="s-depth">0</span></div>
+  <div class="stat"><span>缩放倍数</span><span id="s-zoom">1×</span></div>
+  <details>
+    <summary>调参</summary>
+    <div class="ctl">
+      <label for="c-expand">展开阈值（px）</label><output id="o-expand">200</output>
+      <input id="c-expand" type="range" min="120" max="400" step="10" value="200">
+      <label for="c-thumb">缩略图阈值（px）</label><output id="o-thumb">100</output>
+      <input id="c-thumb" type="range" min="50" max="240" step="10" value="100">
+      <label for="c-latency">模拟加载延迟（ms）</label><output id="o-latency">120</output>
+      <input id="c-latency" type="range" min="0" max="800" step="20" value="120">
+      <label for="c-cache">缓存目录上限</label><output id="o-cache">300</output>
+      <input id="c-cache" type="range" min="50" max="1000" step="50" value="300">
+    </div>
+  </details>
+</aside>
+
+<div id="hint" class="hud">
+  滚轮缩放 · 拖拽平移 · 双击文件夹飞入 · <kbd>Esc</kbd> 回到上一级<br>
+  示例数据随机生成 · 「截图_全量」有 3000 个文件
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- 常量 ----------
+const W0 = 1000, H0 = 700;         // 每个文件夹在自身坐标系中的尺寸
+const PAD = 28, HEAD = 56, GAP = 18;
+const INNER_W = W0 - PAD * 2, INNER_H = H0 - HEAD - PAD;
+const COLLAPSE_RATIO = 0.75;       // 折叠阈值 = 展开阈值 × 0.75（滞回）
+const PREFETCH_RATIO = 0.75;       // 预取阈值
+
+const cfg = { expand: 200, thumb: 100, latency: 120, cache: 300 };
+
+// ---------- 随机与命名 ----------
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const TOP_NAMES = ['品牌宣传片', '产品发布会', '短剧_第一季', '客户_星海', '客户_远山', '素材_通用', 'AI生成', '2026-Q3', '归档', '参考库', '配乐', '待整理'];
+const DIR_NAMES = ['分镜', '参考图', '成片', '草稿', '镜头', '场景', '角色', '版本', '素材', '导出', '备份', '日期', '返修', '客户反馈', '花絮'];
+const FILE_KINDS = [
+  { type: 'video', ext: 'mp4', names: ['镜头', '成片', '预览', '剪辑'] },
+  { type: 'video', ext: 'mov', names: ['原片', '素材'] },
+  { type: 'image', ext: 'png', names: ['参考', '分镜', '关键帧', '海报'] },
+  { type: 'image', ext: 'jpg', names: ['截图', '参考图'] },
+  { type: 'audio', ext: 'wav', names: ['配音', '配乐', '音效'] },
+  { type: 'doc', ext: 'md', names: ['脚本', '笔记', '需求'] },
+  { type: 'doc', ext: 'csv', names: ['分镜表', '批量任务'] },
+  { type: 'doc', ext: 'yaml', names: ['工作流'] },
+];
+
+// ---------- 节点 ----------
+const BUCKET_N = 200;                       // 直接子项超过此数就自动分桶
+const BIG_ROOT = { '截图_全量': 3000, '成片_归档': 480 };   // 根目录下故意放两个大目录
+function spanFor(count) { return count <= 12 ? 1 : count <= 80 ? 2 : 3; }   // 文件夹按条目数占 1×1 / 2×2 / 3×3 格
+
+let nextId = 1;
+class Node {
+  constructor(name, kind, parent, seed, opts = {}) {
+    this.id = nextId++;
+    this.name = name; this.kind = kind; this.parent = parent;
+    this.depth = parent ? parent.depth + 1 : 0;
+    this.seed = seed; this.fileType = opts.fileType || null;
+    this.virtual = !!opts.virtual;            // 自动分桶产生的虚拟目录
+    this.items = opts.items || null;          // 分桶目录预先分配到的文件记录
+    this.pos = { x: 0, y: 0 }; this.s = 1;   // 在父坐标系中的位置与缩放
+    this.children = null; this.state = 'unloaded';
+    this.expanded = false; this.lastSeen = 0; this.loadedAt = 0;
+    if (kind === 'dir') {
+      const r = mulberry32(seed * 7 + 3);
+      if (opts.forcedCount != null) this.childCount = opts.forcedCount;
+      else if (this.depth === 0) this.childCount = TOP_NAMES.length + Object.keys(BIG_ROOT).length;
+      else this.childCount = r() < 0.05 ? 300 + Math.floor(r() * 2700) : 3 + Math.floor(r() * 28);
+      this.buckets = (this.childCount > BUCKET_N && !this.items) ? planBuckets(this) : null;
+      this.slotCount = this.buckets ? this.buckets.length : this.childCount;
+      // 加载前只知道条目数，先用等格布局画占位；加载后按子项权重重新布局
+      this.layout = planGrid(new Array(this.slotCount).fill(1));
+    }
+  }
+}
+
+// 网格布局：每个子项占 span×span 格，逐行首次适配；从最少列数开始找能放进父框内区的方案
+function planGrid(spans) {
+  const maxSpan = Math.max(1, ...spans);
+  for (let cols = maxSpan; cols <= 48; cols++) {
+    const cell = (INNER_W - GAP * (cols - 1)) / cols, cellH = cell * H0 / W0;
+    const occ = []; const cells = []; let rows = 0;
+    const free = (r, c, s) => { for (let i = 0; i < s; i++) { const row = occ[r + i]; if (row) for (let j = 0; j < s; j++) if (row[c + j]) return false; } return true; };
+    const mark = (r, c, s) => { for (let i = 0; i < s; i++) { if (!occ[r + i]) occ[r + i] = new Array(cols).fill(false); for (let j = 0; j < s; j++) occ[r + i][c + j] = true; } };
+    for (const s of spans) {
+      let placed = false;
+      for (let r = 0; !placed; r++) for (let c = 0; c + s <= cols; c++) if (free(r, c, s)) {
+        mark(r, c, s);
+        const w = s * cell + (s - 1) * GAP;
+        cells.push({ x: PAD + c * (cell + GAP), y: HEAD + r * (cellH + GAP), w, h: w * H0 / W0 });
+        rows = Math.max(rows, r + s); placed = true; break;
+      }
+    }
+    if (rows * cellH + (rows - 1) * GAP <= INNER_H || cols === 48) return { cols, rows, cell, cellH, cells };
+  }
+}
+
+// 大目录分桶：生成文件记录，按月份分组，单组仍超过上限则再切块
+function makeFileRecord(r, i) {
+  const k = FILE_KINDS[Math.floor(r() * FILE_KINDS.length)];
+  return {
+    name: k.names[Math.floor(r() * k.names.length)] + '_' + String(i + 1).padStart(3, '0') + '.' + k.ext,
+    fileType: k.type, seed: Math.floor(r() * 2 ** 31),
+    mtime: Date.now() - Math.floor(r() * 540) * 864e5,
+  };
+}
+function planBuckets(node) {
+  const r = mulberry32(node.seed ^ 0x9e3779b9);
+  const groups = new Map();
+  for (let i = 0; i < node.childCount; i++) {
+    const rec = makeFileRecord(r, i);
+    const d = new Date(rec.mtime);
+    const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(rec);
+  }
+  const buckets = [];
+  for (const key of [...groups.keys()].sort().reverse()) {
+    const items = groups.get(key).sort((a, b) => b.mtime - a.mtime);
+    if (items.length <= BUCKET_N) buckets.push({ name: key, items });
+    else {
+      const parts = Math.ceil(items.length / BUCKET_N), per = Math.ceil(items.length / parts);   // 均分，避免最后一块只剩几个
+      for (let p = 0; p < parts; p++) buckets.push({ name: `${key} (${p + 1}/${parts})`, items: items.slice(p * per, (p + 1) * per) });
+    }
+  }
+  return buckets;
+}
+
+const loadedDirs = new Set();
+let unloadCount = 0;
+
+function generateChildren(node) {
+  const r = mulberry32(node.seed);
+  let kids;
+  if (node.buckets) {
+    kids = node.buckets.map((b, i) => new Node(b.name, 'dir', node, node.seed + i + 1, { virtual: true, items: b.items, forcedCount: b.items.length }));
+  } else if (node.items) {
+    kids = node.items.map(it => new Node(it.name, 'file', node, it.seed, { fileType: it.fileType }));
+  } else {
+    kids = [];
+    const rootNames = node.depth === 0 ? [...TOP_NAMES.slice(0, 3), ...Object.keys(BIG_ROOT), ...TOP_NAMES.slice(3)] : null;
+    for (let i = 0; i < node.childCount; i++) {
+      let isDir, name, opts = {};
+      if (rootNames) { isDir = true; name = rootNames[i]; if (BIG_ROOT[name]) opts.forcedCount = BIG_ROOT[name]; }
+      else {
+        isDir = i < 2 ? true : r() < 0.28;
+        if (isDir) name = DIR_NAMES[Math.floor(r() * DIR_NAMES.length)] + '_' + String(Math.floor(r() * 30) + 1).padStart(2, '0');
+        else { const rec = makeFileRecord(r, i); name = rec.name; opts.fileType = rec.fileType; }
+      }
+      kids.push(new Node(name, isDir ? 'dir' : 'file', node, Math.floor(r() * 2 ** 31), opts));
+    }
+  }
+  // 按权重重新布局：文件夹按条目数占更大的格，文件占 1 格
+  node.layout = planGrid(kids.map(k => k.kind === 'dir' ? spanFor(k.childCount) : 1));
+  kids.forEach((c, i) => {
+    const cell = node.layout.cells[i];
+    c.pos.x = cell.x; c.pos.y = cell.y; c.s = cell.w / W0;
+  });
+  return kids;
+}
+
+function ensureLoaded(node) {
+  if (node.kind !== 'dir' || node.state !== 'unloaded') return;
+  node.state = 'loading';
+  const finish = () => {
+    if (node.state !== 'loading') return;
+    node.children = generateChildren(node);
+    node.state = 'loaded'; node.loadedAt = performance.now();
+    loadedDirs.add(node);
+  };
+  if (cfg.latency === 0) finish();
+  else setTimeout(finish, cfg.latency * (0.6 + Math.random() * 0.8));
+}
+
+function unloadDir(node) {
+  if (node.children) node.children.forEach(c => { if (c.kind === 'dir') unloadDir(c); });
+  if (node.state === 'loaded') { unloadCount++; }
+  node.children = null; node.state = 'unloaded'; node.expanded = false;
+  loadedDirs.delete(node);
+}
+
+function evictIfNeeded(anchor) {
+  if (loadedDirs.size <= cfg.cache) return;
+  const protectedSet = new Set();
+  for (let a = anchor; a; a = a.parent) protectedSet.add(a);
+  const candidates = [...loadedDirs].filter(d => !protectedSet.has(d)).sort((a, b) => a.lastSeen - b.lastSeen);
+  const target = Math.floor(cfg.cache * 0.8);
+  for (const d of candidates) {
+    if (loadedDirs.size <= target) break;
+    if (!loadedDirs.has(d)) continue;   // 已随父目录一起释放
+    unloadDir(d);
+  }
+}
+
+// ---------- 相机（浮动原点）----------
+// screen = (local - o) * z + center，local 为 anchor 节点自身坐标
+const root = new Node('素材库', 'dir', null, 20260924);
+const cam = { anchor: root, ox: W0 / 2, oy: H0 / 2, z: 1 };
+
+function toParent(c) {
+  const a = c.anchor;
+  return { anchor: a.parent, ox: a.pos.x + c.ox * a.s, oy: a.pos.y + c.oy * a.s, z: c.z / a.s };
+}
+function toChild(c, child) {
+  return { anchor: child, ox: (c.ox - child.pos.x) / child.s, oy: (c.oy - child.pos.y) / child.s, z: c.z * child.s };
+}
+function ancestors(n) { const a = []; for (let x = n; x; x = x.parent) a.unshift(x); return a; }
+function camInFrame(c, target) {
+  let cur = { ...c };
+  const ta = ancestors(target);
+  const ca = ancestors(cur.anchor);
+  let common = 0;
+  while (common < ta.length && common < ca.length && ta[common] === ca[common]) common++;
+  while (cur.anchor !== ta[common - 1]) cur = toParent(cur);
+  for (let i = common; i < ta.length; i++) cur = toChild(cur, ta[i]);
+  return cur;
+}
+
+let VW = 0, VH = 0;
+function normalize() {
+  // 向上：anchor 在屏幕上比视口小，则切换到父节点
+  while (cam.anchor.parent && cam.z * W0 < VW) Object.assign(cam, toParent(cam));
+  // 向下：某个子目录覆盖视口且包含屏幕中心，则切换到它
+  for (;;) {
+    const a = cam.anchor;
+    if (a.state !== 'loaded') break;
+    let moved = false;
+    for (const c of a.children) {
+      if (c.kind !== 'dir') continue;
+      const cw = cam.z * c.s * W0;
+      if (cw < VW) continue;
+      if (cam.ox >= c.pos.x && cam.ox <= c.pos.x + c.s * W0 && cam.oy >= c.pos.y && cam.oy <= c.pos.y + c.s * H0) {
+        Object.assign(cam, toChild(cam, c)); moved = true; break;
+      }
+    }
+    if (!moved) break;
+  }
+  // 根目录不允许缩得太小
+  if (cam.anchor === root) {
+    const minZ = Math.min(VW / W0, VH / H0) * 0.5;
+    if (cam.z < minZ) cam.z = minZ;
+  }
+  // 放大上限：中心落在文件上，文件最多放到 1.5 倍视口；落在空白处，anchor 最多 20 倍视口
+  const a = cam.anchor;
+  let under = null;
+  if (a.state === 'loaded') {
+    under = a.children.find(c => cam.ox >= c.pos.x && cam.ox <= c.pos.x + c.s * W0 && cam.oy >= c.pos.y && cam.oy <= c.pos.y + c.s * H0) || null;
+  }
+  if (under && under.kind === 'file') {
+    const maxZ = VW * 1.5 / (under.s * W0);
+    if (cam.z > maxZ) cam.z = maxZ;
+  } else if (!under) {
+    const maxZ = VW * 20 / W0;
+    if (cam.z > maxZ) cam.z = maxZ;
+  }
+}
+
+// ---------- 缩略图（程序生成）----------
+const thumbCache = new Map();
+function getThumb(node) {
+  let t = thumbCache.get(node.id);
+  if (t) { thumbCache.delete(node.id); thumbCache.set(node.id, t); return t; }
+  const c = document.createElement('canvas'); c.width = 160; c.height = 112;
+  const g = c.getContext('2d');
+  const r = mulberry32(node.seed);
+  const hue = Math.floor(r() * 360);
+  const grad = g.createLinearGradient(0, 0, 160, 112);
+  grad.addColorStop(0, `hsl(${hue} 40% 30%)`); grad.addColorStop(1, `hsl(${(hue + 40) % 360} 45% 18%)`);
+  g.fillStyle = grad; g.fillRect(0, 0, 160, 112);
+  if (node.fileType === 'image' || node.fileType === 'video') {
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = `hsl(${(hue + 120 * i) % 360} 50% ${40 + i * 12}% / .55)`;
+      g.beginPath(); g.arc(r() * 160, r() * 112, 18 + r() * 40, 0, Math.PI * 2); g.fill();
+    }
+    if (node.fileType === 'video') {
+      g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, 96, 160, 16);
+      g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.moveTo(70, 42); g.lineTo(96, 56); g.lineTo(70, 70); g.fill();
+    }
+  } else if (node.fileType === 'audio') {
+    g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.beginPath();
+    for (let x = 8; x < 152; x += 6) { const h = 8 + r() * 40; g.moveTo(x, 56 - h / 2); g.lineTo(x, 56 + h / 2); }
+    g.stroke();
+  } else {
+    g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(24, 14, 112, 84);
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    for (let y = 26; y < 90; y += 10) g.fillRect(34, y, 60 + r() * 32, 3);
+  }
+  thumbCache.set(node.id, c);
+  if (thumbCache.size > 1500) thumbCache.delete(thumbCache.keys().next().value);
+  return c;
+}
+
+// ---------- 渲染 ----------
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+let dpr = 1;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  VW = canvas.clientWidth; VH = canvas.clientHeight;
+  canvas.width = Math.round(VW * dpr); canvas.height = Math.round(VH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+
+const TYPE_COLOR = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', doc: '#8a96a8' };
+const DIR_FILL = ['#1c2027', '#212630', '#262c37'];
+const DIR_STROKE = '#39404c';
+
+let frameNo = 0, drawnCount = 0;
+let drawnDirs = [];
+const now = () => performance.now();
+
+function clampRect(x, y, w, h) {
+  const x0 = Math.max(x, -200), y0 = Math.max(y, -200);
+  const x1 = Math.min(x + w, VW + 200), y1 = Math.min(y + h, VH + 200);
+  return [x0, y0, x1 - x0, y1 - y0];
+}
+function roundRect(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+}
+function fitText(text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ctx.measureText(text.slice(0, m) + '…').width <= maxW) lo = m; else hi = m - 1; }
+  return text.slice(0, lo) + '…';
+}
+
+function drawNode(node, ox, oy, z, alpha) {
+  const sw = W0 * z, sh = H0 * z;
+  const sx = -ox * z + VW / 2, sy = -oy * z + VH / 2;
+  if (sx > VW || sy > VH || sx + sw < 0 || sy + sh < 0) return;
+  drawnCount++;
+  if (node.kind === 'file') { drawFile(node, sx, sy, sw, sh, alpha); return; }
+
+  // 展开/折叠状态（滞回）
+  node.expanded = node.expanded ? sw >= cfg.expand * COLLAPSE_RATIO : sw >= cfg.expand;
+  if (sw >= cfg.expand * PREFETCH_RATIO) ensureLoaded(node);   // 预取
+
+  const [cx, cy, cw, ch] = clampRect(sx, sy, sw, sh);
+  ctx.globalAlpha = alpha;
+
+  if (sw < 40) {
+    // 层级 1：色块 + 数量
+    ctx.fillStyle = '#3b4250';
+    roundRect(sx, sy, sw, sh, 2); ctx.fill();
+    if (sw >= 26) {
+      ctx.fillStyle = '#c8ced8'; ctx.font = `500 ${Math.max(8, sw * 0.3)}px ${FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(node.childCount, sx + sw / 2, sy + sh / 2);
+    }
+    drawnDirs.push({ node, sx, sy, sw, sh });
+    return;
+  }
+
+  // 框体（虚拟分组用偏蓝底色 + 虚线边）
+  ctx.fillStyle = node.virtual ? '#1d2532' : DIR_FILL[node.depth % 3];
+  roundRect(cx, cy, cw, ch, Math.min(10, sw * 0.02)); ctx.fill();
+  ctx.strokeStyle = node.virtual ? '#3f5570' : DIR_STROKE; ctx.lineWidth = 1;
+  if (node.virtual) ctx.setLineDash([6, 4]);
+  ctx.stroke(); ctx.setLineDash([]);
+  drawnDirs.push({ node, sx, sy, sw, sh });
+
+  if (!node.expanded) {
+    // 层级 2：名字 + 内部小格子（不加载内容，只用 childCount）
+    const fs = Math.max(10, Math.min(18, sw * 0.07));
+    ctx.fillStyle = '#e6e9ee'; ctx.font = `500 ${fs}px ${FONT}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    const showCount = sw >= 110;
+    ctx.fillText(fitText(node.name, sw - (showCount ? 52 : 16)), sx + 8, sy + 6);
+    if (showCount) {
+      ctx.fillStyle = '#8b94a3'; ctx.font = `${fs * 0.8}px ${MONO}`; ctx.textAlign = 'right';
+      ctx.fillText(node.childCount, sx + sw - 8, sy + 7);
+    }
+    // 小格子压缩到固定像素高的标题栏下方，避免被标题盖住
+    const headPx = fs + 12, k = Math.max(0, (sh - headPx - 4) / ((H0 - HEAD) * z));
+    ctx.fillStyle = node.state === 'loaded' ? '#3b4250' : '#2f3540';
+    for (const cell of node.layout.cells) {
+      ctx.fillRect(sx + cell.x * z, sy + headPx + (cell.y - HEAD) * z * k, Math.max(1, cell.w * z), Math.max(1, cell.h * z * k));
+    }
+    if (node.buckets && sw >= 90) {
+      ctx.fillStyle = '#6f8fb3'; ctx.font = `${fs * 0.75}px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`按月份分 ${node.buckets.length} 组`, sx + sw - 8, sy + sh - 6);
+    }
+    return;
+  }
+
+  // 层级 3：展开
+  const hf = Math.max(12, Math.min(20, HEAD * z * 0.4));
+  ctx.fillStyle = '#e6e9ee'; ctx.font = `600 ${hf}px ${FONT}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const hx = Math.max(sx, 0) + 14, hy = Math.max(sy, -HEAD * z) + HEAD * z / 2;
+  const headText = fitText(node.name, Math.min(sw, VW) - 120);
+  ctx.fillText(headText, hx, hy);
+  const headW = ctx.measureText(headText).width;
+  ctx.fillStyle = '#8b94a3'; ctx.font = `${hf * 0.8}px ${MONO}`;
+  let stateLabel = node.state === 'loaded' ? `${node.childCount} 项` : node.state === 'loading' ? '加载中…' : '';
+  if (node.buckets && node.state === 'loaded') stateLabel += ` · 按月份分 ${node.buckets.length} 组`;
+  if (node.virtual) stateLabel += ' · 自动分组';
+  ctx.fillText(stateLabel, hx + headW + 14, hy);
+
+  if (node.state !== 'loaded') {
+    // 占位格子
+    ctx.setLineDash([Math.max(2, 4 * z), Math.max(2, 4 * z)]);
+    ctx.strokeStyle = '#3b4250'; ctx.lineWidth = 1;
+    for (const cell of node.layout.cells) {
+      const gx = sx + cell.x * z, gy = sy + cell.y * z, gw = cell.w * z, gh = cell.h * z;
+      if (gx > VW || gy > VH || gx + gw < 0 || gy + gh < 0) continue;
+      roundRect(gx, gy, gw, gh, 4); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    return;
+  }
+
+  node.lastSeen = frameNo;
+  const fade = Math.min(1, (now() - node.loadedAt) / 220);
+  for (const c of node.children) {
+    drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, alpha * fade);
+  }
+}
+
+function drawFile(node, sx, sy, sw, sh, alpha) {
+  if (sw < 6) return;
+  ctx.globalAlpha = alpha;
+  const color = TYPE_COLOR[node.fileType];
+  if (sw < 40) {
+    // 层级 1：只画一个带类型色的小块
+    ctx.fillStyle = '#2a303a'; ctx.fillRect(sx, sy, sw, sh);
+    ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.7;
+    const d = Math.max(2, sw * 0.28);
+    ctx.fillRect(sx + sw / 2 - d / 2, sy + sh / 2 - d / 2, d, d);
+    ctx.globalAlpha = alpha;
+    return;
+  }
+  roundRect(sx, sy, sw, sh, Math.min(6, sw * 0.04));
+  if (sw < cfg.thumb) {
+    // 层级 2：图标 + 类型色
+    ctx.fillStyle = '#242a34'; ctx.fill();
+    ctx.fillStyle = color;
+    const ic = Math.min(sw, sh) * 0.32;
+    roundRect(sx + sw / 2 - ic / 2, sy + sh / 2 - ic / 2, ic, ic, ic * 0.2); ctx.fill();
+    if (sw >= 70) {
+      ctx.fillStyle = '#8b94a3'; ctx.font = `${Math.max(9, sw * 0.09)}px ${FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(fitText(node.name, sw - 10), sx + sw / 2, sy + sh - 5);
+    }
+    return;
+  }
+  // 层级 3：缩略图 + 文件名
+  ctx.save(); ctx.clip();
+  const th = sh * 0.78;
+  ctx.drawImage(getThumb(node), sx, sy, sw, th);
+  ctx.fillStyle = '#242a34'; ctx.fillRect(sx, sy + th, sw, sh - th);
+  ctx.fillStyle = color; ctx.fillRect(sx, sy + th, Math.max(3, sw * 0.03), sh - th);
+  const fs = Math.max(10, Math.min(15, sw * 0.075));
+  ctx.fillStyle = '#e6e9ee'; ctx.font = `${fs}px ${FONT}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(fitText(node.name, sw - 20), sx + 10 + sw * 0.03, sy + th + (sh - th) / 2);
+  ctx.restore();
+}
+
+const FONT = '"IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif';
+const MONO = '"IBM Plex Mono",Menlo,monospace';
+
+// ---------- 面包屑 ----------
+const crumbsEl = document.getElementById('crumbs');
+let lastCrumbKey = '';
+function currentPath() {
+  let c = { ...cam };
+  while (c.anchor.parent && !(c.ox >= 0 && c.ox <= W0 && c.oy >= 0 && c.oy <= H0)) c = toParent(c);
+  const path = ancestors(c.anchor);
+  for (;;) {
+    const a = c.anchor;
+    if (a.state !== 'loaded') break;
+    const hit = a.children.find(k => k.kind === 'dir' && c.z * k.s * W0 >= VW * 0.45 &&
+      c.ox >= k.pos.x && c.ox <= k.pos.x + k.s * W0 && c.oy >= k.pos.y && c.oy <= k.pos.y + k.s * H0);
+    if (!hit) break;
+    c = toChild(c, hit); path.push(hit);
+  }
+  return path;
+}
+function renderCrumbs(path) {
+  const key = path.map(n => n.id).join('/');
+  if (key === lastCrumbKey) return;
+  lastCrumbKey = key;
+  crumbsEl.replaceChildren();
+  path.forEach((n, i) => {
+    if (i > 0) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '/'; crumbsEl.appendChild(s); }
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = n.name; b.title = n.name;
+    if (i === path.length - 1) b.classList.add('current');
+    b.addEventListener('click', () => flyTo(n));
+    crumbsEl.appendChild(b);
+  });
+}
+
+// ---------- 飞行动画 ----------
+let fly = null;
+function flyTo(node) {
+  const from = camInFrame(cam, node);
+  const zT = Math.min(VW / W0, VH / H0) * 0.9;
+  const dist = Math.abs(Math.log(zT / from.z)) + Math.hypot(from.ox - W0 / 2, from.oy - H0 / 2) * from.z / VW;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  fly = { node, from, to: { ox: W0 / 2, oy: H0 / 2, z: zT }, t0: now(), dur: reduce ? 1 : Math.min(1100, 350 + dist * 160) };
+}
+function stepFly() {
+  if (!fly) return;
+  const k = Math.min(1, (now() - fly.t0) / fly.dur);
+  const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  cam.anchor = fly.node;
+  cam.ox = fly.from.ox + (fly.to.ox - fly.from.ox) * e;
+  cam.oy = fly.from.oy + (fly.to.oy - fly.from.oy) * e;
+  cam.z = Math.exp(Math.log(fly.from.z) + (Math.log(fly.to.z) - Math.log(fly.from.z)) * e);
+  ensureLoaded(fly.node);
+  if (k >= 1) fly = null;
+  normalize();
+}
+
+// ---------- 交互 ----------
+const pointers = new Map();
+let dragging = false, lastPinch = 0, moved = 0;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) { dragging = true; moved = 0; canvas.classList.add('dragging'); fly = null; }
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; lastPinch = Math.hypot(a.x - b.x, a.y - b.y); }
+});
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 1 && dragging) {
+    moved += Math.abs(dx) + Math.abs(dy);
+    cam.ox -= dx / cam.z; cam.oy -= dy / cam.z; normalize();
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (lastPinch > 0) zoomAt(mx, my, d / lastPinch);
+    lastPinch = d;
+    cam.ox -= dx / 2 / cam.z; cam.oy -= dy / 2 / cam.z; normalize();
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0) { dragging = false; canvas.classList.remove('dragging'); }
+  lastPinch = 0;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+function zoomAt(mx, my, f) {
+  const px = cam.ox + (mx - VW / 2) / cam.z, py = cam.oy + (my - VH / 2) / cam.z;
+  cam.z *= f;
+  cam.ox = px - (mx - VW / 2) / cam.z; cam.oy = py - (my - VH / 2) / cam.z;
+  normalize();
+}
+canvas.addEventListener('wheel', e => {
+  e.preventDefault(); fly = null;
+  const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018));
+  zoomAt(e.clientX, e.clientY, f);
+}, { passive: false });
+
+canvas.addEventListener('dblclick', e => {
+  let best = null;
+  for (const d of drawnDirs) {
+    if (e.clientX >= d.sx && e.clientX <= d.sx + d.sw && e.clientY >= d.sy && e.clientY <= d.sy + d.sh) {
+      if (!best || d.sw < best.sw) best = d;
+    }
+  }
+  if (best) flyTo(best.node);
+});
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const path = currentPath();
+    const target = path.length > 1 ? path[path.length - 2] : root;
+    flyTo(target);
+  }
+});
+
+// ---------- 调参 ----------
+for (const key of ['expand', 'thumb', 'latency', 'cache']) {
+  const input = document.getElementById('c-' + key), out = document.getElementById('o-' + key);
+  input.addEventListener('input', () => { cfg[key] = +input.value; out.textContent = input.value; });
+}
+
+// ---------- 主循环 ----------
+const S = {
+  fps: document.getElementById('s-fps'), drawn: document.getElementById('s-drawn'),
+  loaded: document.getElementById('s-loaded'), unloaded: document.getElementById('s-unloaded'),
+  depth: document.getElementById('s-depth'), zoom: document.getElementById('s-zoom'),
+};
+let fpsAcc = 0, fpsN = 0, lastT = now();
+
+function frame() {
+  const t = now();
+  fpsAcc += t - lastT; fpsN++; lastT = t;
+  frameNo++;
+  stepFly();
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#14171c'; ctx.fillRect(0, 0, VW, VH);
+  drawnCount = 0; drawnDirs = [];
+
+  // 从根开始绘制：先把相机换算到根坐标系
+  let c = { ...cam };
+  while (c.anchor.parent) c = toParent(c);
+  drawNode(root, c.ox, c.oy, c.z, 1);
+  ctx.globalAlpha = 1;
+
+  if (frameNo % 30 === 0) evictIfNeeded(cam.anchor);
+
+  const path = currentPath();
+  renderCrumbs(path);
+
+  if (fpsN >= 20) {
+    S.fps.textContent = Math.round(1000 / (fpsAcc / fpsN));
+    fpsAcc = 0; fpsN = 0;
+  }
+  if (frameNo % 6 === 0) {
+    S.drawn.textContent = drawnCount;
+    S.loaded.textContent = loadedDirs.size;
+    S.unloaded.textContent = unloadCount;
+    S.depth.textContent = path.length - 1;
+    const zr = c.z / (Math.min(VW / W0, VH / H0) * 0.9);
+    S.zoom.textContent = zr < 1e4 ? zr.toFixed(zr < 10 ? 2 : 0) + '×' : '10^' + Math.log10(zr).toFixed(1);
+  }
+  requestAnimationFrame(frame);
+}
+
+resize();
+cam.z = Math.min(VW / W0, VH / H0) * 0.9;
+ensureLoaded(root);
+requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
