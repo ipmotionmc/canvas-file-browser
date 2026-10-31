@@ -34,19 +34,20 @@ export function StatusPanel() {
     return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', escape, true) }
   }, [panel])
 
+  const mapX = stats?.map.x ?? 0, mapY = stats?.map.y ?? 0
   const mapW = stats?.map.width ?? 1000, mapH = stats?.map.height ?? 700
   const viewport = stats?.map.viewport
-  const x = viewport ? Math.max(0, viewport.x) : 0, y = viewport ? Math.max(0, viewport.y) : 0
-  const w = viewport ? Math.max(0, Math.min(mapW, viewport.x + viewport.w) - x) : mapW
-  const h = viewport ? Math.max(0, Math.min(mapH, viewport.y + viewport.h) - y) : mapH
+  const x = viewport ? Math.max(mapX, viewport.x) : mapX, y = viewport ? Math.max(mapY, viewport.y) : mapY
+  const w = viewport ? Math.max(0, Math.min(mapX + mapW, viewport.x + viewport.w) - x) : mapW
+  const h = viewport ? Math.max(0, Math.min(mapY + mapH, viewport.y + viewport.h) - y) : mapH
   return (
     <>
       <div className="map-location hud">
         {stats && (stats.depth > 0 || parseFloat(stats.zoom) > 1.35) && <div className="minimap-shell">
           <div className="minimap-heading"><span>全局位置</span><button onClick={() => engine?.overview()} title="回到全局"><Icon name="fit" size={13} /></button></div>
           <div className="minimap" aria-label="目录全局定位图">
-            {stats.map.nodes.map(node => <button key={node.id} title={node.name} aria-label={`定位到 ${node.name}`} onClick={() => engine?.flyToId(node.id)} style={{ left: `${node.x / mapW * 100}%`, top: `${node.y / mapH * 100}%`, width: `${node.w / mapW * 100}%`, height: `${node.h / mapH * 100}%`, background: node.color + '38', borderColor: node.color + '65' }} />)}
-            <div className="minimap-viewport" style={{ left: `${x / mapW * 100}%`, top: `${y / mapH * 100}%`, width: `${w / mapW * 100}%`, height: `${h / mapH * 100}%` }} />
+            {stats.map.nodes.map(node => <button key={node.id} title={node.name} aria-label={`定位到 ${node.name}`} onClick={() => engine?.flyToId(node.id)} style={{ left: `${(node.x - mapX) / mapW * 100}%`, top: `${(node.y - mapY) / mapH * 100}%`, width: `${node.w / mapW * 100}%`, height: `${node.h / mapH * 100}%`, background: node.color + '38', borderColor: node.color + '65' }} />)}
+            <div className="minimap-viewport" style={{ left: `${(x - mapX) / mapW * 100}%`, top: `${(y - mapY) / mapH * 100}%`, width: `${w / mapW * 100}%`, height: `${h / mapH * 100}%` }} />
           </div>
           <div className="minimap-root" title={root?.path}>{root?.name}</div>
         </div>}
@@ -64,8 +65,8 @@ export function StatusPanel() {
         <span className="toolbar-divider" />
         <button className="icon-btn" onClick={() => engine?.fitCurrent()} aria-label="适合当前文件夹" title="适合当前文件夹"><Icon name="fit" size={17} /></button>
       </nav>
-      <div className="gesture-note hud">{layoutEdit.active ? '拖动节点排版 · 选中文件夹，拖右下角调整尺寸 · Esc 取消拖动' : '单击选中 · 双击进入或预览 · 拖动空白平移'}</div>
-      {layoutEdit.active && <div className="layout-banner hud" role="status"><span className="layout-indicator" /><div><strong>自由排版</strong><span>{layoutEdit.status}</span></div><button disabled={!layoutEdit.canUndo || layoutEdit.busy} onClick={() => void engine?.layoutEditor.undo()} title={`${MOD}Z`}>撤销排版</button></div>}
+      <div className="gesture-note hud">{layoutEdit.active ? '拖动节点自由摆放 · 拖动空白平移 · 滚轮缩放' : '移动文件模式 · 拖进文件夹会改变磁盘路径'}</div>
+      {layoutEdit.active && (layoutEdit.canUndo || layoutEdit.busy) && <div className="layout-banner hud" role="status"><span className="layout-indicator" /><div><strong>自由排版</strong><span>{layoutEdit.status}</span></div><button disabled={!layoutEdit.canUndo || layoutEdit.busy} onClick={() => void engine?.layoutEditor.undo()} title={`${MOD}Z`}>撤销排版</button></div>}
 
       {selected && <aside className="file-inspector hud" aria-label="选中项">
         <div className="inspector-kind">已选中{selected.kind === 'dir' ? '文件夹' : '文件'}</div>
@@ -89,12 +90,12 @@ export function StatusPanel() {
               <dt>选择文件或文件夹</dt><dd>单击卡片 / 目录标题</dd>
               <dt>回到跳转前的视野</dt><dd>顶部后退 / 前进</dd>
               <dt>预览文件</dt><dd>双击 / <kbd>空格</kbd></dd>
-              <dt>自由排版</dt><dd>顶部「排版」· 拖动节点摆放</dd>
-              <dt>调整文件夹尺寸</dt><dd>排版时选中，拖右下角手柄</dd>
+              <dt>自由排版</dt><dd>默认直接拖动节点摆放</dd>
+              <dt>调整文件夹尺寸</dt><dd>选中后拖右下角手柄</dd>
               <dt>输入路径</dt><dd><kbd>{MOD}L</kbd></dd>
               <dt>回到全局</dt><dd><kbd>{MOD}0</kbd></dd>
             </dl>
-            <div className="help-foot">拖文件到文件夹内即可移动。右键可以重命名、新建；<kbd>{MOD}Z</kbd> 撤销操作。</div>
+            <div className="help-foot">切换「移动文件」后，拖进文件夹可改变磁盘位置。右键可以重命名、新建；<kbd>{MOD}Z</kbd> 撤销操作。</div>
           </> : <>
             <label className="setting-label" htmlFor="c-wheel">鼠标与触控板</label>
             <select id="c-wheel" value={wheel} onChange={e => {

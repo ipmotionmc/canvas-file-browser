@@ -5,6 +5,8 @@ export interface LayoutItem {
   x: number; y: number; width: number; height: number
   /** Uniform content scale. Resizing a folder changes its frame, not this scale. */
   scale?: number
+  /** Frame origin in child-local coordinates; children keep their positions on four-way growth. */
+  originX?: number; originY?: number
   /** Local identity hint for renames; names remain the portable primary key. */
   id?: string
   [key: string]: unknown
@@ -12,7 +14,7 @@ export interface LayoutItem {
 export interface DirectoryLayout {
   format: typeof LAYOUT_FORMAT
   version: 1
-  canvas?: { width: number; height: number }
+  canvas?: { x?: number; y?: number; width: number; height: number }
   items: Record<string, LayoutItem>
   [key: string]: unknown
 }
@@ -33,12 +35,14 @@ export function parseDirectoryLayout(value: unknown): DirectoryLayout {
   if (!object(value) || value.format !== LAYOUT_FORMAT || value.version !== 1 || !object(value.items)) {
     throw new Error('layout.json 不是受支持的画布布局（需要 format 和 version: 1），已保留原文件。')
   }
-  if (value.canvas !== undefined && (!object(value.canvas) || !number(value.canvas.width, 240) || !number(value.canvas.height, 160))) throw new Error('画布尺寸无效。')
+  if (value.canvas !== undefined && (!object(value.canvas) || !number(value.canvas.width, 240) || !number(value.canvas.height, 160) || (value.canvas.x !== undefined && !number(value.canvas.x, -1e8)) || (value.canvas.y !== undefined && !number(value.canvas.y, -1e8)))) throw new Error('画布尺寸无效。')
   if (Object.keys(value.items).length > 10000) throw new Error('布局条目超过 10000 项。')
   for (const [name, item] of Object.entries(value.items)) {
     if (!name || name === '.' || name === '..' || name === LAYOUT_FILE || /[/\\\0]/.test(name)) throw new Error('布局只能引用本目录下的文件名。')
-    if (!object(item) || !number(item.x, 0) || !number(item.y, 0) || !number(item.width, 1) || !number(item.height, 1)
+    if (!object(item) || !number(item.x, -1e8) || !number(item.y, -1e8) || !number(item.width, 1) || !number(item.height, 1)
       || (item.scale !== undefined && !number(item.scale, 0.000001, 10000))
+      || (item.originX !== undefined && !number(item.originX, -1e8))
+      || (item.originY !== undefined && !number(item.originY, -1e8))
       || (item.id !== undefined && typeof item.id !== 'string')) throw new Error(`「${name}」的布局坐标或尺寸无效。`)
   }
   return value as unknown as DirectoryLayout

@@ -5,7 +5,7 @@ import type { Node } from './engine'
 
 export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean }
 interface Change { node: Node; before: DirectoryLayout; after: DirectoryLayout }
-interface Gesture { node: Node; resize: boolean; x: number; y: number; zoom: number; before: Map<SpatialNode, Geometry>; moved: boolean; previousStatus: string }
+interface Gesture { node: Node; resize: boolean; x: number; y: number; zoom: number; before: Map<SpatialNode, Geometry>; moved: boolean; previousStatus: string; panX: number; panY: number; lastX: number; lastY: number }
 
 /** A gesture is one reversible layout transaction, including all ancestor/sibling adjustments. */
 export class LayoutEditor {
@@ -16,12 +16,13 @@ export class LayoutEditor {
   private undoStack: Change[][] = []
   private status = '拖动排版 · 文件夹右下角调整尺寸'
   constructor(private source: FileSource, private hooks: {
+    beginView?(): void; restoreView?(): void
     root(): Node | null; publish(state: LayoutEditState): void; notice(text: string): void
     refresh(paths: string[]): Promise<unknown>
   }) {}
   get interacting() { return !!this.gesture || this.busy }
   publish() { this.hooks.publish({ active: this.active, busy: this.busy, status: this.status, canUndo: !!this.undoStack.length }) }
-  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = false; this.undoStack = []; this.status = '拖动排版 · 文件夹右下角调整尺寸'; this.publish() }
+  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.status = '拖动排版 · 文件夹右下角调整尺寸'; this.publish() }
   toggle() { if (this.busy) return; this.cancel(); this.active = !this.active; this.publish() }
   begin(node: Node, resize: boolean, x: number, y: number, zoom: number) {
     const root = this.hooks.root()
@@ -30,22 +31,28 @@ export class LayoutEditor {
     if (parent.virtual || parent.children?.some(c => c.virtual)) { this.hooks.notice('请先进入所属的真实目录，再开启排版。'); return false }
     if (parent.layoutSnapshot.error) { this.hooks.notice(`${parent.name}：${parent.layoutSnapshot.error}`); return false }
 
-    this.gesture = { node, resize, x, y, zoom, before: snapshotGeometry(root), moved: false, previousStatus: this.status }
+    this.hooks.beginView?.()
+    this.gesture = { node, resize, x, y, zoom, before: snapshotGeometry(root), moved: false, previousStatus: this.status, panX: 0, panY: 0, lastX: x, lastY: y }
     this.status = resize ? '调整尺寸 · 内容保持原大小' : '拖动排版 · 边缘自动扩展'; this.publish(); return true
   }
   move(x: number, y: number) {
     const g = this.gesture
     if (!g) return
     if (Math.hypot(x - g.x, y - g.y) < 4 && !g.moved) return
-    g.moved = true
+    g.moved = true; g.lastX = x; g.lastY = y
     restoreGeometry(g.before)
-    const original = g.before.get(g.node)!, dx = (x - g.x) / g.zoom, dy = (y - g.y) / g.zoom
+    const original = g.before.get(g.node)!, dx = (x - g.x) / g.zoom + g.panX, dy = (y - g.y) / g.zoom + g.panY
     if (g.resize) setFrame(g.node, original.width + dx, original.height + dy)
-    else g.node.pos = { x: Math.max(28, original.x + dx), y: Math.max(72, original.y + dy) }
+    else g.node.pos = { x: original.x + dx, y: original.y + dy }
     bubbleLayout(g.node)
   }
+  pan(dx: number, dy: number) {
+    const g = this.gesture
+    if (!g?.moved) return
+    g.panX += dx; g.panY += dy; this.move(g.lastX, g.lastY)
+  }
   cancel() {
-    if (this.gesture) { restoreGeometry(this.gesture.before); this.gesture = null; this.status = '已取消本次排版'; this.publish() }
+    if (this.gesture) { restoreGeometry(this.gesture.before); this.hooks.restoreView?.(); this.gesture = null; this.status = '已取消本次排版'; this.publish() }
   }
   async end(cancel = false) {
     const g = this.gesture, epoch = this.epoch
@@ -62,7 +69,7 @@ export class LayoutEditor {
       if (n.parent && !sameGeometry(old, geometry(n))) affected.add(n.parent)
     }
     if ([...affected].some(n => n.virtual || n.children?.some(c => c.virtual))) {
-      restoreGeometry(g.before)
+      restoreGeometry(g.before); this.hooks.restoreView?.()
       this.status = '本次扩展未保存'
       this.hooks.notice('外层含有自动分组，请先在外层开启排版，或将当前目录打开为独立画布。')
       this.publish(); return
@@ -72,7 +79,7 @@ export class LayoutEditor {
     const saved = await this.save(changes, false)
     if (epoch !== this.epoch) return
     if (saved) { this.undoStack.push(changes); if (this.undoStack.length > 30) this.undoStack.shift() }
-    else restoreGeometry(g.before)
+    else { restoreGeometry(g.before); this.hooks.restoreView?.() }
     this.publish()
     // Reconcile disk even on failure; failed writes must not leave an unsaved visual result.
     await this.hooks.refresh(changes.map(c => c.node.entry!.path))
@@ -99,7 +106,7 @@ export class LayoutEditor {
       items[c.name] = { ...prior, ...(positions?.get(c) ?? geometry(c)), id: c.entry.id }
     }
     const frame = positions?.get(node) ?? geometry(node)
-    return { ...old, ...(!node.parent ? { canvas: { width: frame.width / frame.scale, height: frame.height / frame.scale } } : {}), items }
+    return { ...old, ...(!node.parent ? { canvas: { x: frame.originX ?? 0, y: frame.originY ?? 0, width: frame.width / frame.scale, height: frame.height / frame.scale } } : {}), items }
   }
   private async save(changes: Change[], undo: boolean) {
     if (!this.source.saveLayouts) return false

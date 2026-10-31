@@ -238,7 +238,7 @@ test('layout drag bubbles, persists only affected directories, reloads and undoe
   }
   f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
   await f.engine.reveal(folder.path); await frame(); await f.engine.refreshLoaded(); await frame()
-  await f.engine.toggleLayout()
+  await f.engine.setLayoutMode(true)
   const before = f.engine.rectOf(folder.path)!, beforeChild = f.engine.rectOf(child.path)!, beforeSibling = f.engine.rectOf(sibling.path)!
   await drag({ x: beforeChild.x + 20, y: beforeChild.y + 20 }, { x: before.x + before.w + 100, y: beforeChild.y + 20 })
   assert.equal(diskMoves, 0)
@@ -275,7 +275,7 @@ test('layout save failure restores geometry, external layouts refresh, and cance
   f.source.saveLayouts = async () => { saves++; return { ok: false, error: '只读目录' } }
   const frame = async () => { await delay(3); render(performance.now()) }
   const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
-  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.toggleLayout()
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.setLayoutMode(true)
   const before = f.engine.rectOf(file.path)!
   pointer('pointerdown', before.x + 10, before.y + 10)
   pointer('pointermove', before.x + 100, before.y + 80)
@@ -292,4 +292,80 @@ test('layout save failure restores geometry, external layouts refresh, and cance
   f.source.readLayout = async () => missingLayout()
   await f.engine.refreshLoaded()
   assert.ok(f.engine.rectOf(file.path), 'removing metadata falls back to automatic layout')
+})
+
+test('default drag places nodes freely above/left of the canvas and restores on reload and undo', async t => {
+  const { emptyLayout } = await import('../src/core/directoryLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  let diskMoves = 0
+  const f = fixture(() => {}, { onMove: () => { diskMoves++ } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder = { ...root, id: 'nested', name: 'nested', path: '/project/nested', childCount: 2 }
+  const child = { ...file, fileType: 'doc' as const, path: folder.path + '/photo.png' }
+  const still = { ...child, id: 'still', name: 'still.png', path: folder.path + '/still.png' }
+  const snapshots = new Map([
+    [root.path, { revision: 'r1', document: { ...emptyLayout(), items: { nested: { x: 40, y: 100, width: 700, height: 490, scale: .7 } } } }],
+    [folder.path, { revision: 'r2', document: { ...emptyLayout(), items: {
+      [child.name]: { x: 60, y: 90, width: 300, height: 210, scale: .3 },
+      [still.name]: { x: 500, y: 300, width: 300, height: 210, scale: .3 },
+    } } }],
+  ])
+  f.source.list = async path => path === root.path ? [folder] : [child, still]
+  f.source.readLayout = async path => structuredClone(snapshots.get(path)!)
+  f.source.saveLayouts = async writes => {
+    const saved = writes.map(w => ({ path: w.path, snapshot: { document: structuredClone(w.document), revision: Math.random().toString() } }))
+    saved.forEach(s => snapshots.set(s.path, s.snapshot)); return { ok: true, snapshots: saved }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  await f.engine.reveal(folder.path); await frame(); await f.engine.refreshLoaded(); await frame()
+  assert.equal(f.engine.layoutEditor.active, true, 'free placement is the initial interaction')
+  const before = f.engine.rectOf(child.path)!, stable = f.engine.rectOf(still.path)!, parent = f.engine.rectOf(folder.path)!
+  pointer('pointerdown', before.x + 20, before.y + 20)
+  pointer('pointermove', before.x - 450, before.y - 350)
+  pointer('pointerup', before.x - 450, before.y - 350)
+  await until(() => !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  const moved = f.engine.rectOf(child.path)!
+  assert.ok(Math.abs(moved.x - (before.x - 470)) < 1e-7, 'the card follows the full pointer delta')
+  assert.ok(Math.abs(moved.y - (before.y - 370)) < 1e-7)
+  assert.deepEqual(f.engine.rectOf(still.path), stable)
+  assert.ok(f.engine.rectOf(folder.path)!.x < parent.x && f.engine.rectOf(folder.path)!.y < parent.y)
+  assert.ok(snapshots.get(folder.path)!.document.items[child.name].x < 0)
+  assert.ok(snapshots.get(root.path)!.document.items.nested.originX! < 0)
+  assert.equal(diskMoves, 0)
+  await f.engine.refreshLoaded(); await frame()
+  assert.deepEqual(f.engine.rectOf(child.path), moved)
+  await f.engine.layoutEditor.undo(); await frame()
+  assert.deepEqual(f.engine.rectOf(child.path), before)
+  assert.deepEqual(f.engine.rectOf(folder.path), parent)
+  await f.engine.setLayoutMode(false)
+  assert.equal(f.engine.layoutEditor.active, false, 'disk moves require choosing their own mode')
+})
+
+test('edge panning keeps a dragged node under the pointer and Escape restores its view', async t => {
+  const { emptyLayout } = await import('../src/core/directoryLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  f.source.readLayout = async () => ({ revision: 'v1', document: { ...emptyLayout(), items: { [file.name]: { x: 300, y: 200, width: 300, height: 210, scale: .3 } } } })
+  f.source.saveLayouts = async () => { throw new Error('canceling must never save') }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); render(performance.now())
+  const before = f.engine.rectOf(file.path)!, rootBefore = f.engine.rectOf(root.path)!
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  pointer('pointerdown', before.x + 20, before.y + 20)
+  pointer('pointermove', 5, 200); render(performance.now())
+  const atEdge = f.engine.rectOf(file.path)!, worldBeforePan = f.engine.layoutEditor.gesture!.node.pos.x
+  await delay(280); render(performance.now())
+  assert.ok(f.engine.layoutEditor.gesture!.node.pos.x < worldBeforePan)
+  const afterPan = f.engine.rectOf(file.path)!
+  assert.ok(Math.abs(afterPan.x - atEdge.x) < 1e-7)
+  assert.ok(Math.abs(afterPan.y - atEdge.y) < 1e-7)
+  window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }))
+  assert.deepEqual(f.engine.rectOf(file.path), before)
+  assert.deepEqual(f.engine.rectOf(root.path), rootBefore)
 })

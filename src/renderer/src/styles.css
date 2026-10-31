@@ -328,3 +328,8 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .layout-banner button { font-size: 11px; margin-left: 10px; border-color: #567468; }
 
 #stage.resizing { cursor: nwse-resize; }
+
+.drag-modes { display: flex; flex-shrink: 0; padding: 3px; border: 1px solid #39484e; border-radius: 10px; background: #10191d; }
+.drag-modes button { border: 0; background: transparent; color: #8c9ca3; padding: 7px 9px; font-size: 12px; white-space: nowrap; }
+.drag-modes button.active { background: #294239; color: #c1eadb; }
+.drag-modes button.move-files { background: #453820; color: #efcb89; }

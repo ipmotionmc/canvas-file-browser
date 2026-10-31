@@ -99,7 +99,32 @@ test('saved layouts survive new files, atomic replacement and id-based rename', 
   const b = Object.assign(node(parent, 0, 0, 1000, 700), { name: 'new.png', entry: { id: 'new' } })
   const doc = { ...emptyLayout(), items: { 'before.png': { x: 50, y: 100, width: 450, height: 315, scale: .45, id: 'same' } } }
   applyDirectoryLayout([a, b], planMap([1, 1]), doc)
-  assert.deepEqual(geometry(a), { x: 50, y: 100, width: 450, height: 315, scale: .45 })
+  assert.deepEqual(geometry(a), { x: 50, y: 100, width: 450, height: 315, scale: .45, originX: 0, originY: 0 })
   assert.ok(b.pos.y >= 443)
   const roundTrip = geometry(a); assignGeometry(a, roundTrip); assert.deepEqual(geometry(a), roundTrip)
+})
+
+test('negative coordinates expand nested frames left/up without rebasing other contents', async t => {
+  const root = node(null, 0, 0, 1000, 700)
+  const folder = node(root, 40, 80, 1000, 700, .4)
+  const image = node(folder, 80, 90, 300, 200)
+  const stationary = node(folder, 450, 200, 200, 100)
+  const original = snapshotGeometry(root), stable = geometry(stationary)
+  image.pos = { x: -800, y: -600 }; bubbleLayout(image)
+  assert.equal(folder.originX, -828); assert.equal(folder.originY, -656)
+  assert.ok(root.originX! < 0 && root.originY! < 0)
+  assert.equal(folder.pos.x, 40, 'the content coordinate origin stays fixed')
+  assert.equal(folder.pos.y, 80)
+  assert.deepEqual(geometry(stationary), stable, 'untouched contents must not jump when the border moves')
+  const bounds = geometry(folder)
+  assert.equal(bounds.width, (1000 + 828) * .4)
+  assert.equal(bounds.height, (700 + 656) * .4)
+  // A valid negative frame survives the actual filesystem contract.
+  const dir = await directory(t)
+  const doc = { ...emptyLayout(), canvas: { x: root.originX, y: root.originY, width: root.width, height: root.height }, items: { folder: bounds } }
+  assert.equal((await saveLayouts([{ path: dir, expectedRevision: null, document: doc }])).ok, true)
+  assert.deepEqual((await readLayout(dir)).document, doc)
+  restoreGeometry(original)
+  assert.deepEqual(geometry(folder), original.get(folder))
+  assert.equal(root.originX, 0); assert.equal(root.originY, 0)
 })

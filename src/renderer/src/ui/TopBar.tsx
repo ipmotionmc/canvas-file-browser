@@ -84,7 +84,10 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
         <button type="button" className="icon-btn" onClick={() => set({ pathEditing: currentPath(), pathMode: 'go' })} aria-label="输入路径" title={`输入路径（${MOD}L）`}><Icon name="path" /></button>
         <button type="button" className="icon-btn" disabled={refreshing} aria-label="刷新文件" title="刷新文件" onClick={() => void refresh()}><Icon name="refresh" style={refreshing ? { opacity: .4 } : undefined} /></button>
         <span className="toolbar-divider" />
-        <button type="button" className={'layout-toggle' + (layoutEdit.active ? ' active' : '')} disabled={layoutEdit.busy || navigation.moving || !!renaming || editing !== null} aria-pressed={layoutEdit.active} title="自由摆放文件和文件夹，布局自动保存到各目录的 layout.json" onClick={() => void engine?.toggleLayout()}><Icon name="map" size={16} />{layoutEdit.active ? '完成排版' : '排版'}</button>
+        <div className="drag-modes" role="group" aria-label="拖动方式">
+          <button type="button" className={layoutEdit.active ? 'active' : ''} disabled={layoutEdit.busy || navigation.moving || !!renaming || editing !== null} aria-pressed={layoutEdit.active} title="拖动节点调整画布位置，文件路径不变" onClick={() => void engine?.setLayoutMode(true)}>自由摆放</button>
+          <button type="button" className={!layoutEdit.active ? 'active move-files' : ''} disabled={layoutEdit.busy || navigation.moving || !!renaming || editing !== null} aria-pressed={!layoutEdit.active} title="拖进文件夹会移动磁盘里的文件" onClick={() => void engine?.setLayoutMode(false)}>移动文件</button>
+        </div>
         <button type="button" className="ghost create-folder" disabled={navigation.moving || pathJumping || !!renaming || editing !== null} onClick={() => void newFolderHere()} title={`在「${navigation.dir?.path ?? root.path}」中新建文件夹`}><Icon name="plus" size={16} /><span>新建文件夹<small>到 {navigation.dir?.name ?? root.name}</small></span></button>
         <button type="button" className="open-folder" disabled={pathJumping} title="选择一个文件夹，打开为新的文件地图" onClick={onPick}><Icon name="folder" size={16} />打开文件夹</button>
       </div>}
