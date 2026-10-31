@@ -3,11 +3,12 @@ import type { FileSource } from '@core/types'
 import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, type Geometry, type SpatialNode } from './spatialLayout'
 import type { Node } from './engine'
 
+export type ResizeAxis = 'width' | 'height' | 'both'
 export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean }
 interface Change { node: Node; before: DirectoryLayout; after: DirectoryLayout }
-interface Gesture { node: Node; resize: boolean; x: number; y: number; zoom: number; before: Map<SpatialNode, Geometry>; moved: boolean; previousStatus: string; panX: number; panY: number; lastX: number; lastY: number }
+interface Gesture { node: Node; resize: ResizeAxis | false; x: number; y: number; zoom: number; before: Map<SpatialNode, Geometry>; moved: boolean; previousStatus: string; panX: number; panY: number; lastX: number; lastY: number }
 
-/** A gesture is one reversible layout transaction, including all ancestor/sibling adjustments. */
+/** A gesture is one reversible layout transaction, including ancestor frame expansion. */
 export class LayoutEditor {
   active = false
   busy = false
@@ -22,12 +23,12 @@ export class LayoutEditor {
   }) {}
   get interacting() { return !!this.gesture || this.busy }
   publish() { this.hooks.publish({ active: this.active, busy: this.busy, status: this.status, canUndo: !!this.undoStack.length }) }
-  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.status = '拖动排版 · 文件夹右下角调整尺寸'; this.publish() }
+  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.status = '拖动自由排版 · 选中文件夹可调整宽高'; this.publish() }
   toggle() { if (this.busy) return; this.cancel(); this.active = !this.active; this.publish() }
-  begin(node: Node, resize: boolean, x: number, y: number, zoom: number) {
+  begin(node: Node, resize: ResizeAxis | false, x: number, y: number, zoom: number) {
     const root = this.hooks.root()
-    if (!root || !node.parent || !this.active || this.busy) return false
-    const parent = node.parent
+    if (!root || (!node.parent && !resize) || !this.active || this.busy) return false
+    const parent = node.parent ?? node
     if (parent.virtual || parent.children?.some(c => c.virtual)) { this.hooks.notice('请先进入所属的真实目录，再开启排版。'); return false }
     if (parent.layoutSnapshot.error) { this.hooks.notice(`${parent.name}：${parent.layoutSnapshot.error}`); return false }
 
@@ -42,8 +43,11 @@ export class LayoutEditor {
     g.moved = true; g.lastX = x; g.lastY = y
     restoreGeometry(g.before)
     const original = g.before.get(g.node)!, dx = (x - g.x) / g.zoom + g.panX, dy = (y - g.y) / g.zoom + g.panY
-    if (g.resize) setFrame(g.node, original.width + dx, original.height + dy)
-    else g.node.pos = { x: original.x + dx, y: original.y + dy }
+    if (g.resize) setFrame(g.node, original.width + (g.resize === 'height' ? 0 : dx), original.height + (g.resize === 'width' ? 0 : dy))
+    else {
+      g.node.pos = { x: original.x + dx, y: original.y + dy }
+      g.node.z = Math.max(0, ...(g.node.parent?.children ?? []).map(n => n.z)) + 1
+    }
     bubbleLayout(g.node)
   }
   pan(dx: number, dy: number) {
@@ -66,7 +70,7 @@ export class LayoutEditor {
     const affected = new Set<Node>()
     for (const [spatial, old] of g.before) {
       const n = spatial as Node
-      if (n.parent && !sameGeometry(old, geometry(n))) affected.add(n.parent)
+      if (!sameGeometry(old, geometry(n))) affected.add(n.parent ?? n)
     }
     if ([...affected].some(n => n.virtual || n.children?.some(c => c.virtual))) {
       restoreGeometry(g.before); this.hooks.restoreView?.()
@@ -83,6 +87,13 @@ export class LayoutEditor {
     this.publish()
     // Reconcile disk even on failure; failed writes must not leave an unsaved visual result.
     await this.hooks.refresh(changes.map(c => c.node.entry!.path))
+  }
+  async resize(node: Node, width: number, height: number) {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
+    if (!this.begin(node, 'both', 0, 0, 1)) return
+    this.gesture!.moved = true
+    setFrame(node, width, height); bubbleLayout(node)
+    await this.end()
   }
   async undo() {
     if (this.interacting) return

@@ -68,7 +68,7 @@ function node(parent: SpatialNode | null, x: number, y: number, w: number, h: nu
   const n = { parent, pos: { x, y }, s: scale, width: w, height: h, children: [] as SpatialNode[] }
   parent?.children?.push(n); return n
 }
-test('nested expansion pushes siblings without changing their dimensions or child coordinates', () => {
+test('nested expansion permits overlap while preserving all sibling geometry and content', () => {
   const root = node(null, 0, 0, 1000, 700)
   const folder = node(root, 40, 80, 1000, 700, .4)
   const sibling = node(root, 480, 80, 1000, 700, .4)
@@ -78,7 +78,7 @@ test('nested expansion pushes siblings without changing their dimensions or chil
   image.pos.x = 1300; bubbleLayout(image)
   assert.equal(folder.width, 1628)
   assert.ok(root.width >= folder.pos.x + folder.width * folder.s)
-  assert.ok(sibling.pos.x !== siblingBefore.x || sibling.pos.y !== siblingBefore.y)
+  assert.deepEqual(geometry(sibling), siblingBefore)
   assert.equal(geometry(sibling).width, siblingBefore.width)
   assert.equal(geometry(sibling).height, siblingBefore.height)
   assert.deepEqual(geometry(other), otherBefore)
@@ -99,7 +99,7 @@ test('saved layouts survive new files, atomic replacement and id-based rename', 
   const b = Object.assign(node(parent, 0, 0, 1000, 700), { name: 'new.png', entry: { id: 'new' } })
   const doc = { ...emptyLayout(), items: { 'before.png': { x: 50, y: 100, width: 450, height: 315, scale: .45, id: 'same' } } }
   applyDirectoryLayout([a, b], planMap([1, 1]), doc)
-  assert.deepEqual(geometry(a), { x: 50, y: 100, width: 450, height: 315, scale: .45, originX: 0, originY: 0 })
+  assert.deepEqual(geometry(a), { x: 50, y: 100, width: 450, height: 315, scale: .45, originX: 0, originY: 0, z: 0 })
   assert.ok(b.pos.y >= 443)
   const roundTrip = geometry(a); assignGeometry(a, roundTrip); assert.deepEqual(geometry(a), roundTrip)
 })

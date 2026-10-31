@@ -244,7 +244,7 @@ test('layout drag bubbles, persists only affected directories, reloads and undoe
   assert.equal(diskMoves, 0)
   assert.deepEqual(writes.sort(), [root.path, folder.path].sort())
   assert.ok(f.engine.rectOf(folder.path)!.w > before.w)
-  assert.ok(Math.abs(f.engine.rectOf(sibling.path)!.w - beforeSibling.w) < 1e-7)
+  assert.deepEqual(f.engine.rectOf(sibling.path), beforeSibling)
   const moved = f.engine.rectOf(child.path)!
   await f.engine.refreshLoaded(); await frame()
   assert.deepEqual(f.engine.rectOf(child.path), moved)
@@ -368,4 +368,93 @@ test('edge panning keeps a dragged node under the pointer and Escape restores it
   window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }))
   assert.deepEqual(f.engine.rectOf(file.path), before)
   assert.deepEqual(f.engine.rectOf(root.path), rootBefore)
+})
+
+test('overlapping cards keep siblings fixed, persist stacking, and hit the visible top card', async t => {
+  const { emptyLayout } = await import('../src/core/directoryLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}, selected: Entry | null = null
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture(entry => { selected = entry })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const a = { ...file, fileType: 'doc' as const, id: 'a', name: 'a.pdf', path: root.path + '/a.pdf' }
+  const b = { ...a, id: 'b', name: 'b.pdf', path: root.path + '/b.pdf' }
+  let snapshot = { revision: 'v1', document: { ...emptyLayout(), items: {
+    [a.name]: { x: 80, y: 120, width: 320, height: 224, scale: .32 },
+    [b.name]: { x: 500, y: 120, width: 180, height: 126, scale: .18 },
+  } } }
+  f.source.list = async () => [a, b]
+  f.source.readLayout = async () => structuredClone(snapshot)
+  f.source.saveLayouts = async writes => {
+    snapshot = { revision: 'v2', document: structuredClone(writes[0].document) }
+    return { ok: true, snapshots: [{ path: root.path, snapshot }] }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  const before = f.engine.rectOf(a.path)!, other = f.engine.rectOf(b.path)!, rootBefore = f.engine.rectOf(root.path)!
+  pointer('pointerdown', before.x + 15, before.y + 15)
+  pointer('pointermove', other.x + 15, other.y + 15)
+  pointer('pointerup', other.x + 15, other.y + 15)
+  await until(() => !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  assert.deepEqual(f.engine.rectOf(b.path), other)
+  assert.deepEqual(f.engine.rectOf(root.path), rootBefore, 'in-bounds overlapping does not enlarge the parent')
+  assert.ok(Math.abs(f.engine.rectOf(a.path)!.x - other.x) < 1e-7)
+  assert.ok(snapshot.document.items[a.name].z! > (snapshot.document.items[b.name].z ?? 0))
+  selected = null
+  pointer('pointerdown', other.x + 30, other.y + 30); pointer('pointerup', other.x + 30, other.y + 30)
+  assert.equal(selected?.path, a.path, 'the larger top card receives the click, not the smaller covered card')
+  await f.engine.layoutEditor.undo(); await frame()
+  assert.deepEqual(f.engine.rectOf(a.path), before)
+  assert.deepEqual(f.engine.rectOf(b.path), other)
+})
+
+test('folder side handles and numeric sizes change one frame without moving its siblings or contents', async t => {
+  const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder = { ...root, id: 'folder', name: 'folder', path: root.path + '/folder', childCount: 1 }
+  const child = { ...file, fileType: 'doc' as const, path: folder.path + '/photo.png' }
+  const other = { ...file, fileType: 'doc' as const, id: 'other', name: 'other.pdf', path: root.path + '/other.pdf' }
+  const snapshots = new Map([
+    [root.path, { revision: 'r1', document: { ...emptyLayout(), items: {
+      folder: { x: 80, y: 100, width: 350, height: 245, scale: .35 },
+      [other.name]: { x: 500, y: 120, width: 300, height: 210, scale: .3 },
+    } } }],
+    [folder.path, { revision: 'f1', document: { ...emptyLayout(), items: { [child.name]: { x: 70, y: 90, width: 200, height: 140, scale: .2 } } } }],
+  ])
+  f.source.list = async path => path === root.path ? [folder, other] : [child]
+  f.source.readLayout = async path => structuredClone(snapshots.get(path) ?? missingLayout())
+  f.source.saveLayouts = async writes => {
+    const saved = writes.map(w => ({ path: w.path, snapshot: { revision: Math.random().toString(), document: structuredClone(w.document) } }))
+    saved.forEach(s => snapshots.set(s.path, s.snapshot)); return { ok: true, snapshots: saved }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    pointer('pointerdown', x, y); pointer('pointermove', x + dx, y + dy); pointer('pointerup', x + dx, y + dy)
+    await until(() => !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.refreshLoaded(); await frame()
+  const initial = f.engine.rectOf(folder.path)!, sibling = f.engine.rectOf(other.path)!, contents = f.engine.rectOf(child.path)!
+  pointer('pointerdown', initial.x + 20, initial.y + 10); pointer('pointerup', initial.x + 20, initial.y + 10); await frame()
+  await drag(initial.x + initial.w, initial.y + initial.h / 2, 150, 40)
+  const wide = f.engine.rectOf(folder.path)!
+  assert.ok(Math.abs(wide.w - initial.w - 150) < 1e-7)
+  assert.equal(wide.h, initial.h)
+  await drag(wide.x + wide.w / 2, wide.y + wide.h, 45, 80)
+  const tall = f.engine.rectOf(folder.path)!
+  assert.equal(tall.w, wide.w); assert.ok(Math.abs(tall.h - wide.h - 80) < 1e-7)
+  await f.engine.resizeFolder(folder.path, 600, 400); await frame()
+  assert.equal(f.engine.folderSize(folder.path)!.width, 600)
+  assert.equal(f.engine.folderSize(folder.path)!.height, 400)
+  assert.deepEqual(f.engine.rectOf(other.path), sibling)
+  assert.deepEqual(f.engine.rectOf(child.path), contents)
+  await f.engine.resizeFolder(root.path, 1500, 1000); await frame()
+  assert.equal(f.engine.folderSize(root.path)!.width, 1500)
+  assert.equal(snapshots.get(root.path)!.document.canvas!.width, 1500)
+  assert.deepEqual(f.engine.rectOf(child.path), contents)
 })

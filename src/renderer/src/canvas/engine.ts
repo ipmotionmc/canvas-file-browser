@@ -1,6 +1,6 @@
 import { missingLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
-import { LayoutEditor, type LayoutEditState } from './layoutEditor'
-import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox } from './spatialLayout'
+import { LayoutEditor, type LayoutEditState, type ResizeAxis } from './layoutEditor'
+import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum } from './spatialLayout'
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, HEAD, planGrid, planMap, spanFor, type Layout } from './layout'
 import { group, estimateSlots } from './buckets'
@@ -74,7 +74,7 @@ export class Node {
   depth: number
   pos = { x: 0, y: 0 }; s = 1              // 在父坐标系中的位置与缩放
   width = W0; height = H0
-  originX = 0; originY = 0
+  originX = 0; originY = 0; z = 0
   layoutSnapshot: LayoutSnapshot = missingLayout()
   manualLayout = false
   children: Node[] | null = null
@@ -154,6 +154,7 @@ export class CanvasEngine {
   private loadedDirs = new Set<Node>()
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
+  private drawnStack: Hit[] = []
   private drawnDirs: Hit[] = []; private drawnFiles: Hit[] = []
   private fly: { node: Node; from: Cam; to: { ox: number; oy: number; z: number }; t0: number; dur: number } | null = null
   private selected: Node | null = null
@@ -558,8 +559,8 @@ export class CanvasEngine {
     for (;;) {
       const a = cam.anchor
       if (a.state !== 'loaded') break
-      const c = a.children!.find(c => c.kind === 'dir' && cam.z * c.s * c.width >= VW && inside(cam.ox, cam.oy, c))
-      if (!c) break
+      const c = paintOrder(a.children!).findLast(c => inside(cam.ox, cam.oy, c))
+      if (!c || c.kind !== 'dir' || cam.z * c.s * c.width < VW) break
       Object.assign(cam, this.toChild(cam, c))
     }
     // 根目录不允许缩得太小
@@ -569,7 +570,7 @@ export class CanvasEngine {
     }
     // 放大上限：中心落在文件上，文件最多放到 1.5 倍视口；落在空白处，anchor 最多 20 倍视口
     const a = cam.anchor
-    const under = a.state === 'loaded' ? a.children!.find(c => inside(cam.ox, cam.oy, c)) ?? null : null
+    const under = a.state === 'loaded' ? paintOrder(a.children!).findLast(c => inside(cam.ox, cam.oy, c)) ?? null : null
     if (under && under.kind === 'file') cam.z = Math.min(cam.z, VW * 1.5 / (under.s * under.width))
     else if (!under) cam.z = Math.min(cam.z, VW * 20 / a.width)
   }
@@ -608,6 +609,7 @@ export class CanvasEngine {
     const sx = (node.originX - ox) * z + VW / 2, sy = (node.originY - oy) * z + VH / 2
     if (sx > VW || sy > VH || sx + sw < 0 || sy + sh < 0) return
     this.drawnCount++
+    this.drawnStack.push({ node, sx, sy, sw, sh })
     if (node.kind === 'file') { this.drawFile(node, sx, sy, sw, sh, alpha); return }
     if (this.drag?.node === node) alpha *= 0.3
     if (node.ignored) { this.drawIgnored(node, sx, sy, sw, sh, alpha); return }
@@ -684,7 +686,7 @@ export class CanvasEngine {
       return
     }
     const fade = Math.min(1, (now() - node.loadedAt) / 220)
-    for (const c of node.children!) {
+    for (const c of paintOrder(node.children!)) {
       this.drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, alpha * fade)
     }
   }
@@ -1064,8 +1066,8 @@ export class CanvasEngine {
     for (;;) {
       const a = c.anchor
       if (a.state !== 'loaded') break
-      const hit = a.children!.find(k => k.kind === 'dir' && c.z * k.s * k.width >= VW * 0.45 && inside(c.ox, c.oy, k))
-      if (!hit) break
+      const hit = paintOrder(a.children!).findLast(k => inside(c.ox, c.oy, k))
+      if (!hit || hit.kind !== 'dir' || c.z * hit.s * hit.width < VW * 0.45) break
       c = this.toChild(c, hit); path.push(hit)
     }
     return path
@@ -1297,15 +1299,16 @@ export class CanvasEngine {
     if (sib) this.select(sib)
   }
 
+  private hitTop(x: number, y: number) {
+    return this.drawnStack.findLast(d => x >= d.sx && x <= d.sx + d.sw && y >= d.sy && y <= d.sy + d.sh) ?? null
+  }
   private hitFile(x: number, y: number) {
-    let best: Hit | null = null
-    for (const d of this.drawnFiles) if (x >= d.sx && x <= d.sx + d.sw && y >= d.sy && y <= d.sy + d.sh) if (!best || d.sw < best.sw) best = d
-    return best
+    const top = this.hitTop(x, y)
+    return top?.node.kind === 'file' ? top : null
   }
   private hitDir(x: number, y: number) {
-    let best: Hit | null = null
-    for (const d of this.drawnDirs) if (x >= d.sx && x <= d.sx + d.sw && y >= d.sy && y <= d.sy + d.sh) if (!best || d.sw < best.sw) best = d
-    return best
+    const top = this.hitTop(x, y)
+    return top ? this.drawnDirs.findLast(d => CanvasEngine.contains(d.node, top.node)) ?? null : null
   }
 
   // ---------- 交互 ----------
@@ -1387,6 +1390,9 @@ export class CanvasEngine {
       canvas.classList.toggle('dragging', pan && pointers.size > 0)
       canvas.classList.toggle('space', this.spaceHeld)
       canvas.classList.toggle('moving', !!this.drag || !!this.layoutEditor.gesture)
+      const axis = !this.spaceHeld && this.layoutEditor.active
+        ? this.layoutEditor.gesture?.resize || (this.mouse && this.resizeHandleAt(this.mouse.x, this.mouse.y)?.axis) : null
+      for (const direction of ['width', 'height', 'both']) canvas.classList.toggle(`resizing-${direction}`, axis === direction)
     }
 
     on(canvas, 'pointerdown', e => {
@@ -1400,7 +1406,7 @@ export class CanvasEngine {
         const resize = !this.spaceHeld && this.layoutEditor.active ? this.resizeHandleAt(x, y) : null
         const f = this.spaceHeld ? null : this.hitFile(x, y)
         const d = this.spaceHeld || (f && f.sw >= DRAG_MIN_PX) ? null : this.hitDirHandle(x, y)
-        if (resize) { press = resize; pan = false }
+        if (resize) { press = resize.node; pan = false }
         else if (f && f.sw >= DRAG_MIN_PX) { press = f.node; pan = false }
         else if (d) { press = d; pan = false }
         else {
@@ -1421,9 +1427,9 @@ export class CanvasEngine {
         }
         if (press && this.layoutEditor.active) {
           this.select(press)
-          this.cam = this.camInFrame(this.cam, press.parent!)
+          this.cam = this.camInFrame(this.cam, press.parent ?? press)
           const z = this.cam.z
-          if (!this.layoutEditor.begin(press, !!resize, x, y, z)) { press = null; pan = true }
+          if (!this.layoutEditor.begin(press, resize?.axis ?? false, x, y, z)) { press = null; pan = true }
         }
         this.mouse = { x, y }
       }
@@ -1436,7 +1442,7 @@ export class CanvasEngine {
     })
     on(canvas, 'pointermove', e => {
       this.mouse = rel(e)
-      canvas.classList.toggle('resizing', this.layoutEditor.active && !!this.resizeHandleAt(this.mouse.x, this.mouse.y))
+      setCursor()
       const p = pointers.get(e.pointerId); if (!p) return
       const dx = e.clientX - p.x, dy = e.clientY - p.y
       p.x = e.clientX; p.y = e.clientY
@@ -1480,7 +1486,8 @@ export class CanvasEngine {
         } else {
           lastClick = { t, x, y }
           // File cards and folder headers select; group whitespace remains a pan surface.
-          const hit = press ? { node: press, sw: DRAG_MIN_PX } : this.hitFile(x, y)
+          const folder = this.hitDirHandle(x, y)
+          const hit = press ? { node: press, sw: DRAG_MIN_PX } : this.hitFile(x, y) ?? (folder ? { node: folder, sw: DRAG_MIN_PX } : null)
           this.select(hit && hit.sw >= 12 ? hit.node : null)
         }
       } else lastClick = null
@@ -1573,19 +1580,45 @@ export class CanvasEngine {
     if (d) { if (d.node.ignored) { d.node.opened = true; this.ensureLoaded(d.node) } this.navigateTo(d.node) }
   }
 
-  private resizeHandleAt(x: number, y: number): Node | null {
+  folderSize(path: string) {
+    const n = this.root?.entry?.path === path ? this.root : this.findLoaded(path)
+    if (!n || n.kind !== 'dir' || n.virtual) return null
+    const min = contentMinimum(n)
+    return { width: n.width * n.s, height: n.height * n.s, minWidth: min.width * n.s, minHeight: min.height * n.s, ready: n.state === 'loaded' }
+  }
+
+  async resizeFolder(path: string, width: number, height: number) {
+    const root = this.root, n = root?.entry?.path === path ? root : this.findLoaded(path)
+    if (!n || n.kind !== 'dir' || n.virtual || this.layoutEditor.interacting) return
+    if (!(await this.load(n)) || root !== this.root || !this.attached(n)) return
+    if (!this.layoutEditor.active) { this.cb.onNotice('切换到「自由摆放」即可调整尺寸。'); return }
+    this.cam = this.camInFrame(this.cam, n.parent ?? n)
+    await this.layoutEditor.resize(n, width, height)
+  }
+
+  private resizeHandles() {
     const n = this.selected
-    if (!n?.parent || n.kind !== 'dir' || n.virtual || n.state !== 'loaded') return null
+    if (!n || n.kind !== 'dir' || n.virtual || n.state !== 'loaded') return []
     const r = this.screenRect(n)
-    return Math.abs(x - r.x - r.w) <= 12 && Math.abs(y - r.y - r.h) <= 12 ? n : null
+    return [
+      { node: n, axis: 'both' as ResizeAxis, x: r.x + r.w, y: r.y + r.h },
+      { node: n, axis: 'width' as ResizeAxis, x: r.x + r.w, y: r.y + r.h / 2 },
+      { node: n, axis: 'height' as ResizeAxis, x: r.x + r.w / 2, y: r.y + r.h },
+    ]
+  }
+
+  private resizeHandleAt(x: number, y: number) {
+    return this.resizeHandles().find(h => Math.abs(x - h.x) <= 14 && Math.abs(y - h.y) <= 14) ?? null
   }
 
   private drawLayoutHandles() {
-    const n = this.selected
-    if (!this.layoutEditor.active || !n?.parent || n.kind !== 'dir' || n.virtual || n.state !== 'loaded') return
-    const r = this.screenRect(n), { ctx } = this
-    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = '#b7e1d2'; ctx.strokeStyle = '#19332e'; ctx.lineWidth = 2
-    this.roundRect(r.x + r.w - 6, r.y + r.h - 6, 12, 12, 3); ctx.fill(); ctx.stroke()
+    if (!this.layoutEditor.active) return
+    const { ctx } = this
+    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = '#c4efdc'; ctx.strokeStyle = '#19332e'; ctx.lineWidth = 2
+    for (const h of this.resizeHandles()) {
+      const w = h.axis === 'height' ? 24 : 16, height = h.axis === 'width' ? 24 : 16
+      this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 4); ctx.fill(); ctx.stroke()
+    }
     ctx.restore()
   }
 
@@ -1600,11 +1633,10 @@ export class CanvasEngine {
    * 根目录和自动分组不能拖。
    */
   private hitDirHandle(x: number, y: number): Node | null {
-    let best: Hit | null = null
-    for (const d of this.drawnDirs) if (x >= d.sx && x <= d.sx + d.sw && y >= d.sy && y <= d.sy + d.sh) if (!best || d.sw < best.sw) best = d
+    const best = this.hitDir(x, y)
     if (!best || best.sw < DRAG_MIN_PX) return null
     const n = best.node
-    if (!n.parent || n.virtual) return null
+    if ((!n.parent && !this.layoutEditor.active) || n.virtual) return null
     if (!n.expanded) return n
     const head = Math.min(Math.max(best.sw * HEAD / n.width, HANDLE_MIN_PX), best.sh / 3)
     return y <= best.sy + head ? n : null
@@ -1809,7 +1841,7 @@ export class CanvasEngine {
     if (!this.root) return
     this.stepFly()
     this.stepLayoutDrag(elapsed)
-    this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []
+    this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []; this.drawnStack = []
     // 聚焦中的代码格子缩小到画不出代码了，就退出聚焦；飞行被打断则放弃等待聚焦
     if (this.focus && this.screenRect(this.focus).w < CODE_PX) this.unfocus()
     if (this.pendingFocus && !this.fly) this.pendingFocus = null

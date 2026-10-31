@@ -7,6 +7,8 @@ export interface LayoutItem {
   scale?: number
   /** Frame origin in child-local coordinates; children keep their positions on four-way growth. */
   originX?: number; originY?: number
+  /** Higher layers are drawn and hit-tested above lower layers. */
+  z?: number
   /** Local identity hint for renames; names remain the portable primary key. */
   id?: string
   [key: string]: unknown
@@ -43,6 +45,7 @@ export function parseDirectoryLayout(value: unknown): DirectoryLayout {
       || (item.scale !== undefined && !number(item.scale, 0.000001, 10000))
       || (item.originX !== undefined && !number(item.originX, -1e8))
       || (item.originY !== undefined && !number(item.originY, -1e8))
+      || (item.z !== undefined && !number(item.z, -1e8))
       || (item.id !== undefined && typeof item.id !== 'string')) throw new Error(`「${name}」的布局坐标或尺寸无效。`)
   }
   return value as unknown as DirectoryLayout

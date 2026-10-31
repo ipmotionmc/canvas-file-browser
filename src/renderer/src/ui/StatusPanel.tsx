@@ -1,3 +1,4 @@
+import { FolderSize } from './FolderSize'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
@@ -72,6 +73,7 @@ export function StatusPanel() {
         <div className="inspector-kind">已选中{selected.kind === 'dir' ? '文件夹' : '文件'}</div>
         <div className="inspector-title"><Icon name={selected.kind === 'dir' ? 'folder' : 'file'} size={19} /><strong title={selected.name}>{selected.name}</strong><button className="icon-btn" aria-label="取消选择" onClick={() => engine?.clearSelection()}><Icon name="close" size={14} /></button></div>
         <p>{selected.kind === 'dir' ? `${selected.childCount ?? 0} 项` : fmtSize(selected.size)}<span>·</span>{new Date(selected.mtime).toLocaleDateString('zh-CN')}</p>
+        {selected.kind === 'dir' && <FolderSize key={selected.path} path={selected.path} />}
         <ClickablePath path={selected.path} kind={selected.kind} label="选中项路径" />
         <div className="inspector-actions"><button className="primary" onClick={() => engine?.openPreview()}>{selected.kind === 'dir' ? '进入' : '预览'} <kbd>{selected.kind === 'dir' ? 'Enter' : '空格'}</kbd></button>
           {selected.kind === 'dir' ? <button disabled={!!renaming} title={`在「${selected.name}」中新建子文件夹`} onClick={() => void newFolder(selected)}><Icon name="plus" size={14} />新建子文件夹</button> : <button title="用默认应用打开" onClick={() => void window.desktop.open(selected.path)}><Icon name="open" size={14} />系统打开</button>}
@@ -91,7 +93,7 @@ export function StatusPanel() {
               <dt>回到跳转前的视野</dt><dd>顶部后退 / 前进</dd>
               <dt>预览文件</dt><dd>双击 / <kbd>空格</kbd></dd>
               <dt>自由排版</dt><dd>默认直接拖动节点摆放</dd>
-              <dt>调整文件夹尺寸</dt><dd>选中后拖右下角手柄</dd>
+              <dt>调整文件夹尺寸</dt><dd>选中后拖手柄，或在面板输入宽高</dd>
               <dt>输入路径</dt><dd><kbd>{MOD}L</kbd></dd>
               <dt>回到全局</dt><dd><kbd>{MOD}0</kbd></dd>
             </dl>

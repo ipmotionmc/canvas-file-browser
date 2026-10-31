@@ -327,9 +327,20 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .layout-banner span { color: #a5beb4; font-size: 11px; white-space: nowrap; }
 .layout-banner button { font-size: 11px; margin-left: 10px; border-color: #567468; }
 
-#stage.resizing { cursor: nwse-resize; }
+#stage.resizing-width { cursor: ew-resize; }
+#stage.resizing-height { cursor: ns-resize; }
+#stage.resizing-both { cursor: nwse-resize; }
 
 .drag-modes { display: flex; flex-shrink: 0; padding: 3px; border: 1px solid #39484e; border-radius: 10px; background: #10191d; }
 .drag-modes button { border: 0; background: transparent; color: #8c9ca3; padding: 7px 9px; font-size: 12px; white-space: nowrap; }
 .drag-modes button.active { background: #294239; color: #c1eadb; }
 .drag-modes button.move-files { background: #453820; color: #efcb89; }
+
+.folder-size { margin: 0 0 14px; padding: 12px 0; border-top: 1px solid #364b55; border-bottom: 1px solid #364b55; }
+.folder-size-title { display: flex; justify-content: space-between; font-size: 11px; color: #c7dadf; margin-bottom: 9px; }
+.folder-size-title span, .folder-size-hint { font-size: 10px; color: #90a6af; }
+.folder-size-fields { display: flex; gap: 7px; align-items: end; }
+.folder-size-fields label { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 10px; color: #a4becb; }
+.folder-size-fields input { width: 100%; min-width: 0; box-sizing: border-box; padding: 7px; border: 1px solid #49616c; border-radius: 6px; background: #15252d; color: #deebe8; font: 11px var(--font-mono); }
+.folder-size-fields button { font-size: 11px; padding: 7px 9px; }
+.folder-size-hint { line-height: 1.5; margin-top: 7px; }
