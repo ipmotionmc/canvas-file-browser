@@ -201,3 +201,95 @@ test('updates wait during rename, and unreadable directories recover', async t =
   assert.equal(await f.engine.refreshLoaded(), true)
   assert.ok(f.engine.rectOf(file.path))
 })
+
+test('layout drag bubbles, persists only affected directories, reloads and undoes without moving files', async t => {
+  const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  let diskMoves = 0
+  const f = fixture(() => {}, { onMove: () => { diskMoves++ } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const folder = { ...root, id: 'nested', name: 'nested', path: '/project/nested', childCount: 1 }
+  const sibling = { ...folder, id: 'sibling', name: 'sibling', path: '/project/sibling' }
+  const child = { ...file, fileType: 'doc' as const, path: folder.path + '/photo.png' }
+  const snapshots = new Map<string, import('../src/core/directoryLayout.ts').LayoutSnapshot>([
+    [root.path, { revision: 'root-v1', document: { ...emptyLayout(), items: {
+      nested: { x: 40, y: 100, width: 400, height: 280, scale: .4 },
+      sibling: { x: 500, y: 100, width: 350, height: 245, scale: .35 },
+    } } }],
+    [folder.path, { revision: 'nested-v1', document: { ...emptyLayout(), items: { [child.name]: { x: 60, y: 90, width: 300, height: 210, scale: .3 } } } }],
+  ])
+  let writes: string[] = []
+  f.source.list = async path => path === root.path ? [folder, sibling] : path === folder.path ? [child] : []
+  f.source.readLayout = async path => structuredClone(snapshots.get(path) ?? missingLayout())
+  f.source.saveLayouts = async changes => {
+    writes = changes.map(w => w.path)
+    for (const w of changes) assert.equal(w.expectedRevision, snapshots.get(w.path)?.revision ?? null)
+    const saved = changes.map(w => ({ path: w.path, snapshot: { document: structuredClone(w.document), revision: Math.random().toString() } }))
+    saved.forEach(s => snapshots.set(s.path, s.snapshot))
+    return { ok: true, snapshots: saved }
+  }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    pointer('pointerdown', from.x, from.y); pointer('pointermove', to.x, to.y); await frame(); pointer('pointerup', to.x, to.y)
+    await until(() => !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded(); await frame()
+  }
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame()
+  await f.engine.reveal(folder.path); await frame(); await f.engine.refreshLoaded(); await frame()
+  await f.engine.toggleLayout()
+  const before = f.engine.rectOf(folder.path)!, beforeChild = f.engine.rectOf(child.path)!, beforeSibling = f.engine.rectOf(sibling.path)!
+  await drag({ x: beforeChild.x + 20, y: beforeChild.y + 20 }, { x: before.x + before.w + 100, y: beforeChild.y + 20 })
+  assert.equal(diskMoves, 0)
+  assert.deepEqual(writes.sort(), [root.path, folder.path].sort())
+  assert.ok(f.engine.rectOf(folder.path)!.w > before.w)
+  assert.ok(Math.abs(f.engine.rectOf(sibling.path)!.w - beforeSibling.w) < 1e-7)
+  const moved = f.engine.rectOf(child.path)!
+  await f.engine.refreshLoaded(); await frame()
+  assert.deepEqual(f.engine.rectOf(child.path), moved)
+  await f.engine.layoutEditor.undo(); await frame()
+  const restored = f.engine.rectOf(folder.path)!
+  assert.ok(Math.abs(restored.w - before.w) < 1e-7, `undo restores container width ${restored.w} vs ${before.w}`)
+  assert.ok(Math.abs(f.engine.rectOf(child.path)!.x - beforeChild.x) < 1e-7)
+  // Resize from the visible handle; width/height change independently, content size stays fixed.
+  const header = f.engine.rectOf(folder.path)!
+  pointer('pointerdown', header.x + 20, header.y + 10); pointer('pointerup', header.x + 20, header.y + 10); await frame()
+  const r = f.engine.rectOf(folder.path)!, childWidth = f.engine.rectOf(child.path)!.w
+  await drag({ x: r.x + r.w, y: r.y + r.h }, { x: r.x + r.w + 100, y: r.y + r.h + 50 })
+  assert.ok(Math.abs(f.engine.rectOf(folder.path)!.w - r.w - 100) < 1e-7)
+  assert.ok(Math.abs(f.engine.rectOf(child.path)!.w - childWidth) < 1e-7)
+  assert.deepEqual(writes, [root.path], 'resizing the outer frame belongs only to its parent')
+})
+
+test('layout save failure restores geometry, external layouts refresh, and canceled drags write nothing', async t => {
+  const { emptyLayout, missingLayout } = await import('../src/core/directoryLayout.ts')
+  const originalRaf = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  let saves = 0, notice = ''
+  const f = fixture(() => {}, { onNotice: text => { notice = text } })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = originalRaf })
+  const doc = { ...emptyLayout(), items: { [file.name]: { x: 80, y: 110, width: 300, height: 210, scale: .3 } } }
+  f.source.readLayout = async () => ({ document: structuredClone(doc), revision: 'current' })
+  f.source.saveLayouts = async () => { saves++; return { ok: false, error: '只读目录' } }
+  const frame = async () => { await delay(3); render(performance.now()) }
+  const pointer = (type: string, x: number, y: number) => f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.toggleLayout()
+  const before = f.engine.rectOf(file.path)!
+  pointer('pointerdown', before.x + 10, before.y + 10)
+  pointer('pointermove', before.x + 100, before.y + 80)
+  pointer('pointercancel', before.x + 100, before.y + 80)
+  assert.equal(saves, 0); assert.deepEqual(f.engine.rectOf(file.path), before)
+  pointer('pointerdown', before.x + 10, before.y + 10)
+  pointer('pointermove', before.x + 100, before.y + 80)
+  pointer('pointerup', before.x + 100, before.y + 80)
+  await until(() => !f.engine.layoutEditor.interacting); await f.engine.refreshLoaded()
+  assert.equal(saves, 1); assert.match(notice, /只读/)
+  assert.deepEqual(f.engine.rectOf(file.path), before)
+  doc.items[file.name].x = 420; f.changed()
+  await until(() => f.engine.rectOf(file.path)!.x > before.x)
+  f.source.readLayout = async () => missingLayout()
+  await f.engine.refreshLoaded()
+  assert.ok(f.engine.rectOf(file.path), 'removing metadata falls back to automatic layout')
+})

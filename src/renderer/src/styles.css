@@ -316,3 +316,15 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .file-path.compact .path-copy { width: 19px; height: 19px; }
 
 .file-inspector .file-path-segments { max-height: 150px; overflow-y: auto; scrollbar-width: thin; }
+
+/* Layout editing is a distinct mode: moving a card here never moves its file. */
+.layout-toggle { display: flex; gap: 7px; align-items: center; white-space: nowrap; }
+.layout-toggle.active { color: #c1eadb; border-color: #739f91; background: #294239; }
+.layout-banner { position: fixed; left: 50%; top: 82px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid #52776c; border-radius: 13px; background: rgba(22, 39, 34, .96); box-shadow: 0 6px 30px #0003; pointer-events: auto; }
+.layout-indicator { width: 7px; height: 7px; border-radius: 50%; background: #a1d3be; flex-shrink: 0; }
+.layout-banner > div { display: flex; flex-direction: column; gap: 3px; }
+.layout-banner strong { color: #d5eee4; font-size: 12px; font-weight: 550; }
+.layout-banner span { color: #a5beb4; font-size: 11px; white-space: nowrap; }
+.layout-banner button { font-size: 11px; margin-left: 10px; border-color: #567468; }
+
+#stage.resizing { cursor: nwse-resize; }

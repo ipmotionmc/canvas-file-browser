@@ -27,6 +27,7 @@ export function App() {
     const e = new CanvasEngine(canvasRef.current!, source, {
       onPath: path => set({ crumbs: path.map(n => ({ id: n.id, name: n.name, path: n.entry?.path })) }),
       onNavigation: navigation => set({ navigation }),
+      onLayoutEdit: layoutEdit => set({ layoutEdit }),
       onStats: stats => set({ stats }),
       onOpen: (files, index) => set({ preview: { files, index } }),
       onSelect: selected => set({ selected }),
@@ -64,7 +65,7 @@ export function App() {
       const st = useUi.getState()
       if (st.preview || st.renaming || st.codeFocus || st.pathEditing !== null || !st.root) return
       const k = e.key.toLowerCase()
-      if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undo() }
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); if (st.layoutEdit.active) void engine?.layoutEditor.undo(); else void undo() }
       else if (k === 'n' && e.shiftKey) { e.preventDefault(); void newFolderHere() }
     }
     window.addEventListener('keydown', onKey)

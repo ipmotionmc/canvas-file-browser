@@ -1,3 +1,6 @@
+import { missingLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
+import { LayoutEditor, type LayoutEditState } from './layoutEditor'
+import { applyDirectoryLayout, contentMinimum, bubbleLayout } from './spatialLayout'
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, HEAD, planGrid, planMap, spanFor, type Layout } from './layout'
 import { group, estimateSlots } from './buckets'
@@ -34,6 +37,7 @@ export type WheelMode = 'auto' | 'trackpad' | 'mouse'
 export interface Config { expand: number; thumb: number; cache: number }
 
 export interface MapOverview {
+  width: number; height: number
   nodes: { id: number; name: string; x: number; y: number; w: number; h: number; color: string }[]
   viewport: { x: number; y: number; w: number; h: number }
 }
@@ -41,6 +45,7 @@ export interface Stats { fps: number; drawn: number; loaded: number; unloaded: n
 export interface NavigationState { canBack: boolean; canForward: boolean; moving: boolean; dir: Entry | null }
 
 export interface Callbacks {
+  onLayoutEdit?(state: LayoutEditState): void
   onPath(path: Node[]): void
   onNavigation?(state: NavigationState): void
   onStats(s: Stats): void
@@ -67,6 +72,9 @@ export class Node {
   id = nextId++
   depth: number
   pos = { x: 0, y: 0 }; s = 1              // 在父坐标系中的位置与缩放
+  width = W0; height = H0
+  layoutSnapshot: LayoutSnapshot = missingLayout()
+  manualLayout = false
   children: Node[] | null = null
   state: State = 'unloaded'
   expanded = false; lastSeen = 0; loadedAt = 0
@@ -126,9 +134,10 @@ interface ViewPosition { cam: Cam; selected: Node | null }
 interface Hit { node: Node; sx: number; sy: number; sw: number; sh: number }
 
 const now = () => performance.now()
-const inside = (x: number, y: number, n: Node) => x >= n.pos.x && x <= n.pos.x + n.s * W0 && y >= n.pos.y && y <= n.pos.y + n.s * H0
+const inside = (x: number, y: number, n: Node) => x >= n.pos.x && x <= n.pos.x + n.s * n.width && y >= n.pos.y && y <= n.pos.y + n.s * n.height
 
 export class CanvasEngine {
+  readonly layoutEditor: LayoutEditor
   cfg: Config = { expand: 260, thumb: 60, cache: 300 }
   keyboardEnabled = true
   updatesPaused = false
@@ -180,6 +189,11 @@ export class CanvasEngine {
   } | null = null
 
   constructor(private canvas: HTMLCanvasElement, private source: FileSource, private cb: Callbacks) {
+    this.layoutEditor = new LayoutEditor(source, {
+      root: () => this.root,
+      publish: state => cb.onLayoutEdit?.(state), notice: text => cb.onNotice(text),
+      refresh: paths => this.refresh(paths),
+    })
     this.ctx = canvas.getContext('2d')!
     this.thumbs = new ThumbStore(source)
     this.hires = new HiresStore(source)
@@ -206,6 +220,7 @@ export class CanvasEngine {
   }
 
   setRoot(entry: Entry) {
+    this.layoutEditor.reset()
     if (this.root) this.unloadDir(this.root)
     this.dirtyPaths.clear()
     this.unfocus()
@@ -218,16 +233,52 @@ export class CanvasEngine {
     this.publishNavigation()
   }
 
-  private fitZ() { return Math.max(0.1, Math.min((this.VW - 112) / W0, (this.VH - 190) / H0)) }
+  private fitZ(node = this.root) { return Math.max(0.000001, Math.min((this.VW - 112) / (node?.width ?? W0), (this.VH - 190) / (node?.height ?? H0))) }
+
+  async toggleLayout() {
+    if (this.layoutEditor.interacting || !this.root || !this.source.saveLayouts) return
+    const root = this.root
+    if (!this.layoutEditor.active) {
+      let dir = this.currentPath().at(-1)!
+      if (dir.virtual) dir = dir.realDir!
+      if (!(await this.load(dir)) || root !== this.root || this.disposed) return
+      if (dir.layoutSnapshot.error) { this.cb.onNotice(dir.layoutSnapshot.error); return }
+      // Custom layouts have real files as children; month buckets are only an automatic view.
+      if (dir.bucketCount) {
+        const entries = await this.source.list(dir.entry!.path)
+        if (root !== this.root || this.disposed) return
+        dir.manualLayout = true
+        this.rebuild(dir, entries); this.flyTo(dir)
+      }
+    }
+    this.layoutEditor.toggle()
+    if (!this.layoutEditor.active) {
+      const paths = [...this.loadedDirs].filter(n => n.manualLayout).map(n => { n.manualLayout = false; return n.entry!.path })
+      if (paths.length) await this.refresh(paths)
+    }
+  }
+
+  private async readDirectory(node: Node) {
+    const path = node.entry!.path
+    const [entries, snapshot] = await Promise.all([
+      this.source.list(path),
+      this.source.readLayout?.(path).catch(error => ({ ...missingLayout(), error: String(error) })) ?? Promise.resolve(missingLayout()),
+    ])
+    return { entries, snapshot }
+  }
+
 
   // ---------- 加载与释放 ----------
   private ensureLoaded(node: Node) {
-    if (this.disposed || node.kind !== 'dir' || node.state !== 'unloaded' || node.ignored) return
+    if (this.layoutEditor.interacting || this.disposed || node.kind !== 'dir' || node.state !== 'unloaded' || node.ignored) return
     node.state = 'loading'
     const token = ++node.token
-    const finish = (entries: Entry[]) => {
+    const finish = (entries: Entry[], snapshot?: LayoutSnapshot) => {
       if (node.state !== 'loading' || node.token !== token) return
+      if (this.layoutEditor.interacting) { node.state = 'unloaded'; return }
+      if (snapshot) node.layoutSnapshot = snapshot
       this.rebuild(node, entries)
+      if (node === this.root && !node.loadedAt && !this.fly) this.cam = { anchor: node, ox: node.width / 2, oy: node.height / 2, z: this.fitZ(node) }
       node.state = 'loaded'; node.loadedAt = now()
       this.loadedDirs.add(node)
     }
@@ -237,7 +288,7 @@ export class CanvasEngine {
       // Install the watcher before the first read so an early write is not missed.
       node.pending = this.syncWatches().then(async () => {
         if (node.token !== token || this.disposed) return
-        try { finish(await this.source.list(node.entry!.path)) }
+        try { const { entries, snapshot } = await this.readDirectory(node); finish(entries, snapshot) }
         catch { if (node.token === token) node.state = 'error' }
       }).finally(() => { if (node.token === token) node.pending = null })
     }
@@ -268,7 +319,7 @@ export class CanvasEngine {
     if (this.refreshTimer || this.refreshing) return
     this.refreshTimer = setTimeout(async () => {
       this.refreshTimer = null
-      if (this.drag || this.hold || this.fly || this.updatesPaused) { this.queueRefresh([]); return }
+      if (this.layoutEditor.interacting || this.drag || this.hold || this.fly || this.updatesPaused) { this.queueRefresh([]); return }
       const root = this.root
       const dirty = [...this.dirtyPaths]; this.dirtyPaths.clear()
       this.refreshing = true
@@ -307,11 +358,12 @@ export class CanvasEngine {
    * 相机存的是锚点自身坐标，锚点对象不换，父级重排版时画面就不会跳。
    */
   private rebuild(node: Node, entries: Entry[]) {
+    if (node.layoutSnapshot.document) entries = entries.filter(e => e.name !== LAYOUT_FILE)
     const old = new Map<string, Node>()
     const byPath = new Map<string, Node>()
     for (const c of node.children ?? []) old.set(c.entry ? 'e' + c.entry.id : 'b' + c.name, c)
     for (const c of node.children ?? []) if (c.entry) byPath.set(c.entry.path, c)
-    const g = node.items ? { direct: entries, buckets: [] } : group(entries)
+    const g = node.items || node.manualLayout || node.layoutSnapshot.document ? { direct: entries, buckets: [] } : group(entries)
     const kids: Node[] = []
     for (const e of g.direct) {
       // Atomic saves replace the inode; retain the file's selection and camera node.
@@ -323,7 +375,7 @@ export class CanvasEngine {
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
         r.entry = e; r.name = e.name
         if (entryRevision(previous) !== entryRevision(e)) {
-          if (this.selected === r) this.cb.onSelect(e)
+          if (this.selected === r) this.select(r)
           if (this.focus === r) this.cb.onFocus(e)
           this.cb.onEntryChange?.(previous, e)
         }
@@ -347,11 +399,27 @@ export class CanvasEngine {
     node.children = kids
     node.bucketCount = g.buckets.length
     node.childCount = entries.length
+    if (this.selected === node) this.select(node)
     node.layout = planMap(kids.map(k => k.kind === 'dir' ? 1.2 + spanFor(k.childCount) * 0.1 : 1))
-    kids.forEach((c, i) => {
-      const cell = node.layout!.cells[i]
-      c.pos.x = cell.x; c.pos.y = cell.y; c.s = cell.w / W0
-    })
+    this.reflowLayouts()
+  }
+
+  /** Recompute top-down frames, then bottom-up extents. A late child read cannot
+   * leave an ancestor inflated after undo or an external layout replacement. */
+  private reflowLayouts() {
+    if (!this.root) return
+    this.root.width = this.root.layoutSnapshot.document?.canvas?.width ?? W0
+    this.root.height = this.root.layoutSnapshot.document?.canvas?.height ?? H0
+    const visit = (node: Node) => {
+      if (!node.children || !node.layout) return
+      applyDirectoryLayout(node.children, node.layout, node.layoutSnapshot.document)
+      node.children.forEach(visit)
+      const min = contentMinimum(node)
+      const grew = min.width > node.width || min.height > node.height
+      node.width = Math.max(node.width, min.width); node.height = Math.max(node.height, min.height)
+      if (grew) bubbleLayout(node)
+    }
+    visit(this.root)
   }
 
   private removed(node: Node) {
@@ -366,6 +434,7 @@ export class CanvasEngine {
   async refresh(dirPaths: string[]) {
     const root = this.root
     if (!root || this.disposed) return true
+    if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
     const want = new Set(dirPaths)
     const todo = new Set<Node>()
     for (const d of this.observedDirs) {
@@ -381,8 +450,10 @@ export class CanvasEngine {
       if (root !== this.root || this.disposed || !this.observedDirs.has(d)) return
       const token = ++d.token, path = d.entry!.path
       try {
-        const entries = await this.source.list(path)
+        const { entries, snapshot } = await this.readDirectory(d)
+        if (this.layoutEditor.interacting) { this.queueRefresh([path]); return }
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
+          d.layoutSnapshot = snapshot
           this.rebuild(d, entries); d.state = 'loaded'; this.loadedDirs.add(d)
         }
       } catch {
@@ -392,6 +463,8 @@ export class CanvasEngine {
       }
     }))
     if (root === this.root && !this.disposed) {
+      if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
+      this.reflowLayouts()
       this.reattachCam()
       this.lastCrumbKey = ''
       if (!success) this.cb.onNotice('部分目录暂时无法读取；恢复后会自动更新，也可以手动刷新。')
@@ -430,7 +503,7 @@ export class CanvasEngine {
   }
 
   private evictIfNeeded() {
-    if (this.loadedDirs.size <= this.cfg.cache) return
+    if (this.layoutEditor.interacting || this.loadedDirs.size <= this.cfg.cache) return
     const protectedSet = new Set<Node>()
     for (let a: Node | null = this.cam.anchor; a; a = a.parent) protectedSet.add(a)
     for (let a: Node | null = this.selected; a; a = a.parent) protectedSet.add(a)
@@ -470,25 +543,25 @@ export class CanvasEngine {
   private normalize() {
     const cam = this.cam, VW = this.VW
     // 向上：anchor 在屏幕上比视口小，则切换到父节点
-    while (cam.anchor.parent && cam.z * W0 < VW) Object.assign(cam, this.toParent(cam))
+    while (cam.anchor.parent && cam.z * cam.anchor.width < VW) Object.assign(cam, this.toParent(cam))
     // 向下：某个子目录覆盖视口且包含屏幕中心，则切换到它
     for (;;) {
       const a = cam.anchor
       if (a.state !== 'loaded') break
-      const c = a.children!.find(c => c.kind === 'dir' && cam.z * c.s * W0 >= VW && inside(cam.ox, cam.oy, c))
+      const c = a.children!.find(c => c.kind === 'dir' && cam.z * c.s * c.width >= VW && inside(cam.ox, cam.oy, c))
       if (!c) break
       Object.assign(cam, this.toChild(cam, c))
     }
     // 根目录不允许缩得太小
     if (cam.anchor === this.root) {
-      const minZ = Math.min(VW / W0, this.VH / H0) * 0.5
+      const minZ = Math.min(VW / cam.anchor.width, this.VH / cam.anchor.height) * 0.5
       if (cam.z < minZ) cam.z = minZ
     }
     // 放大上限：中心落在文件上，文件最多放到 1.5 倍视口；落在空白处，anchor 最多 20 倍视口
     const a = cam.anchor
     const under = a.state === 'loaded' ? a.children!.find(c => inside(cam.ox, cam.oy, c)) ?? null : null
-    if (under && under.kind === 'file') cam.z = Math.min(cam.z, VW * 1.5 / (under.s * W0))
-    else if (!under) cam.z = Math.min(cam.z, VW * 20 / W0)
+    if (under && under.kind === 'file') cam.z = Math.min(cam.z, VW * 1.5 / (under.s * under.width))
+    else if (!under) cam.z = Math.min(cam.z, VW * 20 / a.width)
   }
 
   // ---------- 渲染 ----------
@@ -521,7 +594,7 @@ export class CanvasEngine {
 
   private drawNode(node: Node, ox: number, oy: number, z: number, alpha: number) {
     const { ctx, VW, VH, cfg } = this
-    const sw = W0 * z, sh = H0 * z
+    const sw = node.width * z, sh = node.height * z
     const sx = -ox * z + VW / 2, sy = -oy * z + VH / 2
     if (sx > VW || sy > VH || sx + sw < 0 || sy + sh < 0) return
     this.drawnCount++
@@ -976,12 +1049,12 @@ export class CanvasEngine {
     const VW = this.VW
     let c = { ...this.cam }
     if (c.anchor.kind === 'file') c = this.toParent(c)
-    while (c.anchor.parent && !(c.ox >= 0 && c.ox <= W0 && c.oy >= 0 && c.oy <= H0)) c = this.toParent(c)
+    while (c.anchor.parent && !(c.ox >= 0 && c.ox <= c.anchor.width && c.oy >= 0 && c.oy <= c.anchor.height)) c = this.toParent(c)
     const path = this.ancestors(c.anchor)
     for (;;) {
       const a = c.anchor
       if (a.state !== 'loaded') break
-      const hit = a.children!.find(k => k.kind === 'dir' && c.z * k.s * W0 >= VW * 0.45 && inside(c.ox, c.oy, k))
+      const hit = a.children!.find(k => k.kind === 'dir' && c.z * k.s * k.width >= VW * 0.45 && inside(c.ox, c.oy, k))
       if (!hit) break
       c = this.toChild(c, hit); path.push(hit)
     }
@@ -990,7 +1063,7 @@ export class CanvasEngine {
 
   // ---------- 飞行动画 ----------
   /** 飞到 node；to 是 node 自身坐标系里的目标相机，默认适配视口 */
-  flyTo(node: Node, to = { ox: W0 / 2, oy: H0 / 2, z: this.fitZ() }) {
+  flyTo(node: Node, to = { ox: node.width / 2, oy: node.height / 2, z: this.fitZ(node) }) {
     const from = this.camInFrame(this.cam, node)
     const dist = Math.abs(Math.log(to.z / from.z)) + Math.hypot(from.ox - to.ox, from.oy - to.oy) * from.z / this.VW
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1028,7 +1101,7 @@ export class CanvasEngine {
   private publishNavigation() { this.cb.onNavigation?.(this.navigation) }
 
   /** Explicit directory jumps remember the exact previous camera, including pan and zoom. */
-  private navigateTo(node: Node, to = { ox: W0 / 2, oy: H0 / 2, z: this.fitZ() }) {
+  private navigateTo(node: Node, to = { ox: node.width / 2, oy: node.height / 2, z: this.fitZ(node) }) {
     const before = this.captureView(), local = this.camInFrame(before.cam, node)
     if (Math.abs(local.z / to.z - 1) > 0.001 || Math.hypot(local.ox - to.ox, local.oy - to.oy) * to.z > 1) {
       this.backViews.push(before)
@@ -1064,9 +1137,9 @@ export class CanvasEngine {
   /** 飞到文件所在目录并选中它；目录适配视口时文件太小，就以文件为中心放大到至少 FOCUS_PX */
   private focusFile(file: Node) {
     const dir = file.parent!
-    const fit = this.fitZ(), fw = file.s * W0
+    const fit = this.fitZ(dir), fw = file.s * file.width
     if (fit * fw >= FOCUS_PX) { this.navigateTo(dir); return }
-    this.navigateTo(dir, { ox: file.pos.x + fw / 2, oy: file.pos.y + file.s * H0 / 2, z: FOCUS_PX / fw })
+    this.navigateTo(dir, { ox: file.pos.x + fw / 2, oy: file.pos.y + file.s * file.height / 2, z: FOCUS_PX / fw })
   }
 
   /**
@@ -1102,7 +1175,7 @@ export class CanvasEngine {
   /** 节点当前的屏幕矩形（按相机算，不依赖这一帧有没有画它） */
   private screenRect(n: Node) {
     const c = this.camInFrame(this.cam, n)
-    return { x: -c.ox * c.z + this.VW / 2, y: -c.oy * c.z + this.VH / 2, w: W0 * c.z, h: H0 * c.z }
+    return { x: -c.ox * c.z + this.VW / 2, y: -c.oy * c.z + this.VH / 2, w: n.width * c.z, h: n.height * c.z }
   }
 
   rectOf(path: string): ScreenRect | null {
@@ -1117,9 +1190,9 @@ export class CanvasEngine {
     if (r.w >= minPx && r.x >= 0 && r.y >= 48 && r.x + r.w <= this.VW && r.y + r.h <= this.VH) return
     const dir = n.parent
     if (!dir) { this.flyTo(n); return }
-    const fit = this.fitZ(), nw = n.s * W0
+    const fit = this.fitZ(dir), nw = n.s * n.width
     if (fit * nw >= minPx) { this.flyTo(dir); return }
-    this.flyTo(dir, { ox: n.pos.x + nw / 2, oy: n.pos.y + n.s * H0 / 2, z: minPx / nw })
+    this.flyTo(dir, { ox: n.pos.x + nw / 2, oy: n.pos.y + n.s * n.height / 2, z: minPx / nw })
   }
 
   /** 新建完成：刷新目录，把新文件夹带到眼前并高亮 */
@@ -1197,7 +1270,7 @@ export class CanvasEngine {
   // ---------- 选中与预览 ----------
   private select(node: Node | null) {
     this.selected = node
-    this.cb.onSelect(node?.entry ?? null)
+    this.cb.onSelect(node?.entry ? (node.kind === 'dir' && node.state === 'loaded' ? { ...node.entry, childCount: node.childCount } : node.entry) : null)
   }
   /** 打开预览：列表是同一目录（或同一分组）下的所有文件 */
   openPreview(node: Node | null = this.selected) {
@@ -1303,26 +1376,28 @@ export class CanvasEngine {
     const setCursor = () => {
       canvas.classList.toggle('dragging', pan && pointers.size > 0)
       canvas.classList.toggle('space', this.spaceHeld)
-      canvas.classList.toggle('moving', !!this.drag)
+      canvas.classList.toggle('moving', !!this.drag || !!this.layoutEditor.gesture)
     }
 
     on(canvas, 'pointerdown', e => {
-      if (!this.root || e.button !== 0) return
+      if (!this.root || e.button !== 0 || this.layoutEditor.busy) return
       if (this.focus) this.unfocus()
       try { canvas.setPointerCapture(e.pointerId) } catch { /* 指针已失效 */ }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (pointers.size === 1) {
         moved = 0; this.fly = null
         const { x, y } = rel(e)
+        const resize = !this.spaceHeld && this.layoutEditor.active ? this.resizeHandleAt(x, y) : null
         const f = this.spaceHeld ? null : this.hitFile(x, y)
         const d = this.spaceHeld || (f && f.sw >= DRAG_MIN_PX) ? null : this.hitDirHandle(x, y)
-        if (f && f.sw >= DRAG_MIN_PX) { press = f.node; pan = false }
+        if (resize) { press = resize; pan = false }
+        else if (f && f.sw >= DRAG_MIN_PX) { press = f.node; pan = false }
         else if (d) { press = d; pan = false }
         else {
           press = null; pan = true
           // 按在文件夹框内空白处：马上移动是平移，按住不动一会儿就拿起这个文件夹
           const body = this.spaceHeld ? null : this.hitDirBody(x, y)
-          if (body) {
+          if (body && !this.layoutEditor.active) {
             this.hold = { x, y, t0: now() }
             lpTimer = window.setTimeout(() => {
               this.hold = null
@@ -1334,23 +1409,31 @@ export class CanvasEngine {
             }, LONG_PRESS_MS)
           }
         }
+        if (press && this.layoutEditor.active) {
+          this.select(press)
+          this.cam = this.camInFrame(this.cam, press.parent!)
+          const z = this.cam.z
+          if (!this.layoutEditor.begin(press, !!resize, x, y, z)) { press = null; pan = true }
+        }
         this.mouse = { x, y }
       }
       if (pointers.size === 2) {
         // 第二根手指：放弃拖动，转成捏合
-        clearHold(); this.cancelDrag(); press = null; pan = false
+        clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); press = null; pan = false
         const [a, b] = [...pointers.values()]; lastPinch = Math.hypot(a.x - b.x, a.y - b.y)
       }
       setCursor()
     })
     on(canvas, 'pointermove', e => {
       this.mouse = rel(e)
+      canvas.classList.toggle('resizing', this.layoutEditor.active && !!this.resizeHandleAt(this.mouse.x, this.mouse.y))
       const p = pointers.get(e.pointerId); if (!p) return
       const dx = e.clientX - p.x, dy = e.clientY - p.y
       p.x = e.clientX; p.y = e.clientY
       const cam = this.cam
       if (pointers.size === 1 && press) {
         moved += Math.abs(dx) + Math.abs(dy)
+        if (this.layoutEditor.active) { this.layoutEditor.move(this.mouse.x, this.mouse.y); setCursor(); return }
         if (!this.drag && moved > DRAG_START_PX) { this.startDrag(press); setCursor() }
         if (this.drag) { this.drag.clientX = e.clientX; this.drag.clientY = e.clientY }
       } else if (pointers.size === 1 && pan) {
@@ -1372,6 +1455,9 @@ export class CanvasEngine {
       pointers.delete(e.pointerId)
       lastPinch = 0
       clearHold()
+      const layoutMoved = this.layoutEditor.gesture?.moved
+      if (this.layoutEditor.gesture) void this.layoutEditor.end(e.type !== 'pointerup')
+      if (layoutMoved) { lastClick = null; pan = false; press = null; setCursor(); return }
       if (this.drag) {
         if (e.type === 'pointerup') this.drop(); else this.cancelDrag()
         lastClick = null
@@ -1398,13 +1484,14 @@ export class CanvasEngine {
     on(canvas, 'wheel', e => {
       if (!this.root) return
       e.preventDefault()
+      if (this.layoutEditor.interacting) return
       const { x, y } = rel(e)
       this.wheel(e, x, y)
     }, { passive: false })
 
 
     on(canvas, 'contextmenu', e => {
-      if (!this.root || this.drag) return
+      if (!this.root || this.drag || this.layoutEditor.interacting) return
       e.preventDefault()
       const { x, y } = rel(e)
       const f = this.hitFile(x, y)
@@ -1437,7 +1524,8 @@ export class CanvasEngine {
         return
       }
       if (e.key === 'Escape') {
-        if (this.drag) { this.cancelDragAndReturn(); press = null; setCursor() }
+        if (this.layoutEditor.gesture) { this.layoutEditor.cancel(); press = null; pan = false; setCursor() }
+        else if (this.drag) { this.cancelDragAndReturn(); press = null; setCursor() }
         else if (this.focus) this.closeReader()
         else if (this.selected) this.select(null); else this.up()
       } else if (e.key === ' ' && this.drag) {
@@ -1455,7 +1543,7 @@ export class CanvasEngine {
       this.spaceHeld = false; setCursor()
       if (!this.spaceUsed && this.keyboardEnabled && this.selected) this.openPreview()
     })
-    on(window, 'blur', () => { this.spaceHeld = false; clearHold(); this.cancelDrag(); setCursor() })
+    on(window, 'blur', () => { this.spaceHeld = false; clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; pan = false; setCursor() })
   }
 
   private hitLabel(x: number, y: number) {
@@ -1475,6 +1563,22 @@ export class CanvasEngine {
     if (d) { if (d.node.ignored) { d.node.opened = true; this.ensureLoaded(d.node) } this.navigateTo(d.node) }
   }
 
+  private resizeHandleAt(x: number, y: number): Node | null {
+    const n = this.selected
+    if (!n?.parent || n.kind !== 'dir' || n.virtual || n.state !== 'loaded') return null
+    const r = this.screenRect(n)
+    return Math.abs(x - r.x - r.w) <= 12 && Math.abs(y - r.y - r.h) <= 12 ? n : null
+  }
+
+  private drawLayoutHandles() {
+    const n = this.selected
+    if (!this.layoutEditor.active || !n?.parent || n.kind !== 'dir' || n.virtual || n.state !== 'loaded') return
+    const r = this.screenRect(n), { ctx } = this
+    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = '#b7e1d2'; ctx.strokeStyle = '#19332e'; ctx.lineWidth = 2
+    this.roundRect(r.x + r.w - 6, r.y + r.h - 6, 12, 12, 3); ctx.fill(); ctx.stroke()
+    ctx.restore()
+  }
+
   // ---------- 拖文件 ----------
   private startDrag(node: Node) {
     this.select(node)
@@ -1492,7 +1596,7 @@ export class CanvasEngine {
     const n = best.node
     if (!n.parent || n.virtual) return null
     if (!n.expanded) return n
-    const head = Math.min(Math.max(best.sw * HEAD / W0, HANDLE_MIN_PX), best.sh / 3)
+    const head = Math.min(Math.max(best.sw * HEAD / n.width, HANDLE_MIN_PX), best.sh / 3)
     return y <= best.sy + head ? n : null
   }
 
@@ -1703,6 +1807,7 @@ export class CanvasEngine {
         ctx.restore()
       }
     }
+    this.drawLayoutHandles()
     this.stepDrag()
     this.drawDrag()
 
@@ -1726,7 +1831,8 @@ export class CanvasEngine {
         count: path[path.length - 1].childCount,
         zoom: zr < 1e4 ? zr.toFixed(zr < 10 ? 2 : 0) + '×' : '10^' + Math.log10(zr).toFixed(1),
         map: {
-          nodes: (this.root.children ?? []).filter(n => n.kind === 'dir').map(n => ({ id: n.id, name: n.name, x: n.pos.x, y: n.pos.y, w: W0 * n.s, h: H0 * n.s, color: n.kind === 'dir' ? directoryColor(n) : TYPE_COLOR[n.fileType] })),
+          width: this.root.width, height: this.root.height,
+          nodes: (this.root.children ?? []).filter(n => n.kind === 'dir').map(n => ({ id: n.id, name: n.name, x: n.pos.x, y: n.pos.y, w: n.width * n.s, h: n.height * n.s, color: n.kind === 'dir' ? directoryColor(n) : TYPE_COLOR[n.fileType] })),
           viewport: { x: c.ox - VW / (2 * c.z), y: c.oy - VH / (2 * c.z), w: VW / c.z, h: VH / c.z },
         },
       })

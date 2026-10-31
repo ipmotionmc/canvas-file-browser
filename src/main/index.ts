@@ -1,3 +1,5 @@
+import { readLayout, saveLayouts, layoutDirectoryInRoot } from './layoutRepository'
+import type { LayoutWrite } from '@core/directoryLayout'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { createReadStream, promises as fs } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
@@ -82,6 +84,23 @@ async function serveFileInner(req: Request): Promise<Response> {
 }
 
 function registerIpc() {
+  ipcMain.handle('layout:read', async (_e, dir: string) => {
+    if (!rootPath || !inRoot(dir)) throw new Error('布局目录不在当前素材库内')
+    await layoutDirectoryInRoot(rootPath, dir)
+    return readLayout(dir)
+  })
+  ipcMain.handle('layout:save', async (_e, writes: LayoutWrite[]) => {
+    try {
+      if (!rootPath || !Array.isArray(writes) || writes.length > 128) throw new Error('布局保存请求无效')
+      const currentRoot = rootPath
+      for (const w of writes) {
+        if (!inRoot(w.path)) throw new Error('布局目录不在当前素材库内')
+        await layoutDirectoryInRoot(currentRoot, w.path)
+      }
+      if (rootPath !== currentRoot) throw new Error('素材库已切换，请重试')
+      return await saveLayouts(writes)
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+  })
   ipcMain.handle('fs:root', async () => (rootPath ? statEntry(rootPath) : null))
   ipcMain.handle('fs:pickRoot', async e => {
     const win = BrowserWindow.fromWebContents(e.sender)!

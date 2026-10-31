@@ -1,3 +1,4 @@
+import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from './directoryLayout'
 // 画布层与数据源之间的边界。画布只认这里的类型，不直接碰文件系统。
 
 export type FileType = 'video' | 'image' | 'audio' | 'code' | 'text' | 'doc'
@@ -15,6 +16,8 @@ export interface Entry {
 }
 
 export interface FileSource {
+  readLayout?(path: string): Promise<LayoutSnapshot>
+  saveLayouts?(writes: LayoutWrite[]): Promise<LayoutSaveResult>
   root(): Promise<Entry | null>
   list(path: string): Promise<Entry[]>
   /** 缩略图，返回可以直接交给 createImageBitmap 的数据；拿不到返回 null，由画布自己兜底 */

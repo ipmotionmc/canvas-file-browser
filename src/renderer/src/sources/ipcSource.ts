@@ -1,7 +1,10 @@
+import type { LayoutWrite } from '@core/directoryLayout'
 import { entryRevision, type DirectoryChange, type Entry, type FileSource } from '@core/types'
 
 /** 桌面端数据源：经 preload 暴露的 IPC 走到主进程读本地磁盘 */
 export class IpcSource implements FileSource {
+  readLayout(path: string) { return window.desktop.readLayout(path) }
+  saveLayouts(writes: LayoutWrite[]) { return window.desktop.saveLayouts(writes) }
   root() { return window.desktop.root() }
   list(path: string) { return window.desktop.list(path) }
   async thumbnail(entry: Entry, size: number) {

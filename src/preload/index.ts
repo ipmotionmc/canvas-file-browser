@@ -1,7 +1,10 @@
+import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange } from '@core/types'
 
 const api = {
+  readLayout: (path: string): Promise<LayoutSnapshot> => ipcRenderer.invoke('layout:read', path),
+  saveLayouts: (writes: LayoutWrite[]): Promise<LayoutSaveResult> => ipcRenderer.invoke('layout:save', writes),
   root: (): Promise<Entry | null> => ipcRenderer.invoke('fs:root'),
   pickRoot: (): Promise<Entry | null> => ipcRenderer.invoke('fs:pickRoot'),
   resolve: (input: string): Promise<Resolved> => ipcRenderer.invoke('fs:resolve', input),
