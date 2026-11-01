@@ -1,6 +1,7 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useCallback, type CSSProperties } from 'react'
 import type { Entry } from '@core/types'
 import { taskFinished } from '@core/fileTask'
+import { FileCanvas } from './components/FileCanvas'
 import { CanvasEngine } from './canvas/engine'
 import { IpcSource } from './sources/ipcSource'
 import { useUi } from './ui/store'
@@ -22,7 +23,6 @@ export const source = new IpcSource()
 export let engine: CanvasEngine | null = null
 
 export function App() {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
   const root = useUi(s => s.root)
   const preview = useUi(s => s.preview)
   const set = useUi(s => s.set)
@@ -33,9 +33,8 @@ export function App() {
   useEffect(() => connectAgentStore(() => { void engine?.refreshLoaded() }), [])
   useEffect(() => { useAgent.getState().setReviewing(false) }, [root?.path])
 
-  useEffect(() => {
-    const e = new CanvasEngine(canvasRef.current!, source, {
-      onPath: path => set({ crumbs: path.map(n => ({ id: n.id, name: n.name, path: n.entry?.path })) }),
+  const canvasCallbacks: import('./canvas/engine').Callbacks = {
+      onPath: (path: import('./canvas/engine').Node[]) => set({ crumbs: path.map(n => ({ id: n.id, name: n.name, path: n.entry?.path })) }),
       onNavigation: navigation => set({ navigation }),
       onLayoutEdit: layoutEdit => set({ layoutEdit }),
       onStats: stats => set({ stats }),
@@ -50,7 +49,8 @@ export function App() {
       onContextMenu: ctx => { void contextMenu(ctx) },
       onNotice: text => toast(text, { kind: 'bad' }),
       onFocus: entry => set({ codeFocus: entry }),
-    })
+    }
+  const onCanvasReady = useCallback((e: CanvasEngine) => {
     try { e.wheelMode = (localStorage.getItem('wheelMode') as typeof e.wheelMode) || 'auto' } catch { /* 无存储 */ }
     engine = e
     e.bottomInset = useAgent.getState().view === 'canvas' ? 175 : 0
@@ -58,7 +58,7 @@ export function App() {
     source.root().then(r => { if (alive && r) { set({ root: r }); e.setRoot(r) } })
     const onFocus = () => { if (!useUi.getState().renaming) void e.refreshLoaded() }
     window.addEventListener('focus', onFocus)
-    return () => { alive = false; window.removeEventListener('focus', onFocus); e.dispose(); engine = null }
+    return () => { alive = false; window.removeEventListener('focus', onFocus); engine = null }
   }, [set])
 
   // 预览或路径输入打开时画布不响应键盘
@@ -103,7 +103,7 @@ export function App() {
   return (
     <main className={'workspace-root workspace-' + workspaceView} style={{ '--agent-width': `${sidebarWidth}px` } as CSSProperties}>
       <div className="canvas-surface">
-      <canvas id="stage" ref={canvasRef} />
+      <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
       {root ? (
         <div className={codeFocus ? 'hud-hidden' : ''}>
           <StatusPanel />

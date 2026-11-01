@@ -1,12 +1,14 @@
-import type { AgentSession, AgentSink } from '@core/agent'
+import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
+import { claudeInput, imageReferences } from './imageInput'
 import { ClaudeTextMessages } from './claudeText'
+import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal): Promise<void> {
-  const { query } = await import('@anthropic-ai/claude-agent-sdk/core')
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge): Promise<void> {
+  const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -15,7 +17,10 @@ export async function runClaude(executable: string, session: AgentSession, promp
   let receivedResult = false
   const textMessages = new ClaudeTextMessages(sink.message)
   const tools = new Map<string, { title: string; input: string }>()
-  const run = query({ prompt, options: {
+  const message = await claudeInput(prompt, references)
+  const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],inputSchema:schema.shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
+  async function* messages(): AsyncGenerator<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage> { yield { type:'user', session_id:session.providerSessionId ?? '', parent_tool_use_id:null, message:{ role:'user', content:message } } }
+  const run = query({ prompt: mediaServer || imageReferences(references).length ? messages() : prompt, options: {
     pathToClaudeCodeExecutable: executable,
     cwd: session.cwd,
     env: cliEnvironment(executable, await executablePaths()),
@@ -24,10 +29,12 @@ export async function runClaude(executable: string, session: AgentSession, promp
     settingSources: ['user', 'project', 'local'],
     permissionMode: 'default',
     includePartialMessages: true,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+MEDIA_INSTRUCTIONS:'') },
+    ...(mediaServer ? {mcpServers:{canvas_media:mediaServer}} : {}),
     stderr: data => { stderr = (stderr + data).slice(-4000) },
     canUseTool: async (name, input) => {
       if (signal.aborted) return { behavior: 'deny', message: '用户已停止任务' }
+      if (media && name.startsWith('mcp__canvas_media__') && Object.hasOwn(schemas,name.slice('mcp__canvas_media__'.length))) return {behavior:'allow',updatedInput:input}
       // Normal file creation/editing is the user's request. Resolve symlinks before
       // auto-accepting; commands and changes outside cwd still get a visible decision.
       if (['Write', 'Edit', 'NotebookEdit'].includes(name)) {

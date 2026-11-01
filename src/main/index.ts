@@ -12,6 +12,7 @@ import { FileOperations } from './fileOperations'
 import { fileClipboard } from './fileClipboard'
 import { thumbnail } from './thumbs'
 import { DirectoryWatcher } from './directoryWatcher'
+import { registerRecordingIpc } from './recording/ipc'
 import { registerAgentIpc } from './agents/ipc'
 import type { AgentService } from './agents/service'
 import { CsvRepository } from './csvRepository'
@@ -215,6 +216,7 @@ app.whenReady().then(async () => {
   protocol.handle(SCHEME, serveFile)
   registerIpc()
   agents = await registerAgentIpc(() => rootPath)
+  registerRecordingIpc(() => rootPath, agents)
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })

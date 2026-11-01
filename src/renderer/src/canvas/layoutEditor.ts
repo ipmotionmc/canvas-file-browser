@@ -136,7 +136,7 @@ export class LayoutEditor {
     }
     return items
   }
-  private document(node: Node, positions?: Map<SpatialNode, Geometry>): DirectoryLayout {
+  document(node: Node, positions?: Map<SpatialNode, Geometry>): DirectoryLayout {
     const old = node.layoutSnapshot.document ?? emptyLayout()
     const items = this.items(node, old.items, positions)
     const groups: Record<string, GroupLayout> = Object.create(null)

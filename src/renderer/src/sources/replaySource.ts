@@ -1,0 +1,67 @@
+import { fileTypeOf, type DirectoryChange, type Entry, type FileSource } from '@core/types'
+import { emptyLayout, parseDirectoryLayout, type LayoutSnapshot } from '@core/directoryLayout'
+import { csvDelimiter, parseCsv, parseCsvSchema, type CsvSnapshot } from '@core/csvTable'
+import { nodePath, resourceBytes, type ReplayResource, type ReplayState } from '@core/operations'
+
+/** Read-only filesystem at one recorded sequence. No IPC, local disk, agent or network. */
+export class ReplaySource implements FileSource {
+  private listeners = new Set<(event: DirectoryChange) => void>()
+  constructor(private state: ReplayState, private resources: Record<string, ReplayResource>, private url: (resourceId: string) => string) {}
+  update(next: ReplayState) {
+    const dirs = new Set<string>()
+    for (const state of [this.state, next]) for (const n of Object.values(state.nodes)) if (n.kind === 'directory') dirs.add(n.id)
+    const signature = (state: ReplayState, parent: string) => JSON.stringify([state.nodes[parent], state.canvasLayouts?.[parent], Object.values(state.nodes).filter(n => n.parentId === parent)])
+    const paths = [...dirs].filter(id => signature(this.state, id) !== signature(next, id))
+    this.state = next
+    if (paths.length) for (const listener of this.listeners) listener({ root: next.rootId, paths })
+  }
+  private entry(id: string): Entry {
+    const n = this.state.nodes[id]
+    if (!n || n.deleted) throw new Error('回放中的文件不存在')
+    const version = this.state.versions[n.versionIds.at(-1)!], resource = version && this.resources[version.resourceId]
+    return { id, path: id, name: n.name, kind: n.kind === 'directory' ? 'dir' : 'file', size: resource?.size ?? 0, mtime: version?.sequence ?? 0,
+      childCount: Object.values(this.state.nodes).filter(c => !c.deleted && c.parentId === id).length, fileType: fileTypeOf(n.name) }
+  }
+  async root() { return this.entry(this.state.rootId) }
+  async list(path: string) { return Object.values(this.state.nodes).filter(n => !n.deleted && n.parentId === path).map(n => this.entry(n.id)) }
+  private version(id: string) { return this.state.versions[this.state.nodes[id]?.versionIds.at(-1)!] }
+  private text(id: string) {
+    const v = this.version(id), r = v && this.resources[v.resourceId]
+    return r ? new TextDecoder().decode(resourceBytes(r)) : ''
+  }
+  async thumbnail(entry: Entry) {
+    const v = this.version(entry.id), r = v && this.resources[v.resourceId]
+    return r?.mime.startsWith('image/') ? new Blob([resourceBytes(r) as Uint8Array<ArrayBuffer>], { type: r.mime }) : null
+  }
+  contentUrl(entry: Entry) { const v = this.version(entry.id); return v ? this.url(v.resourceId) : '' }
+  async readLayout(path: string): Promise<LayoutSnapshot> {
+    const captured = this.state.canvasLayouts?.[path]
+    if (captured) return { document: captured, revision: String(this.state.sequence) }
+    const n = this.state.nodes[path], doc = emptyLayout()
+    doc.canvas = { width: Math.max(240, n.rect.width), height: Math.max(160, n.rect.height) }
+    for (const child of Object.values(this.state.nodes)) if (!child.deleted && child.parentId === path) doc.items[child.name] = { ...child.rect, scale: 1, id: child.id }
+    return { document: parseDirectoryLayout(doc), revision: String(this.state.sequence) }
+  }
+  async readCsv(path: string): Promise<CsvSnapshot> {
+    const text = this.text(path), n = this.state.nodes[path]
+    const schemaNode = Object.values(this.state.nodes).find(c => !c.deleted && c.parentId === n.parentId && c.name === n.name + '.schema.json')
+    let schema: CsvSnapshot['schema'] = { version: 1, columns: [] }, schemaError: string | undefined
+    try { if (schemaNode) schema = parseCsvSchema(JSON.parse(this.text(schemaNode.id))) } catch (error) { schemaError = String(error) }
+    return { text, data: parseCsv(text, csvDelimiter(n.name)), schema, revision: this.version(path)?.id ?? null, schemaError }
+  }
+  async csvAttachments(path: string, references: string[]) {
+    const base = nodePath(this.state, path).split('/').slice(0, -1)
+    return references.map(reference => {
+      if (/^(?:[a-z][\w+.-]*:|[/\\])/i.test(reference)) return { reference, error: '回放仅允许包内相对路径' }
+      const parts = [...base]
+      for (const part of reference.replace(/\\/g, '/').split('/')) {
+        if (part === '..') { if (!parts.length) return { reference, error: '路径超出回放目录' }; parts.pop() }
+        else if (part && part !== '.') parts.push(part)
+      }
+      const n = Object.values(this.state.nodes).find(n => !n.deleted && nodePath(this.state, n.id) === parts.join('/'))
+      const v = n && this.version(n.id), r = v && this.resources[v.resourceId]
+      return r?.mime.startsWith('image/') ? { reference, path: n!.id, url: this.url(r.id) } : { reference, error: '此版本中没有该图片' }
+    })
+  }
+  onDirectoryChange(listener: (event: DirectoryChange) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
+}

@@ -26,7 +26,7 @@ async function until(predicate: () => boolean) {
   assert.ok(predicate())
 }
 
-function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Callbacks> = {}) {
+function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Callbacks> = {}, size = { width:1400, height:900 }) {
   let entries: Entry[] = [file]
   let listener: ((event: DirectoryChange) => void) | null = null
   const source: FileSource = {
@@ -36,7 +36,7 @@ function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Call
     onDirectoryChange: callback => { listener = callback; return () => { listener = null } },
   }
   const canvas = Object.assign(new EventTarget(), {
-    clientWidth: 1400, clientHeight: 900,
+    clientWidth: size.width, clientHeight: size.height,
     classList: { contains: () => false, toggle() {} },
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
     getContext: () => new Proxy({ measureText: (text: string) => ({ width: text.length * 7 }) }, {
@@ -846,4 +846,56 @@ test('month groups and their files drag, save and undo within the real owning di
   assert.equal(diskMoves, 0)
   f.engine.setRoot(root); await f.engine.refreshLoaded(); await frame(); await f.engine.refreshLoaded(); await frame()
   assert.equal(internal.root.children![0].bucketCount, 2, 'a fresh canvas restores the grouped representation')
+})
+
+test('host camera survives root loading and resize without becoming user input',async t=>{
+  const original=globalThis.ResizeObserver
+  let resize=()=>{}
+  globalThis.ResizeObserver=class { constructor(cb:()=>void){resize=cb} observe(){} disconnect(){} } as unknown as typeof ResizeObserver
+  let inputs=0
+  const f=fixture(()=>{}, {onCameraInput:()=>{inputs++}})
+  t.after(()=>{f.engine.dispose();globalThis.ResizeObserver=original})
+  const reference={width:1200,height:760}, camera={x:342,y:284,zoom:2.1}
+  f.engine.applyCamera(camera,reference)
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  assert.deepEqual(f.engine.cameraView(reference),camera,'async loading must not reset the recorded view')
+  Object.assign(f.canvas,{clientWidth:720,clientHeight:480});resize()
+  assert.deepEqual(f.engine.cameraView(reference),camera,'responsive resize keeps the normalized view')
+  assert.equal(inputs,0,'loading and resize are not user gestures')
+  f.engine.wheel({ctrlKey:true,metaKey:false,deltaX:0,deltaY:-12,deltaMode:0} as WheelEvent,360,240)
+  assert.equal(inputs,1,'wheel publishes one user camera change')
+  assert.ok(f.engine.cameraView(reference)!.zoom>camera.zoom)
+})
+
+test('host-controlled zoom animation can finish without camera echo cancellation',async t=>{
+  const original=globalThis.requestAnimationFrame
+  let render:FrameRequestCallback=()=>{}
+  globalThis.requestAnimationFrame=cb=>{render=cb;return 1}
+  let inputs=0
+  const f=fixture(()=>{}, {onCameraInput:()=>{inputs++}})
+  t.after(()=>{f.engine.dispose();globalThis.requestAnimationFrame=original})
+  f.engine.setRoot(root);await f.engine.refreshLoaded()
+  const frame={width:1200,height:760}, camera={x:500,y:350,zoom:1}
+  f.engine.applyCamera(camera,frame)
+  f.engine.zoomBy(1.2)
+  await delay(3);render(performance.now())
+  assert.ok(Math.abs(f.engine.cameraView(frame)!.zoom-1.2)<1e-8)
+  assert.ok(inputs>=2,'navigation emits start and the final camera without stats polling')
+})
+
+test('website overview fits the real layout frame, not the recording initial extent',async t=>{
+  const original=globalThis.requestAnimationFrame
+  let render:FrameRequestCallback=()=>{}
+  globalThis.requestAnimationFrame=cb=>{render=cb;return 1}
+  const f=fixture(()=>{},{},{width:800,height:500})
+  t.after(()=>{f.engine.dispose();globalThis.requestAnimationFrame=original})
+  f.engine.viewInsets={horizontal:48,vertical:72}
+  f.source.readLayout=async()=>({document:{format:'canvas-file-browser/layout',version:1,canvas:{x:-80,y:-40,width:2200,height:1400},items:{}},revision:'test'})
+  f.engine.setRoot(root);await f.engine.refreshLoaded()
+  f.engine.applyCamera({x:10000,y:10000,zoom:50},{width:1200,height:760})
+  f.engine.overview();await delay(3);render(performance.now())
+  const rect=f.engine.rectOf(root.path)!
+  assert.ok(rect.x>=23 && rect.y>=35)
+  assert.ok(rect.x+rect.w<=801 && rect.y+rect.h<=500)
 })

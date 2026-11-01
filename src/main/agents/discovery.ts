@@ -22,6 +22,8 @@ export function cliEnvironment(executable: string, paths: string[]): NodeJS.Proc
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: [dirname(executable), ...paths].join(delimiter) }
   // Never start a CLI using Electron as Node or attach it to the host's active conversation.
   for (const key of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'NODE_OPTIONS', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_THREAD_ID']) delete env[key]
+  // Generation credentials belong to the host, never to an agent subprocess.
+  for (const key of Object.keys(env)) if (/^(CANVAS_MEDIA_|GEN_|R2|VOLCENGINE_|AWS_|PPIO_|NOVITA_|ARK_|SEEDANCE_)/i.test(key) || /^(Gen[A-Z].*Api|VolcengineAsset)/.test(key)) delete env[key]
   return env
 }
 

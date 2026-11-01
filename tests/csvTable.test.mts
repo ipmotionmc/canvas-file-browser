@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseCsv, csvColumns, csvValues, parseCsvSchema } from '../src/core/csvTable.ts'
 import { CsvRepository } from '../src/main/csvRepository.ts'
+import { layoutCsvPreview, wrapCsvPreviewText } from '../src/renderer/src/canvas/csvPreviewLayout.ts'
 
 test('CSV parsing retains quoted commas, escaped quotes, multiline values, BOM, CRLF and trailing blanks', () => {
   const data = parseCsv('\uFEFF镜号,台词,备注\r\n001,"你好，船长, ","他说""出发"""\r\n002,"第一行\r\n第二行",\r\n')
@@ -22,6 +23,37 @@ test('irregular CSV rows retain extra data and warn rather than silently droppin
   assert.ok(data.warning)
   assert.deepEqual(data.headers, ['名称', '备注', ''])
   assert.deepEqual(data.rows, [['a', '', ''], ['b', 'c', 'd']])
+})
+
+test('canvas CSV cells wrap Chinese, long tokens and explicit newlines without dropping text', () => {
+  const measure = (text: string) => Array.from(text).length
+  assert.deepEqual(wrapCsvPreviewText('第一行\r\n第二行\n\n最后一行', 3, measure), ['第一行', '第二行', '', '最后一', '行'])
+  const value = '完整显示中文台词以及very-long-reference-without-spaces🚀'
+  const lines = wrapCsvPreviewText(value, 7, measure)
+  assert.equal(lines.join(''), value)
+  assert.ok(lines.length > 5)
+  assert.ok(lines.every(line => measure(line) <= 7))
+})
+
+test('canvas CSV row heights follow wrapped contents and all preview rows fit the card', () => {
+  const text = '这段台词需要完整换行显示，不能在单元格的右侧被截断。'.repeat(4)
+  const data = { headers: ['镜号', '画面', '台词'], rows: Array.from({ length: 8 }, (_, index) => [String(index + 1).padStart(2, '0'), index ? text : '短描述', text]) }
+  const columns = csvColumns(data, { version: 1, columns: [] })
+  const measure = (text: string, fontSize: number) => Array.from(text).length * fontSize
+  for (const [width, height] of [[240, 150], [900, 500], [1400, 900]]) {
+    const layout = layoutCsvPreview(data, columns, width, height, measure)
+    assert.equal(layout.rows.length, 8)
+    assert.ok(layout.contentHeight <= height)
+    for (const [r, row] of layout.rows.entries()) {
+      assert.ok(row.height >= Math.max(...row.cells.map(cell => cell.length)) * layout.lineHeight + layout.padding * 2)
+      for (const [c, lines] of row.cells.entries()) {
+        assert.equal(lines.join(''), data.rows[r][c])
+        assert.ok(lines.every(line => measure(line, layout.fontSize) <= layout.columns[c].width - layout.padding * 2 + .001))
+      }
+    }
+    assert.ok(layout.columns[0].width < layout.columns[1].width)
+    assert.ok(layout.rows[0].cells[2].length > 1)
+  }
 })
 
 test('field inference preserves identifiers, multi values and local image references', () => {

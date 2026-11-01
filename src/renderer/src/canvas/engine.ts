@@ -1,3 +1,4 @@
+import type { CanvasScene } from '@core/canvasScene'
 import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
 import { LayoutEditor, type LayoutEditState, type ResizeAxis } from './layoutEditor'
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum } from './spatialLayout'
@@ -50,6 +51,8 @@ export interface Stats { fps: number; drawn: number; loaded: number; unloaded: n
 export interface NavigationState { canBack: boolean; canForward: boolean; moving: boolean; dir: Entry | null }
 
 export interface Callbacks {
+  /** Only direct input and user navigation animation; never loading, resize or host playback. */
+  onCameraInput?(): void
   onLayoutEdit?(state: LayoutEditState): void
   onPath(path: Node[]): void
   onNavigation?(state: NavigationState): void
@@ -151,12 +154,14 @@ export class CanvasEngine {
   keyboardEnabled = true
   /** Space occupied by an overlay composer, without changing camera coordinates. */
   bottomInset = 0
+  viewInsets = { horizontal: 112, vertical: 190 }
   updatesPaused = false
 
   private ctx: CanvasRenderingContext2D
   private VW = 0; private VH = 0; private dpr = 1
   private root: Node | null = null
   private cam!: Cam
+  private externalCamera: { view: { x: number; y: number; zoom: number }; frame: { width: number; height: number } } | null = null
   private loadedDirs = new Set<Node>()
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
@@ -252,12 +257,63 @@ export class CanvasEngine {
     this.deliveryOrigin = null
     this.root = new Node(entry.name, 'dir', null, entry)
     this.cam = { anchor: this.root, ...this.fitView(this.root) }
+    this.restoreExternalCamera()
     this.lastCrumbKey = ''
     this.ensureLoaded(this.root)
     this.publishNavigation()
   }
 
-  private fitZ(node = this.root) { return Math.max(0.000001, Math.min((this.VW - 112) / (node?.width ?? W0), (this.VH - 190 - this.bottomInset) / (node?.height ?? H0))) }
+  captureScene(): CanvasScene | null {
+    if (!this.root?.entry) return null
+    const directories: CanvasScene['directories'] = []
+    const visit = (n: Node) => {
+      if (n.kind === 'dir' && n.entry && n.state === 'loaded') directories.push({ entry: n.entry, layout: this.layoutEditor.document(n) })
+      n.children?.forEach(visit)
+    }
+    visit(this.root)
+    return { root: this.root.entry, viewport:{ width:this.VW, height:this.VH }, frame:{ width:this.root.width, height:this.root.height }, camera: this.cameraView()!, directories, selected: this.selected?.entry ?? null }
+  }
+
+  /** Portable camera in root coordinates; no DOM pixels or floating anchor IDs escape. */
+  cameraView(frame?: { width: number; height: number }) {
+    if (!this.root) return null
+    const c = this.camInFrame(this.cam, this.root)
+    const bounds = frame ?? this.root
+    const fit = Math.max(1e-9, Math.min(this.VW / bounds.width, this.VH / bounds.height))
+    return { x: c.ox, y: c.oy, zoom: c.z / fit }
+  }
+
+  applyCamera(view: { x: number; y: number; zoom: number }, frame?: { width: number; height: number }) {
+    const bounds = frame ?? this.root
+    if (!bounds || ![view.x, view.y, view.zoom, bounds.width, bounds.height].every(Number.isFinite)
+      || view.zoom <= 0 || bounds.width <= 0 || bounds.height <= 0) return
+    // Retain the host's view across asynchronous root loading and container resizing.
+    this.externalCamera = { view: { ...view }, frame: { width: bounds.width, height: bounds.height } }
+    this.fly = null
+    this.restoreExternalCamera()
+  }
+
+  private restoreExternalCamera() {
+    if (!this.root || !this.externalCamera) return
+    const { view, frame } = this.externalCamera
+    const fit = Math.min(Math.max(1, this.VW) / frame.width, Math.max(1, this.VH) / frame.height)
+    this.cam = { anchor: this.root, ox: view.x, oy: view.y, z: Math.max(1e-9, fit * view.zoom) }
+  }
+
+  private cameraInput() {
+    if (this.externalCamera) {
+      const view = this.cameraView(this.externalCamera.frame)
+      if (view) this.externalCamera.view = view
+    }
+    this.cb.onCameraInput?.()
+  }
+
+  private fitZ(node = this.root) {
+    return Math.max(0.000001, Math.min(
+      Math.max(1, this.VW - this.viewInsets.horizontal) / (node?.width ?? W0),
+      Math.max(1, this.VH - this.viewInsets.vertical - this.bottomInset) / (node?.height ?? H0),
+    ))
+  }
 
   private fitView(node: Node) {
     const z = this.fitZ(node)
@@ -299,7 +355,7 @@ export class CanvasEngine {
       if (this.layoutEditor.interacting) { node.state = 'unloaded'; return }
       if (snapshot) node.layoutSnapshot = snapshot
       this.rebuild(node, entries)
-      if (node === this.root && !node.loadedAt && !this.fly) this.cam = { anchor: node, ...this.fitView(node) }
+      if (node === this.root && !node.loadedAt && !this.fly && !this.externalCamera) this.cam = { anchor: node, ...this.fitView(node) }
       node.state = 'loaded'; node.loadedAt = now()
       this.loadedDirs.add(node)
     }
@@ -601,7 +657,8 @@ export class CanvasEngine {
     this.VW = this.canvas.clientWidth; this.VH = this.canvas.clientHeight
     this.canvas.width = Math.round(this.VW * this.dpr); this.canvas.height = Math.round(this.VH * this.dpr)
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
-    if (this.cam && prevW === 0) this.cam.z = this.fitZ()
+    if (this.externalCamera) { this.fly = null; this.restoreExternalCamera() }
+    else if (this.cam && prevW === 0) this.cam.z = this.fitZ()
   }
 
   private clampRect(x: number, y: number, w: number, h: number) {
@@ -1148,6 +1205,7 @@ export class CanvasEngine {
     const dist = Math.abs(Math.log(to.z / from.z)) + Math.hypot(from.ox - to.ox, from.oy - to.oy) * from.z / this.VW
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.fly = { node, from, to, t0: now(), dur: reduce ? 1 : Math.min(1100, 350 + dist * 160) }
+    this.cameraInput()
     this.publishNavigation()
   }
 
@@ -1387,6 +1445,7 @@ export class CanvasEngine {
       if (this.pendingFocus === fly.node) { this.focus = fly.node; this.pendingFocus = null; this.cb.onFocus(fly.node.entry) }
     }
     this.normalize()
+    this.cameraInput()
     if (k >= 1) this.publishNavigation()
   }
 
@@ -1489,6 +1548,7 @@ export class CanvasEngine {
         this.zoomAt(x, y, Math.exp(-e.deltaY * 0.0018))
       }
     }
+    this.cameraInput()
   }
 
   private bindInput() {
@@ -1592,14 +1652,14 @@ export class CanvasEngine {
         moved += Math.abs(dx) + Math.abs(dy)
         if (moved >= DRAG_START_PX) clearHold()
         if (this.spaceHeld) this.spaceUsed = true
-        cam.ox -= dx / cam.z; cam.oy -= dy / cam.z; this.normalize()
+        cam.ox -= dx / cam.z; cam.oy -= dy / cam.z; this.normalize(); this.cameraInput()
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()]
         const d = Math.hypot(a.x - b.x, a.y - b.y)
         const m = rel({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 })
         if (lastPinch > 0) this.zoomAt(m.x, m.y, d / lastPinch)
         lastPinch = d
-        cam.ox -= dx / 2 / cam.z; cam.oy -= dy / 2 / cam.z; this.normalize()
+        cam.ox -= dx / 2 / cam.z; cam.oy -= dy / 2 / cam.z; this.normalize(); this.cameraInput()
       }
     })
     const endPointer = (e: PointerEvent) => {

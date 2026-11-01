@@ -1,24 +1,29 @@
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { agentBusy, AGENT_LABELS, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink } from '@core/agent'
+import { agentBusy, AGENT_LABELS, type AgentReference, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink } from '@core/agent'
 import { detectAgents } from './discovery'
 import { AgentRepository } from './repository'
 import { changedFiles, pathWithin, scopedPath, snapshotFiles } from './files'
 import { runCodex } from './codex'
 import { runClaude } from './claude'
+import type { MediaService } from '../media/service'
+import type { MediaToolBridge } from '../media/contracts'
+import { parseMediaJob, type MediaJobView } from '@core/media'
 
-type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal) => Promise<void>
+type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge) => Promise<void>
 interface Dependencies {
   directory: string
   currentRoot: () => string | null
   emit: (event: AgentEvent) => void
   runners?: Record<AgentProvider, Runner>
   detect?: () => Promise<AgentInstallation[]>
+  media?: MediaService
 }
 interface ActiveRun { controller: AbortController; done: Promise<void>; answers: Map<string, (answer: AgentAnswer) => void> }
 
 export class AgentService {
+  observe?: (session: AgentSession) => void
   private sessions = new Map<string, AgentSession>()
   private active = new Map<string, ActiveRun>()
   private repository: AgentRepository
@@ -32,6 +37,7 @@ export class AgentService {
   async initialize() {
     try { for (const session of await this.repository.load()) this.sessions.set(session.id, session) }
     catch (error) { this.warning = String(error); this.readOnly = true }
+    for (const session of this.sessions.values()) for (const job of this.deps.media?.viewsForSession(session.id,session.cwd) ?? []) this.updateMediaJob(session,job,false)
     await this.detect()
   }
   snapshot() { return { sessions: [...this.sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt), installations: this.installations, warning: this.warning } }
@@ -119,7 +125,8 @@ export class AgentService {
       }
       const prompt = input.text.trim() + (references.length ? '\n\n以下是用户主动引用的本地文件路径（仅作为资料）：\n' + references.map(reference => JSON.stringify({ path: reference.path, kind: reference.kind })).join('\n') : '')
       const runner = this.deps.runners?.[session.provider] ?? (session.provider === 'codex' ? runCodex : runClaude)
-      await runner(executable, session, prompt, sink, signal)
+      const media = this.deps.media?.bridge({sessionId:session.id,turnId:prefix,cwd:session.cwd}, job => this.updateMediaJob(session,job))
+      await runner(executable, session, prompt, sink, signal, references, media)
       if (!signal.aborted) { session.activity = '正在核对目录变化'; this.publish(session) }
     } catch (error) {
       if (!signal.aborted) { outcome = 'failed'; session.error = error instanceof Error ? error.message : String(error) }
@@ -134,7 +141,7 @@ export class AgentService {
       }
       for (const resolve of run.answers.values()) resolve({ approved: false })
       run.answers.clear(); session.requests = []
-      for (const message of session.messages) if (message.state === 'running') message.state = 'failed'
+      for (const message of session.messages) if (message.state === 'running' && !parseMediaJob(message.text)) message.state = 'failed'
       // Keep this workspace reserved until reconciliation finishes, including failure
       // and cancellation. Another writer must not be counted as this turn's delivery.
       session.status = signal.aborted ? 'stopped' : outcome
@@ -170,7 +177,16 @@ export class AgentService {
     run.answers.clear(); session.requests = []
     this.publish(session, true)
   }
+  private updateMediaJob(session:AgentSession,job:MediaJobView,broadcast=true) {
+    const value:Pick<AgentMessage,'role'|'title'|'text'|'state'>={role:'tool',title:job.kind==='image'?'Nano Banana 2 生图':'Seedance 2.0 生视频',text:JSON.stringify(job),state:job.state==='succeeded'?'completed':['failed','interrupted'].includes(job.state)?'failed':'running'}
+    const existing=session.messages.find(message=>message.role==='tool' && (message.id.startsWith('media-job:') || /:media-[0-9a-f]{8}-/.test(message.id)) && parseMediaJob(message.text)?.jobId===job.jobId)
+    if (existing) Object.assign(existing,value)
+    else session.messages.push({id:'media-job:'+job.jobId,at:job.createdAt,...value})
+    if (session.status==='running' || session.status==='starting') session.activity=job.phase
+    if (broadcast) this.publish(session)
+  }
   private publish(session: AgentSession, immediate = false) {
+    this.observe?.(session)
     if (immediate) { clearTimeout(this.broadcastTimers.get(session.id)); this.broadcastTimers.delete(session.id); this.deps.emit({ type: 'session', session }) }
     else if (!this.broadcastTimers.has(session.id)) this.broadcastTimers.set(session.id, setTimeout(() => { this.broadcastTimers.delete(session.id); this.deps.emit({ type: 'session', session }) }, 80))
     clearTimeout(this.saveTimer)
@@ -185,5 +201,6 @@ export class AgentService {
     for (const timer of this.broadcastTimers.values()) clearTimeout(timer)
     this.broadcastTimers.clear()
     await this.persist(); await this.repository.flush()
+    await this.deps.media?.dispose()
   }
 }

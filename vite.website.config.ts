@@ -1,0 +1,10 @@
+import { resolve } from 'node:path'
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+export default defineConfig({
+  resolve: { alias: { '@core': resolve(__dirname, 'src/core') } },
+  root: resolve(__dirname, 'website'), base: './', plugins: [react()],
+  server: { host: '127.0.0.1', port: 8775, strictPort: true, fs: { allow: [__dirname] } },
+  preview: { host: '127.0.0.1', port: 8775, strictPort: true },
+  build: { outDir: resolve(__dirname, 'dist/website'), emptyOutDir: true },
+})

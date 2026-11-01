@@ -7,12 +7,21 @@ import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSe
 import type { CsvAttachment, CsvSchema, CsvSchemaResult, CsvSnapshot } from '@core/csvTable'
 
 const api = {
+  recording: {
+    status: (): Promise<import('@core/canvasScene').RecordingStatus> => ipcRenderer.invoke('recording:status'),
+    start: (path: string, sessionId?: string): Promise<import('@core/canvasScene').RecordingStatus> => ipcRenderer.invoke('recording:start', path, sessionId),
+    resume: (path: string, sessionId?: string): Promise<import('@core/canvasScene').RecordingStatus|null> => ipcRenderer.invoke('recording:resume', path, sessionId),
+    scene: (scene: import('@core/canvasScene').CanvasScene, viewer?: string | null): Promise<void> => ipcRenderer.invoke('recording:scene', scene, viewer),
+    stop: (): Promise<{ path: string; status: import('@core/canvasScene').RecordingStatus }> => ipcRenderer.invoke('recording:stop'),
+    export: (): Promise<string | null> => ipcRenderer.invoke('recording:export'),
+  },
   csv: {
     read: (path: string): Promise<CsvSnapshot> => ipcRenderer.invoke('csv:read', path),
     saveSchema: (path: string, schema: CsvSchema, revision: string | null): Promise<CsvSchemaResult> => ipcRenderer.invoke('csv:schema', path, schema, revision),
     attachments: (path: string, references: string[]): Promise<CsvAttachment[]> => ipcRenderer.invoke('csv:attachments', path, references),
   },
   agent: {
+    pickImages: (cwd: string): Promise<import('@core/agent').AgentReference[]> => ipcRenderer.invoke('agent:pickImages',cwd),
     snapshot: (): Promise<AgentSnapshot> => ipcRenderer.invoke('agent:snapshot'),
     detect: (): Promise<AgentInstallation[]> => ipcRenderer.invoke('agent:detect'),
     create: (provider: AgentProvider, cwd: string): Promise<AgentSession> => ipcRenderer.invoke('agent:create', provider, cwd),

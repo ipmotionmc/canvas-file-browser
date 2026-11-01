@@ -1,0 +1,93 @@
+import type { Operation, ReplayMessage, TimeSegment } from '../../../src/core/operations'
+import { presentationAt, presentationDuration } from '../../../src/core/operations'
+
+type TextEvent = { at: number; text: string }
+type TextVersion = TextEvent & { glyphs: string[]; times: number[] }
+export type TypingCheckpoint = { time: number; texts: Record<string, string> }
+export type TypingTracks = Map<string, TextVersion[]>
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const glyphsOf = (text: string) => Array.from(segmenter.segment(text), item => item.segment)
+/** The collapsed request animates its visible excerpt, not thousands of hidden characters. */
+export const presentedText = (message: Pick<ReplayMessage, 'role' | 'text'>) => message.role === 'user' && message.text.length > 700 ? glyphsOf(message.text).slice(0, 150).join('') : message.text
+const prefixLength = (a: string[], b: string[]) => {
+  let length = 0
+  while (length < a.length && length < b.length && a[length] === b[length]) length++
+  return length
+}
+function lastAt<T>(items: T[], time: number, at: (item: T) => number): number {
+  let lo = 0, hi = items.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (at(items[mid]) <= time) lo = mid + 1
+    else hi = mid
+  }
+  return lo - 1
+}
+
+/** Presentation-only smoothing. Every letter is gated by an observed message update.
+ * Coalesce updates within one display frame to avoid quadratic per-token snapshots.
+ * Canonical OPs, file changes and their source timestamps remain untouched. */
+export function buildTypingTracks(operations: Operation[], segments: TimeSegment[]): TypingTracks {
+  const drafts = new Map<string, { role: ReplayMessage['role']; text: string; events: TextEvent[] }>()
+  const duration = presentationDuration(segments)
+  for (const op of operations) {
+    if (op.type === 'message.created') {
+      drafts.set(op.data.id, { role: op.data.role, text: '', events: [] })
+    } else if (op.type !== 'message.text.appended' && op.type !== 'message.text.replaced') continue
+    const draft = drafts.get(op.data.id)
+    if (!draft) continue
+    const text = op.type === 'message.text.appended' ? draft.text + op.data.text : op.data.text
+    if (text === draft.text) continue
+    draft.text = text
+    const visible = presentedText({ role: draft.role, text })
+    const at = presentationAt(segments, op.at), last = draft.events.at(-1)
+    // Keep the last observation's exact time; never reveal a later token early.
+    if (last && Math.floor(last.at / 16) === Math.floor(at / 16)) Object.assign(last, { at, text: visible })
+    else draft.events.push({ at, text: visible })
+  }
+  const tracks: TypingTracks = new Map()
+  for (const [id, { events }] of drafts) {
+    if (!events.length) continue
+    const count = glyphsOf(events.at(-1)!.text).length
+    const budget = Math.min(4500, Math.max(700, count * 30))
+    const interval = Math.min(32, budget / Math.max(1, count))
+    const deadline = Math.min(duration, events.at(-1)!.at + budget)
+    const versions: TextVersion[] = []
+    for (const event of events) {
+      const glyphs = glyphsOf(event.text), previous = versions.at(-1)
+      const common = previous ? prefixLength(previous.glyphs, glyphs) : 0
+      const times = previous?.times.slice(0, common) ?? []
+      let nextAt = Math.max(event.at, times.at(-1) ?? event.at)
+      for (let i = common; i < glyphs.length; i++) { nextAt += interval; times.push(nextAt) }
+      if (times.length && times.at(-1)! > deadline) {
+        // Preserve already displayed letters, and fit only the pending tail.
+        const shown = lastAt(times, event.at, t => t) + 1
+        const remaining = times.length - shown
+        for (let i = shown; i < times.length; i++) times[i] = event.at + Math.max(0, deadline - event.at) * (i - shown + 1) / remaining
+      }
+      versions.push({ ...event, glyphs, times })
+    }
+    tracks.set(id, versions)
+  }
+  return tracks
+}
+
+/** Seeking installs a full-text checkpoint; resuming only types new observations. */
+export function typedMessage(message: ReplayMessage, tracks: TypingTracks, time: number, checkpoint: TypingCheckpoint) {
+  const textToShow = presentedText(message)
+  const versions = tracks.get(message.id)
+  if (!versions) return { text: textToShow, typing: false }
+  const version = versions[lastAt(versions, time, value => value.at)]
+  const checkpointText = presentedText({ role: message.role, text: checkpoint.texts[message.id] ?? '' })
+  if (!version) return { text: checkpointText, typing: checkpointText !== textToShow }
+  const available = prefixLength(version.glyphs, glyphsOf(textToShow))
+  const baseline = prefixLength(version.glyphs, glyphsOf(checkpointText))
+  const count = Math.min(available, Math.max(baseline, lastAt(version.times, time, at => at) + 1))
+  const text = version.glyphs.slice(0, count).join('')
+  return { text, typing: text !== textToShow }
+}
+
+export function typingCheckpoint(time: number, messages: ReplayMessage[]): TypingCheckpoint {
+  return { time, texts: Object.fromEntries(messages.map(m => [m.id, m.text])) }
+}

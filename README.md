@@ -24,6 +24,12 @@ npm run dev
 
 首次启动选择一个素材文件夹，之后会记住。`npm run build && npm start` 跑构建产物，`npm run typecheck` 做类型检查。
 
+## 官网与交互回放
+
+官网源码位于 `website/`，运行 `npm run website:dev` 打开 `http://127.0.0.1:8775/`。`npm run website:build` 输出独立静态网站到 `dist/website/`。
+
+内置「真实 · 一分钟短剧」「真实 · 截图成片」两次本机 Agent 录制，以及宣传片创作、摄影选片和代码交付三个预设案例。支持可调节奏的交互回放、文件与版本查看、网页录制沙盒、含资源的回放包导入导出和 iframe 嵌入。协议核心位于 `src/core/replay/`，与 UI、Electron 和 Agent 执行解耦。完整语义和真实桌面采集的接入方案见 [Canvas OP v1](docs/canvas-op-v1.md)。
+
 ## 本机 Agent 创作
 
 先在终端安装并登录 Codex 或 Claude Code，再启动客户端。程序从 PATH、常见安装位置和 nvm/fnm 中发现 CLI；不会执行 shell 配置文件，也不要求在界面填写 API Key。未检测到时，可安装完成后点击「重新检测」。每次会话固定使用一个 Agent 和工作目录；新建会话可以更换。
@@ -163,3 +169,19 @@ Chromium 解不了的视频编码（ProRes、HEVC 部分格式等）会提示用
 复制、粘贴、移动和移到废纸篓共用右下角任务卡。超过 300ms 的任务自动显示，统计阶段使用不定进度，复制阶段显示已写入大小、已处理项目和当前文件；只有实际完成后才到 100%。任务可以收起，成功后自动收起，部分失败或错误保留供查看。
 
 同盘移动直接重命名；大文件优先使用文件系统克隆，不支持克隆的磁盘按写入字节报告进度。跨盘移动在复制成功后删除源文件。主进程通过节流的 IPC 发送进度，渲染进程刷新后可恢复当前任务。`src/core/fileTask.ts` 定义任务协议，`src/main/fileTransfer.ts` 负责文件统计与复制，`src/renderer/src/ui/FileTask.tsx` 负责呈现。
+
+### 共用画布与真实录制
+
+客户端与官网现在共用 `FileCanvas` / `CanvasEngine`，分别使用 `IpcSource` 和只读 `ReplaySource`。原生布局、语义缩放和文件预览不用维护两套实现。架构与使用方法见 [共享画布](docs/shared-canvas.md) 和 [OP 语义](docs/canvas-op-v1.md)。
+
+客户端点击「录制创作」，完成后「结束录制 → 导出回放」，官网直接导入。录制包含实际 Agent 消息、观察到的文件内容版本、原生目录布局、缩放与文件查看；播放器不会重新执行工具。首次真实案例是三张产品截图驱动 Codex 编写并渲染 Remotion 视频，官网选择「真实 · 截图成片」即可播放，其他三个案例明确保留为预设演示。
+
+### Agent image and video generation
+
+Codex and Claude Code share host-managed Nano Banana 2 image tools and Seedance 2.0 text/reference video tools. Reference paths are relative to the session directory; outputs appear as normal canvas files. See [media tool configuration and lifecycle](docs/media-tools.md) for host-only credentials, 5–15 second video limits, job recovery, and the local security boundary.
+
+### 一分钟短剧真实案例
+
+官网选择「真实 · 一分钟短剧」，或打开 `http://127.0.0.1:8775/?case=breakup-drama-1#experience`。案例包含本机 Codex 生成的16镜CSV、Nano Banana 2角色参考、四段Seedance 2.0视频和Remotion合成的60秒成片。失败及恢复记录保留，官网只编排展示时间，不重新调用Agent或生成接口。
+
+通过客户端「继续已有录制」恢复已保存包。原始OP保持不变；恢复期间遗漏的磁盘变化在恢复时记录，暂停时间不冒充执行时间。原始录制在应用数据目录，`node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-short-drama-replay.mts <录制文件>` 导出本案例官网包。

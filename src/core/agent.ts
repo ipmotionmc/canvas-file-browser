@@ -37,6 +37,7 @@ export interface AgentSession {
   provider: AgentProvider
   cwd: string
   providerSessionId?: string
+  mediaToolsVersion?: number
   createdAt: number
   updatedAt: number
   status: AgentStatus
