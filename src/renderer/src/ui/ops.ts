@@ -1,7 +1,8 @@
 import { entryRevision, type Entry } from '@core/types'
 import { taskFinished } from '@core/fileTask'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
-import { fileMenu, type FileMenuContext } from './fileMenu'
+import { arrangeMenu as arrangeMenuItems, fileMenu, type FileMenuContext } from './fileMenu'
+import { ARRANGE_LABEL, type ArrangeMode } from '../canvas/arrangeOrder'
 import { engine } from '../App'
 import { useUi } from './store'
 import { referenceEntry } from '../agent/actions'
@@ -215,6 +216,27 @@ export async function trash(entry: Entry) {
   })
 }
 
+/** Arrange a folder's direct children and offer undo in the temporary slot. */
+export async function arrange(dir: Entry, mode: ArrangeMode) {
+  const active = engine
+  if (!active) return
+  if (await active.arrangeFolder(dir.path, mode)) toast(`已${ARRANGE_LABEL[mode]}整理「${dir.name}」`, { kind: 'ok', undo: true })
+}
+
+/** The hover 整理 button on a folder opens only the arrange choices. */
+export async function arrangeMenu(ctx: { x: number; y: number; dir: Entry }) {
+  const active = engine
+  if (!active || useUi.getState().fileBusy) return
+  try {
+    const enabled = active.layoutEditor.active && !active.layoutEditor.interacting
+    if (!enabled) { toast('切换到「摆放」即可整理布局。'); return }
+    const id = await window.desktop.popupMenu(arrangeMenuItems(enabled), ctx.x, ctx.y)
+    if (!id || engine !== active) return
+    if (id.startsWith('arrange:')) await arrange(ctx.dir, id.slice(8) as ArrangeMode)
+    else if (id === 'gallery') await active.galleryFolder(ctx.dir.path)
+  } catch (error) { toast(error instanceof Error ? error.message : '无法打开菜单，请重试', { kind: 'bad' }) }
+}
+
 export async function contextMenu(ctx: FileMenuContext) {
   const state = useUi.getState(), active = engine
   state.set({ inspectorOpen: false })
@@ -226,6 +248,7 @@ export async function contextMenu(ctx: FileMenuContext) {
     const id = await window.desktop.popupMenu(items, ctx.x, ctx.y)
     if (!id || engine !== active || useUi.getState().root !== state.root) return
     const t = ctx.target ?? ctx.dir
+    if (id.startsWith('arrange:')) { await arrange(t, id.slice(8) as ArrangeMode); return }
     if (id.startsWith('new:')) {
       const template = FILE_TEMPLATES.find(t => t.id === id.slice(4))
       if (template) await newFile(ctx.dir, template.id)
@@ -235,7 +258,6 @@ export async function contextMenu(ctx: FileMenuContext) {
       case 'details': active.selectEntry(t); useUi.getState().set({ inspectorOpen: true }); break
       case 'agent-reference': referenceEntry(t); break
       case 'agent-session': { const agent = useAgent.getState(); agent.select(null); agent.setDirectory(t.kind === 'dir' ? t.path : ctx.dir.path); agent.setView('split'); break }
-      case 'arrange': await active.arrangeFolder(t.path); break
       case 'gallery': await active.galleryFolder(t.path); break
       case 'compact': await active.compactFolder(t.path); break
       case 'mkdir': await newFolder(ctx.dir); break

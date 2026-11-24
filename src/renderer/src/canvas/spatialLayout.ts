@@ -61,15 +61,21 @@ export function setFrame(n: SpatialNode, width: number, height: number) {
 }
 
 /** Explicit arrange command: wrap at the current frame width, changing positions only.
- * Frame offsets and each child's content scale, dimensions and stacking remain untouched. */
-export function arrangeChildren(n: SpatialNode, top = HEAD, rowGap = GAP) {
+ * Frame offsets and each child's content scale, dimensions and stacking remain untouched.
+ * `groups` sets the placement order; each group after the first starts a new row with extra space. */
+export function arrangeChildren(n: SpatialNode, top = HEAD, rowGap = GAP, groups: SpatialNode[][] = [n.children ?? []]) {
   const left = (n.originX ?? 0) + PAD, right = (n.originX ?? 0) + n.width - PAD
-  let x = left, y = (n.originY ?? 0) + Math.max(HEAD, top), rowHeight = 0
-  for (const child of n.children ?? []) {
-    const box = frameBox(child)
-    if (x > left && x + box.width > right) { x = left; y += rowHeight + rowGap; rowHeight = 0 }
-    child.pos = { x: x - (child.originX ?? 0) * child.s, y: y - (child.originY ?? 0) * child.s }
-    x += box.width + GAP; rowHeight = Math.max(rowHeight, box.height)
+  let x = left, y = (n.originY ?? 0) + Math.max(HEAD, top), rowHeight = 0, started = false
+  for (const group of groups) {
+    if (!group.length) continue
+    if (started) { x = left; y += rowHeight + rowGap * 1.6; rowHeight = 0 }
+    started = true
+    for (const child of group) {
+      const box = frameBox(child)
+      if (x > left && x + box.width > right) { x = left; y += rowHeight + rowGap; rowHeight = 0 }
+      child.pos = { x: x - (child.originX ?? 0) * child.s, y: y - (child.originY ?? 0) * child.s }
+      x += box.width + GAP; rowHeight = Math.max(rowHeight, box.height)
+    }
   }
   expandFrame(n); bubbleLayout(n)
 }

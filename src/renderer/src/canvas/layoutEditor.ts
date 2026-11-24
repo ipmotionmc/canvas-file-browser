@@ -59,13 +59,14 @@ export class LayoutEditor {
   cancel() {
     if (this.gesture) { restoreGeometry(this.gesture.before); this.hooks.restoreView?.(); this.gesture = null; this.status = '已取消本次排版'; this.publish() }
   }
-  async end(cancel = false) {
+  /** Resolves true only when a change was saved (and pushed to the undo stack). */
+  async end(cancel = false): Promise<boolean> {
     const g = this.gesture, epoch = this.epoch
-    if (!g) return
+    if (!g) return false
     if (cancel || !g.moved) {
       this.cancel()
       if (!g.moved) { this.status = g.previousStatus; this.publish() }
-      return
+      return false
     }
     this.gesture = null
     const affected = new Set<Node>()
@@ -74,14 +75,15 @@ export class LayoutEditor {
       if (!sameGeometry(old, geometry(n))) affected.add(this.owner(n.parent ?? n))
     }
     const changes = [...affected].map(node => ({ node, before: this.document(node, g.before), after: this.document(node) }))
-    if (!changes.length) { this.status = g.previousStatus; this.publish(); return }
+    if (!changes.length) { this.status = g.previousStatus; this.publish(); return false }
     const saved = await this.save(changes, false)
-    if (epoch !== this.epoch) return
+    if (epoch !== this.epoch) return false
     if (saved) { this.undoStack.push({ changes, at: performance.now() }); if (this.undoStack.length > 30) this.undoStack.shift() }
     else { restoreGeometry(g.before); this.hooks.restoreView?.() }
     this.publish()
     // Reconcile disk even on failure; failed writes must not leave an unsaved visual result.
     await this.hooks.refresh(changes.map(c => c.node.entry!.path))
+    return !!saved
   }
   async resize(node: Node, width: number, height: number) {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
@@ -90,13 +92,13 @@ export class LayoutEditor {
     setFrame(node, width, height); bubbleLayout(node)
     await this.end()
   }
-  async arrange(node: Node, top: number, rowGap = GAP) {
+  async arrange(node: Node, top: number, rowGap = GAP, groups?: Node[][]) {
     const error = this.owner(node).layoutSnapshot.error
-    if (error) { this.hooks.notice(error); return }
-    if (!this.begin(node, 'both', 0, 0, 1)) return
+    if (error) { this.hooks.notice(error); return false }
+    if (!this.begin(node, 'both', 0, 0, 1)) return false
     this.gesture!.moved = true
-    arrangeChildren(node, top, rowGap)
-    await this.end()
+    arrangeChildren(node, top, rowGap, groups)
+    return this.end()
   }
   async gallery(node: Node, files: Node[], layout: Layout) {
     const error = this.owner(node).layoutSnapshot.error

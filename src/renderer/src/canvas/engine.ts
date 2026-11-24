@@ -9,6 +9,7 @@ import { mediaBounds, mediaCaption, type MediaRect } from './mediaGeometry'
 import { focusArea, focusCamera, withinFocusArea } from './focusGeometry'
 import { group, estimateSlots } from './buckets'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
+import { arrangeGroups, type ArrangeMode } from './arrangeOrder'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
 import { TextStore, TextDoc, COLORS } from './text'
 import { drawCsvPreview } from './csvPreview'
@@ -68,6 +69,8 @@ export interface Callbacks {
   onFocus(entry: Entry | null): void
   /** 右键：target 是点中的文件或文件夹（点在自动分组上为 null），dir 是新建文件夹会放进去的真实目录 */
   onContextMenu(ctx: { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean }): void
+  /** The hover 整理 button on a folder. Without a handler it arranges in place (current order). */
+  onArrangeMenu?(ctx: { x: number; y: number; dir: Entry }): void
 }
 
 /** 某一项当前在屏幕上的位置，给画布上方的 HTML 覆盖层（比如重命名输入框）定位用 */
@@ -1603,7 +1606,7 @@ export class CanvasEngine {
       const folder = !this.spaceHeld && !action && this.mouse ? this.hitDirHandle(this.mouse.x, this.mouse.y) : null
       canvas.classList.toggle('folder-grab', !!folder?.parent && !this.layoutEditor.interacting && !axis)
       canvas.classList.toggle('header-action', !!action && !this.layoutEditor.interacting)
-      canvas.title = action?.action === 'arrange' ? '按当前宽度整理，只改变坐标；可撤销' : action ? '文件夹快捷菜单'
+      canvas.title = action?.action === 'arrange' ? '选择整理方式，只改变画布位置；可撤销' : action ? '文件夹快捷菜单'
         : folder?.parent ? (folder.virtual ? '拖动月份分组，只改变画布位置；双击查看内容' : '拖动标题栏或边框，移动整个文件夹；空格拖动平移画布')
         : this.mouse ? this.hitFile(this.mouse.x, this.mouse.y)?.node.name ?? '' : ''
     }
@@ -1694,7 +1697,10 @@ export class CanvasEngine {
         const pressed = actionPress, { x, y } = rel(e), hit = this.hitHeaderAction(x, y)
         actionPress = null; lastClick = null; press = null; pan = false; setCursor()
         if (single && e.type === 'pointerup' && moved < DRAG_START_PX && hit?.node === pressed.node && hit.action === pressed.action) {
-          if (hit.action === 'arrange') void this.arrangeFolder(hit.node.entry!.path)
+          if (hit.action === 'arrange') {
+            if (this.cb.onArrangeMenu) this.cb.onArrangeMenu({ x: e.clientX, y: e.clientY, dir: hit.node.entry! })
+            else void this.arrangeFolder(hit.node.entry!.path)
+          }
           else this.cb.onContextMenu({ x: e.clientX, y: e.clientY, target: hit.node.entry!, dir: hit.node.entry!, isRoot: hit.node === this.root })
         }
         return
@@ -1838,15 +1844,16 @@ export class CanvasEngine {
     await this.layoutEditor.resize(n, min.width * n.s, min.height * n.s)
   }
 
-  async arrangeFolder(path: string) {
+  /** 一键整理: reorder this folder's direct children only. Resolves true when the new layout was saved. */
+  async arrangeFolder(path: string, mode: ArrangeMode = 'compact') {
     const root = this.root, n = root?.entry?.path === path ? root : this.findLoaded(path)
-    if (!n || n.kind !== 'dir' || n.virtual || this.layoutEditor.interacting) return
-    if (!(await this.load(n)) || root !== this.root || !this.attached(n) || this.layoutEditor.interacting) return
-    if (!this.layoutEditor.active) { this.cb.onNotice('切换到「自由摆放」即可整理布局。'); return }
+    if (!n || n.kind !== 'dir' || n.virtual || this.layoutEditor.interacting) return false
+    if (!(await this.load(n)) || root !== this.root || !this.attached(n) || this.layoutEditor.interacting) return false
+    if (!this.layoutEditor.active) { this.cb.onNotice('切换到「摆放」即可整理布局。'); return false }
     this.cam = this.camInFrame(this.cam, n.parent ?? n)
-    // Reserve a readable toolbar at the current zoom without resizing any child.
+    // Reserve a readable name band at the current zoom without resizing any child.
     const scale = this.screenRect(n).w / n.width
-    await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale), Math.max(GAP, 26 / scale))
+    return this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale), Math.max(GAP, 26 / scale), arrangeGroups(n.children ?? [], mode))
   }
 
   async galleryFolder(path: string) {

@@ -14,7 +14,7 @@ import { Toast } from './ui/Toast'
 import { FileTask } from './ui/FileTask'
 import { RenameBox } from './ui/RenameBox'
 import { CodeView } from './ui/CodeView'
-import { move, undo, undoLatest, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, toast } from './ui/ops'
+import { move, undoLatest, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, arrangeMenu, toast } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
 import { AgentWorkspace, AgentCanvasReview } from './agent/AgentWorkspace'
@@ -47,6 +47,7 @@ export function App() {
       },
       onMove: (file, dest) => { void move(file, dest) },
       onContextMenu: ctx => { void contextMenu(ctx) },
+      onArrangeMenu: ctx => { void arrangeMenu(ctx) },
       onNotice: text => toast(text, { kind: 'bad' }),
       onFocus: entry => set({ codeFocus: entry }),
     }
@@ -121,7 +122,7 @@ export function App() {
       )}
       <CodeView />
       <RenameBox />
-      <Toast onUndo={() => void undo()} />
+      <Toast onUndo={() => void undoLatest()} />
       <FileTask />
       <AgentCanvasReview />
       </div>

@@ -1,13 +1,33 @@
 import type { Entry, FileClipboardState, MenuItem } from '@core/types'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
+import { ARRANGE_MODES } from '../canvas/arrangeOrder'
 
 export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean }
+
+/** 一键整理 choices. Only canvas positions change; the menu says so. Ids are `arrange:<mode>`. */
+export function arrangeMenu(enabled: boolean): MenuItem[] {
+  return [
+    { id: 'arrange-note', label: '只移动画布位置，不改文件', enabled: false },
+    { type: 'separator' },
+    ...ARRANGE_MODES.map(m => ({ id: `arrange:${m.mode}`, label: m.label, enabled })),
+    { type: 'separator' },
+    { id: 'gallery', label: '排列为图片墙', enabled },
+  ]
+}
 
 /** Menu structure is shared by real folders and the virtual groups they contain. */
 export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, canArrange: boolean, mac: boolean): MenuItem[] {
   const { target, dir, isRoot } = ctx
   const sep: MenuItem = { type: 'separator' }
   const items: MenuItem[] = []
+  // A folder is a container: its menu opens with its own name and container actions (system v0.1).
+  const folder = target?.kind === 'file' ? null : target ?? dir
+  if (folder) items.push(
+    { id: 'folder-label', label: `${folder.name} · ${folder.childCount ?? 0} 项`, enabled: false },
+    { id: 'layout', label: '一键整理', enabled: canArrange, submenu: arrangeMenu(canArrange) },
+    { id: 'compact', label: '收紧留白', enabled: canArrange },
+    sep,
+  )
   if (target) items.push(
     target.kind === 'file' ? { id: 'preview', label: '预览', accelerator: 'Space' } : { id: 'enter', label: '进入文件夹', accelerator: 'Enter' },
     { id: 'open', label: target.kind === 'file' ? '用默认应用打开' : (mac ? '在 Finder 中打开' : '在资源管理器中打开') },
@@ -26,13 +46,6 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     { id: 'rename', label: '重命名…', accelerator: 'F2' },
   )
   items.push({ id: 'copy-path', label: '复制路径', accelerator: mac ? 'Alt+Cmd+C' : 'Ctrl+Shift+C' })
-  if (target?.kind !== 'file') items.push(sep, {
-    id: 'layout', label: '画布布局', enabled: canArrange, submenu: [
-      { id: 'arrange', label: '自动整理（只调整坐标）' },
-      { id: 'gallery', label: '排列为图片墙' },
-      { id: 'compact', label: '收紧容器留白' },
-    ],
-  })
   items.push({ id: 'details', label: target?.kind === 'file' ? '查看文件详情' : '文件夹详情与布局…' })
   items.push({ id: 'refresh', label: '刷新文件', accelerator: 'CmdOrCtrl+R' })
   if (target && !isRoot) items.push(sep, { id: 'trash', label: mac ? '移到废纸篓' : '移到回收站', accelerator: mac ? 'Cmd+Backspace' : 'Delete' })
