@@ -1,5 +1,5 @@
 import { FolderSize } from './FolderSize'
-import { GalleryButton } from './GalleryButton'
+import { ToolDock } from './ToolDock'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
@@ -16,7 +16,7 @@ const CONTROLS = [
   { key: 'cache', label: '缓存目录上限', min: 50, max: 1000, step: 50 },
 ] as const
 
-export function StatusPanel() {
+export function StatusPanel({ onPick }: { onPick: () => void }) {
   const layoutEdit = useUi(s => s.layoutEdit)
   const stats = useUi(s => s.stats)
   const root = useUi(s => s.root)
@@ -86,18 +86,7 @@ export function StatusPanel() {
         </div>}
       </div>
 
-      <nav className="canvas-dock hud" aria-label="画布导航">
-        <button className="dock-overview" onClick={() => engine?.overview()} title={`回到全局（${MOD}0）`}><Icon name="map" size={17} /><span>全局</span></button>
-        <button className="icon-btn" onClick={() => engine?.up()} disabled={crumbs.length < 2} aria-label="返回上一层" title="返回上一层"><Icon name="up" size={17} /></button>
-        <span className="toolbar-divider" />
-        <button className="icon-btn" onClick={() => engine?.zoomBy(1 / 1.5)} aria-label="缩小" title={`缩小（${MOD}−）`}><Icon name="minus" size={18} /></button>
-        <output className="zoom-value" title="相对于全局视图的缩放倍数">{stats?.zoom ?? '1.00×'}</output>
-        <button className="icon-btn" onClick={() => engine?.zoomBy(1.5)} aria-label="放大" title={`放大（${MOD}+）`}><Icon name="plus" size={18} /></button>
-        <span className="toolbar-divider" />
-        <button className="icon-btn" onClick={() => engine?.fitCurrent()} aria-label="适合当前文件夹" title="适合当前文件夹"><Icon name="fit" size={17} /></button>
-        <span className="toolbar-divider" />
-        <GalleryButton path={current?.path ?? root?.path} />
-      </nav>
+      <ToolDock onPick={onPick} />
       <div className={'gesture-note hud' + (layoutEdit.active ? '' : ' file-mode-note')}>{layoutEdit.active ? '拖动摆放 · 空白平移 · 滚轮缩放' : '移动文件模式 · 拖进文件夹会改变磁盘路径'}</div>
 
       {selected && inspectorOpen && <aside className="file-inspector hud" aria-label="选中项详情">

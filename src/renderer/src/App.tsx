@@ -106,7 +106,7 @@ export function App() {
       <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
       {root ? (
         <div className={codeFocus ? 'hud-hidden' : ''}>
-          <StatusPanel />
+          <StatusPanel onPick={pick} />
         </div>
       ) : (
         <div className="empty">

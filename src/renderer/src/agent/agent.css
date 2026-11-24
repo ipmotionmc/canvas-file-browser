@@ -5,15 +5,20 @@
 .workspace-conversation .canvas-surface { visibility:hidden; pointer-events:none; }
 .workspace-root .inspector-actions { flex-wrap:wrap; }
 .workspace-root .file-inspector { max-width:calc(100% - 65px); }
-.workspace-split .canvas-dock { left:20px; transform:none; bottom:21px; }
+.workspace-split .canvas-dock.dock-bottom { left:20px; transform:none; bottom:21px; }
+.workspace-split .dock-snap.snap-bottom { left:16px; transform:none; bottom:17px; }
 .workspace-split .map-location { bottom:80px; max-width:calc(100% - 50px); }
 .workspace-split .canvas-options { bottom:26px; right:17px; }
 .workspace-split .gesture-note { display:none; }
 .workspace-canvas .file-inspector { bottom:250px; }
-.workspace-root #topbar { z-index:20; gap:11px; }
-.workspace-switch { display:flex; align-items:center; gap:2px; background:#111719; border:1px solid #ffffff0a; border-radius:8px; padding:3px; flex-shrink:0; }
+.workspace-root #topbar { z-index:20; }
+/* Slot ④ sits directly above the dock (and above the composer in canvas view). */
+.workspace-canvas .toast { bottom:calc(var(--agent-dock-height) + 93px); }
+:root:not([data-dock="bottom"]) .workspace-canvas .agent-dock { bottom:21px; }
+:root:not([data-dock="bottom"]) .workspace-canvas .toast { bottom:calc(var(--agent-dock-height) + 33px); }
+.workspace-switch { display:flex; align-items:center; gap:2px; background:transparent; border:0; border-radius:8px; padding:0; flex-shrink:0; }
 .workspace-switch button { display:inline-flex; gap:5px; align-items:center; padding:5px 8px; font-size:11px; color:#82938b; border:1px solid transparent; background:none; }
-.workspace-switch button.active { background:#adccbb17; color:#cedfd3; }
+.workspace-switch button.active { background:var(--tool-active); color:#c4e6d9; }
 .agent-session-toggle { display:inline-flex; align-items:center; gap:6px; border:0; background:none; font-size:11px; padding:7px 4px; color:#a3b8ac; white-space:nowrap; }
 .agent-session-toggle i { font:9px var(--font-mono); background:#37513e; color:#c8dcc3; width:15px; height:15px; display:grid; place-items:center; border-radius:4px; }
 .agent-panel { box-sizing:border-box; position:absolute; z-index:4; right:0; top:56px; bottom:0; width:var(--agent-panel-width); background:#1b2222; border-left:1px solid #a4c3b623; display:flex; flex-direction:column; }
