@@ -123,10 +123,12 @@ export class Node {
   get fileType(): FileType { return this.entry?.fileType ?? 'doc' }
 }
 
-const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
+// System v0.1: file types are told apart by shape and extension, not hue. Lightness differs only slightly.
+const TYPE_COLOR: Record<FileType, string> = { video: '#a9b4b8', image: '#9aa7ab', audio: '#8d9b9f', code: '#b3bdc0', text: '#c6d0d2', doc: '#7f8c91' }
 const TYPE_LABEL: Record<FileType, string> = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文档' }
 const DIR_FILL = ['#1b2025', '#1d2329', '#20262c']
-const DIRECTORY_COLORS = ['#86bfb3', '#9aafd4', '#c5ae83', '#b2a1c9', '#8fb9cf', '#b5bc8e']
+// Area hues identify top-level places only. They deliberately avoid the accent (teal) and disk-change amber.
+const DIRECTORY_COLORS = ['#7aa7f0', '#a38cf0', '#e48aa0', '#a6c86a', '#8fa3ad']
 function directoryColor(node: Node): string {
   let branch = node
   while (branch.parent?.parent) branch = branch.parent
@@ -134,7 +136,17 @@ function directoryColor(node: Node): string {
   for (const char of branch.name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
   return DIRECTORY_COLORS[hash % DIRECTORY_COLORS.length]
 }
-const ACCENT = '#9bbdb3'
+const ACCENT = '#9bd0bd'            // selection and focus only
+const DISK = '#e0a54a'              // changes files on disk, nothing else
+const TOOL_FILL = 'rgba(26,32,36,.94)', TOOL_LINE = '#2f393f', TOOL_HOVER = '#252e33'
+const TEXT = '#e6ece9', TEXT_META = '#8d9b9f'
+/** Opaque mix of a hue into a base fill, so overlapping regions never show through each other. */
+function mix(hex: string, base: string, k: number) {
+  const a = parseInt(hex.slice(1), 16), b = parseInt(base.slice(1), 16)
+  const ch = (v: number, s: number) => (v >> s) & 255
+  const c = [16, 8, 0].map(sh => Math.round(ch(b, sh) + (ch(a, sh) - ch(b, sh)) * k))
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('')
+}
 const FONT = '"IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif'
 const MONO = '"IBM Plex Mono",Menlo,monospace'
 
@@ -700,7 +712,8 @@ export class CanvasEngine {
 
     if (sw < 40) {
       // 层级 1：色块 + 数量
-      ctx.fillStyle = node.virtual ? '#34465c' : '#3b4250'
+      // Marker tier: the area hue carries identity even when the folder is a few pixels wide.
+      ctx.fillStyle = node.virtual ? '#34465c' : mix(directoryColor(node), '#1b2025', 0.32)
       this.roundRect(sx, sy, sw, sh, 2); ctx.fill()
       if (sw >= 26) {
         ctx.fillStyle = '#c8ced8'; ctx.font = `500 ${Math.max(8, sw * 0.3)}px ${FONT}`
@@ -713,9 +726,11 @@ export class CanvasEngine {
 
     // The directory boundary stays visible at every scale; color belongs to its root branch.
     const tint = directoryColor(node)
-    ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#171c21'
-    this.roundRect(cx, cy, cw, ch, Math.min(14, sw * 0.035)); ctx.fill()
-    ctx.strokeStyle = node.parent ? tint + '2c' : '#30383e'; ctx.lineWidth = 1
+    const regionHover = !!this.mouse && this.mouse.x >= sx && this.mouse.x <= sx + sw && this.mouse.y >= sy && this.mouse.y <= sy + sh
+    ctx.fillStyle = node.parent ? mix(tint, DIR_FILL[node.depth % 3], 0.05) : '#171c21'
+    this.roundRect(cx, cy, cw, ch, Math.min(18, sw * 0.035)); ctx.fill()
+    ctx.strokeStyle = !node.parent ? '#30383e' : this.selected === node ? ACCENT : tint + (regionHover ? '80' : '4d')
+    ctx.lineWidth = this.selected === node ? 1.5 : 1
     if (node.virtual) ctx.setLineDash([5, 5])
     ctx.stroke(); ctx.setLineDash([])
     this.drawnDirs.push({ node, sx, sy, sw, sh })
@@ -756,43 +771,51 @@ export class CanvasEngine {
     this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
   }
 
+  /**
+   * System v0.1: no title bar. The folder name is written on the canvas like a place name, inside the
+   * band the layout reserves at the top of every folder. The hit band keeps its fixed screen height so
+   * dragging, header actions and arrange offsets behave exactly as before; only the drawing changed.
+   */
   private drawFolderHeader(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number) {
     const h = folderHeader({ x: sx, y: sy, w: sw, h: sh }, this.VW)
     if (!h || h.w <= 0 || h.y + h.h < 0 || h.y > this.VH) return
-    const { ctx } = this, tint = directoryColor(node)
+    const { ctx } = this
     const hovered = !!this.mouse && this.mouse.x >= h.x && this.mouse.x <= h.x + h.w && this.mouse.y >= h.y && this.mouse.y <= h.y + h.h
     const active = hovered || this.selected === node
     const actions = node.virtual || !active ? [] : h.actions
     ctx.save(); ctx.globalAlpha = alpha
-    ctx.fillStyle = this.selected === node ? '#283632' : '#20282d'
-    this.roundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 1, 8); ctx.fill()
-    ctx.fillRect(h.x + 1, h.y + h.h / 2, h.w - 2, h.h / 2)
-    ctx.fillStyle = tint + (active ? '30' : '12'); ctx.fillRect(h.x + 1, h.y + h.h - 1, h.w - 2, 1)
-    // A grip communicates that the whole header moves the group, not just its title.
-    ctx.fillStyle = tint
-    if (node.parent && (!node.virtual || this.layoutEditor.active)) {
-      for (const dx of [12, 17]) for (const dy of [11, 16, 21]) { this.roundRect(h.x + dx, h.y + dy, 2, 2, 1); ctx.fill() }
-    } else { this.roundRect(h.x + 12, h.y + 12, 4, 10, 2); ctx.fill() }
+    // Places directly under the root read as areas (17px); deeper ones as sub-places (13px).
+    const size = node.parent && node.parent.parent ? 13 : 17
+    const left = h.x + 14, mid = h.y + h.h / 2
     const titleEnd = Math.min(h.x + h.w - 12, ...actions.map(a => a.x - 10))
-    const available = Math.max(0, titleEnd - h.x - 30)
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `500 12px ${FONT}`
-    const countSpace = available > 280 && node.bucketCount ? 110 : available > 140 ? 54 : 0
-    const title = this.fitText(node.name, Math.max(0, available - countSpace))
-    ctx.fillStyle = active ? '#e0e8e5' : '#b4c0c1'; ctx.fillText(title, h.x + 30, h.y + h.h / 2)
-    const titleWidth = ctx.measureText(title).width
-    if (countSpace) {
-      ctx.fillStyle = '#92a6ae'; ctx.font = `10px ${FONT}`
-      const label = node.state === 'loading' ? '加载中' : node.state === 'error' ? '读取失败'
-        : node.bucketCount && countSpace > 54 ? `${node.childCount} 项 · ${node.bucketCount} 个分组` : `${node.childCount} 项`
-      ctx.fillText(label, h.x + 38 + titleWidth, h.y + h.h / 2)
+    const available = Math.max(0, titleEnd - left)
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `600 ${size}px ${FONT}`
+    const meta = node.state === 'loading' ? '加载中' : node.state === 'error' ? '读取失败'
+      : node.virtual ? `${node.childCount} 项 · 月份视图`
+      : node.bucketCount ? `${node.childCount} 项 · ${node.bucketCount} 个分组` : `${node.childCount} 项`
+    ctx.font = `11.5px ${FONT}`
+    const metaW = ctx.measureText(meta).width + 8
+    ctx.font = `600 ${size}px ${FONT}`
+    const showMeta = available > metaW + 60
+    const title = this.fitText(node.name, Math.max(0, available - (showMeta ? metaW : 0)))
+    // A soft halo keeps the name legible where it crosses content, without drawing a bar.
+    ctx.shadowColor = '#0f1316'; ctx.shadowBlur = 8
+    ctx.fillStyle = TEXT; ctx.fillText(title, left, mid)
+    if (showMeta) {
+      const titleWidth = ctx.measureText(title).width
+      ctx.font = `11.5px ${FONT}`; ctx.fillStyle = node.state === 'error' ? '#e5776f' : TEXT_META
+      ctx.fillText(meta, left + titleWidth + 8, mid + 1)
     }
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0
+    // Hover-only actions use the shared tool material.
     for (const a of actions) {
       const enabled = !this.layoutEditor.interacting && (a.action === 'menu' || this.layoutEditor.active)
       const hover = this.mouse && this.mouse.x >= a.x && this.mouse.x <= a.x + a.w && this.mouse.y >= a.y && this.mouse.y <= a.y + a.h
-      ctx.fillStyle = hover && enabled ? '#35483f' : '#ffffff06'
-      this.roundRect(a.x, a.y, a.w, a.h, 5); ctx.fill()
-      ctx.fillStyle = enabled ? '#d0e6dc' : '#657a7d'; ctx.font = `${a.action === 'menu' ? 17 : 11}px ${FONT}`
-      ctx.textAlign = 'center'; ctx.fillText(a.action === 'menu' ? '···' : '自动整理', a.x + a.w / 2, a.y + a.h / 2)
+      ctx.fillStyle = hover && enabled ? TOOL_HOVER : TOOL_FILL
+      this.roundRect(a.x, a.y, a.w, a.h, 8); ctx.fill()
+      ctx.strokeStyle = TOOL_LINE; ctx.lineWidth = 1; ctx.stroke()
+      ctx.fillStyle = enabled ? TEXT : '#657a7d'; ctx.font = `${a.action === 'menu' ? 15 : 12}px ${FONT}`
+      ctx.textAlign = 'center'; ctx.fillText(a.action === 'menu' ? '···' : '整理', a.x + a.w / 2, a.y + a.h / 2)
     }
     this.drawnStack.push({ node, sx: h.x, sy: h.y, sw: h.w, sh: h.h })
     ctx.restore()
@@ -2029,8 +2052,8 @@ export class CanvasEngine {
     const th = d.target && this.drawnDirs.find(h => h.node === d.target)
     if (th) {
       const [x, y, w, h] = this.clampRect(th.sx, th.sy, th.sw, th.sh)
-      ctx.fillStyle = 'rgba(232,163,60,.08)'; this.roundRect(x, y, w, h, 10); ctx.fill()
-      ctx.strokeStyle = ACCENT; ctx.lineWidth = 2; ctx.stroke()
+      ctx.fillStyle = 'rgba(224,165,74,.08)'; this.roundRect(x, y, w, h, 10); ctx.fill()
+      ctx.strokeStyle = DISK; ctx.lineWidth = 2; ctx.stroke()
     }
     // 跟手的缩略图
     const gw = 132, gh = 92, gx = m.x + 16, gy = m.y + 12
@@ -2056,12 +2079,12 @@ export class CanvasEngine {
       ctx.fillStyle = TYPE_COLOR[d.node.fileType]; this.roundRect(gx + gw / 2 - 16, gy + gh / 2 - 16, 32, 32, 6); ctx.fill()
     }
     ctx.restore()
-    ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5; this.roundRect(gx, gy, gw, gh, 8); ctx.stroke()
+    ctx.strokeStyle = DISK; ctx.lineWidth = 1.5; this.roundRect(gx, gy, gw, gh, 8); ctx.stroke()
     // 提示条
     const label = d.target ? `移动到 ${this.pathLabel(d.target)}${d.via}` : d.reason || '拖到文件夹上 · Esc 取消并回到原处'
     ctx.font = `500 12px ${FONT}`
     const lw = Math.min(ctx.measureText(label).width + 20, 520), ly = gy + gh + 8
-    ctx.fillStyle = d.target ? ACCENT : d.reason ? '#5a2e2e' : 'rgba(28,32,39,.95)'; this.roundRect(gx, ly, lw, 24, 12); ctx.fill()
+    ctx.fillStyle = d.target ? DISK : d.reason ? '#5a2e2e' : TOOL_FILL; this.roundRect(gx, ly, lw, 24, 12); ctx.fill()
     ctx.fillStyle = d.target ? '#1a1407' : d.reason ? '#f3c4c4' : '#b7bec9'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillText(this.fitText(label, lw - 20), gx + 10, ly + 12)
     // 悬停计时圈：满了就飞进去
