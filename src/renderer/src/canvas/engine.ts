@@ -10,6 +10,8 @@ import { focusArea, focusCamera, withinFocusArea } from './focusGeometry'
 import { group, estimateSlots } from './buckets'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
 import { arrangeGroups, type ArrangeMode } from './arrangeOrder'
+import { folderOpen, siblingsOpen } from './zoomTier'
+import { fitName, wrapName } from './nameFit'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
 import { TextStore, TextDoc, COLORS } from './text'
 import { drawCsvPreview } from './csvPreview'
@@ -17,8 +19,8 @@ import { drawCsvPreview } from './csvPreview'
 // 画布核心：从原型搬过来的相机（浮动原点）、归一化、三级语义缩放、滞回、预取、LRU 释放。
 // 数据换成 FileSource，缩略图换成真实图片，加了选中、悬停播放视频、放大换原图。
 
-const COLLAPSE_RATIO = 0.75       // 折叠阈值 = 展开阈值 × 0.75（滞回）
 const PREFETCH_RATIO = 0.75       // 预取阈值
+const SWITCH_FADE_MS = 180         // 封面与内容之间的交叉淡化
 const HIRES_PX = 480              // 图片屏幕宽度超过它换原图
 const HOVER_PLAY_PX = 160         // 视频屏幕宽度超过它，悬停时播放
 const FOCUS_PX = 320              // 路径跳转到文件时，可见内容长边的目标尺寸
@@ -90,6 +92,10 @@ export class Node {
   children: Node[] | null = null
   state: State = 'unloaded'
   expanded = false; lastSeen = 0; loadedAt = 0
+  /** Sibling decision for this folder's subfolders (system v0.1); undefined until it draws them. */
+  childrenExpanded: boolean | undefined = undefined
+  /** When `expanded` last flipped, for the cross-fade between cover and contents. */
+  expandedAt = 0
   childCount = 0; bucketCount = 0
   layout: Layout | null = null
   token = 0                                // 释放后作废进行中的加载
@@ -598,7 +604,7 @@ export class CanvasEngine {
     if (node.state === 'loaded') this.unloadCount++
     if (this.selected && this.selected.parent === node) { this.selected = null; this.cb.onSelect(null) }
     if (this.focus?.parent === node || this.pendingFocus?.parent === node) this.unfocus()
-    node.children = null; node.state = 'unloaded'; node.expanded = false; node.token++
+    node.children = null; node.state = 'unloaded'; node.expanded = false; node.childrenExpanded = undefined; node.token++
     this.loadedDirs.delete(node)
     if (this.observedDirs.delete(node)) void this.syncWatches()
   }
@@ -685,6 +691,15 @@ export class CanvasEngine {
     r = Math.max(0, Math.min(r, w / 2, h / 2))
     this.ctx.beginPath(); this.ctx.roundRect(x, y, w, h, r)
   }
+  /** 0→1 over a short fade after a folder switches between cover and contents; 1 when motion is reduced. */
+  private switchFade(node: Node) {
+    if (this.reduceMotion) return 1
+    return Math.min(1, (now() - node.expandedAt) / SWITCH_FADE_MS)
+  }
+  private readonly reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  /** File names: shorten the middle and keep the extension. */
+  private fitName(name: string, maxW: number) { return fitName(name, maxW, t => this.ctx.measureText(t).width) }
+
   private fitText(text: string, maxW: number) {
     const ctx = this.ctx
     if (maxW <= 0) return ''
@@ -705,10 +720,12 @@ export class CanvasEngine {
     if (this.drag?.node === node) alpha *= 0.3
     if (node.ignored) { this.drawIgnored(node, sx, sy, sw, sh, alpha); return }
 
-    // 展开/折叠状态（滞回）
-    node.expanded = node.expanded ? sw >= cfg.expand * COLLAPSE_RATIO : sw >= cfg.expand
+    // 展开/折叠：兄弟文件夹一起换档（父级按中位宽度决定），各自仍有滞回、下限与上限
+    const wasExpanded = node.expanded
+    node.expanded = folderOpen(node.expanded, sw, cfg.expand, node.parent?.childrenExpanded)
+    if (node.expanded !== wasExpanded) node.expandedAt = now()
     // Read one visible level for honest folder covers; descendants still wait for zoom.
-    if (sw >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
+    if (node.expanded || sw >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
 
     const [cx, cy, cw, ch] = this.clampRect(sx, sy, sw, sh)
     ctx.globalAlpha = alpha
@@ -738,8 +755,11 @@ export class CanvasEngine {
     ctx.stroke(); ctx.setLineDash([])
     this.drawnDirs.push({ node, sx, sy, sw, sh })
 
+    const switchFade = this.switchFade(node)
     if (!node.expanded) {
-      this.drawDirectoryCover(node, sx, sy, sw, sh, alpha, tint)
+      ctx.globalAlpha = alpha * switchFade
+      this.drawDirectoryCover(node, sx, sy, sw, sh, alpha * switchFade, tint)
+      ctx.globalAlpha = alpha
       this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
       return
     }
@@ -766,7 +786,9 @@ export class CanvasEngine {
       this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
       return
     }
-    const fade = Math.min(1, (now() - node.loadedAt) / 220)
+    const fade = Math.min(1, (now() - node.loadedAt) / 220, switchFade)
+    node.childrenExpanded = siblingsOpen(node.childrenExpanded,
+      node.children!.filter(c => c.kind === 'dir' && !c.ignored).map(c => c.width * z * c.s), cfg.expand)
     for (const c of paintOrder(node.children!)) {
       this.drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, alpha * fade)
     }
@@ -789,7 +811,11 @@ export class CanvasEngine {
     ctx.save(); ctx.globalAlpha = alpha
     // Places directly under the root read as areas (17px); deeper ones as sub-places (13px).
     const size = node.parent && node.parent.parent ? 13 : 17
-    const left = h.x + 14, mid = h.y + h.h / 2
+    // An open folder whose reserved band is too thin for its name writes the name just above the
+    // frame, like a place name beside its region, so it never covers the first row of content.
+    const band = HEAD * sw / node.width
+    const above = node.expanded && node.state === 'loaded' && !!node.parent && band < size * 1.6
+    const left = above ? Math.max(sx, 0) + 4 : h.x + 14, mid = above ? sy - size * 0.75 : h.y + h.h / 2
     const titleEnd = Math.min(h.x + h.w - 12, ...actions.map(a => a.x - 10))
     const available = Math.max(0, titleEnd - left)
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `600 ${size}px ${FONT}`
@@ -928,9 +954,13 @@ export class CanvasEngine {
         ctx.fillText(ext(node.name), sx + sw / 2, sy + sh / 2 - sh * 0.06)
       }
       if (sw >= 70) {
-        ctx.fillStyle = '#b7bec9'; ctx.font = `${Math.max(9, Math.min(16, sw * 0.08))}px ${FONT}`
+        const fs = Math.max(9, Math.min(16, sw * 0.08))
+        ctx.fillStyle = '#c6d0d2'; ctx.font = `${fs}px ${FONT}`
         ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
-        ctx.fillText(this.fitText(node.name, sw - 12), sx + sw / 2, sy + sh - Math.max(5, sh * 0.06))
+        // Two lines when the tile has room; the last line shortens its middle and keeps the extension.
+        const lines = wrapName(node.name, sw - 12, t => ctx.measureText(t).width, sh >= 150 ? 2 : 1)
+        const base = sy + sh - Math.max(5, sh * 0.06)
+        lines.forEach((line, i) => ctx.fillText(line, sx + sw / 2, base - (lines.length - 1 - i) * fs * 1.25))
       }
       if (sw >= 200) {
         ctx.fillStyle = '#6f7885'; ctx.font = `${Math.max(9, Math.min(13, sw * 0.05))}px ${MONO}`
@@ -995,7 +1025,7 @@ export class CanvasEngine {
       ctx.fillStyle = emphasized ? '#e0e8e5' : '#a4b0b5'; ctx.font = `11px ${FONT}`
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
       const left = Math.max(x, 0), right = Math.min(x + w, this.VW)
-      ctx.fillText(this.fitText(node.name, Math.max(0, right - left)), left, caption.y + caption.h / 2)
+      ctx.fillText(this.fitName(node.name, Math.max(0, right - left)), left, caption.y + caption.h / 2)
     }
     ctx.restore()
     this.drawSelection(node, x, y, w, h)
@@ -1082,7 +1112,7 @@ export class CanvasEngine {
     let metaW = 0
     if (meta) { ctx.font = `${fs * 0.85}px ${MONO}`; metaW = ctx.measureText(meta).width + 12 }
     ctx.fillStyle = '#e6e9ee'; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'
-    ctx.fillText(this.fitText(node.name, vw - 22 - metaW), vx0 + 12, by + barH / 2)
+    ctx.fillText(this.fitName(node.name, vw - 22 - metaW), vx0 + 12, by + barH / 2)
     if (meta) { ctx.fillStyle = '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'; ctx.fillText(meta, vx1 - 10, by + barH / 2) }
     ctx.restore()
     if (this.focus === node) {
