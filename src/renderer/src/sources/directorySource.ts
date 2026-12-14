@@ -7,7 +7,8 @@ export class DirectorySource implements FileSource {
   constructor(
     private host: DirectoryHost,
     private url: (entry: Entry) => string,
-    readonly mediaHash?: (path: string) => Promise<string>
+    readonly mediaHash?: (path: string) => Promise<string>,
+    readonly listUpdates?: FileSource['listUpdates']
   ) {}
   readCsv(path: string) {
     return this.host.csv.read(path)

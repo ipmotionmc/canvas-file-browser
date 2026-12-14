@@ -12,8 +12,26 @@ export interface Layout { cols: number; rows: number; cell: number; cellH: numbe
 /** 文件夹按条目数占 1×1 / 2×2 / 3×3 格 */
 export function spanFor(count: number) { return count <= 12 ? 1 : count <= 80 ? 2 : 3 }
 
+/** Unit cells occupy consecutive slots. Choose the same first fitting column
+ * count as planGrid without building occupancy maps for every candidate. */
+export function uniformGrid(count: number): Layout {
+  let cols = 1
+  for (; cols < 48; cols++) {
+    const h = (INNER_W - GAP * (cols - 1)) / cols * H0 / W0
+    const rows = Math.ceil(count / cols)
+    if (rows * h + (rows - 1) * GAP <= INNER_H) break
+  }
+  const cell = (INNER_W - GAP * (cols - 1)) / cols, cellH = cell * H0 / W0
+  const cells = Array.from({ length: count }, (_, i) => ({
+    x: PAD + i % cols * (cell + GAP), y: HEAD + Math.floor(i / cols) * (cellH + GAP),
+    w: cell, h: cellH,
+  }))
+  return { cols, rows: Math.ceil(count / cols), cell, cellH, cells }
+}
+
 /** 每个子项占 span×span 格，逐行首次适配；从最少列数开始找能放进父框内区的方案 */
 export function planGrid(spans: number[]): Layout {
+  if (spans.every(s => s === 1)) return uniformGrid(spans.length)
   const maxSpan = Math.max(1, ...spans)
   let last: Layout | null = null
   for (let cols = maxSpan; cols <= 48; cols++) {
@@ -46,7 +64,7 @@ export function planGrid(spans: number[]): Layout {
  * Large directories retain the compact layout and existing automatic grouping.
  */
 export function planMap(weights: number[]): Layout {
-  if (weights.length > 32) return planGrid(weights.map(() => 1))
+  if (weights.length > 32) return uniformGrid(weights.length)
   if (!weights.length) return { cols: 0, rows: 0, cell: 0, cellH: 0, cells: [] }
   const gap = 36, drift = 18, inset = 42, top = 92, bottom = 40
   const availableW = W0 - inset * 2, availableH = H0 - top - bottom

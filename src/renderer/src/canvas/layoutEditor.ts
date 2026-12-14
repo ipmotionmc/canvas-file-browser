@@ -3,7 +3,7 @@ import type { FileSource } from '@core/types'
 import { FolderDrop } from './folderDrop'
 import type { FolderExit } from './folderExit'
 import type { DragAlignment } from './dragAlignment'
-import { geometry, dragExpansion, dragSnapshot, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, resizeFrame, contentBounds, type ResizeEdge, arrangeChildren, assignGeometry, frameBox, folderShape, type Geometry, type SpatialNode } from './spatialLayout'
+import { layoutById, geometry, dragExpansion, dragSnapshot, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, resizeFrame, contentBounds, type ResizeEdge, arrangeChildren, assignGeometry, frameBox, folderShape, type Geometry, type SpatialNode } from './spatialLayout'
 import { seedPlacement, type SeedPoint } from './seedPlacement'
 import type { Node } from './engine'
 import { W0, GAP, type Layout } from './layout'
@@ -254,9 +254,10 @@ export class LayoutEditor {
   }
   private items(node: Node, old: Record<string, LayoutItem>, positions?: Map<SpatialNode, Geometry>) {
     const items: DirectoryLayout['items'] = Object.create(null)
+    const byId = layoutById(old)
     for (const c of node.children ?? []) {
       if (!c.entry) continue
-      const prior = (Object.hasOwn(old, c.name) ? old[c.name] : undefined) ?? Object.values(old).find(v => v.id === c.entry!.id)
+      const prior = (Object.hasOwn(old, c.name) ? old[c.name] : undefined) ?? byId(c.entry.id)
       items[c.name] = { ...prior, ...this.frame(c, positions), id: c.entry.id }
     }
     return items
@@ -274,9 +275,10 @@ export class LayoutEditor {
       const prior = old.grouping?.groups[c.name]
       // An unopened bucket keeps its saved inner layout without forcing any file loads.
       const hiddenItems: Record<string, LayoutItem> = Object.create(null)
+      const savedItems = prior?.items ?? {}
+      const byId = layoutById(savedItems)
       for (const entry of c.items ?? []) {
-        const savedItems = prior?.items ?? {}
-        const item = (Object.hasOwn(savedItems, entry.name) ? savedItems[entry.name] : undefined) ?? Object.values(savedItems).find(v => v.id === entry.id)
+        const item = (Object.hasOwn(savedItems, entry.name) ? savedItems[entry.name] : undefined) ?? byId(entry.id)
         if (item) hiddenItems[entry.name] = { ...item, id: entry.id }
       }
       const inner = c.children ? this.items(c, prior?.items ?? {}, positions) : hiddenItems

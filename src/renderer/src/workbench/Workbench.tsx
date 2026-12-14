@@ -152,7 +152,7 @@ export function Workbench({
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {desktop && browser !== 'closed' && <BrowserTab covered={settings || skills || (compact && side)} />}
-          {dir && !browsing && mode !== 'canvas' && !preview && <Directory dir={dir} />}
+          {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {preview && active && (
             <div className="wb-preview">

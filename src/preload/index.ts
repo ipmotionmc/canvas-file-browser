@@ -95,6 +95,8 @@ const api = {
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clip:write', text),
   popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipcRenderer.invoke('menu:popup', items, x, y),
   list: (path: string): Promise<Entry[]> => ipcRenderer.invoke('fs:list', path),
+  listUpdates: (path: string, names: string[]): Promise<import('@core/types').DirectoryUpdate | null> =>
+    ipcRenderer.invoke('fs:listUpdates', path, names),
   watchDirectories: (root: string, paths: string[]): Promise<void> => ipcRenderer.invoke('fs:watch', root, paths),
   onDirectoryChange: (listener: (event: DirectoryChange) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, change: DirectoryChange) => listener(change)

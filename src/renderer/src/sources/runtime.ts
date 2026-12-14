@@ -42,4 +42,4 @@ function contentUrl(entry: Entry) {
 export const directorySource = new DirectorySource(host, contentUrl, async path => {
   const history = await seedHost.history(path)
   return history.hash
-})
+}, desktop ? window.desktop.listUpdates : undefined)

@@ -91,7 +91,7 @@ async function poll() {
 function refreshOnReturn() {
   if (!document.hidden) void poll()
 }
-export type DirectoryHost = Omit<DesktopApi, 'seeds' | 'agent' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser'>
+export type DirectoryHost = Omit<DesktopApi, 'listUpdates' | 'seeds' | 'agent' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser'>
 export const cloud: DirectoryHost = {
   platform: 'linux',
   popupMenu,

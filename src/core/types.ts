@@ -28,6 +28,7 @@ export interface FileSource {
   saveLayouts?(writes: LayoutWrite[]): Promise<LayoutSaveResult>
   root(): Promise<Entry | null>
   list(path: string): Promise<Entry[]>
+  listUpdates?(path: string, names: string[]): Promise<DirectoryUpdate | null>
   /** 缩略图，返回可以直接交给 createImageBitmap 的数据；拿不到返回 null，由画布自己兜底 */
   thumbnail(entry: Entry, size: number): Promise<Blob | null>
   /** 原文件的可访问 URL，用于大图和视频播放 */
@@ -36,7 +37,12 @@ export interface FileSource {
   onDirectoryChange?(listener: (event: DirectoryChange) => void): () => void
 }
 
-export interface DirectoryChange { root: string; paths: string[] }
+export interface DirectoryUpdate { names: string[]; changed: Entry[] }
+export interface DirectoryChange {
+  root: string
+  paths: string[]
+  members?: { path: string; names: string[] }[]
+}
 
 /** Cache identity also changes on replacement, rename and same-timestamp size changes. */
 export const entryRevision = (e: Entry) => [e.id, e.path, e.mtime, e.size].join(':')

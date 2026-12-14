@@ -49,7 +49,9 @@ function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Call
     }),
   }) as unknown as HTMLCanvasElement
   const engine = new CanvasEngine(canvas, source, { ...callbacks, ...extra, onSelect })
-  return { engine, source, canvas, entries: (next: Entry[]) => { entries = next }, changed: () => listener?.({ root: root.path, paths: [root.path] }) }
+  return { engine, source, canvas, entries: (next: Entry[]) => { entries = next }, changed: (names?: string[]) => listener?.({
+    root: root.path, paths: [root.path], members: names && [{ path: root.path, names }],
+  }) }
 }
 
 test('seed art shows status without prompt or parameters and drops labels at overview zoom', () => {
@@ -2485,4 +2487,81 @@ test('folder visibility refreshes the canvas without deleting tabs or discarding
   assert.deepEqual(f.engine.layoutEditor.document(node).items['草稿'], slot)
   configure([])
   await until(() => !!f.engine.rectOf(folder.path))
+})
+
+test('100 levels preserve the selected file on screen, even with a small cache and navigation history', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  f.engine.workbench = true
+  f.engine.cfg.cache = 50
+  const target = root.path + '/d'.repeat(100) + '/target.bin'
+  let reads = 0
+  const internal = f.engine as unknown as {
+    frame(): void
+    fly: { t0: number } | null
+    drawnFiles: Array<{ node: { entry: Entry } }>
+    evictIfNeeded(): void
+  }
+  f.source.list = async dir => {
+    reads++
+    if (reads % 10 === 0) internal.evictIfNeeded()
+    const folders = dir + '/target.bin' === target
+      ? [{ ...file, id: target, path: target, name: 'target.bin' }]
+      : [{ ...root, name: 'd', id: dir + '/d', path: dir + '/d', childCount: 101 }]
+    return [...folders, ...Array.from({ length: 100 }, (_, i) => ({
+      ...file, id: dir + i, name: 's' + i, path: dir + '/s' + i, fileType: 'doc' as const,
+    }))]
+  }
+  f.engine.setRoot(root)
+  assert.equal(await f.engine.reveal(target), null)
+  assert.equal(reads, 101)
+  function land() {
+    assert.ok(internal.fly)
+    internal.fly.t0 = -Infinity
+    internal.frame()
+  }
+  land()
+  const rect = f.engine.rectOf(target)!
+  assert.ok(Math.abs(rect.x + rect.w / 2 - 700) < 1)
+  assert.ok(Math.abs(rect.y + rect.h / 2 - (84 + 900 - 110) / 2) < 1)
+  assert.ok(internal.drawnFiles.some(hit => hit.node.entry?.path === target))
+  f.engine.back()
+  land()
+  assert.equal(f.engine.currentDir()?.path, root.path)
+  f.engine.forward()
+  land()
+  assert.ok(internal.drawnFiles.some(hit => hit.node.entry?.path === target))
+})
+
+test('large folder refresh merges coalesced hints and rechecks everything on an unknown change', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  const entries = Array.from({ length: 600 }, (_, i) => ({
+    ...file, name: i + '.png', path: root.path + '/' + i + '.png', id: String(i),
+  }))
+  let full = 0
+  const partial: string[][] = []
+  f.source.list = async () => { full++; return [...entries] }
+  f.source.listUpdates = async (_, names) => {
+    partial.push(names)
+    return { names: entries.map(e => e.name), changed: entries.filter(e => names.includes(e.name)) }
+  }
+  f.engine.setRoot(root)
+  await until(() => !!f.engine.cachedFiles(root.path))
+  entries[1] = { ...entries[1], size: 19 }
+  entries[2] = { ...entries[2], size: 82 }
+  f.changed(['1.png'])
+  f.changed(['2.png', '1.png'])
+  await until(() => f.engine.cachedFiles(root.path)?.[2].size === 82)
+  assert.equal(f.engine.cachedFiles(root.path)?.[1].size, 19)
+  assert.deepEqual(partial, [['1.png', '2.png']])
+  assert.equal(full, 1)
+  f.changed(['1.png'])
+  f.changed()
+  await until(() => full === 2)
+  assert.equal(partial.length, 1)
+  entries[3] = { ...entries[3], name: 'moved.png', path: root.path + '/moved.png' }
+  f.changed(['3.png'])
+  await until(() => f.engine.cachedFiles(root.path)?.[3].name === 'moved.png')
+  assert.equal(full, 3)
 })

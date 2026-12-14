@@ -1,3 +1,4 @@
+import { changeLimit, indexFiles, mergeListing } from '@core/directoryUpdates'
 import { hiddenFolder } from '@core/folderVisibility'
 import type { Preferences, Locale } from '@core/preferences'
 import { isCsv } from '@core/csvTable'
@@ -31,8 +32,8 @@ import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@c
 import { frameHandles, resizeCursor } from './resizeHandles'
 import { LayoutEditor, type LayoutEditState } from './layoutEditor'
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum, geometry, type FolderShape } from './spatialLayout'
-import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
-import { W0, H0, PAD, HEAD, GAP, PORTRAIT_RATIO, planGrid, planMap, planGroupRows, planWorkbench, spanFor, type Layout } from './layout'
+import { entryRevision, isTextual, type DirectoryChange, type Entry, type FileSource, type FileType } from '@core/types'
+import { W0, H0, PAD, HEAD, GAP, PORTRAIT_RATIO, uniformGrid, planMap, planGroupRows, planWorkbench, spanFor, type Layout } from './layout'
 import { planGallery, planPortraitColumn, planPortraitRows } from './galleryLayout'
 import { fitMediaCaption, mediaBounds, mediaCaption, seedAspect, seedBounds, type MediaRect } from './mediaGeometry'
 import { draftCamera, focusArea, focusCamera, projectOverview, withinFocusArea } from './focusGeometry'
@@ -158,7 +159,7 @@ export class Node {
     }
   }
   /** 加载前只知道条目数，先用等格布局画占位；加载后按子项权重重新布局 */
-  placeholder() { this.layout = planGrid(new Array(estimateSlots(this.childCount)).fill(1)) }
+  placeholder() { this.layout = uniformGrid(estimateSlots(this.childCount)) }
   /** 真实所在的目录：自动分组只是视图，要穿过去 */
   get realDir(): Node | null {
     let p = this.parent
@@ -348,7 +349,8 @@ export class CanvasEngine {
   private observedDirs = new Set<Node>()
   private watchQueued = false
   private watchWaiters: (() => void)[] = []
-  private dirtyPaths = new Set<string>()
+  private dirtyPaths = new Map<string, Set<string> | null>()
+  private fileIndexes = new WeakMap<Node, Map<string, Entry>>()
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private refreshing = false
   wheelMode: WheelMode = 'auto'
@@ -400,7 +402,7 @@ export class CanvasEngine {
     this.video = new HoverVideo(source)
     this.texts = new TextStore(source)
     if (source.onDirectoryChange) this.disposers.push(source.onDirectoryChange(event => {
-      if (event.root === this.root?.entry?.path) this.queueRefresh(event.paths)
+      if (event.root === this.root?.entry?.path) this.queueRefresh(event.paths, event.members)
     }))
     this.bindInput()
     const ro = new ResizeObserver(() => this.resize())
@@ -591,10 +593,21 @@ export class CanvasEngine {
     if (this.layoutEditor.active !== active) this.layoutEditor.toggle()
   }
 
-  private async readDirectory(node: Node) {
+  private async listing(node: Node, names?: Set<string> | null) {
+    const path = node.entry!.path
+    const files = this.fileIndexes.get(node)
+    if (names?.size && files && this.source.listUpdates) {
+      const update = await this.source.listUpdates(path, [...names]).catch(() => null)
+      const merged = update && mergeListing(files, update)
+      if (merged) return merged
+    }
+    return this.source.list(path)
+  }
+
+  private async readDirectory(node: Node, names?: Set<string> | null) {
     const path = node.entry!.path
     const [entries, snapshot] = await Promise.all([
-      this.source.list(path),
+      this.listing(node, names),
       this.source.readLayout?.(path).catch(error => ({ ...missingLayout(), error: String(error) })) ?? Promise.resolve(missingLayout()),
     ])
     return { entries, snapshot }
@@ -651,24 +664,31 @@ export class CanvasEngine {
     })
   }
 
-  private queueRefresh(paths: string[]) {
+  private queueRefresh(paths: string[], members?: DirectoryChange['members']) {
     if (this.disposed) return
-    paths.forEach(path => this.dirtyPaths.add(path))
+    for (const path of paths) {
+      const prior = this.dirtyPaths.get(path)
+      const names = members?.find(change => change.path === path)?.names
+      const combined = prior === null || !names ? null : new Set([...(prior ?? []), ...names])
+      this.dirtyPaths.set(path, combined && combined.size <= changeLimit ? combined : null)
+    }
     if (this.refreshTimer || this.refreshing) return
     this.refreshTimer = setTimeout(async () => {
       this.refreshTimer = null
       if (this.layoutEditor.interacting || this.drag || this.hold || this.fly || this.updatesPaused) { this.queueRefresh([]); return }
       const root = this.root
-      const dirty = [...this.dirtyPaths]; this.dirtyPaths.clear()
+      const hints = this.dirtyPaths
+      this.dirtyPaths = new Map()
+      const dirty = [...hints.keys()]
       this.refreshing = true
       try {
-        await Promise.all([...this.observedDirs].filter(d => dirty.includes(d.entry!.path)).map(d => d.pending))
-        if (root === this.root && !this.disposed) await this.refresh(dirty)
+        await Promise.all([...this.observedDirs].filter(d => hints.has(d.entry!.path)).map(d => d.pending))
+        if (root === this.root && !this.disposed) await this.refresh(dirty, hints)
       } finally {
         this.refreshing = false
         if (this.dirtyPaths.size) this.queueRefresh([])
       }
-    }, 100)
+    }, members?.length ? 32 : 100)
   }
 
   /** Explicit refresh and foreground recovery share the same incremental update path. */
@@ -696,6 +716,11 @@ export class CanvasEngine {
    * 相机存的是锚点自身坐标，锚点对象不换，父级重排版时画面就不会跳。
    */
   private rebuild(node: Node, entries: Entry[]) {
+    if (!node.virtual && (this.source.listUpdates || this.workbench)) {
+      const files = indexFiles(entries)
+      if (files) this.fileIndexes.set(node, files)
+      else this.fileIndexes.delete(node)
+    }
     const previouslyHidden = node.hiddenFolders
     if (this.workbench && !node.virtual) {
       node.hiddenFolders = this.hiddenNames.size ? entries.filter(e => hiddenFolder(e, this.hiddenNames)) : undefined
@@ -873,7 +898,7 @@ export class CanvasEngine {
   }
 
   /** 重新读取这些目录。它们的上一级也刷新，因为条目数变了会影响在上一级里占几格 */
-  async refresh(dirPaths: string[]) {
+  async refresh(dirPaths: string[], hints?: Map<string, Set<string> | null>) {
     this.texts.invalidateCsv()
     const root = this.root
     if (!root || this.disposed) return true
@@ -898,7 +923,7 @@ export class CanvasEngine {
       if (root !== this.root || this.disposed || !this.observedDirs.has(d)) return
       const token = ++d.token, path = d.entry!.path
       try {
-        const { entries, snapshot } = await this.readDirectory(d)
+        const { entries, snapshot } = await this.readDirectory(d, hints?.get(path))
         if (this.layoutEditor.interacting) { this.queueRefresh([path]); return }
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
           d.layoutSnapshot = snapshot
@@ -959,6 +984,14 @@ export class CanvasEngine {
     }
   }
 
+  // Reuse the canvas snapshot for the first grid/list paint. The directory
+  // component still revalidates against its source in the background.
+  cachedFiles(path: string) {
+    const dir = this.findLoaded(path)
+    const files = dir && this.fileIndexes.get(dir)
+    return files ? [...files.values()] : null
+  }
+
   private findLoaded(path: string): Node | null {
     if (this.root?.entry?.path === path) return this.root
     for (const d of this.loadedDirs) for (const c of d.children ?? []) if (c.entry?.path === path) return c
@@ -969,6 +1002,7 @@ export class CanvasEngine {
     this.folderTextures.invalidate(node)
     this.overviewReads.delete(node)
     this.appliedLayouts.delete(node)
+    this.fileIndexes.delete(node)
     this.stackPlans.delete(node)
     if (this.loadedImages) this.folderTextures.coversChanged()
     this.loadedImages = undefined
@@ -982,11 +1016,13 @@ export class CanvasEngine {
     if (this.observedDirs.delete(node)) void this.syncWatches()
   }
 
+  private activeWalks = 0
   private evictIfNeeded() {
-    if (this.layoutEditor.interacting || this.loadedDirs.size <= this.cfg.cache) return
+    if (this.activeWalks || this.layoutEditor.interacting || this.loadedDirs.size <= this.cfg.cache) return
     const protectedSet = new Set<Node>()
     for (let a: Node | null = this.cam.anchor; a; a = a.parent) protectedSet.add(a)
     for (let a: Node | null = this.selected; a; a = a.parent) protectedSet.add(a)
+    for (let a: Node | null = this.fly?.node ?? null; a; a = a.parent) protectedSet.add(a)
     for (const node of this.multiple) {
       for (let a: Node | null = node; a && !protectedSet.has(a); a = a.parent) protectedSet.add(a)
     }
@@ -2185,7 +2221,14 @@ export class CanvasEngine {
   /** 飞到 node；to 是 node 自身坐标系里的目标相机，默认适配视口 */
   flyTo(node: Node, to = this.fitView(node), zoomStep = false) {
     this.motion.cancel()
-    const from = this.camInFrame(this.cam, node)
+    let from = this.camInFrame(this.cam, node)
+    // Across many nested scales, interpolating huge offsets loses the entire
+    // destination. Land locally instead of flying through unrenderable scales.
+    const ratio = from.z / to.z
+    if (!(ratio >= 1e-6 && ratio <= 1e6) ||
+        Math.hypot(from.ox - to.ox, from.oy - to.oy) * to.z > 1e9) {
+      from = { anchor: node, ...to, z: to.z * (ratio > 1 ? 1.18 : .84) }
+    }
     const dist = Math.abs(Math.log(to.z / from.z)) + Math.hypot(from.ox - to.ox, from.oy - to.oy) * from.z / this.VW
     const reduce = this.motionReduced
     const dur = reduce ? 1 : zoomStep ? 160 : Math.min(1100, 350 + dist * 160)
@@ -2431,7 +2474,13 @@ export class CanvasEngine {
   }
 
   /** 从根开始逐级加载，穿过自动分组，找到 target 对应的节点；失败返回原因 */
-  private async walkTo(target: string, current?: () => boolean, retry = true): Promise<Node | string | null> {
+  private async walkTo(target: string, current?: () => boolean): Promise<Node | string | null> {
+    this.activeWalks++
+    try { return await this.walkPath(target, current) }
+    finally { this.activeWalks-- }
+  }
+
+  private async walkPath(target: string, current?: () => boolean, retry = true): Promise<Node | string | null> {
     const root = this.root
     if (!root) return '还没有打开素材库'
     if (!under(root.entry!.path, target)) return '不在当前素材库内'
@@ -2448,7 +2497,7 @@ export class CanvasEngine {
         if (current && retry && dir?.entry) {
           await this.refresh([dir.entry.path])
           if (this.root !== root || this.disposed || !current()) return null
-          return this.walkTo(target,current,false)
+          return this.walkPath(target,current,false)
         }
         return '画布里没有这一项（可能是隐藏文件）'
       }
@@ -2774,6 +2823,7 @@ export class CanvasEngine {
     cam.z = Math.exp(Math.log(fly.from.z) + (Math.log(fly.to.z) - Math.log(fly.from.z)) * e)
     this.ensureLoaded(fly.node)
     if (k >= 1) {
+      Object.assign(cam, fly.to)
       this.fly = null
       if (fly.spotlight?.[0] === this.selected) {
         for (const node of fly.spotlight) if (this.attached(node)) node.flashAt = now()
@@ -3865,10 +3915,14 @@ export class CanvasEngine {
     if (this.focus && this.screenRect(this.focus).w < CODE_PX) this.unfocus()
     if (this.pendingFocus && !this.fly) this.pendingFocus = null
 
-    // 从根开始绘制：先把相机换算到根坐标系
-    let c = { ...this.cam }
-    while (c.anchor.parent) c = this.toParent(c)
-    const zr = c.z / this.fitZ()
+    // Project only the minimap into root coordinates. Round-tripping the
+    // render camera through the root can lose whole files at deep zoom.
+    let c = this.cam, paint = c
+    while (c.anchor.parent) {
+      c = this.toParent(c)
+      if (c.z * Math.max(c.anchor.width, c.anchor.height) < 1e8 || paint.anchor.kind === 'file') paint = c
+    }
+    const zr = Math.min(Number.MAX_VALUE / 128, c.z / this.fitZ())
     // The zoom readout follows the rendered camera. Keep the heavier minimap
     // and stats on their existing sampling interval.
     const percent = Math.round(zr * 100)
@@ -3877,7 +3931,7 @@ export class CanvasEngine {
       for (const listener of this.zoomListeners) listener()
     }
     // A world-aligned dot field makes panning and zooming legible outside the groups.
-    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - c.ox * c.z, VH / 2 - c.oy * c.z, c.z, zr, this.dark)
+    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - paint.ox * paint.z, VH / 2 - paint.oy * paint.z, paint.z, zr, this.dark)
     else {
       const spacing = 36 * Math.pow(2, Math.log2(c.z / this.fitZ()) % 1)
       const dx = ((VW / 2 - c.ox * c.z) % spacing + spacing) % spacing
@@ -3885,7 +3939,7 @@ export class CanvasEngine {
       ctx.fillStyle = '#29343b'
       for (let x = dx; x < VW; x += spacing) for (let y = dy; y < VH; y += spacing) ctx.fillRect(x, y, 1, 1)
     }
-    this.drawNode(this.root, c.ox, c.oy, c.z, 1)
+    this.drawNode(paint.anchor, paint.ox, paint.oy, paint.z, 1)
     ctx.globalAlpha = 1
     if (this.workbench) {
       if (this.selected) this.drawOverviewSelection(this.selected)

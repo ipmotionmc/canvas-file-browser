@@ -179,16 +179,36 @@ export function folderShape({ width, height }: { width: number; height: number }
   return height > width * PORTRAIT_RATIO ? 'portrait' : 'default'
 }
 export interface LayoutChild extends SpatialNode { name: string; kind?: 'file' | 'dir'; autoLayoutShape?: FolderShape; entry: { id: string; seedSlot?:{id:string;name:string} } | null }
+// Most entries resolve by name. Build a secondary index only if we actually
+// need a rename fallback, once per document, preserving duplicate hard links.
+export function layoutById(items?: Record<string, LayoutItem>) {
+  let index: Map<string, LayoutItem[]> | undefined
+  return (id: string, used?: Set<LayoutItem>) => {
+    if (!items) return
+    if (!index) {
+      index = new Map()
+      for (const item of Object.values(items)) {
+        if (!item.id) continue
+        const matches = index.get(item.id)
+        if (matches) matches.push(item)
+        else index.set(item.id, [item])
+      }
+    }
+    return index.get(id)?.find(item => !used?.has(item))
+  }
+}
+
 /** Stored coordinates win; new files fill free space without rearranging existing items. */
 export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, document: DirectoryLayout | null) {
   const saved: SpatialNode[] = [], fresh: SpatialNode[] = []
   const used = new Set<LayoutItem>()
+  const byId = layoutById(document?.items)
   children.forEach((n, i) => {
     const records = n.entry ? document?.items : document?.grouping?.groups
     const byName = records && Object.hasOwn(records, n.name) ? records[n.name] : undefined
     const slot=n.entry?.seedSlot
     const seedItem=slot && records && Object.hasOwn(records,slot.name) ? records[slot.name]:undefined
-    const item = seedItem ?? byName ?? (n.entry ? Object.values(document?.items ?? {}).find(r => r.id === n.entry!.id && !used.has(r)) : undefined)
+    const item = seedItem ?? byName ?? (n.entry ? byId(n.entry.id, used) : undefined)
     if (item) {
       used.add(item)
       assignGeometry(n, { ...item, scale: item.scale ?? item.width / W0 }); saved.push(n)
@@ -201,7 +221,7 @@ export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, 
       n.autoLayoutShape = shape === 'portrait' || shape === 'default' ? shape : folderShape(n)
     }
   })
-  if (document && saved.length) {
+  if (document && saved.length && fresh.length) {
     // Newly added files inherit the collection's typical visual area instead of shrinking
     // with every increase in file count. Existing hand-placed nodes remain exact.
     const areas = saved.filter(n => (n as LayoutChild).kind === 'file').map(n => n.width * n.height * n.s * n.s).sort((a, b) => a - b)
@@ -211,13 +231,30 @@ export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, 
       n.s *= factor
     }
     const placed = saved.map(frameBox)
+    let bottom = HEAD
+    for (const p of placed) bottom = Math.max(bottom, p.y + p.height + PAD)
+    // A bulk import into a hand-arranged folder cannot use month buckets.
+    // Pack only the incoming items below the saved bounds, in stable order.
+    if (fresh.length > 200) {
+      const columns = Math.ceil(Math.sqrt(fresh.length))
+      let x = PAD, top = bottom
+      for (const [i, n] of fresh.entries()) {
+        if (i % columns === 0) { x = PAD; top = bottom }
+        const box = frameBox(n)
+        n.pos = { x: x - (n.originX ?? 0) * n.s, y: top - (n.originY ?? 0) * n.s }
+        x += box.width + PAD
+        bottom = Math.max(bottom, top + box.height + PAD)
+      }
+      return
+    }
     for (const n of fresh) {
       const r = frameBox(n)
       // Append new files in stable rows below existing items; saved frames stay untouched.
       if (placed.some(p => overlaps(p, r))) {
-        r.x = PAD; r.y = Math.max(HEAD, ...placed.map(p => p.y + p.height + PAD))
+        r.x = PAD; r.y = bottom
         n.pos = { x: r.x, y: r.y }
       }
+      bottom = Math.max(bottom, r.y + r.height + PAD)
       placed.push(r)
     }
   }

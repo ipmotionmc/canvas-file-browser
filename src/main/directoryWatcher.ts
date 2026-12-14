@@ -1,3 +1,4 @@
+import { changeLimit } from '../core/directoryUpdates'
 import { watch, promises as fs, type FSWatcher, type WatchListener } from 'node:fs'
 import { isAbsolute, relative, resolve, join } from 'node:path'
 import type { DirectoryChange } from '../core/types'
@@ -10,6 +11,7 @@ export class DirectoryWatcher {
   private desired = new Set<string>()
   private handles = new Map<string, { watcher: FSWatcher; identity: string; mtimeMs: number; reportedAt: number }>()
   private dirty = new Set<string>()
+  private members = new Map<string, Set<string>>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private retry: ReturnType<typeof setInterval> | null = null
   private generation = 0
@@ -30,7 +32,7 @@ export class DirectoryWatcher {
   async setDirectories(paths: string[]) {
     this.desired = new Set(paths.map(p => resolve(p)).filter(p => this.contains(p)))
     for (const [path, record] of this.handles) {
-      if (!this.desired.has(path)) { record.watcher.close(); this.handles.delete(path); this.dirty.delete(path) }
+      if (!this.desired.has(path)) { record.watcher.close(); this.handles.delete(path); this.dirty.delete(path); this.members.delete(path) }
     }
     if (this.desired.size && !this.retry) {
       // Reattach after a watched directory is replaced or temporarily unavailable.
@@ -42,7 +44,9 @@ export class DirectoryWatcher {
     } else if (!this.desired.size && this.retry) {
       clearInterval(this.retry); this.retry = null
     }
-    await Promise.all([...this.desired].map(path => this.ensure(path)))
+    // Descending one level should only stat the new directory. Native events
+    // and the periodic identity check above still detect replaced ancestors.
+    await Promise.all([...this.desired].filter(path => !this.handles.has(path)).map(path => this.ensure(path)))
   }
 
   private contains(path: string) {
@@ -80,7 +84,7 @@ export class DirectoryWatcher {
       previous?.watcher.close(); this.handles.delete(path)
       const watcher = this.subscribe(path, (_type, filename) => {
         if (this.handles.get(path)?.watcher !== watcher) return
-        this.changed(path)
+        this.changed(path, filename?.toString())
         // A renamed/recreated child directory needs a watcher on the new inode.
         if (filename) {
           const child = join(path, filename.toString())
@@ -99,22 +103,31 @@ export class DirectoryWatcher {
     }
   }
 
-  private changed(path: string) {
+  private changed(path: string, filename?: string) {
     if (!this.desired.has(path)) return
+    if (!this.dirty.has(path)) this.members.set(path, new Set())
+    const names = this.members.get(path)
+    if (names) {
+      if (filename && !filename.includes('/')) names.add(filename)
+      else this.members.delete(path)
+      if (names.size > changeLimit) this.members.delete(path)
+    }
     this.dirty.add(path)
     // A bounded batch still delivers during a continuous stream of writes.
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = null
       const paths = [...this.dirty].filter(p => this.desired.has(p))
+      const members = [...this.members].map(([path, names]) => ({ path, names: [...names] }))
+      this.members.clear()
       this.dirty.clear()
       const reportedAt = Date.now()
       for (const path of paths) {
         const handle = this.handles.get(path)
         if (handle) handle.reportedAt = reportedAt
       }
-      if (paths.length) this.emit({ root: this.root, paths })
-    }, 180)
+      if (paths.length) this.emit({ root: this.root, paths, ...(members.length ? { members } : {}) })
+    }, 100)
   }
 
   dispose() {
@@ -124,6 +137,6 @@ export class DirectoryWatcher {
     if (this.retry) clearInterval(this.retry)
     this.timer = null; this.retry = null
     for (const { watcher } of this.handles.values()) watcher.close()
-    this.handles.clear(); this.desired.clear(); this.dirty.clear()
+    this.handles.clear(); this.desired.clear(); this.dirty.clear(); this.members.clear()
   }
 }

@@ -7,7 +7,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell }
 import { createReadStream, promises as fs } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
 import { Readable } from 'node:stream'
-import { listDir, statEntry, resolveInput, complete } from './localSource'
+import { listDir, listUpdates, statEntry, resolveInput, complete } from './localSource'
 import type { MenuItem } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import { taskFinished, type FileTaskProgress } from '@core/fileTask'
@@ -131,7 +131,9 @@ function registerIpc(media:MediaService) {
       return await saveProjectLayouts(writes)
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle('fs:root', async () => (rootPath ? statEntry(rootPath) : null))
+  // The root is immediately listed by the canvas. Counting it here would
+  // block the project switch on a second full directory enumeration.
+  ipcMain.handle('fs:root', async () => (rootPath ? statEntry(rootPath, false) : null))
   ipcMain.handle('fs:pickRoot', async e => {
     const win = BrowserWindow.fromWebContents(e.sender)!
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: '选择项目文件夹', buttonLabel: '用作项目目录' })
@@ -140,12 +142,12 @@ function registerIpc(media:MediaService) {
     rootPath = r.filePaths[0]
     resetWatchers()
     await saveConfig()
-    return statEntry(rootPath)
+    return statEntry(rootPath, false)
   })
   ipcMain.handle('fs:resolve', (_e, input: string) => resolveInput(input, rootPath))
   ipcMain.handle('fs:complete', (_e, input: string) => complete(input, rootPath))
   ipcMain.handle('fs:setRoot', async (_e, p: string) => {
-    const st = await statEntry(p)
+    const st = await statEntry(p, false)
     if (!st || st.kind !== 'dir') return null
     await agents?.openProject(p)
     rootPath = p
@@ -185,6 +187,13 @@ function registerIpc(media:MediaService) {
     const root=rootPath!
     const items=await listDir(p)
     return media.cards(root,items)
+  })
+  ipcMain.handle('fs:listUpdates', async (_e, p: string, names: string[]) => {
+    if (!inRoot(p)) throw new Error('路径不在当前根目录内')
+    const root = rootPath!
+    const update = await listUpdates(p, names)
+    if (!update || root !== rootPath) return null
+    return { names: update.names, changed: await media.cards(root, update.changed) }
   })
   ipcMain.handle('fs:watch', (e, root: string, paths: string[]) => {
     if (!rootPath || root !== rootPath || !Array.isArray(paths)) return
