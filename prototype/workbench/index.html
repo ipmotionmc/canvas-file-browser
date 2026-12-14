@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>素材画布 · 工作台原型</title>
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="canvas.css">
+<body>
+<div id="workbench">
+<aside>
+  <header><div class="dots"><b></b><b></b><b></b></div><div class="stretch"></div><button data-action="sidebar" title="收起导航栏">@panel-left</button></header>
+  <div class="nav"><button data-action="new">@square-pen 新建会话<kbd>⌘ N</kbd></button><button data-action="search">@search 搜索<kbd>⌘ K</kbd></button></div>
+  <section class="projects">
+    <div class="section-label">项目<div class="stretch"></div><button title="打开目录" data-action="project">@folder-plus</button></div>
+    <div id="tree"></div>
+  </section>
+  <div class="stretch"></div>
+  <div class="nav end"><button data-action="settings">@settings-2 设置</button></div>
+</aside>
+<main>
+  <header><button class="show-left" data-action="sidebar" title="展开导航栏">@panel-left</button><strong id="subject">视频评论分析</strong><button data-action="threads" title="切换会话">@chevron-down</button><div class="stretch"></div><button title="会话操作" data-action="more">@ellipsis</button><button title="切换工作区" data-action="workspace">@panel-right</button></header>
+  <section id="history">
+    <div class="question">分析「山野来信」最近 6 条视频的评论，整理成表格，再给我 3 个选题建议。</div>
+    <button class="activity" data-action="activity">@circle-check 已完成分析 · 1 分 42 秒 @chevron-right</button>
+    <div id="log" hidden>浏览 6 条视频<br>整理评论并去重<br>生成评论明细和选题建议</div>
+    <article>
+      <p>共整理 <b>1,286 条评论</b>。其中 <b>486 条</b>在问路线，大家尤其关心新手能不能走、怎么往返。</p>
+      <h3>建议优先拍这 3 个选题</h3>
+      <ol>
+        <li><b>第一次徒步，怎么选路线？</b><br>用一条入门路线讲清交通、爬升和返程。</li>
+        <li><b>周末轻装出发，背包里放什么？</b><br>按必带和可选两类，实拍一次装包过程。</li>
+        <li><b>几点出发，才能赶上山顶日出？</b><br>从日出时间倒推，标出沿途的关键节点。</li>
+      </ol>
+    </article>
+    <div class="outputs">
+     <button data-open="评论明细.csv"><i class="filetype csv">@sheet</i><div>评论明细.csv<small>CSV · 186 KB</small></div><span class="stretch"></span>@arrow-up-right</button>
+     <button data-open="选题建议.md"><i class="filetype md">@file-text</i><div>选题建议.md<small>Markdown · 3 KB</small></div><span class="stretch"></span>@arrow-up-right</button>
+    </div>
+    <div class="reactions"><button title="复制" data-action="copy">@copy</button><button title="有帮助" data-action="like">@thumbs-up</button><button title="没帮助" data-action="dislike">@thumbs-down</button></div>
+  </section>
+  <div class="compose">
+    <div class="input"><textarea placeholder="继续提问，或引用工作区中的文件…" aria-label="输入任务"></textarea><div class="row"><button data-action="attach" title="添加引用">@plus</button><button data-action="model" class="model">Codex @chevron-down</button><div class="stretch"></div><button title="发送" class="send" data-action="send">@arrow-up</button></div></div>
+    <div class="row under"><button data-action="project">@folder 山野来信 @chevron-down</button><div class="stretch"></div><button data-action="local">@monitor 本机</button></div>
+  </div>
+</main>
+<section id="workspace">
+  <header><div id="tabs"></div><button data-action="add" title="新建标签页">@plus</button><div class="stretch"></div><button title="展开工作区" data-action="expand">@maximize-2</button></header>
+  <section id="directory">
+    <nav id="toolbar">
+      <button data-action="back" title="后退">@chevron-left</button><button data-action="next" title="前进">@chevron-right</button><div id="path"></div><div class="stretch"></div>
+      <div id="views"></div><button title="目录操作" data-action="dirMenu">@ellipsis</button>
+    </nav>
+    <div id="viewport">
+      <canvas id="dots" aria-hidden="true"></canvas>
+      <div id="map"></div>
+      <div id="zoom" class="floating row">
+        <button data-action="pick" title="自由摆放 · 只改布局" aria-pressed="true">@mouse-pointer-2</button>
+        <button data-action="hand" title="平移 · 按住空格" aria-pressed="false">@hand</button><em></em>
+        <button data-action="minus" title="缩小">@minus</button><button data-action="fit" title="适合全部目录">100%</button><button data-action="plus" title="放大">@plus</button>
+        <em></em><button data-action="fit" title="回到全局">@scan</button>
+      </div>
+      <div id="placement"><button data-action="place" title="拖动方式">自由摆放 @chevron-down</button></div>
+      <button id="mini" title="点击定位 · 拖动浏览" class="floating"><canvas></canvas></button>
+    </div>
+    <div id="alternative" hidden></div>
+  </section>
+  <section id="reader" hidden></section>
+</section>
+</div>
+<div id="menu" hidden></div><div id="toast" hidden></div>
+<script src="icons.js"></script><script src="landscapes.js"></script><script src="workbench.js"></script>
+<script src="canvas.js"></script>
+</body></html>
