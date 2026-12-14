@@ -32,7 +32,7 @@ import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@c
 import { frameHandles, resizeCursor } from './resizeHandles'
 import { LayoutEditor, type LayoutEditState } from './layoutEditor'
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum, geometry, type FolderShape } from './spatialLayout'
-import { entryRevision, isTextual, type DirectoryChange, type Entry, type FileSource, type FileType } from '@core/types'
+import { entryRevision, isTextual, type DirectorySnapshot, type DirectoryChange, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, PAD, HEAD, GAP, PORTRAIT_RATIO, uniformGrid, planMap, planGroupRows, planWorkbench, spanFor, type Layout } from './layout'
 import { planGallery, planPortraitColumn, planPortraitRows } from './galleryLayout'
 import { fitMediaCaption, mediaBounds, mediaCaption, seedAspect, seedBounds, type MediaRect } from './mediaGeometry'
@@ -347,6 +347,7 @@ export class CanvasEngine {
   private disposers: (() => void)[] = []
   private disposed = false
   private observedDirs = new Set<Node>()
+  private directoryEpoch = 0
   private watchQueued = false
   private watchWaiters: (() => void)[] = []
   private dirtyPaths = new Map<string, Set<string> | null>()
@@ -402,7 +403,10 @@ export class CanvasEngine {
     this.video = new HoverVideo(source)
     this.texts = new TextStore(source)
     if (source.onDirectoryChange) this.disposers.push(source.onDirectoryChange(event => {
-      if (event.root === this.root?.entry?.path) this.queueRefresh(event.paths, event.members)
+      if (event.root === this.root?.entry?.path) {
+        this.directoryEpoch++
+        this.queueRefresh(event.paths, event.members)
+      }
     }))
     this.bindInput()
     const ro = new ResizeObserver(() => this.resize())
@@ -615,7 +619,7 @@ export class CanvasEngine {
 
 
   // ---------- 加载与释放 ----------
-  private ensureLoaded(node: Node) {
+  private ensureLoaded(node: Node, branch?: (path: string) => Promise<DirectorySnapshot | undefined>) {
     if (this.layoutEditor.interacting || this.disposed || node.kind !== 'dir' || node.state !== 'unloaded' || node.ignored) return
     node.state = 'loading'
     const token = ++node.token
@@ -634,7 +638,12 @@ export class CanvasEngine {
       // Install the watcher before the first read so an early write is not missed.
       node.pending = this.syncWatches().then(async () => {
         if (node.token !== token || this.disposed) return
-        try { const { entries, snapshot } = await this.readDirectory(node); finish(entries, snapshot) }
+        try {
+          const cached = branch && await branch(node.entry!.path)
+          if (node.token !== token || this.disposed) return
+          const { entries, snapshot } = cached ?? await this.readDirectory(node)
+          finish(entries, snapshot)
+        }
         catch { if (node.token === token) node.state = 'error' }
       }).finally(() => {
         if (node.token === token) {
@@ -701,11 +710,11 @@ export class CanvasEngine {
   }
 
   /** 等目录加载完；加载中被释放会重试 */
-  private async load(node: Node): Promise<boolean> {
+  private async load(node: Node, branch?: (path: string) => Promise<DirectorySnapshot | undefined>): Promise<boolean> {
     for (let i = 0; i < 3; i++) {
       if (node.state === 'loaded') return true
       if (node.state === 'error') return false
-      this.ensureLoaded(node)
+      this.ensureLoaded(node, branch)
       if (node.pending) await node.pending
     }
     return node.state === 'loaded'
@@ -2485,10 +2494,24 @@ export class CanvasEngine {
     if (!root) return '还没有打开素材库'
     if (!under(root.entry!.path, target)) return '不在当前素材库内'
     let node = root
+    // Scope prefetched layouts to this navigation only. A watcher event
+    // invalidates unconsumed snapshots, even for directories not yet opened.
+    const snapshots = new Map<string, DirectorySnapshot>()
+    let epoch = this.directoryEpoch
+    const branch = this.source.readBranch && (async (path: string) => {
+      if (epoch !== this.directoryEpoch) snapshots.clear()
+      if (!snapshots.has(path) && target.startsWith(path + '/') && target.slice(path.length + 1).includes('/')) {
+        epoch = this.directoryEpoch
+        const batch = await this.source.readBranch!(path, target).catch(() => [])
+        if (epoch !== this.directoryEpoch) return
+        for (const item of batch) snapshots.set(item.path, item)
+      }
+      return snapshots.get(path)
+    })
     const matches = (entry:Entry) => under(entry.path,target) || (!!current && entry.seedSlot?.path === target)
     while (node.entry?.path !== target && !(current && node.entry?.seedSlot?.path === target)) {
       node.opened = true
-      if (!(await this.load(node))) return `无法读取「${node.name}」`
+      if (!(await this.load(node, branch))) return `无法读取「${node.name}」`
       if (this.root !== root || this.disposed || (current && !current())) return null
       const next = node.children!.find(c => c.entry ? matches(c.entry) : c.items!.some(matches))
       if (!next) {

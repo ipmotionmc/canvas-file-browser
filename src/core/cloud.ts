@@ -1,6 +1,6 @@
 import type { CreativeRun } from './creative'
 /** All paths in the HTTP transport are virtual. No host OS path crosses this boundary. */
-import type { Entry, Completion, Resolved, MoveResult, PasteResult } from './types'
+import type { Entry, DirectorySnapshot, Completion, Resolved, MoveResult, PasteResult } from './types'
 import type { LayoutWrite, LayoutSnapshot, LayoutSaveResult } from './directoryLayout'
 import type { CsvSnapshot, CsvAttachment, CsvSchema, CsvSchemaResult } from './csvTable'
 import type { NewFileKind } from './fileTemplates'
@@ -33,7 +33,30 @@ export interface CloudMediaApi {
   submitSeed(path: string, seed: import('./seed').Seed): boolean
   resumeSeed(jobId: string): void
 }
+export interface DirectoryCursor {
+  directory: string
+  version: number
+  kind: Entry['kind']
+  name: string
+}
+export interface DirectoryPage {
+  items: Entry[]
+  next: DirectoryCursor | null
+  total: number
+  stale?: true
+}
+// Only ordinary files use tuples. Folders, seeds and outputs retain their rich metadata.
+export interface DirectoryChunk {
+  path: string
+  total: number
+  more: boolean
+  stale?: true
+  items: (Entry | [id: string, name: string, mtime: number, size: number, type: Entry['fileType']])[]
+}
 export interface CloudApi {
+  changesSince(version: number): { version: number; paths: string[] | null }
+  readBranch(from: string, target: string): DirectorySnapshot[]
+  listPage(path: string, cursor?: DirectoryCursor | null): DirectoryPage
   projectJobs(root: string): import('./media').ProjectJob[]
   root(): Entry
   list(path: string): Entry[]

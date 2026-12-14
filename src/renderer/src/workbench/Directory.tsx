@@ -30,7 +30,9 @@ export function useEntries(path?: string, reuseCanvas = false) {
   const refresh = useUi((s) => s.refresh)
   useEffect(() => {
     if (!path) return
-    const unwatch = source.onDirectoryChange(() => bump((n) => n + 1))
+    const unwatch = source.onDirectoryChange(event => {
+      if (desktop || event.paths.includes(path)) bump(n => n + 1)
+    })
     return unwatch
   }, [path])
   useEffect(() => {
@@ -39,7 +41,15 @@ export function useEntries(path?: string, reuseCanvas = false) {
   useEffect(() => {
     if (!path) return
     let alive = true
-    Promise.all([source.list(path), source.readLayout(path)]).then(
+    const controller = new AbortController()
+    const layout = source.readLayout(path)
+    const list = source.list(path, first => {
+      if (!reuseCanvas || initial) return
+      void layout.then(snapshot => {
+        if (alive) setItems(previous => previous ?? (snapshot.document ? first.filter(e => e.name !== LAYOUT_FILE) : first))
+      }, () => {})
+    }, controller.signal)
+    Promise.all([list, layout]).then(
       ([items, layout]) => {
         if (alive) setItems(layout.document ? items.filter((e) => e.name !== LAYOUT_FILE) : items)
       },
@@ -52,6 +62,7 @@ export function useEntries(path?: string, reuseCanvas = false) {
     )
     return () => {
       alive = false
+      controller.abort()
     }
   }, [path, reload, refresh])
   const names = usePreferences(s => s.settings.hiddenFolders)

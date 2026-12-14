@@ -1,3 +1,4 @@
+import { pathSql } from './directoryTree'
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { taskLimit, type ProjectJob, type MediaState } from '@core/media'
@@ -64,12 +65,12 @@ export class Generations {
         `
       SELECT g.id,g.state,g.phase,g.createdAt,g.resume,
         json_extract(g.seedText,'$.kind') AS kind,json_extract(g.seedText,'$.outputName') AS name,
-        s.path AS seedPath,o.path AS outputPath
+        ${pathSql('s')} AS seedPath,${pathSql('o')} AS outputPath
       FROM generations g
       LEFT JOIN entries s ON s.tenant=g.tenant AND s.id=g.seedEntry
       LEFT JOIN seed_records r ON r.tenant=g.tenant AND r.id=g.id
       LEFT JOIN entries o ON o.tenant=g.tenant AND o.id=r.outputEntry
-      WHERE g.tenant=? AND ((s.path>=? AND s.path<?) OR (o.path>=? AND o.path<?))
+      WHERE g.tenant=? AND ((seedPath>=? AND seedPath<?) OR (outputPath>=? AND outputPath<?))
       ORDER BY (g.state IN ${activeStates}) DESC,g.createdAt DESC,g.rowid DESC LIMIT ?
     `
       )
@@ -120,8 +121,8 @@ export class Generations {
   assertRemovable(path: string) {
     const found = this.db
       .prepare(
-        `SELECT 1 FROM generations g JOIN entries e ON g.tenant=e.tenant AND g.seedEntry=e.id
-      WHERE g.tenant=? AND (g.state IN ${activeStates} OR g.resume=1) AND (e.path=? OR (e.path>=? AND e.path<?)) LIMIT 1`
+        `SELECT ${pathSql('e')} AS path FROM generations g JOIN entries e ON g.tenant=e.tenant AND g.seedEntry=e.id
+      WHERE g.tenant=? AND (g.state IN ${activeStates} OR g.resume=1) AND (path=? OR (path>=? AND path<?)) LIMIT 1`
       )
       .get(this.tenant, path, path + '/', path + '0')
     if (found) throw Error('目录中有未完成的生成任务，请先等待生成或恢复查询')

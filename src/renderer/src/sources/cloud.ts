@@ -1,5 +1,6 @@
+import { listCloud } from './directoryStream'
 import { cloudUrl, MAX_UPLOAD, type CloudApi, type CloudMediaApi } from '@core/cloud'
-import type { DirectoryChange, MenuItem, MoveResult } from '@core/types'
+import type { DirectoryChange, Entry, MenuItem, MoveResult } from '@core/types'
 type DesktopApi = Window['desktop']
 
 export async function request<T>(endpoint: string, body: BodyInit = ''): Promise<T> {
@@ -77,26 +78,43 @@ const observers = new Set<(event: DirectoryChange) => void>()
 let watch: DirectoryChange = { root: '', paths: [] },
   timer = 0,
   version: number | undefined
-async function poll() {
+let polling: Promise<void> | undefined
+let epoch = 0
+function poll() {
   if (!watch.paths.length || document.hidden) return
-  try {
-    const n = await rpc('version')
-    const changed = version !== undefined && version !== n
-    version = n
-    if (changed) observers.forEach((listener) => listener(watch))
-  } catch {
-    /* Retry the next poll after a network interruption. */
-  }
+  if (polling) return polling
+  const generation = epoch
+  polling = (async () => {
+    try {
+      const since = version
+      const result = since === undefined
+        ? { version: await rpc('version'), paths: [] }
+        : await rpc('changesSince', since).catch(async () => ({ version: await rpc('version'), paths: null }))
+      if (generation !== epoch) return
+      version = result.version
+      if (result.version === since) return
+      const paths = result.paths ?? watch.paths
+      if (paths.length) observers.forEach(listener => listener({ root: watch.root, paths }))
+    } catch {
+      // Retry without advancing the version after a network interruption.
+      if (version === undefined && generation === epoch) version = -1
+    } finally {
+      if (generation === epoch) polling = undefined
+    }
+  })()
+  return polling
 }
 function refreshOnReturn() {
   if (!document.hidden) void poll()
 }
-export type DirectoryHost = Omit<DesktopApi, 'listUpdates' | 'seeds' | 'agent' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser'>
+export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'seeds' | 'agent' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser'> & {
+  list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal): Promise<Entry[]>
+}
 export const cloud: DirectoryHost = {
   platform: 'linux',
   popupMenu,
   root: () => rpc('root'),
-  list: (path) => rpc('list', path),
+  list: listCloud,
   pickRoot: () => rpc('root'),
   setRoot: async (path) => (await rpc('resolve', path)).entry ?? null,
   resolve: (path) =>
@@ -148,11 +166,13 @@ export const cloud: DirectoryHost = {
       document.removeEventListener('visibilitychange', refreshOnReturn)
       clearInterval(timer)
       timer = 0
+      epoch++
+      polling = undefined
       version = undefined
     } else if (!timer) {
       document.addEventListener('visibilitychange', refreshOnReturn)
-      void poll()
       timer = window.setInterval(poll, 3500)
+      await poll()
     }
   },
   onDirectoryChange: (listener) => {

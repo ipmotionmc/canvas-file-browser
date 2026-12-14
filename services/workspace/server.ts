@@ -1,3 +1,4 @@
+import { streamDirectory } from './directoryStream'
 import { CreativeAgent } from './creativeAgent'
 import type { Planner } from './planner'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -12,6 +13,9 @@ const routes = new Set<keyof CloudApi>([
   'projectJobs',
   'root',
   'list',
+  'listPage',
+  'changesSince',
+  'readBranch',
   'resolve',
   'locate',
   'complete',
@@ -251,6 +255,12 @@ export function workspaceService({
         const path = entryId ? store.locate(entryId)?.path : searchParams.get('path')
         if (!path) return json(null, 404)
         return serveFile(store, path, req, res, searchParams.has('download'))
+      }
+      if (op === 'listStream') {
+        const args = JSON.parse((await read(req, 32 * 1024)).toString())
+        if (!Array.isArray(args) || args.length !== 1) return json(null, 400)
+        await streamDirectory(store, args[0], req, res)
+        return
       }
       if (op === 'upload') {
         const bytes = await read(req, MAX_UPLOAD)

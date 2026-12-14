@@ -20,7 +20,14 @@ export interface Entry {
   ignored?: boolean   // node_modules 之类：默认折叠，不自动展开
 }
 
+export interface DirectorySnapshot {
+  path: string
+  entries: Entry[]
+  snapshot: LayoutSnapshot
+}
+
 export interface FileSource {
+  readBranch?(from: string, target: string): Promise<DirectorySnapshot[]>
   mediaHash?(path: string): Promise<string>
   readCsv?(path: string): Promise<CsvSnapshot>
   csvAttachments?(path: string, references: string[]): Promise<CsvAttachment[]>

@@ -1,6 +1,7 @@
+import { checkSubtree, initDirectoryTree, pathSql, removedParent } from './directoryTree'
 import type { CreativeRun } from '@core/creative'
 import { Generations, initGenerations } from './generations'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import {
   seedSchema,
   draftContent,
@@ -18,8 +19,8 @@ import {
 import { patchCsv, type CsvEdit } from '@core/csvEdit'
 import { createHash, randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
-import { CLOUD_ROOT, MAX_UPLOAD, cloudUrl, type CloudApi } from '@core/cloud'
-import { entryRevision, fileTypeOf, type Entry, type MoveResult } from '@core/types'
+import { CLOUD_ROOT, MAX_UPLOAD, cloudUrl, type CloudApi, type DirectoryCursor, type DirectoryPage } from '@core/cloud'
+import { entryRevision, fileTypeOf, type DirectorySnapshot, type Entry, type MoveResult } from '@core/types'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
 import { parseDirectoryLayout, type LayoutWrite, type LayoutSaveResult } from '@core/directoryLayout'
 import {
@@ -38,13 +39,6 @@ export function openStore(file: string) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA busy_timeout = 5000;
-    CREATE TABLE IF NOT EXISTS entries (
-      tenant TEXT NOT NULL, path TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL,
-      kind TEXT NOT NULL, mtime INTEGER NOT NULL, content BLOB, layout TEXT, rev TEXT,
-      csv TEXT, csvRev TEXT, original TEXT,
-      PRIMARY KEY(tenant,path), UNIQUE(tenant,id)
-    );
-    CREATE INDEX IF NOT EXISTS by_parent ON entries(tenant,parent);
     CREATE TABLE IF NOT EXISTS notes(tenant TEXT, entry TEXT, time INTEGER, text TEXT);
     CREATE INDEX IF NOT EXISTS by_entry ON notes(tenant,entry,time);
     CREATE TABLE IF NOT EXISTS conversation_messages (
@@ -69,6 +63,12 @@ export function openStore(file: string) {
   // The first message owns the stable directory ID. Older threads belong to the account root.
   if (!db.prepare('PRAGMA table_info(conversation_messages)').all().some(column => column.name === 'project'))
     db.exec('ALTER TABLE conversation_messages ADD COLUMN project TEXT')
+  try {
+    initDirectoryTree(db)
+  } catch (error) {
+    db.close()
+    throw error
+  }
   initGenerations(db)
   return db
 }
@@ -96,16 +96,16 @@ function validPath(value: string) {
   value.split('/').slice(2).forEach(validName)
   return value
 }
-const columns = `SELECT id,path,kind,mtime,coalesce(length(content),0) AS size,
-  (SELECT count(*) FROM entries child WHERE child.tenant=e.tenant AND child.parent=e.path) AS childCount`
-const meta = columns + ' FROM entries e WHERE tenant=? AND '
-// Stable output IDs also survive moving the result away from its recipe.
-const listing =
-  columns +
-  `,
+const columns = 'SELECT id,name,kind,mtime,coalesce(length(content),0) AS size,childCount'
+const byId = columns + `, ${pathSql('e')} AS path FROM entries e WHERE tenant=? AND id=?`
+const listing = columns + `,
   (SELECT json_extract(record,'$.seed.references') FROM seed_records
     WHERE tenant=e.tenant AND outputEntry=e.id ORDER BY rowid DESC LIMIT 1) AS refs
-  FROM entries e WHERE tenant=? AND parent=? ORDER BY kind,path COLLATE NOCASE`
+  FROM entries e WHERE tenant=? AND parentId=?`
+// Same order as the listing SELECT. Avoid allocating a dictionary per column
+// and repeating the parent path for each row returned by SQLite.
+type ListingRow = [id: string, name: string, kind: Entry['kind'], mtime: number, size: number, children: number, refs: string | null]
+const order = ' ORDER BY kind,sortName,name'
 function entry(row: Record<string, unknown>): Entry {
   const path = String(row.path)
   const name = posix.basename(path)
@@ -128,22 +128,43 @@ export class Storage implements CloudApi {
     private tenant: string
   ) {
     this.generations = new Generations(db, tenant)
-    db.prepare('INSERT OR IGNORE INTO entries(tenant,path,id,parent,kind,mtime) VALUES(?,?,?,?,?,?)').run(
-      tenant,
-      CLOUD_ROOT,
-      randomUUID(),
-      '',
-      'dir',
-      Date.now()
-    )
+    if (db.prepare("SELECT 1 FROM entries WHERE tenant=? AND parentId=''").get(tenant)) return
+    db.prepare(`INSERT OR IGNORE INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime)
+      VALUES(?,?,'',?,?,'dir',?)`).run(tenant, randomUUID(), CLOUD_ROOT.slice(1), CLOUD_ROOT.length - 1, Date.now())
+  }
+  // A stream or branch reuses these fixed statements across every page/level.
+  // No user-supplied identifiers are interpolated into the cache keys.
+  private queries = new Map<string, StatementSync>()
+  private query(sql: string) {
+    let query = this.queries.get(sql)
+    if (!query) {
+      query = this.db.prepare(sql)
+      this.queries.set(sql, query)
+    }
+    return query
+  }
+  private changed = new Set<string>()
+  private changedEntry(path: string) {
+    const dir = posix.dirname(path)
+    this.changed.add(dir)
+    // The grandparent listing also exposes the directory's child count.
+    if (dir !== CLOUD_ROOT) this.changed.add(posix.dirname(dir))
   }
   private transaction<T>(action: () => T) {
     this.db.exec('BEGIN IMMEDIATE')
+    this.changed.clear()
     try {
       const result = action()
       this.db
         .prepare('INSERT INTO versions VALUES(?,1) ON CONFLICT(tenant) DO UPDATE SET n=n+1')
         .run(this.tenant)
+      const version = this.version()
+      // Unscoped changes (e.g. a shared seed reservation) invalidate all views.
+      const paths = this.changed.size && this.changed.size <= 128 ? [...this.changed] : null
+      this.db.prepare('INSERT INTO directory_changes VALUES(?,?,?)')
+        .run(this.tenant, version, JSON.stringify(paths))
+      this.db.prepare('DELETE FROM directory_changes WHERE tenant=? AND version<=?')
+        .run(this.tenant, version - 128)
       this.db.exec('COMMIT')
       return result
     } catch (e) {
@@ -156,7 +177,7 @@ export class Storage implements CloudApi {
     return this.db
       .prepare(
         `
-      SELECT first.thread AS id, folder.path AS projectRoot, substr(first.text,1,60) AS title,
+      SELECT first.thread AS id, ${pathSql('folder')} AS projectRoot, substr(first.text,1,60) AS title,
         json_extract(origin.data,'$.title') AS work,
         json_extract(origin.data,'$.outputs[0].path') AS firstOutput,
         max(recent.updatedAt,coalesce(json_extract(r.data,'$.updatedAt'),0)) AS updatedAt,
@@ -245,7 +266,7 @@ export class Storage implements CloudApi {
     return this.generations.list(root)
   }
   locate(id: string) {
-    const row = this.db.prepare(meta + 'id=?').get(this.tenant, id)
+    const row = this.db.prepare(byId).get(this.tenant, id)
     if (row && String(row.path).startsWith(CLOUD_ROOT + '/')) return entry(row)
     return null
   }
@@ -262,7 +283,7 @@ export class Storage implements CloudApi {
       .prepare('SELECT text,project FROM conversation_messages WHERE tenant=? AND thread=? ORDER BY seq LIMIT 1')
       .get(this.tenant, thread)
     if (id !== null && !first) throw Error('未找到会话')
-    const owner = first?.project ? this.db.prepare('SELECT path FROM entries WHERE tenant=? AND id=?')
+    const owner = first?.project ? this.db.prepare(byId)
       .get(this.tenant, first.project)?.path : CLOUD_ROOT
     if (typeof owner !== 'string' || (owner !== CLOUD_ROOT && !owner.startsWith(CLOUD_ROOT + '/')))
       throw Error('原项目目录已移除，请先恢复目录')
@@ -289,20 +310,53 @@ export class Storage implements CloudApi {
     this.db.prepare('INSERT INTO notes VALUES(?,?,?,?)').run(this.tenant, id, Date.now(), text)
   }
   version() {
-    return Number(this.db.prepare('SELECT n FROM versions WHERE tenant=?').get(this.tenant)?.n ?? 0)
+    return Number(this.query('SELECT n FROM versions WHERE tenant=?').get(this.tenant)?.n ?? 0)
+  }
+  changesSince(since: number) {
+    const version = this.version()
+    if (!Number.isSafeInteger(since) || since < 0 || since > version || version - since > 128)
+      return { version, paths: null }
+    const rows = this.db.prepare('SELECT changes FROM directory_changes WHERE tenant=? AND version>?')
+      .all(this.tenant, since)
+    if (rows.length !== version - since) return { version, paths: null }
+    const paths = new Set<string>()
+    for (const row of rows) {
+      const changed: string[] | null = JSON.parse(String(row.changes))
+      if (!changed) return { version, paths: null }
+      for (const path of changed) paths.add(path)
+      if (paths.size > 256) return { version, paths: null }
+    }
+    return { version, paths: [...paths] }
+  }
+  private lookup(path: string) {
+    const parts = validPath(path).slice(1).split('/')
+    const find = this.query('SELECT id FROM entries WHERE tenant=? AND parentId=? AND name=?')
+    let parent = ''
+    for (const part of parts.slice(0, -1)) {
+      const row = find.get(this.tenant, parent, part)
+      if (!row) return
+      parent = String(row.id)
+    }
+    const row = this.query(columns + ' FROM entries WHERE tenant=? AND parentId=? AND name=?')
+      .get(this.tenant, parent, parts.at(-1)!)
+    return row && entry({ ...row, path })
   }
   private get(path: string, kind?: Entry['kind']) {
-    const row = this.db.prepare(meta + 'path=?').get(this.tenant, validPath(path))
-    if (!row || (kind && kind !== row.kind)) throw Error('文件或文件夹不存在')
-    return entry(row)
+    const item = this.lookup(path)
+    if (!item || (kind && kind !== item.kind)) throw Error('文件或文件夹不存在')
+    return item
   }
   root() {
     return this.get(CLOUD_ROOT)
   }
   private seed(path: string) {
-    const item = this.get(path, 'file')
+    return this.seedOf(this.get(path, 'file'))
+  }
+  private seedOf(item: Entry) {
     if (!isSeed(item) || item.size > seedLimit) throw Error('请选择有效的种子文件')
-    return parseSeed(Buffer.from(this.content(path)).toString('utf8'))
+    const row = this.query('SELECT content FROM entries WHERE tenant=? AND id=?').get(this.tenant, item.id)
+    if (!row?.content) throw Error('种子不存在')
+    return parseSeed(Buffer.from(row.content as Uint8Array).toString('utf8'))
   }
   saveSeed(dir: string, raw: Seed) {
     const seed = seedSchema.parse(raw)
@@ -315,11 +369,9 @@ export class Storage implements CloudApi {
     return 'sha256:' + createHash('sha256').update(bytes).digest('hex')
   }
   private priorSeed(entryId: string, seedId: string) {
-    return this.db
-      .prepare(
-        "SELECT seedEntry,outputEntry,seedText,hash FROM seed_records WHERE tenant=? AND (seedEntry=? OR json_extract(seedText,'$.seedId') COLLATE NOCASE=?) ORDER BY rowid DESC LIMIT 1"
-      )
-      .get(this.tenant, entryId, seedId)
+    return this.query(`SELECT seedEntry,outputEntry,seedText,hash FROM seed_records
+      WHERE tenant=? AND (seedEntry=? OR json_extract(seedText,'$.seedId') COLLATE NOCASE=?)
+      ORDER BY rowid DESC LIMIT 1`).get(this.tenant, entryId, seedId)
   }
   reserveGeneration(path: string, expected: Seed) {
     return this.transaction(() => {
@@ -353,7 +405,11 @@ export class Storage implements CloudApi {
     })
   }
   generationState(...args: Parameters<Generations['set']>) {
-    this.transaction(() => this.generations.set(...args))
+    this.transaction(() => {
+      this.generations.set(...args)
+      const seed = this.locate(this.generations.get(args[0]).seedEntry)
+      if (seed) this.changed.add(posix.dirname(seed.path))
+    })
   }
   releaseDraft(id: string) {
     this.transaction(() => this.generations.unlockDraft(id))
@@ -370,8 +426,8 @@ export class Storage implements CloudApi {
     this.transaction(() => {
       const job = this.generations.get(id)
       if (job.state === 'succeeded') return
-      const row = this.db.prepare(meta + 'id=?').get(this.tenant, job.seedEntry)
-      if (!row) throw Error('找不到原种子文件')
+      const row = this.db.prepare(byId).get(this.tenant, job.seedEntry)
+      if (!row?.path) throw Error('找不到原种子文件')
       const source = entry(row)
       const dir = posix.dirname(source.path)
       const path = this.free(dir, name)
@@ -398,9 +454,7 @@ export class Storage implements CloudApi {
         outputName: posix.basename(path),
         at: Date.now(),
       }
-      this.db
-        .prepare("INSERT INTO entries(tenant,path,id,parent,kind,mtime,content) VALUES(?,?,?,?,'file',?,?)")
-        .run(this.tenant, path, outputId, dir, record.at, bytes)
+      this.insert(path, outputId, record.at, bytes)
       this.db
         .prepare('INSERT INTO seed_records VALUES(?,?,?,?,?,?,?)')
         .run(this.tenant, id, source.id, job.seedText, outputId, hash, JSON.stringify(record))
@@ -414,8 +468,9 @@ export class Storage implements CloudApi {
         throw Error('种子已关联成品，请另存新版本')
       const content = Buffer.from(draftContent(this.seed(path), expected, next))
       this.db
-        .prepare('UPDATE entries SET content=?,mtime=? WHERE tenant=? AND path=?')
-        .run(content, Math.max(Date.now(), entry.mtime + 1), this.tenant, path)
+        .prepare('UPDATE entries SET content=?,mtime=? WHERE tenant=? AND id=?')
+        .run(content, Math.max(Date.now(), entry.mtime + 1), this.tenant, entry.id)
+      this.changed.add(posix.dirname(path))
       this.quota(0, 0)
       return path
     })
@@ -480,26 +535,81 @@ export class Storage implements CloudApi {
     if (!data) throw Error('快照不存在')
     return { name: ref.path, bytes: data.content as Uint8Array }
   }
+  private listRows(parent: string, limit?: number, cursor?: DirectoryCursor | null) {
+    const seek = cursor ? ' AND (kind,sortName,name)>(?,lower(?),?)' : ''
+    const query = this.query(listing + seek + order + (limit ? ' LIMIT ?' : ''))
+    query.setReturnArrays(true)
+    return query.all(this.tenant, parent, ...(cursor ? [cursor.kind, cursor.name, cursor.name] : []),
+      ...(limit ? [limit] : [])) as unknown as ListingRow[]
+  }
   list(path: string) {
-    this.get(path, 'dir')
-    const items = this.db
-      .prepare(listing)
-      .all(this.tenant, path)
-      .map((row) => {
-        const file = entry(row)
-        if (row.refs) file.generationRefs = generationRefs(JSON.parse(String(row.refs)))
-        return file
-      })
-    const byId = new Map(items.map((item) => [item.id, item]))
+    const dir = this.get(path, 'dir')
+    return this.hydrate(dir, this.listRows(dir.id))
+  }
+  listPage(path: string, cursor?: DirectoryCursor | null): DirectoryPage {
+    const dir = this.get(path, 'dir')
+    const version = this.version()
+    const total = dir.childCount ?? 0
+    if (cursor != null) {
+      if (cursor.kind !== 'dir' && cursor.kind !== 'file') throw Error('分页参数无效')
+      validName(cursor.name)
+      const changed = cursor.version === version ? [] : this.changesSince(cursor.version).paths
+      if (cursor.directory !== dir.id || !changed || changed.includes(path))
+        return { items: [], total, next: null, stale: true }
+    }
+    // Keyset pagination with a binary tie-breaker for names differing by case.
+    const limit = 512
+    const rows = this.listRows(dir.id, limit + 1, cursor)
+    const more = rows.length > limit
+    if (more) rows.pop()
+    const items = this.hydrate(dir, rows)
+    const last = items.at(-1)
+    const next = more && last ? { directory: dir.id, version, kind: last.kind, name: last.name } : null
+    return { items, next, total }
+  }
+  readBranch(from: string, target: string) {
+    validPath(from)
+    validPath(target)
+    if (!target.startsWith(from + '/')) throw Error('目标不在当前目录内')
+    const result: DirectorySnapshot[] = []
+    let dir = this.get(from, 'dir')
+    let remaining = 512, bytes = 0
+    // Never truncate a directory: layout/grouping requires a complete snapshot.
+    for (const part of target.slice(from.length + 1).split('/')) {
+      if ((dir.childCount ?? 0) > remaining) break
+      const entries = this.hydrate(dir, this.listRows(dir.id))
+      const value = { path: dir.path, entries, snapshot: this.layoutFor(dir.id) }
+      bytes += Buffer.byteLength(JSON.stringify(value))
+      if (bytes > 192 * 1024) break
+      result.push(value)
+      remaining -= entries.length
+      const child = entries.find(e => e.name === part)
+      if (child?.kind !== 'dir') break
+      dir = child
+    }
+    return result
+  }
+  private hydrate(dir: Entry, rows: ListingRow[]) {
+    const items = rows.map(([id, name, kind, mtime, size, children, refs]) => {
+      const file: Entry = {
+        id, name, kind, path: dir.path + '/' + name, mtime, size,
+        childCount: kind === 'dir' ? children : undefined,
+        fileType: kind === 'file' ? fileTypeOf(name) : undefined,
+      }
+      if (refs) file.generationRefs = generationRefs(JSON.parse(refs))
+      return file
+    })
     for (const file of items.filter(isSeed)) {
       try {
-        const seed = this.seed(file.path)
+        const seed = this.seedOf(file)
         file.seed = seedCard(seed)
         const row = this.priorSeed(file.id, seed.seedId)
         if (row) Object.assign(file.seed, { state: 'used', phase: '已使用' })
         const result =
-          row?.seedEntry === file.id && row.seedText === encodeSeed(seed) && byId.get(String(row.outputEntry))
-        if (result) file.seed = { ...file.seed, phase: '已关联', state: 'linked', result: result.name }
+          row?.seedEntry === file.id && row.seedText === encodeSeed(seed) &&
+          this.query('SELECT name FROM entries WHERE tenant=? AND parentId=? AND id=?')
+            .get(this.tenant, dir.id, row.outputEntry)
+        if (result) file.seed = { ...file.seed, phase: '已关联', state: 'linked', result: String(result.name) }
         this.generations.describe(file.id, seed, file.seed)
       } catch {
         file.seed = invalidSeed
@@ -508,45 +618,81 @@ export class Storage implements CloudApi {
     return items
   }
   resolve(path: string) {
-    const row = this.db.prepare(meta + 'path=?').get(this.tenant, validPath(path))
-    return { path, exists: !!row, inRoot: true, hidden: false, entry: row && entry(row) }
+    const item = this.lookup(path)
+    return { path, exists: !!item, inRoot: true, hidden: false, entry: item }
+  }
+  findChild(dir: string, name: string) {
+    const path = dir + '/' + name
+    try {
+      validName(name)
+      validPath(path)
+    } catch {
+      return undefined
+    }
+    return this.lookup(path)
   }
   complete(path: string) {
+    if (typeof path !== 'string' || path.length > 4096 || !path.startsWith('/')) throw Error('路径超出工作区')
     const base = path.slice(0, path.lastIndexOf('/') + 1)
-    const items = (base === '/' ? [this.root()] : this.list(base.slice(0, -1)))
-      .filter((e) => e.path.startsWith(path))
-      .slice(0, 50)
-      .map((e) => ({ name: e.name, dir: e.kind === 'dir' }))
+    if (base === '/') return { base, items: CLOUD_ROOT.startsWith(path) ? [{ name: CLOUD_ROOT.slice(1), dir: true }] : [] }
+    const dir = this.get(base.slice(0, -1), 'dir')
+    const prefix = path.slice(base.length)
+    // SQLite lower() folds ASCII just like the previous NOCASE order. Keep
+    // the final prefix comparison literal and case-sensitive (including %/_).
+    const items: { name: string; dir: boolean }[] = []
+    const find = this.db.prepare(`SELECT name FROM entries WHERE tenant=? AND parentId=? AND kind=?
+      AND sortName>=lower(?) AND sortName<lower(?) || x'ff' AND instr(name,?)=1
+      ORDER BY sortName,name LIMIT ?`)
+    for (const kind of ['dir', 'file']) {
+      for (const row of find.all(this.tenant, dir.id, kind, prefix, prefix, prefix, 50 - items.length))
+        items.push({ name: String(row.name), dir: kind === 'dir' })
+      if (items.length === 50) break
+    }
     return { base, items }
   }
+  // Only candidate names are needed to allocate Agent outputs. SQLite folds
+  // ASCII case only, so stop narrowing before the first non-ASCII cased letter.
+  outputCandidates(dir: string, stem: string) {
+    const parent = this.get(dir, 'dir')
+    let prefix = ''
+    for (const ch of stem.replace(/-v\d{1,8}$/i, '')) {
+      if (ch.charCodeAt(0) > 127 && ch.toLowerCase() !== ch.toUpperCase()) break
+      prefix += ch
+    }
+    const find = this.db.prepare(`SELECT name FROM entries WHERE tenant=? AND parentId=? AND kind=?
+      AND sortName>=lower(?) AND sortName<lower(?) || x'ff'`)
+    return ['dir','file'].flatMap(kind => find.all(this.tenant, parent.id, kind, prefix, prefix))
+      .map(row => ({ name: String(row.name) }))
+  }
   private free(dir: string, name: string, exact = false) {
-    this.get(dir, 'dir')
+    const parent = this.get(dir, 'dir')
     let path = validPath(dir + '/' + validName(name))
     const ext = posix.extname(name),
       stem = posix.basename(name, ext)
-    const exists = this.db.prepare('SELECT 1 FROM entries WHERE tenant=? AND path=?')
-    for (let i = 2; exists.get(this.tenant, path); i++) {
+    const exists = this.db.prepare('SELECT 1 FROM entries WHERE tenant=? AND parentId=? AND name=?')
+    for (let i = 2; exists.get(this.tenant, parent.id, posix.basename(path)); i++) {
       if (exact) throw Error('已有同名文件')
       path = validPath(dir + '/' + stem + ' ' + i + ext)
     }
     return path
   }
   private quota(extra: number, count: number) {
-    const row = this.db
-      .prepare(
-        'SELECT count(*) AS n, coalesce(sum(length(content)),0) + (SELECT coalesce(sum(length(content)),0) FROM seed_refs WHERE tenant=?) AS bytes FROM entries WHERE tenant=?'
-      )
-      .get(this.tenant, this.tenant)!
+    const row = this.db.prepare('SELECT items AS n,bytes FROM usage WHERE tenant=?').get(this.tenant)!
     if (Number(row.n) + count > 50000 || Number(row.bytes) + extra > 2 * 1024 ** 3)
       throw Error('已达空间限额（2 GB 或 5 万项）')
+  }
+  private insert(path: string, id: string, time: number, data: Uint8Array | null) {
+    const parent = this.get(posix.dirname(path), 'dir')
+    const name = posix.basename(path)
+    this.db.prepare('INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content) VALUES(?,?,?,?,?,?,?,?)')
+      .run(this.tenant, id, parent.id, name, name.length, data ? 'file' : 'dir', time, data)
+    this.changedEntry(path)
   }
   private create(dir: string, name: string, data: Uint8Array | null): MoveResult {
     return this.transaction(() => {
       const path = this.free(dir, name)
       this.quota(data?.length ?? 0, 1)
-      this.db
-        .prepare('INSERT INTO entries(tenant,path,id,parent,kind,mtime,content) VALUES(?,?,?,?,?,?,?)')
-        .run(this.tenant, path, randomUUID(), dir, data ? 'file' : 'dir', Date.now(), data)
+      this.insert(path, randomUUID(), Date.now(), data)
       return { ok: true, path }
     })
   }
@@ -563,47 +709,43 @@ export class Storage implements CloudApi {
     return this.create(dir, template.name, Buffer.from(template.content))
   }
   content(path: string, start = 0, length = 300 * 1024 * 1024) {
-    this.get(path, 'file')
+    const file = this.get(path, 'file')
     return this.db
-      .prepare('SELECT substr(content,?,?) AS value FROM entries WHERE tenant=? AND path=?')
-      .get(start + 1, length, this.tenant, path)!.value as Uint8Array
+      .prepare('SELECT substr(content,?,?) AS value FROM entries WHERE tenant=? AND id=?')
+      .get(start + 1, length, this.tenant, file.id)!.value as Uint8Array
   }
   private editable(path: string) {
     const e = this.get(path)
     if (path === CLOUD_ROOT) throw Error('不能修改根目录')
     return e
   }
-  private transfer(from: string, to: string, copy = false, trashed = false): MoveResult {
+  private transfer(from: string, to: string, copy = false, trashed = false, restoreId?: string): MoveResult {
     if (to === from || to.startsWith(from + '/')) throw Error('不能移入自身或子目录')
     if (trashed) this.generations.assertRemovable(from)
-    const start = from + '/'
-    const rows = this.db
-      .prepare(
-        'SELECT path,length(content) AS bytes FROM entries WHERE tenant=? AND (path=? OR (path>=? AND path<?))'
-      )
-      .all(this.tenant, from, start, from + '0')
-    if (copy)
-      this.quota(
-        rows.reduce((n, row) => n + Number(row.bytes), 0),
-        rows.length
-      )
-    const update = this.db.prepare('UPDATE entries SET path=?,parent=?,original=? WHERE tenant=? AND path=?')
-    const clone = this.db
-      .prepare(`INSERT INTO entries(path,parent,id,tenant,kind,mtime,content,layout,rev,csv,csvRev)
-      SELECT ?,?,?,tenant,kind,mtime,content,layout,rev,csv,csvRev FROM entries WHERE tenant=? AND path=?`)
-    for (const row of rows) {
-      const dest = to + String(row.path).slice(from.length)
-      if (!trashed) validPath(dest)
-      if (copy) clone.run(dest, posix.dirname(dest), randomUUID(), this.tenant, row.path)
-      else
-        update.run(
-          dest,
-          posix.dirname(dest),
-          trashed && row.path === from ? from : null,
-          this.tenant,
-          row.path
-        )
+    const id = restoreId ?? this.editable(from).id
+    const parent = trashed ? removedParent : this.get(posix.dirname(to), 'dir').id
+    const name = posix.basename(to)
+    if (!trashed) checkSubtree(this.db, this.tenant, id, to)
+    if (copy) {
+      const rows = this.db.prepare(`WITH RECURSIVE tree(id,parentId,name,bytes) AS (
+        SELECT id,parentId,name,length(content) FROM entries WHERE tenant=? AND id=?
+        UNION ALL SELECT e.id,e.parentId,e.name,length(e.content) FROM tree t
+          CROSS JOIN entries e ON e.tenant=? AND e.parentId=t.id
+      ) SELECT * FROM tree`).all(this.tenant, id, this.tenant)
+      this.quota(rows.reduce((n, row) => n + Number(row.bytes), 0), rows.length)
+      const ids = new Map(rows.map(row => [row.id, randomUUID()]))
+      const clone = this.db.prepare(`INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content,layout,rev,csv,csvRev)
+        SELECT tenant,?,?,?,?,kind,mtime,content,layout,rev,csv,csvRev FROM entries WHERE tenant=? AND id=?`)
+      for (const row of rows) {
+        const label = row.id === id ? name : String(row.name)
+        clone.run(ids.get(row.id)!, row.id === id ? parent : ids.get(row.parentId)!, label, label.length, this.tenant, row.id)
+      }
+    } else {
+      this.db.prepare('UPDATE entries SET name=?,nameUnits=?,parentId=?,original=? WHERE tenant=? AND id=?')
+        .run(name, name.length, parent, trashed ? from : null, this.tenant, id)
+      if (!restoreId) this.changedEntry(from)
     }
+    if (!trashed) this.changedEntry(to)
     return { ok: true, path: to }
   }
   move(path: string, dir: string, name?: string) {
@@ -646,12 +788,12 @@ export class Storage implements CloudApi {
   restore(id: string) {
     return this.transaction(() => {
       const row = this.db
-        .prepare('SELECT path,original FROM entries WHERE tenant=? AND id=? AND original IS NOT NULL')
+        .prepare('SELECT original FROM entries WHERE tenant=? AND id=? AND original IS NOT NULL')
         .get(this.tenant, id)
       if (!row) throw Error('没有找到此项目')
       const old = String(row.original)
       const dir = this.resolve(posix.dirname(old)).entry?.kind === 'dir' ? posix.dirname(old) : CLOUD_ROOT
-      return this.transfer(String(row.path), this.free(dir, posix.basename(old)))
+      return this.transfer(removedParent + '/' + id, this.free(dir, posix.basename(old)), false, false, id)
     })
   }
   rmdirEmpty(path: string): MoveResult {
@@ -659,15 +801,17 @@ export class Storage implements CloudApi {
       const e = this.editable(path)
       if (e.kind !== 'dir' || e.childCount) throw Error('只能撤销空目录')
       if (this.notes(path).length) throw Error('目录已有笔记，不能撤销新建')
-      this.db.prepare('DELETE FROM entries WHERE tenant=? AND path=?').run(this.tenant, path)
+      this.db.prepare('DELETE FROM entries WHERE tenant=? AND id=?').run(this.tenant, e.id)
+      this.changedEntry(path)
       return { ok: true, path }
     })
   }
   readLayout(path: string) {
-    this.get(path, 'dir')
-    const row = this.db
-      .prepare('SELECT layout,rev FROM entries WHERE tenant=? AND path=?')
-      .get(this.tenant, path)!
+    return this.layoutFor(this.get(path, 'dir').id)
+  }
+  private layoutFor(id: string) {
+    const row = this.query('SELECT layout,rev FROM entries WHERE tenant=? AND id=?')
+      .get(this.tenant, id)!
     return {
       document: row.layout ? parseDirectoryLayout(JSON.parse(String(row.layout))) : null,
       revision: row.rev as string | null,
@@ -677,7 +821,8 @@ export class Storage implements CloudApi {
     if (!Array.isArray(writes) || writes.length > 128) throw Error('保存请求无效')
     return this.transaction(() => {
       const snapshots = writes.map((w) => {
-        const last = this.readLayout(w.path)
+        const dir = this.get(w.path, 'dir')
+        const last = this.layoutFor(dir.id)
         if (last.revision !== w.expectedRevision) throw Error('布局已变化，请刷新重试')
         if (w.document === null && !last.revision) throw Error('没有可还原的布局')
         const snapshot =
@@ -685,13 +830,14 @@ export class Storage implements CloudApi {
             ? { document: null, revision: null }
             : { document: parseDirectoryLayout(w.document), revision: randomUUID() }
         this.db
-          .prepare('UPDATE entries SET layout=?,rev=? WHERE tenant=? AND path=?')
+          .prepare('UPDATE entries SET layout=?,rev=? WHERE tenant=? AND id=?')
           .run(
             snapshot.document ? JSON.stringify(snapshot.document) : null,
             snapshot.revision,
             this.tenant,
-            w.path
+            dir.id
           )
+        this.changed.add(w.path)
         return { path: w.path, snapshot }
       })
       return { ok: true, snapshots }
@@ -704,8 +850,8 @@ export class Storage implements CloudApi {
     const text = decodeText(bytes)
     if (text === null) throw Error('无法解码文本')
     const row = this.db
-      .prepare('SELECT csv,csvRev FROM entries WHERE tenant=? AND path=?')
-      .get(this.tenant, path)!
+      .prepare('SELECT csv,csvRev FROM entries WHERE tenant=? AND id=?')
+      .get(this.tenant, this.get(path).id)!
     const schema = parseCsvSchema(row.csv ? JSON.parse(String(row.csv)) : { version: 1, columns: [] })
     return {
       contentRevision,
@@ -725,8 +871,9 @@ export class Storage implements CloudApi {
       if (!bytes.equals(Buffer.from(raw))) throw Error('请先将表格转为 UTF-8 编码')
       const next = Buffer.from(patchCsv(path, raw, edit))
       this.db
-        .prepare('UPDATE entries SET content=?,mtime=? WHERE tenant=? AND path=?')
-        .run(next, Math.max(Date.now(), entry.mtime + 1), this.tenant, path)
+        .prepare('UPDATE entries SET content=?,mtime=? WHERE tenant=? AND id=?')
+        .run(next, Math.max(Date.now(), entry.mtime + 1), this.tenant, entry.id)
+      this.changed.add(posix.dirname(path))
       this.quota(0, 0)
       return this.hash(next)
     })
@@ -736,8 +883,9 @@ export class Storage implements CloudApi {
       if (this.readCsv(path).revision !== expected) throw Error('表格配置已变化')
       const revision = randomUUID()
       this.db
-        .prepare('UPDATE entries SET csv=?,csvRev=? WHERE tenant=? AND path=?')
-        .run(JSON.stringify(parseCsvSchema(schema)), revision, this.tenant, path)
+        .prepare('UPDATE entries SET csv=?,csvRev=? WHERE tenant=? AND id=?')
+        .run(JSON.stringify(parseCsvSchema(schema)), revision, this.tenant, this.get(path).id)
+      this.changed.add(posix.dirname(path))
       return { ok: true, revision }
     })
   }

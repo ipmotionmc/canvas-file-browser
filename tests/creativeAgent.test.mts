@@ -255,3 +255,18 @@ test('cloud reply language is independent of stored text and only accepts known 
   assert.equal(briefs[0].text, text)
   assert.equal(store.messages(id)[0].text, text)
 })
+
+test('named image references and output versioning avoid reading the entire directory', async t => {
+  const { store, agent, briefs } = await fixture(t, { ...plan, action: 'image' })
+  store.upload(root, '参考.png', Buffer.from('photo'))
+  store.upload(root, '晨湖轻舟 · 关键帧.png', Buffer.from('old'))
+  store.upload(root, '晨湖轻舟 · 关键帧-v2.png', Buffer.from('old'))
+  store.list = () => assert.fail('a single reference must not hydrate the whole folder')
+  const { id } = agent.send(store, [null, '请参考@「参考.png」绘制', root, randomUUID()])
+  await agent.wait()
+  assert.equal(briefs[0].reference, '参考.png')
+  const run = store.messages(id)[0].run!
+  assert.equal(run.status, 'completed')
+  assert.equal(run.outputs.at(-1)?.path, root + '/晨湖轻舟 · 关键帧-v3.jpg')
+  assert.equal(store.findChild(root,'目录/图.png'), undefined)
+})

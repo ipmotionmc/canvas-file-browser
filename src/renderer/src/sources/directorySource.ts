@@ -8,7 +8,8 @@ export class DirectorySource implements FileSource {
     private host: DirectoryHost,
     private url: (entry: Entry) => string,
     readonly mediaHash?: (path: string) => Promise<string>,
-    readonly listUpdates?: FileSource['listUpdates']
+    readonly listUpdates?: FileSource['listUpdates'],
+    readonly readBranch?: FileSource['readBranch']
   ) {}
   readCsv(path: string) {
     return this.host.csv.read(path)
@@ -25,8 +26,8 @@ export class DirectorySource implements FileSource {
   root() {
     return this.host.root()
   }
-  list(path: string) {
-    return this.host.list(path)
+  list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal) {
+    return this.host.list(path, first, signal)
   }
   async thumbnail(entry: Entry, size: number) {
     const buf = await this.host.thumb(entry.path, entry.mtime, entry.size, size, entry.fileType ?? 'doc')

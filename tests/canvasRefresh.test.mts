@@ -2565,3 +2565,29 @@ test('large folder refresh merges coalesced hints and rechecks everything on an 
   await until(() => f.engine.cachedFiles(root.path)?.[3].name === 'moved.png')
   assert.equal(full, 3)
 })
+
+test('deep cloud navigation consumes one branch without reading each level again', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  const dirs = Array.from({length: 8}, (_, i) => ({
+    ...root, id: 'd' + i, name: 'd', path: root.path + '/d'.repeat(i + 1),
+  }))
+  const target: Entry = { ...file, fileType: 'text', name: 'a.txt', path: dirs.at(-1)!.path + '/a.txt' }
+  let batches = 0
+  f.source.list = async path => {
+    assert.equal(path, root.path)
+    return [dirs[0]]
+  }
+  f.source.readBranch = async (from, to) => {
+    batches++
+    assert.equal(from, dirs[0].path)
+    assert.equal(to, target.path)
+    return dirs.map((dir,i) => ({
+      path: dir.path, entries: [dirs[i+1] ?? target], snapshot: { document: null, revision: null },
+    }))
+  }
+  f.engine.setRoot(root)
+  assert.equal(await f.engine.reveal(target.path), null)
+  assert.equal(batches, 1)
+  assert.ok(f.engine.rectOf(target.path))
+})

@@ -26,8 +26,9 @@ export async function initialProject() {
   if (home && !desktop) {
     try {
       const saved = JSON.parse(sessionStorage.getItem('canvas-project') || 'null')
-      if (saved?.home === home.id) {
-        const entry = await host.setRoot(saved.path)
+      if (saved?.home === home.id && typeof saved.id === 'string') {
+        if (saved.id === home.id) return home
+        const entry = await rpc('locate', saved.id)
         if (entry?.kind === 'dir' && entry.id === saved.id) return entry
       }
     } catch { /* Missing or expired bookmark. */ }
@@ -42,4 +43,5 @@ function contentUrl(entry: Entry) {
 export const directorySource = new DirectorySource(host, contentUrl, async path => {
   const history = await seedHost.history(path)
   return history.hash
-}, desktop ? window.desktop.listUpdates : undefined)
+}, desktop ? window.desktop.listUpdates : undefined,
+  desktop ? undefined : (from, target) => rpc('readBranch', from, target))

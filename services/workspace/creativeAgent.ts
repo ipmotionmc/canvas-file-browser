@@ -16,7 +16,7 @@ function cell(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"'
 }
 function outputName(store: Storage, dir: string, name: string, ext: string) {
-  const entries = store.list(dir)
+  const entries = store.outputCandidates(dir, name)
   const occupied = entries.some(
     (e) => e.name.replace(/\.(seed\.json|png|jpe?g|webp|mp4)$/i, '').toLowerCase() === name.toLowerCase()
   )
@@ -130,14 +130,8 @@ export class CreativeAgent {
       return
     }
     const name = mentions[0]?.name
-    const pinned = referenceId ? store.locate(referenceId) : null
-    let source = referenceId
-      ? pinned?.name === name && pinned?.fileType === 'image'
-        ? pinned
-        : undefined
-      : name
-        ? store.list(dir).find((e) => e.name === name && e.fileType === 'image')
-        : undefined
+    const pinned = referenceId ? store.locate(referenceId) : name && store.findChild(dir, name)
+    let source = pinned && pinned.name === name && pinned.fileType === 'image' ? pinned : undefined
     if (referenceId && !source) {
       commit({ status: 'failed', stage: '参考图已变化', error: '请重新从画布选择参考图。' })
       return
