@@ -281,7 +281,7 @@ export class LayoutEditor {
         const item = (Object.hasOwn(savedItems, entry.name) ? savedItems[entry.name] : undefined) ?? byId(entry.id)
         if (item) hiddenItems[entry.name] = { ...item, id: entry.id }
       }
-      const inner = c.children ? this.items(c, prior?.items ?? {}, positions) : hiddenItems
+      const inner = c.children ? this.items(c, savedItems, positions) : c.region ? savedItems : hiddenItems
       groups[c.name] = { ...prior, ...this.frame(c, positions), ...(c.children || prior?.items ? { items: inner } : {}) }
     }
     const { grouping: previousGrouping, ...base } = old

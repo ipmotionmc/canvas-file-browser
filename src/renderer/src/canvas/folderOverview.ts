@@ -4,7 +4,7 @@ import { entryRevision, isTextual, type Entry } from '@core/types'
 import type { Node } from './engine'
 import { mediaBounds, type MediaRect } from './mediaGeometry'
 import { paintFolderSurface } from './folderSurface'
-import { paintOverviewTile } from './overviewTiles'
+import { paintOverviewTile, paintRegionPreview } from './overviewTiles'
 import { paintAudio, paintSeed } from './seedCard'
 import { frameBox, paintOrder } from './spatialLayout'
 
@@ -108,6 +108,7 @@ function paintItem(ctx: Context, child: Node, rect: MediaRect, preview: Preview,
   if (child.kind === 'dir') {
     paintFolderSurface(ctx, rect, false)
     if (child.children) paintFolderOverview(ctx, child, rect, preview, false, cover)
+    else if (child.region) paintRegionPreview(ctx, rect, child.childCount, false)
     return
   }
   const entry = child.entry

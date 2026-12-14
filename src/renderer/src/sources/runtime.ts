@@ -44,4 +44,9 @@ export const directorySource = new DirectorySource(host, contentUrl, async path 
   const history = await seedHost.history(path)
   return history.hash
 }, desktop ? window.desktop.listUpdates : undefined,
-  desktop ? undefined : (from, target) => rpc('readBranch', from, target))
+  desktop ? undefined : (from, target) => rpc('readBranch', from, target),
+  desktop ? undefined : {
+    overview: path => rpc('canvasOverview', path, Intl.DateTimeFormat().resolvedOptions().timeZone),
+    files: (path, index, { offset, count }) => rpc('canvasFiles', path, index.directory, index.version, { offset, count }),
+    position: (path, index) => rpc('canvasPosition', path, index.directory, index.version),
+  })

@@ -27,6 +27,7 @@ export interface DirectorySnapshot {
 }
 
 export interface FileSource {
+  regions?: import('./canvasDirectory').CanvasRegionSource
   readBranch?(from: string, target: string): Promise<DirectorySnapshot[]>
   mediaHash?(path: string): Promise<string>
   readCsv?(path: string): Promise<CsvSnapshot>

@@ -1,3 +1,4 @@
+import { configuredObjects } from './objects'
 import { codexPlanner } from './planner'
 import { detectAgents } from '../../src/main/agents/discovery'
 import { workspaceService } from './server'
@@ -7,6 +8,7 @@ import { loadMediaConfig, readMediaCredentials } from '../../src/main/media/cred
 import { CloudMediaProvider } from '../../src/main/media/provider'
 
 async function start() {
+  if (process.env.WORKSPACE_ENV_FILE) process.loadEnvFile(process.env.WORKSPACE_ENV_FILE)
   const env = process.env
   const port = Number(env.PORT ?? 8780)
   const local = process.argv.includes('--local')
@@ -35,6 +37,7 @@ async function start() {
     planner: codex?.executable ? codexPlanner(codex.executable) : undefined,
     local,
     file,
+    objects: configuredObjects(env),
     media,
     accounts: local ? {} : JSON.parse(env.WORKSPACE_ACCOUNTS ?? '{}'),
     publicDir: resolve('dist/workspace/public'),

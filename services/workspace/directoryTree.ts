@@ -32,6 +32,8 @@ export function initDirectoryTree(db: DatabaseSync) {
         PRIMARY KEY(tenant,id), UNIQUE(tenant,parentId,name)
       );
       CREATE INDEX IF NOT EXISTS by_listing ON entries(tenant,parentId,kind,sortName,name);
+      CREATE INDEX IF NOT EXISTS by_canvas ON entries(tenant,parentId,mtime DESC,sortName,name) WHERE kind='file';
+      CREATE INDEX IF NOT EXISTS canvas_seeds ON entries(tenant,parentId) WHERE kind='file' AND substr(sortName,-10)='.seed.json';
       CREATE INDEX IF NOT EXISTS longest_name ON entries(tenant,parentId,nameUnits DESC);
       CREATE TABLE IF NOT EXISTS usage (
         tenant TEXT PRIMARY KEY, items INTEGER NOT NULL, bytes INTEGER NOT NULL
@@ -41,6 +43,16 @@ export function initDirectoryTree(db: DatabaseSync) {
         PRIMARY KEY(tenant, version)
       );
     `)
+    if (!previous.some(row => row.name === 'objectHash') || migrate) {
+      db.exec(`
+        ALTER TABLE entries ADD COLUMN objectHash TEXT;
+        ALTER TABLE entries ADD COLUMN objectSize INTEGER;
+        DROP TRIGGER IF EXISTS entry_insert;
+        DROP TRIGGER IF EXISTS entry_delete;
+        DROP TRIGGER IF EXISTS entry_content;
+      `)
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS media_objects ON entries(tenant,objectHash) WHERE objectHash IS NOT NULL')
     if (migrate) {
       // A missing parent must fail the NOT NULL constraint, never discard a row.
       db.prepare(`INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content,layout,rev,csv,csvRev,original)
@@ -65,20 +77,20 @@ export function initDirectoryTree(db: DatabaseSync) {
     // Counters are maintained by the same transaction as BLOB and tree writes.
     db.exec(`
       CREATE TRIGGER IF NOT EXISTS entry_insert AFTER INSERT ON entries BEGIN
-        INSERT INTO usage VALUES(new.tenant,1,coalesce(length(new.content),0))
+        INSERT INTO usage VALUES(new.tenant,1,coalesce(new.objectSize,length(new.content),0))
           ON CONFLICT(tenant) DO UPDATE SET items=items+1,bytes=bytes+excluded.bytes;
         UPDATE entries SET childCount=childCount+1 WHERE tenant=new.tenant AND id=new.parentId;
       END;
       CREATE TRIGGER IF NOT EXISTS entry_delete AFTER DELETE ON entries BEGIN
-        UPDATE usage SET items=items-1,bytes=bytes-coalesce(length(old.content),0) WHERE tenant=old.tenant;
+        UPDATE usage SET items=items-1,bytes=bytes-coalesce(old.objectSize,length(old.content),0) WHERE tenant=old.tenant;
         UPDATE entries SET childCount=childCount-1 WHERE tenant=old.tenant AND id=old.parentId;
       END;
       CREATE TRIGGER IF NOT EXISTS entry_move AFTER UPDATE OF parentId ON entries WHEN old.parentId<>new.parentId BEGIN
         UPDATE entries SET childCount=childCount-1 WHERE tenant=old.tenant AND id=old.parentId;
         UPDATE entries SET childCount=childCount+1 WHERE tenant=new.tenant AND id=new.parentId;
       END;
-      CREATE TRIGGER IF NOT EXISTS entry_content AFTER UPDATE OF content ON entries BEGIN
-        UPDATE usage SET bytes=bytes+coalesce(length(new.content),0)-coalesce(length(old.content),0)
+      CREATE TRIGGER IF NOT EXISTS entry_content AFTER UPDATE OF content,objectSize ON entries BEGIN
+        UPDATE usage SET bytes=bytes+coalesce(new.objectSize,length(new.content),0)-coalesce(old.objectSize,length(old.content),0)
           WHERE tenant=new.tenant;
       END;
       CREATE TRIGGER IF NOT EXISTS ref_insert AFTER INSERT ON seed_refs BEGIN

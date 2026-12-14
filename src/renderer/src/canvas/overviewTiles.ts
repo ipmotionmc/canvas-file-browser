@@ -66,3 +66,35 @@ export function previewBox(tile: MediaRect, sw: number, sh: number, ratio: numbe
   if (above < 10 && below + h > sh - 68) return
   return { x, y: above >= 10 ? above : below, w, h, imageW, imageH }
 }
+
+// A distant, unopened month still reads as a collection. Keep the number of
+// marks independent of the number of files and fade into the real projection.
+export function paintRegionPreview(ctx: CanvasRenderingContext2D, box: MediaRect, count: number, dark: boolean) {
+  const { x, y, w, h } = box
+  if (w < 8 || h < 6 || !count) return
+  const detail = Math.max(0, Math.min(1, (w - 36) / 22))
+  const alpha = ctx.globalAlpha
+  if (detail < 1) {
+    ctx.globalAlpha = alpha * (1 - detail)
+    ctx.fillStyle = dark ? '#8cacc342' : '#799bb946'
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, Math.min(4, h * .19))
+    ctx.fill()
+    ctx.globalAlpha = alpha
+    if (!detail) return
+  }
+  ctx.globalAlpha = alpha * detail
+  const columns = Math.min(5, Math.ceil(Math.sqrt(count * w / h)))
+  const rows = Math.min(3, Math.ceil(count / columns))
+  const dx = w * .82 / columns, dy = h * .72 / rows
+  const gap = Math.min(dx, dy) * .16
+  ctx.fillStyle = dark ? '#8896ac42' : '#869bb436'
+  ctx.beginPath()
+  for (let i = 0; i < Math.min(count, columns * rows); i++) {
+    ctx.roundRect(x + .09 * w + i % columns * dx + gap / 2,
+      y + .14 * h + Math.floor(i / columns) * dy + gap / 2,
+      dx - gap, dy - gap, Math.min(gap, 3))
+  }
+  ctx.fill()
+  ctx.globalAlpha = alpha
+}

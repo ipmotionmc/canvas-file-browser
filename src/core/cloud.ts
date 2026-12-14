@@ -54,6 +54,9 @@ export interface DirectoryChunk {
   items: (Entry | [id: string, name: string, mtime: number, size: number, type: Entry['fileType']])[]
 }
 export interface CloudApi {
+  canvasOverview(path: string, timeZone: string): import('./canvasDirectory').CanvasOverview | null
+  canvasFiles(path: string, directory: string, version: number, range: { offset: number; count: number }): Entry[] | null
+  canvasPosition(path: string, directory: string, version: number): number | null
   changesSince(version: number): { version: number; paths: string[] | null }
   readBranch(from: string, target: string): DirectorySnapshot[]
   listPage(path: string, cursor?: DirectoryCursor | null): DirectoryPage

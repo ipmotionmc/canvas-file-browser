@@ -271,3 +271,33 @@ test('workspace downloads retry under one reservation and publish exactly once',
   assert.equal(entries.find(e => e.seed)?.seed?.state, 'succeeded')
   assert.doesNotMatch(JSON.stringify(entries), /private-link|remote-1/)
 })
+
+test('external media references are verified and generated objects keep seed history and archived inputs', async t => {
+  const {db,options} = await fixture(t)
+  const {Readable} = await import('node:stream')
+  const data = new Map<string,Buffer>()
+  const objects: import('../services/workspace/objects.ts').MediaObjects = {
+    async put(key,bytes) { data.set(key,Buffer.from(bytes)) },
+    async read(key,start,end) { return Readable.from(data.get(key)!.subarray(start,end+1)) },
+  }
+  const store = new Storage(db,'external',objects)
+  const worker = new WorkspaceMedia(db, options, objects)
+  const seed = picture()
+  seed.references = [{ kind:'image',path:'ref.png' }]
+  await store.ingest(root,'ref.png',Buffer.from('reference'))
+  const path = store.saveSeed(root,seed)
+  const key = [...data.keys()][0]
+  data.set(key,Buffer.from('corrupted'))
+  await assert.rejects(worker.submit(store,path,seed),/校验失败/)
+  assert.equal(store.projectJobs(root).length,0)
+  data.set(key,Buffer.from('reference'))
+  await worker.submit(store,path,seed)
+  await worker.settle()
+  assert.equal(data.size,2)
+  const output = store.list(root).find(e=>e.generationRefs)!
+  assert.ok(output)
+  const record = store.mediaHistory(output.path).records[0]
+  assert.equal(record.seed.prompt,seed.prompt)
+  assert.equal(Buffer.from(store.snapshot(record.id,0).bytes).toString(),'reference')
+  assert.equal(db.prepare('SELECT content FROM entries WHERE id=?').get(output.id)?.content,null)
+})

@@ -1,3 +1,4 @@
+import type { MediaObjects } from './objects'
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -23,7 +24,8 @@ export class WorkspaceMedia {
   private running = new Map<string, Promise<void>>()
   constructor(
     private db: DatabaseSync,
-    private options: WorkspaceMediaOptions
+    private options: WorkspaceMediaOptions,
+    private objects?: MediaObjects
   ) {}
 
   capabilities() {
@@ -32,7 +34,7 @@ export class WorkspaceMedia {
 
   recover() {
     const jobs = this.db.prepare(`SELECT tenant,id FROM generations WHERE state IN ${activeStates}`).all()
-    for (const row of jobs) this.start(new Storage(this.db, String(row.tenant)), String(row.id))
+    for (const row of jobs) this.start(new Storage(this.db, String(row.tenant), this.objects), String(row.id))
   }
 
   async submit(store: Storage, path: string, raw: unknown) {
@@ -46,7 +48,7 @@ export class WorkspaceMedia {
     if (seed.kind === 'audio' || !caps[seed.kind]) throw Error('生成服务尚未配置')
     if (seed.kind === 'video' && seed.references.length && !caps.references)
       throw Error('参考视频的素材上传服务尚未配置')
-    const draft = store.reserveGeneration(path, seed)
+    const draft = store.reserveGeneration(path, seed, await store.prepareReferences(path, seed))
     if (!draft) return
     // Wait only until validation and durable admission, never for a paid result.
     await new Promise<void>((resolve, reject) =>
@@ -150,7 +152,7 @@ export class WorkspaceMedia {
         const refs = await Promise.all(
           record.seed.references.map((_, i) => service.archive.snapshot(root, record.id, i))
         )
-        store.publishGeneration(id, basename(path), await readFile(path), record.seed, refs)
+        await store.publishMedia(id, basename(path), await readFile(path), record.seed, refs)
         cleanup = true
       } else {
         const resume = service.canResume(job.jobId)

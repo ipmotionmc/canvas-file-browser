@@ -192,3 +192,40 @@ test('a split Unicode name, a stale cursor and a truncated response are distingu
   await assert.rejects(readDirectoryStream(stream(partial)),/中断/)
   await assert.rejects(readDirectoryStream(stream(JSON.stringify(page))),/中断/)
 })
+
+test('viewport slices match local month grouping, including time zones, case ties and version invalidation', async t => {
+  const { group } = await import('../src/renderer/src/canvas/buckets.ts')
+  const db = openStore(':memory:')
+  t.after(() => db.close())
+  const a = new Storage(db,'a')
+  a.mkdir(root, '子目录')
+  const stamp = Date.parse('2026-01-31T17:00:00Z')
+  const insert = db.prepare(`INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content)
+    VALUES('a',?,?,?,?,'file',?,x'')`)
+  const parent = a.root().id
+  for (let i=0;i<1099;i++) {
+    const name = (i%2 ? 'A' : 'a') + Math.floor(i/2) + '.jpg'
+    insert.run(String(i),parent,name,name.length,i<500 ? stamp : stamp + 12*3600000)
+  }
+  const all = a.list(root)
+  const expected = group(all)
+  const view = a.canvasOverview(root, Intl.DateTimeFormat().resolvedOptions().timeZone)!
+  assert.deepEqual(view.entries, expected.direct)
+  assert.deepEqual(view.index.buckets.map(b=>b.name),expected.buckets.map(b=>b.name))
+  assert.equal(a.canvasOverview(root,'Asia/Singapore')!.index.buckets[0].name,'2026-02 (1/6)')
+  assert.equal(a.canvasOverview(root,'UTC')!.index.buckets.at(-1)!.name,'2026-01 (3/3)')
+  const {directory,version,buckets} = view.index
+  for (const [i,range] of buckets.entries()) {
+    const items = a.canvasFiles(root,directory,version,range)!
+    assert.deepEqual(items, expected.buckets[i].items)
+    assert.equal(a.canvasPosition(items[0].path,directory,version),range.offset)
+    assert.equal(a.canvasPosition(items.at(-1)!.path,directory,version),range.offset+items.length-1)
+  }
+  assert.throws(()=>a.canvasFiles(root,directory,version,{offset:0,count:201}))
+  a.upload(root,'new.seed.json',Buffer.from('invalid'))
+  assert.equal(a.canvasFiles(root,directory,version,buckets[0]),null)
+  assert.equal(a.canvasOverview(root,'UTC'),null)
+  a.trash(root+'/new.seed.json')
+  a.saveLayouts([{path:root,document:emptyLayout(),expectedRevision:null}])
+  assert.equal(a.canvasOverview(root,'UTC'),null)
+})

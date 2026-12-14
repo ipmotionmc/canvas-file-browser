@@ -57,7 +57,7 @@ try {
     assert.equal(login.status, 200)
     await login.text()
     const cookie = login.headers.get('set-cookie')!.split(';')[0]
-    return async (op: string, ...args: string[]) => {
+    return async (op: string, ...args: unknown[]) => {
       const result = await fetch(url + op, {
         method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify(args),
       })
@@ -76,6 +76,21 @@ try {
     }
     report(label, times)
   }
+  const indexes = new Map<typeof clients[number], import('../src/core/canvasDirectory').CanvasIndex>()
+  await measure('canvas overview', async client => {
+    const view = await (await client('canvasOverview', folder, 'Asia/Singapore')).json()
+    assert.equal(view.index.buckets.length, 245)
+    indexes.set(client, view.index)
+  }, users)
+  console.log('overview bytes (JSON)', Buffer.byteLength(JSON.stringify(
+    await (await clients[0]('canvasOverview', folder, 'Asia/Singapore')).json())))
+  await measure('canvas last group', async client => {
+    const index = indexes.get(client)!
+    const response = await client('canvasFiles', folder, index.directory, index.version, index.buckets.at(-1))
+    const entries = await response.json()
+    assert.equal(entries.length, 200)
+    assert.equal(entries.at(-1).name, 'photo48999.jpg')
+  }, users)
   await measure('first 512', async client => {
     const page = await (await client('listPage', folder)).json()
     assert.equal(page.items.length, 512)

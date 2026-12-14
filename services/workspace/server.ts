@@ -1,3 +1,6 @@
+import type { MediaObjects } from './objects'
+import { seedSchema } from '@core/seed'
+import { pipeline } from 'node:stream/promises'
 import { streamDirectory } from './directoryStream'
 import { CreativeAgent } from './creativeAgent'
 import type { Planner } from './planner'
@@ -14,6 +17,9 @@ const routes = new Set<keyof CloudApi>([
   'root',
   'list',
   'listPage',
+  'canvasOverview',
+  'canvasFiles',
+  'canvasPosition',
   'changesSince',
   'readBranch',
   'resolve',
@@ -75,7 +81,7 @@ async function read(req: IncomingMessage, limit: number) {
   }
   return Buffer.concat(parts)
 }
-function serveFile(
+async function serveFile(
   store: Storage,
   path: string,
   req: IncomingMessage,
@@ -106,10 +112,18 @@ function serveFile(
     res.statusCode = 206
     res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + size)
   }
+  const stream = size ? await store.objectStream(entry, start, end).catch(() => {
+    res.removeHeader('Content-Range')
+    res.writeHead(503).end()
+    return null
+  }) : null
+  if (res.writableEnded) return
+  if (res.destroyed) { stream?.destroy(); return }
   if (download)
     res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(entry.name))
   res.setHeader('Content-Type', types[extname(path).toLowerCase()] ?? 'application/octet-stream')
   res.setHeader('Content-Length', end - start + 1)
+  if (stream) return pipeline(stream, res)
   res.end(size ? store.content(path, start, end - start + 1) : Buffer.alloc(0))
 }
 export interface Options {
@@ -118,6 +132,7 @@ export interface Options {
   accounts: Record<string, string>
   secure?: boolean
   local?: boolean
+  objects?: MediaObjects
   media?: WorkspaceMediaOptions
   planner?: Planner
 }
@@ -128,6 +143,7 @@ export function workspaceService({
   secure,
   local = false,
   media,
+  objects,
   planner,
 }: Options) {
   if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts))
@@ -146,7 +162,7 @@ export function workspaceService({
   )
     throw Error('需配置 WORKSPACE_ACCOUNTS，每个账号应使用独立的至少 16 位访问密钥')
   const db = openStore(file)
-  const generation = media && new WorkspaceMedia(db, media)
+  const generation = media && new WorkspaceMedia(db, media, objects)
   generation?.recover()
   const agent = local && planner ? new CreativeAgent(db, planner, generation) : undefined
   const sessions = new Map<string, { id: string; expires: number }>()
@@ -242,7 +258,7 @@ export function workspaceService({
       const session = local ? { id: 'preview', expires: Infinity } : sessions.get(token)
       if (!session || session.expires <= Date.now()) return json({ error: '请登录工作区' }, 401)
       if (op === 'session') return json({ id: session.id, local })
-      const store = new Storage(db, session.id)
+      const store = new Storage(db, session.id, objects)
       if (op === 'snapshot') {
         const data = store.snapshot(searchParams.get('id') ?? '', Number(searchParams.get('index')))
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
@@ -254,7 +270,8 @@ export function workspaceService({
         const entryId = searchParams.get('entry')
         const path = entryId ? store.locate(entryId)?.path : searchParams.get('path')
         if (!path) return json(null, 404)
-        return serveFile(store, path, req, res, searchParams.has('download'))
+        await serveFile(store, path, req, res, searchParams.has('download'))
+        return
       }
       if (op === 'listStream') {
         const args = JSON.parse((await read(req, 32 * 1024)).toString())
@@ -264,7 +281,7 @@ export function workspaceService({
       }
       if (op === 'upload') {
         const bytes = await read(req, MAX_UPLOAD)
-        return json(store.upload(searchParams.get('dir') ?? '', searchParams.get('name') ?? '', bytes), 201)
+        return json(await store.ingest(searchParams.get('dir') ?? '', searchParams.get('name') ?? '', bytes), 201)
       }
       if (op === 'creativeEvents') {
         if (!agent) return json(null, 403)
@@ -305,6 +322,18 @@ export function workspaceService({
         if (args.length !== 2 || typeof args[0] !== 'string') return json({ error: '生成参数无效' }, 400)
         return json(await generation.submit(store, args[0], args[1]))
       }
+      if (op === 'rename' || op === 'move') {
+        const [path, dest, name] = args
+        if (typeof dest !== 'string') throw Error('缺少目标名称或目录')
+        return json(op === 'rename'
+          ? await store.moveForApi(path, undefined, dest)
+          : await store.moveForApi(path, dest, name))
+      }
+      if (op === 'attachSeed') {
+        const seed = seedSchema.parse(args[1])
+        store.attachSeed(args[0], seed, await store.prepareReferences(args[0], seed))
+        return json(null)
+      }
       const method = store[op as keyof CloudApi]
       json(Reflect.apply(method, store, args) ?? null)
     } catch (error) {
@@ -321,9 +350,9 @@ export function workspaceService({
   })
   server.on('close', () => {
     clearInterval(gc)
-    if (agent || generation)
-      void Promise.allSettled([agent?.settle(), generation?.settle()]).then(() => db.close())
-    else db.close()
+    const close = () => { db.close(); objects?.close?.() }
+    if (agent || generation) void Promise.allSettled([agent?.settle(), generation?.settle()]).then(close)
+    else close()
   })
   return server
 }

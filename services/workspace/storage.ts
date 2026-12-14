@@ -1,3 +1,7 @@
+import { objectKey, type MediaObjects } from './objects'
+import { buffer } from 'node:stream/consumers'
+import { bucketSize, keepDirsMax, overviewThreshold } from '@core/canvasDirectory'
+import { canvasBuckets } from './canvasIndex'
 import { checkSubtree, initDirectoryTree, pathSql, removedParent } from './directoryTree'
 import type { CreativeRun } from '@core/creative'
 import { Generations, initGenerations } from './generations'
@@ -9,6 +13,7 @@ import {
   generationRefs,
   invalidSeed,
   seedName,
+  seedSuffix,
   encodeSeed,
   parseSeed,
   isSeed,
@@ -96,7 +101,7 @@ function validPath(value: string) {
   value.split('/').slice(2).forEach(validName)
   return value
 }
-const columns = 'SELECT id,name,kind,mtime,coalesce(length(content),0) AS size,childCount'
+const columns = 'SELECT id,name,kind,mtime,coalesce(objectSize,length(content),0) AS size,childCount'
 const byId = columns + `, ${pathSql('e')} AS path FROM entries e WHERE tenant=? AND id=?`
 const listing = columns + `,
   (SELECT json_extract(record,'$.seed.references') FROM seed_records
@@ -125,7 +130,8 @@ export class Storage implements CloudApi {
   private generations: Generations
   constructor(
     private db: DatabaseSync,
-    private tenant: string
+    private tenant: string,
+    private objects?: MediaObjects
   ) {
     this.generations = new Generations(db, tenant)
     if (db.prepare("SELECT 1 FROM entries WHERE tenant=? AND parentId=''").get(tenant)) return
@@ -373,7 +379,60 @@ export class Storage implements CloudApi {
       WHERE tenant=? AND (seedEntry=? OR json_extract(seedText,'$.seedId') COLLATE NOCASE=?)
       ORDER BY rowid DESC LIMIT 1`).get(this.tenant, entryId, seedId)
   }
-  reserveGeneration(path: string, expected: Seed) {
+  private externalHash(id: string) {
+    return this.query('SELECT objectHash FROM entries WHERE tenant=? AND id=?')
+      .get(this.tenant, id)?.objectHash as string | null
+  }
+  private objectBackend() {
+    if (!this.objects) throw Error('该媒体需要配置对象存储')
+    return this.objects
+  }
+  async objectStream(file: Entry, start: number, end: number) {
+    const hash = this.externalHash(file.id)
+    if (!hash) return null
+    return this.objectBackend().read(objectKey(this.tenant, hash), start, end, file.size)
+  }
+  private async stageObject(data: Uint8Array) {
+    const hash = this.hash(data)
+    const exists = this.query('SELECT 1 FROM entries WHERE tenant=? AND objectHash=? LIMIT 1').get(this.tenant, hash)
+    if (!exists) await this.objectBackend().put(objectKey(this.tenant, hash), data)
+    return hash
+  }
+  // Fetch external references before entering a write transaction. Re-resolve
+  // the path and check its hash again in the transaction to detect replacements.
+  private async checkedBytes(source: Entry, hash: string) {
+    const stream = await this.objectStream(source, 0, source.size - 1)
+    if (!stream) throw Error('参考文件已变化')
+    const bytes = await buffer(stream)
+    if (bytes.length !== source.size || this.hash(bytes) !== hash) throw Error('参考文件校验失败')
+    return bytes
+  }
+  async prepareReferences(path: string, seed: Seed) {
+    const ready = new Map<string, Uint8Array>()
+    if (!seed.references.length || !this.objects) return ready
+    const item = this.get(path, 'file')
+    if (encodeSeed(this.seedOf(item)) !== encodeSeed(seed)) throw Error('种子内容已变化，请重新打开')
+    if (this.generations.find(item.id, seed.seedId) || this.priorSeed(item.id, seed.seedId)) return ready
+    let total = 0
+    for (const ref of seed.references) {
+      const source = this.get(CLOUD_ROOT + '/' + ref.path, 'file')
+      total += source.size
+      if (total > 150 * 1024 * 1024 || !source.size || source.fileType !== ref.kind)
+        throw Error('请检查参考文件的格式和大小')
+      const hash = this.externalHash(source.id)
+      if (!hash || ready.has(hash)) continue
+      ready.set(hash, await this.checkedBytes(source, hash))
+    }
+    return ready
+  }
+  private referenceBytes(source: Entry, ready: Map<string, Uint8Array>) {
+    const hash = this.externalHash(source.id)
+    if (!hash) return this.content(source.path)
+    const data = ready.get(hash)
+    if (!data) throw Error('参考素材已变化，请重新选择')
+    return data
+  }
+  reserveGeneration(path: string, expected: Seed, ready = new Map<string, Uint8Array>()) {
     return this.transaction(() => {
       const seed = this.seed(path)
       if (encodeSeed(seed) !== encodeSeed(expected)) throw Error('种子内容已变化，请重新打开')
@@ -395,7 +454,7 @@ export class Storage implements CloudApi {
           size > 150 * 1024 * 1024
         )
           throw Error('请检查参考文件的格式和大小')
-        const bytes = this.content(source.path)
+        const bytes = this.referenceBytes(source, ready)
         if (ref.expectedHash && this.hash(bytes) !== ref.expectedHash)
           throw Error('参考素材已变化，请重新选择')
         return { path: ref.path, bytes }
@@ -422,7 +481,11 @@ export class Storage implements CloudApi {
       this.generations.set(id, 'submitted', '正在恢复原任务')
     })
   }
-  publishGeneration(id: string, name: string, bytes: Uint8Array, archived: Seed, refs: Uint8Array[]) {
+  async publishMedia(id: string, name: string, bytes: Uint8Array, archived: Seed, refs: Uint8Array[]) {
+    const hash = this.objects ? await this.stageObject(bytes) : undefined
+    this.publishGeneration(id, name, bytes, archived, refs, hash)
+  }
+  publishGeneration(id: string, name: string, bytes: Uint8Array, archived: Seed, refs: Uint8Array[], objectHash?: string) {
     this.transaction(() => {
       const job = this.generations.get(id)
       if (job.state === 'succeeded') return
@@ -446,7 +509,7 @@ export class Storage implements CloudApi {
       }
       this.quota(bytes.length, 1)
       const outputId = randomUUID(),
-        hash = this.hash(bytes)
+        hash = objectHash ?? this.hash(bytes)
       const record: Provenance = {
         id,
         seed: archived,
@@ -454,7 +517,7 @@ export class Storage implements CloudApi {
         outputName: posix.basename(path),
         at: Date.now(),
       }
-      this.insert(path, outputId, record.at, bytes)
+      this.insert(path, outputId, record.at, bytes, objectHash)
       this.db
         .prepare('INSERT INTO seed_records VALUES(?,?,?,?,?,?,?)')
         .run(this.tenant, id, source.id, job.seedText, outputId, hash, JSON.stringify(record))
@@ -475,14 +538,14 @@ export class Storage implements CloudApi {
       return path
     })
   }
-  attachSeed(path: string, expected: Seed) {
+  attachSeed(path: string, expected: Seed, ready = new Map<string, Uint8Array>()) {
     this.transaction(() => {
       const seed = this.seed(path),
         seedText = encodeSeed(seed)
       if (seedText !== encodeSeed(expected)) throw Error('种子内容已变化，请重新打开')
       const output = this.get(posix.join(posix.dirname(path), seed.outputName), 'file')
       if (!output.size || output.fileType !== seed.kind) throw Error('成品类型或大小无效')
-      const hash = this.hash(this.content(output.path)),
+      const hash = this.externalHash(output.id) ?? this.hash(this.content(output.path)),
         seedEntry = this.get(path).id
       if (this.generations.find(seedEntry, seed.seedId)) throw Error('该种子已提交，请新建种子')
       const prior = this.priorSeed(seedEntry, seed.seedId)
@@ -494,7 +557,7 @@ export class Storage implements CloudApi {
         total += source.size
         if (source.fileType !== ref.kind || !source.size || total > 150 * 1024 * 1024)
           throw Error('请检查参考文件类型和大小')
-        const data = this.content(source.path),
+        const data = this.referenceBytes(source, ready),
           key = this.hash(data)
         if (ref.expectedHash && ref.expectedHash !== key) throw Error('参考内容已变化，请重新选择')
         ref.expectedHash = key
@@ -516,7 +579,7 @@ export class Storage implements CloudApi {
   mediaHistory(path: string) {
     const output = this.get(path, 'file')
     if (!['image', 'audio', 'video'].includes(output.fileType ?? '')) throw Error('请选择媒体文件')
-    const hash = this.hash(this.content(path))
+    const hash = this.externalHash(output.id) ?? this.hash(this.content(path))
     const records = this.db
       .prepare('SELECT record FROM seed_records WHERE tenant=? AND hash=? ORDER BY rowid DESC')
       .all(this.tenant, hash)
@@ -541,6 +604,65 @@ export class Storage implements CloudApi {
     query.setReturnArrays(true)
     return query.all(this.tenant, parent, ...(cursor ? [cursor.kind, cursor.name, cursor.name] : []),
       ...(limit ? [limit] : [])) as unknown as ListingRow[]
+  }
+  canvasOverview(path: string, timeZone: string) {
+    const dir = this.get(path, 'dir')
+    if ((dir.childCount ?? 0) < overviewThreshold) return null
+    const snapshot = this.layoutFor(dir.id)
+    if (snapshot.document && !snapshot.document.grouping) return null
+    // A seed and its output can be in different months. Keep projection atomic.
+    if (this.db.prepare(`SELECT 1 FROM entries INDEXED BY canvas_seeds WHERE tenant=? AND parentId=? AND kind='file'
+      AND substr(sortName,-10)='.seed.json' LIMIT 1`).get(this.tenant, dir.id)) return null
+    const dirs = this.db.prepare(columns + ` FROM entries WHERE tenant=? AND parentId=? AND kind='dir'
+      ORDER BY sortName,name LIMIT ?`).all(this.tenant, dir.id, keepDirsMax + 1)
+    if (dirs.length > keepDirsMax) return null
+    const buckets = canvasBuckets(this.db, this.tenant, dir.id, timeZone, dir.childCount! - dirs.length)
+    if (!buckets || buckets.reduce((n,b) => n + b.count, dirs.length) !== dir.childCount) return null
+    const entries = dirs.map(row => entry({ ...row, path: path + '/' + row.name }))
+    return { entries, snapshot, index: { directory: dir.id, version: this.version(), buckets } }
+  }
+  private currentDirectory(path: string, id: string, version: number) {
+    const dir = this.get(path, 'dir')
+    if (dir.id !== id) return null
+    if (version !== this.version()) {
+      const changed = this.changesSince(version).paths
+      if (!changed || changed.includes(path)) return null
+    }
+    return dir
+  }
+  canvasFiles(path: string, directory: string, version: number, range: { offset: number; count: number }) {
+    const dir = this.currentDirectory(path, directory, version)
+    if (!dir) return null
+    const { offset, count } = range
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(count) || count < 1 || count > bucketSize)
+      throw Error('画布范围无效')
+    // Seek from the nearer end of the time index. The client never supplies
+    // the total, since it may have changed since a previous viewport.
+    let skip = offset
+    const reverse = offset > (dir.childCount ?? 0) / 2
+    if (reverse) {
+      const folders = this.query("SELECT count(*) AS n FROM entries WHERE tenant=? AND parentId=? AND kind='dir'")
+        .get(this.tenant, directory)!
+      skip = (dir.childCount ?? 0) - Number(folders.n) - offset - count
+      if (skip < 0) return null
+    }
+    const sort = reverse ? 'mtime ASC,sortName DESC,name DESC' : 'mtime DESC,sortName,name'
+    const query = this.query(listing + " AND kind='file' ORDER BY " + sort + " LIMIT ? OFFSET ?")
+    query.setReturnArrays(true)
+    const rows = query.all(this.tenant, directory, count, skip) as unknown as ListingRow[]
+    return rows.length === count ? this.hydrate(dir, reverse ? rows.reverse() : rows) : null
+  }
+  canvasPosition(path: string, directory: string, version: number) {
+    const parent = posix.dirname(validPath(path))
+    if (!this.currentDirectory(parent, directory, version)) return null
+    const file = this.lookup(path)
+    if (file?.kind !== 'file') return null
+    const ahead = this.db.prepare(`SELECT count(*) AS n FROM entries WHERE tenant=? AND parentId=?
+      AND kind='file' AND mtime>?`).get(this.tenant, directory, file.mtime)!
+    const ties = this.db.prepare(`SELECT count(*) AS n FROM entries WHERE tenant=? AND parentId=?
+      AND kind='file' AND mtime=? AND (sortName,name)<(lower(?),?)`)
+      .get(this.tenant, directory, file.mtime, file.name, file.name)!
+    return Number(ahead.n) + Number(ties.n)
   }
   list(path: string) {
     const dir = this.get(path, 'dir')
@@ -681,20 +803,32 @@ export class Storage implements CloudApi {
     if (Number(row.n) + count > 50000 || Number(row.bytes) + extra > 2 * 1024 ** 3)
       throw Error('已达空间限额（2 GB 或 5 万项）')
   }
-  private insert(path: string, id: string, time: number, data: Uint8Array | null) {
+  private insert(path: string, id: string, time: number, data: Uint8Array | null, objectHash?: string) {
     const parent = this.get(posix.dirname(path), 'dir')
     const name = posix.basename(path)
-    this.db.prepare('INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content) VALUES(?,?,?,?,?,?,?,?)')
-      .run(this.tenant, id, parent.id, name, name.length, data ? 'file' : 'dir', time, data)
+    this.db.prepare(`INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content,objectHash,objectSize)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(this.tenant, id, parent.id, name, name.length, data ? 'file' : 'dir',
+        time, objectHash ? null : data, objectHash ?? null, objectHash && data ? data.length : null)
     this.changedEntry(path)
   }
-  private create(dir: string, name: string, data: Uint8Array | null): MoveResult {
+  private create(dir: string, name: string, data: Uint8Array | null, objectHash?: string): MoveResult {
     return this.transaction(() => {
       const path = this.free(dir, name)
       this.quota(data?.length ?? 0, 1)
-      this.insert(path, randomUUID(), Date.now(), data)
+      this.insert(path, randomUUID(), Date.now(), data, objectHash)
       return { ok: true, path }
     })
+  }
+  async ingest(dir: string, name: string, data: Uint8Array) {
+    if (!this.objects || !data.length || !['image','video','audio'].includes(fileTypeOf(name)))
+      return this.upload(dir, name, data)
+    if (data.length > MAX_UPLOAD) throw Error('文件超过 64 MB')
+    const parent = this.get(dir, 'dir')
+    this.free(dir, name)
+    this.quota(data.length, 1)
+    const hash = await this.stageObject(data)
+    if (this.get(dir, 'dir').id !== parent.id) throw Error('上传目录已变化')
+    return this.create(dir, name, data, hash)
   }
   upload(dir: string, name: string, data: Uint8Array) {
     if (data.length > MAX_UPLOAD) throw Error('文件超过 64 MB')
@@ -710,6 +844,7 @@ export class Storage implements CloudApi {
   }
   content(path: string, start = 0, length = 300 * 1024 * 1024) {
     const file = this.get(path, 'file')
+    if (this.externalHash(file.id)) throw Error('请通过对象存储读取媒体')
     return this.db
       .prepare('SELECT substr(content,?,?) AS value FROM entries WHERE tenant=? AND id=?')
       .get(start + 1, length, this.tenant, file.id)!.value as Uint8Array
@@ -728,14 +863,14 @@ export class Storage implements CloudApi {
     if (!trashed) checkSubtree(this.db, this.tenant, id, to)
     if (copy) {
       const rows = this.db.prepare(`WITH RECURSIVE tree(id,parentId,name,bytes) AS (
-        SELECT id,parentId,name,length(content) FROM entries WHERE tenant=? AND id=?
-        UNION ALL SELECT e.id,e.parentId,e.name,length(e.content) FROM tree t
+        SELECT id,parentId,name,coalesce(objectSize,length(content)) FROM entries WHERE tenant=? AND id=?
+        UNION ALL SELECT e.id,e.parentId,e.name,coalesce(e.objectSize,length(e.content)) FROM tree t
           CROSS JOIN entries e ON e.tenant=? AND e.parentId=t.id
       ) SELECT * FROM tree`).all(this.tenant, id, this.tenant)
       this.quota(rows.reduce((n, row) => n + Number(row.bytes), 0), rows.length)
       const ids = new Map(rows.map(row => [row.id, randomUUID()]))
-      const clone = this.db.prepare(`INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content,layout,rev,csv,csvRev)
-        SELECT tenant,?,?,?,?,kind,mtime,content,layout,rev,csv,csvRev FROM entries WHERE tenant=? AND id=?`)
+      const clone = this.db.prepare(`INSERT INTO entries(tenant,id,parentId,name,nameUnits,kind,mtime,content,layout,rev,csv,csvRev,objectHash,objectSize)
+        SELECT tenant,?,?,?,?,kind,mtime,content,layout,rev,csv,csvRev,objectHash,objectSize FROM entries WHERE tenant=? AND id=?`)
       for (const row of rows) {
         const label = row.id === id ? name : String(row.name)
         clone.run(ids.get(row.id)!, row.id === id ? parent : ids.get(row.parentId)!, label, label.length, this.tenant, row.id)
@@ -747,6 +882,26 @@ export class Storage implements CloudApi {
     }
     if (!trashed) this.changedEntry(to)
     return { ok: true, path: to }
+  }
+  // A corrected extension can turn an uploaded object into an editable CSV
+  // or seed. Only materialize within the normal editing limits.
+  async moveForApi(path: string, dir: string | undefined, name?: string) {
+    const destination = dir ?? posix.dirname(validPath(path))
+    if (!name || (!isCsv(name) && !name.toLowerCase().endsWith(seedSuffix)))
+      return this.move(path, destination, name)
+    const source = this.editable(path)
+    const hash = this.externalHash(source.id)
+    if (!hash || source.size > (isCsv(name) ? 8 * 1024 * 1024 : seedLimit))
+      return this.move(path, destination, name)
+    const bytes = await this.checkedBytes(source, hash)
+    return this.transaction(() => {
+      if (this.editable(path).id !== source.id || this.externalHash(source.id) !== hash)
+        throw Error('原文件已变化')
+      const to = this.free(destination, name, true)
+      this.db.prepare('UPDATE entries SET content=?,objectHash=NULL,objectSize=NULL WHERE tenant=? AND id=?')
+        .run(bytes, this.tenant, source.id)
+      return this.transfer(path, to)
+    })
   }
   move(path: string, dir: string, name?: string) {
     return this.transaction(() => {
@@ -780,7 +935,7 @@ export class Storage implements CloudApi {
   removed() {
     return this.db
       .prepare(
-        'SELECT id,original AS path,kind,mtime,length(content) AS size FROM entries WHERE tenant=? AND original IS NOT NULL'
+        'SELECT id,original AS path,kind,mtime,coalesce(objectSize,length(content)) AS size FROM entries WHERE tenant=? AND original IS NOT NULL'
       )
       .all(this.tenant)
       .map(entry)

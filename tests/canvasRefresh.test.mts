@@ -2591,3 +2591,34 @@ test('deep cloud navigation consumes one branch without reading each level again
   assert.equal(batches, 1)
   assert.ok(f.engine.rectOf(target.path))
 })
+
+test('cloud overview navigates directly into one unseen group and preserves its file across refresh', async t => {
+  const f = fixture()
+  t.after(() => f.engine.dispose())
+  const folder = {...root,childCount:2000}
+  const buckets = Array.from({length:10},(_,i)=>({name:'month '+i,offset:i*200,count:200}))
+  let reads = 0
+  const target = {...file,fileType:'text' as const,name:'end.txt',path:root.path+'/end.txt'}
+  f.source.regions = {
+    overview: async () => ({ entries:[], snapshot:{document:null,revision:null}, index:{directory:root.id,version:1,buckets} }),
+    files: async (_path,_index,bucket) => {
+      reads++
+      assert.equal(bucket.offset,1800)
+      return Array.from({length:200},(_,i)=> i===199 ? target :
+        {...target,id:String(i),name:i+'.txt',path:root.path+'/'+i+'.txt'})
+    },
+    position: async () => 1999,
+  }
+  f.source.list = async () => assert.fail('must not download the whole directory')
+  f.engine.workbench = true
+  f.engine.setRoot(folder)
+  await f.engine.refreshLoaded()
+  assert.equal(reads,0)
+  assert.equal(await f.engine.reveal(target.path),null)
+  const before = f.engine.rectOf(target.path)
+  assert.ok(before)
+  assert.equal(reads,1)
+  await f.engine.refreshLoaded()
+  assert.deepEqual(f.engine.rectOf(target.path),before)
+  assert.equal(reads,2)
+})

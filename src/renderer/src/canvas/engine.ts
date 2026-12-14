@@ -1,3 +1,5 @@
+import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
+import { containsRank, readRegions, type CanvasRead } from './regions'
 import { changeLimit, indexFiles, mergeListing } from '@core/directoryUpdates'
 import { hiddenFolder } from '@core/folderVisibility'
 import type { Preferences, Locale } from '@core/preferences'
@@ -7,7 +9,7 @@ import type { AgentFileChange } from '@core/agent'
 import { TaskChanges, paintTaskChange } from './taskChanges'
 import type { DirectoryView, Change } from '@core/canvasGroups'
 import { folderGutter, selectionFocusArea, selectionOffsets, selectionPadding, type SelectionAction } from './selectionLayout'
-import { paintOverviewTile, previewBox } from './overviewTiles'
+import { paintOverviewTile, paintRegionPreview, previewBox } from './overviewTiles'
 import { paintStack, planStacks, stackCover, stackViewport, revealThreshold, StackTransition, type OverviewStack } from './overviewStacks'
 import { MediaReveal } from './mediaReveal'
 import { advanceSeedReveal, beginSeedReveal, paintResultStatus, paintRevealingFrame, revealBounds, type SeedReveal } from './seedReveal'
@@ -117,6 +119,7 @@ import { canPlay, overPlay, paintPlay, playButton, type PlayButton } from './pla
 import { paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
 let nextId = 1
 export class Node {
+  canvasIndex?: CanvasIndex
   branchIndex = 0
   id = nextId++
   depth: number
@@ -150,9 +153,10 @@ export class Node {
     public parent: Node | null,
     public entry: Entry | null,            // 虚拟分组没有 entry
     public items: Entry[] | null = null,   // 虚拟分组预先分配到的条目
+    public region?: CanvasBucket,
   ) {
     this.depth = parent ? parent.depth + 1 : 0
-    this.initialCount = items?.length ?? entry?.childCount ?? 0
+    this.initialCount = region?.count ?? items?.length ?? entry?.childCount ?? 0
     if (kind === 'dir') {
       this.childCount = this.initialCount
       this.placeholder()
@@ -608,8 +612,13 @@ export class CanvasEngine {
     return this.source.list(path)
   }
 
-  private async readDirectory(node: Node, names?: Set<string> | null) {
+  private async readDirectory(node: Node, names?: Set<string> | null): Promise<CanvasRead> {
     const path = node.entry!.path
+    if (this.source.regions && Math.max(node.entry!.childCount ?? 0, node.childCount) >= overviewThreshold) {
+      const resident = new Set(node.children?.filter(c => c.virtual && c.state === 'loaded').map(c => c.name))
+      const view = await readRegions(this.source.regions, path, resident).catch(() => null)
+      if (view) return view
+    }
     const [entries, snapshot] = await Promise.all([
       this.listing(node, names),
       this.source.readLayout?.(path).catch(error => ({ ...missingLayout(), error: String(error) })) ?? Promise.resolve(missingLayout()),
@@ -623,16 +632,36 @@ export class CanvasEngine {
     if (this.layoutEditor.interacting || this.disposed || node.kind !== 'dir' || node.state !== 'unloaded' || node.ignored) return
     node.state = 'loading'
     const token = ++node.token
-    const finish = (entries: Entry[], snapshot?: LayoutSnapshot) => {
+    const finish = (entries: Entry[], snapshot?: LayoutSnapshot, view?: CanvasRead) => {
       if (node.state !== 'loading' || node.token !== token) return
       if (this.layoutEditor.interacting) { node.state = 'unloaded'; return }
       if (snapshot) node.layoutSnapshot = snapshot
-      this.rebuild(node, entries)
+      this.rebuild(node, entries, view)
       if (node === this.root && !node.loadedAt && !this.fly && !this.externalCamera && (!this.workbench || this.framingProject)) this.cam = { anchor: node, ...this.fitView(node) }
       node.state = 'loaded'; node.loadedAt = now()
       this.loadedDirs.add(node)
     }
-    if (node.items) finish(node.items)
+    if (node.region && node.parent?.canvasIndex && this.source.regions) {
+      const path = node.parent.entry!.path
+      const index = node.parent.canvasIndex
+      node.pending = this.source.regions.files(path, index, node.region).then(items => {
+        if (node.token !== token || this.disposed) return
+        if (!items) {
+          node.state = 'error'
+          this.queueRefresh([path])
+          return
+        }
+        node.items = items
+        finish(items)
+      }).catch(() => {
+        if (node.token === token) node.state = 'error'
+      }).finally(() => {
+        if (node.token === token) {
+          node.pending = null
+          this.overviewReads.delete(node)
+        }
+      })
+    } else if (node.items) finish(node.items)
     else {
       this.observedDirs.add(node)
       // Install the watcher before the first read so an early write is not missed.
@@ -641,8 +670,8 @@ export class CanvasEngine {
         try {
           const cached = branch && await branch(node.entry!.path)
           if (node.token !== token || this.disposed) return
-          const { entries, snapshot } = cached ?? await this.readDirectory(node)
-          finish(entries, snapshot)
+          const view = cached ?? await this.readDirectory(node)
+          finish(view.entries, view.snapshot, view)
         }
         catch { if (node.token === token) node.state = 'error' }
       }).finally(() => {
@@ -724,7 +753,7 @@ export class CanvasEngine {
    * 用新条目重建子节点。按稳定 ID（分组按名字）复用已有节点，保留它们已加载的内容。
    * 相机存的是锚点自身坐标，锚点对象不换，父级重排版时画面就不会跳。
    */
-  private rebuild(node: Node, entries: Entry[]) {
+  private rebuild(node: Node, entries: Entry[], view?: CanvasRead) {
     if (!node.virtual && (this.source.listUpdates || this.workbench)) {
       const files = indexFiles(entries)
       if (files) this.fileIndexes.set(node, files)
@@ -739,14 +768,18 @@ export class CanvasEngine {
     const snapshot = node.layoutSnapshot
     if (snapshot.document) entries = entries.filter(e => e.name !== LAYOUT_FILE)
     const doc = snapshot.document
-    const g = node.items || (doc && !doc.grouping) ? { direct: entries, buckets: [] } : group(entries)
+    const index = view?.index
+    const g: Grouped = index
+      ? { direct: entries, buckets: index.buckets.map(b => ({ name: b.name, items: view.loaded?.get(b.name) ?? [] })) }
+      : node.virtual || (doc && !doc.grouping) ? { direct: entries, buckets: [] } : group(entries)
     const previousLayout = this.appliedLayouts.get(node)
-    if (node.state === 'loaded' && !node.virtual &&
+    if (node.state === 'loaded' && !node.virtual && !index && !node.canvasIndex &&
         previousLayout && previousLayout.revision === snapshot.revision && previousLayout.error === snapshot.error &&
         (previousLayout.document === snapshot.document ||
           JSON.stringify(previousLayout.document) === JSON.stringify(snapshot.document)) &&
         sameListing(node, g)) return false
 
+    node.canvasIndex = index
     this.folderTextures.invalidate(node)
     if (this.loadedImages) this.folderTextures.coversChanged()
     this.loadedImages = undefined
@@ -802,14 +835,21 @@ export class CanvasEngine {
         kids.push(new Node(e.name, e.kind, node, e))
       }
     }
-    for (const b of g.buckets) {
-      const r = old.get('b' + b.name)
-      if (r) {
-        old.delete('b' + b.name)
-        r.items = b.items; r.childCount = b.items.length
-        if (r.state === 'loaded') this.rebuild(r, b.items); else r.placeholder()
-        kids.push(r)
-      } else kids.push(new Node(b.name, 'dir', node, null, b.items))
+    for (const [i, b] of g.buckets.entries()) {
+      const region = index?.buckets[i]
+      const items = region && !b.items.length ? null : b.items
+      const r = old.get('b' + b.name) ?? new Node(b.name, 'dir', node, null, items, region)
+      old.delete('b' + b.name)
+      if (r.state === 'loading' || r.state === 'error' || (!items && r.state === 'loaded')) {
+        this.unloadDir(r)
+        r.pending = null
+      }
+      r.region = region
+      r.items = items
+      r.childCount = region?.count ?? b.items.length
+      if (r.state === 'loaded' && items) this.rebuild(r, items)
+      else r.placeholder()
+      kids.push(r)
     }
     const present = tracking && old.size ? new Set(g.direct.map(e => e.path)) : undefined
     for (const r of old.values()) {
@@ -823,7 +863,7 @@ export class CanvasEngine {
     node.children = kids
     if (this.workbench) node.generation = generationGroup(node, kids, node.generation, now())
     node.bucketCount = g.buckets.length
-    node.childCount = entries.length
+    node.childCount = entries.length + (index?.buckets.reduce((n,b) => n + b.count, 0) ?? 0)
     if (this.selected === node) this.select(node)
     const mediaCount = kids.filter(k => {
       const type = this.workbench ? k.entry?.seed?.kind ?? k.fileType : k.fileType
@@ -932,11 +972,11 @@ export class CanvasEngine {
       if (root !== this.root || this.disposed || !this.observedDirs.has(d)) return
       const token = ++d.token, path = d.entry!.path
       try {
-        const { entries, snapshot } = await this.readDirectory(d, hints?.get(path))
+        const view = await this.readDirectory(d, hints?.get(path))
         if (this.layoutEditor.interacting) { this.queueRefresh([path]); return }
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
-          d.layoutSnapshot = snapshot
-          if (this.rebuild(d, entries)) changed = true
+          d.layoutSnapshot = view.snapshot
+          if (this.rebuild(d, view.entries, view)) changed = true
           d.state = 'loaded'; this.loadedDirs.add(d)
         }
       } catch {
@@ -1020,6 +1060,8 @@ export class CanvasEngine {
     if (this.selected?.parent === node || [...this.multiple].some(n => n.parent === node)) this.select(null)
     if (this.focus?.parent === node || this.pendingFocus?.parent === node) this.unfocus()
     node.generation = undefined
+    node.canvasIndex = undefined
+    if (node.region) node.items = null
     node.children = null; node.state = 'unloaded'; node.expanded = false; node.token++
     this.loadedDirs.delete(node)
     if (this.observedDirs.delete(node)) void this.syncWatches()
@@ -1193,7 +1235,12 @@ export class CanvasEngine {
       : sw >= (node.expanded ? cfg.expand * COLLAPSE_RATIO : cfg.expand)
     // Additional visible groups share a bounded, one-level preview budget at rest.
     const settled = !this.fly && this.lastT - this.cameraChangedAt >= 140
-    if (edge >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
+    if (node.region) {
+      if (edge >= 145 && node.state === 'unloaded' && this.overviewReads.size < 4) {
+        this.ensureLoaded(node)
+        if (node.pending) this.overviewReads.add(node)
+      }
+    } else if (edge >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
     else if (this.workbench && node.parent && settled && node.state === 'unloaded' &&
         this.overviewReads.size < 4 && Math.max(this.observedDirs.size, this.loadedDirs.size) < Math.floor(cfg.cache * .8)) {
       // A small album inside a clearly visible group should not look empty on
@@ -1244,6 +1291,11 @@ export class CanvasEngine {
 
     const title = this.workbench && node.parent ? groupTitle(node, surface, VW, this.fitZ(node.parent), sw, gesture?.before) : null
     const fade = this.workbench && this.motionReduced ? 1 : Math.min(1, (now() - node.loadedAt) / 220)
+    if (this.workbench && node.region && node.state !== 'error' && (node.state !== 'loaded' || fade < 1)) {
+      ctx.globalAlpha = alpha * (node.state === 'loaded' ? 1 - fade : 1)
+      paintRegionPreview(ctx, surface, node.childCount, this.dark)
+      ctx.globalAlpha = alpha
+    }
     if (this.workbench && node.parent && (detail < 1 || node.state !== 'loaded')) {
       if (node.state === 'loaded') {
         node.lastSeen = this.frameNo
@@ -1295,6 +1347,9 @@ export class CanvasEngine {
       this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
       return
     }
+    if (this.workbench && node === this.root && node.canvasIndex && !node.layoutSnapshot.document &&
+        node.bucketCount === node.children!.length && node.bucketCount >= 20)
+      this.drawRegionSummary(node, ox, oy, z, alpha)
     const firstCaption = this.captions.length, firstHit = this.drawnStack.length
     const filesBefore = this.drawnFiles.length, dirsBefore = this.drawnDirs.length
     const liveAlpha = alpha * fade * (1 - (1 - detail) ** 2)
@@ -1319,6 +1374,38 @@ export class CanvasEngine {
     } else if (this.captions.length > firstCaption) this.drawCaptions(firstCaption, firstHit)
     // Chrome is drawn after this group's contents, before later siblings: no click-through.
     this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
+  }
+
+  private drawRegionSummary(node: Node, ox: number, oy: number, z: number, alpha: number) {
+    const groups = node.children!
+    const first = frameBox(groups[0])
+    const opacity = 1 - detailOpacity(first.width * z, 32, 64)
+    const x = (first.x - ox) * z + this.VW / 2, y = (first.y - oy) * z + this.VH / 2 - 19
+    if (!opacity || x < 6 || y < 14 || y > this.VH || this.VW - x < 200) return
+    const hovered = this.mouse && groups.find(group => {
+      const box = frameBox(group)
+      const left = (box.x - ox) * z + this.VW / 2, top = (box.y - oy) * z + this.VH / 2
+      return this.mouse!.x >= left && this.mouse!.x <= left + box.width * z &&
+        this.mouse!.y >= top && this.mouse!.y <= top + box.height * z
+    })
+    const from = groups.at(-1)!.name.slice(0, 7), to = groups[0].name.slice(0, 7)
+    const label = hovered?.name ?? (from === to ? from : from + ' – ' + to)
+    const n = (hovered?.childCount ?? node.childCount).toLocaleString(this.language)
+    const count = this.language === 'en' ? n + ' files' : n + (this.language === 'zh-TW' ? ' 個檔案' : ' 个文件')
+    const suffix = hovered ? '' : '   ·   ' + groups.length + (this.language === 'en' ? ' groups' : this.language === 'zh-TW' ? ' 組' : ' 组')
+    const ctx = this.ctx
+    ctx.save()
+    ctx.globalAlpha = alpha * opacity
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.font = '600 12px ' + FONT
+    ctx.fillStyle = this.dark ? '#d5dfe8' : '#35445c'
+    ctx.fillText(label, x, y)
+    const offset = ctx.measureText(label).width + 14
+    ctx.font = '12px ' + FONT
+    ctx.fillStyle = this.dark ? '#a0aebc' : '#68788e'
+    ctx.fillText(count + suffix, x + offset, y)
+    ctx.restore()
   }
 
   private drawStacks(dir: Node, ox: number, oy: number, z: number, alpha: number) {
@@ -2513,7 +2600,19 @@ export class CanvasEngine {
       node.opened = true
       if (!(await this.load(node, branch))) return `无法读取「${node.name}」`
       if (this.root !== root || this.disposed || (current && !current())) return null
-      const next = node.children!.find(c => c.entry ? matches(c.entry) : c.items!.some(matches))
+      let next = node.children!.find(c => c.entry ? matches(c.entry) : c.items?.some(matches))
+      if (!next && node.canvasIndex && this.source.regions) {
+        const index = node.canvasIndex
+        const rank = await this.source.regions.position(target, index).catch(() => null)
+        if (this.root !== root || this.disposed || (current && !current())) return null
+        if (rank !== null && node.canvasIndex === index)
+          next = node.children!.find(c => containsRank(c.region, rank))
+        else if (retry) {
+          await this.refresh([node.entry!.path])
+          if (this.root !== root || this.disposed || (current && !current())) return null
+          return this.walkPath(target, current, false)
+        }
+      }
       if (!next) {
         // The receipt can beat the filesystem watcher. Retry just the stale branch once.
         const dir = node.virtual ? node.realDir : node
