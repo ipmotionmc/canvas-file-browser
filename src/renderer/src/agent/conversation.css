@@ -1,0 +1,41 @@
+/* A short prompt hugs its content. Keep the same text measure when expanded. */
+.wb .agent-message.user {
+  box-sizing:border-box; width:fit-content; max-width:92%; margin:0 0 22px auto;
+  border-radius:16px; padding:10px 14px; background:var(--night-surface,#f4f6f8); color:var(--night-text,#303946);
+  font:13.5px/22px var(--font-ui); scroll-margin-top:12px;
+}
+.wb .agent-message.user .agent-message-text { font:inherit; color:inherit; }
+.wb .agent-message.user .agent-message-references { margin:1px 0 7px; }
+.wb .agent-message.user .agent-message-references>span { background:var(--night-panel,#fff); border-color:var(--night-line,#e2e7ee); color:var(--night-body,#50647a); border-radius:7px; }
+.prompt-body { display:flow-root; }
+.prompt-clip[data-folded=true] {
+  max-height:4lh; overflow:clip; mask-image:linear-gradient(black 78%,#0007);
+}
+.wb .prompt-toggle,.wb .agent-recovery button {
+  display:inline-flex; align-items:center; gap:5px; padding:0 6px; min-height:27px; white-space:nowrap;
+  background:none; border:0; border-radius:7px; color:var(--night-body,#576576); font:500 12px/1.5 var(--font-ui);
+}
+.wb .prompt-toggle { gap:3px; margin:4px 0 -3px -6px; }
+.wb :is(.prompt-toggle,.agent-recovery button) svg { width:13px; height:13px; stroke-width:1.8; }
+.wb :is(.prompt-toggle,.failure-toggle)[aria-expanded=true] svg { transform:rotate(180deg); }
+.wb :is(.prompt-toggle,.agent-recovery button):hover:not(:disabled) { background:var(--night-hover,#2637480a); color:var(--night-text,#192737); }
+.wb .agent-failure {
+  display:flex; gap:8px; font:13px/1.6 var(--font-ui); color:var(--night-text,#343e4a);
+  margin:0 0 20px; overflow-wrap:anywhere;
+}
+.wb .agent-failure>svg { margin-top:3px; color:var(--night-warm,#b66a22); }
+.failure-content { min-width:0; flex:1; }
+.agent-failure strong { font-weight:550; }
+.agent-failure p { color:var(--night-muted,#64707f); font-size:12.5px; margin:2px 0 0; }
+.agent-failure p span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.agent-failure bdi { font:12px var(--font-mono); color:var(--night-body,#465363); }
+.agent-recovery:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; margin:8px 0 0 -5px; gap:3px; }
+.wb .agent-recovery button:disabled { opacity:.55; cursor:default; }
+.wb .agent-recovery .retry-model { background:var(--night-surface,#ecf5f1); color:var(--night-green,#176651); padding:0 9px; margin-inline:5px 1px; }
+.wb .agent-recovery .retry-model:hover:not(:disabled) { background:var(--night-green-wash,#dfeee7); color:var(--night-green,#115440); }
+.wb .agent-recovery .failure-toggle { color:var(--night-muted,#6a7584); gap:2px; }
+.failure-detail {
+  margin-top:8px; padding:9px 11px; background:var(--night-surface,#f6f7f9); color:var(--night-body,#525e70); border-radius:9px;
+  white-space:pre-wrap; font:12px/1.6 var(--font-mono); max-height:190px; overflow:auto;
+}
+.failure-detail p { margin-top:6px; font-family:var(--font-ui); }

@@ -1,0 +1,185 @@
+import { useT } from '../preferences/i18n'
+import { Settings } from '../preferences/Settings'
+import { SkillCenter } from './SkillCenter'
+import { ProjectTasks } from './ProjectTasks'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare } from 'lucide-react'
+import { isTextual, type Entry } from '@core/types'
+import { sidebarSession } from '../agent/timeline'
+import { AgentWorkspace } from '../agent/AgentWorkspace'
+import { useAgent } from '../agent/store'
+import { engine, source } from '../App'
+import { desktop, host } from '../sources/runtime'
+import { TopBar } from '../ui/TopBar'
+import { Toast } from '../ui/Toast'
+import { FileTask } from '../ui/FileTask'
+import { Preview } from '../ui/Preview'
+import { CodeView } from '../ui/CodeView'
+import { useUi } from '../ui/store'
+import { CanvasSurface } from './CanvasSurface'
+import { undoLatest } from '../ui/ops'
+import { BrowserTab } from './BrowserTab'
+import { CloudConversation, useCloudThreads } from './CloudConversation'
+import { WorkspaceMenu } from './WorkspaceMenu'
+import { WorkspaceTabs } from './WorkspaceTabs'
+import { Directory } from './Directory'
+import { isSeed } from '@core/seed'
+import { SeedDetail, SeedComposer } from './SeedStudio'
+import { Sidebar } from './Sidebar'
+
+function Tabs({ root, onPick, onRoot, tools }: { tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
+  const tr = useT()
+  const view = useAgent(s => s.view)
+  const setView = useAgent(s => s.setView)
+  return (
+    <div className="wb-tab-row">
+      <TopBar onPick={onPick} onRoot={onRoot}>
+        <WorkspaceTabs root={root} />
+      </TopBar>
+      {tools}
+      {view !== 'conversation' && <ProjectTasks />}
+      <WorkspaceMenu root={root} onPick={onPick} onRoot={onRoot} />
+      <button className="wb-return-chat" title={tr('返回 Agent 对话')} onClick={() => setView('conversation')}>
+        <MessageSquare />
+      </button>
+      <button
+        className="wb-resize-workspace"
+        title={view === 'workspace' ? tr('恢复三栏') : tr('展开工作区')}
+        onClick={() => setView(view === 'workspace' ? 'split' : 'workspace')}
+      >
+        {view === 'workspace' ? <Minimize2 /> : <Maximize2 />}
+      </button>
+    </div>
+  )
+}
+
+export function Workbench({
+  children,
+  conversationTools,
+  onRoot,
+  onPick,
+}: {
+  children: ReactNode
+  conversationTools?: ReactNode
+  onRoot: (r: Entry) => void
+  onPick: () => void
+}) {
+  const tr = useT()
+  const agent = useAgent()
+  const { view, setView, sidebarWidth } = agent
+  const cloud = useCloudThreads(!desktop)
+  const root = useUi((s) => s.root)
+  const dir = useUi((s) => s.navigation.dir ?? s.root)
+  const preview = useUi((s) => s.preview)
+  const browser = useUi((s) => s.browser)
+  const browsing = browser === 'visible'
+  const active = preview?.files[preview.index]
+  const mode = useUi((s) => s.mode)
+  const draft = useUi((s) => s.seedDraft)
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
+  const wideSide = useState(true)
+  const narrowSide = useState(false)
+  const [side, setSide] = compact ? narrowSide : wideSide
+  const [query, search] = useState<string | null>(null)
+  const [settings, showSettings] = useState(false)
+  const [skills,showSkills]=useState(false)
+  const openSkills=()=>{showSkills(true);if(window.innerWidth<=850)hide()}
+  useEffect(()=> {
+    if(!desktop)return
+    return window.desktop.browser.onFocus(()=>{
+      showSkills(false)
+      if(useAgent.getState().view==='conversation')setView('split')
+      useUi.getState().set({browser:'visible',preview:null,pathEditing:null})
+    })
+  },[setView])
+  useEffect(()=>{showSkills(false)},[root?.path,desktop?agent.activeId:cloud.activeId])
+  const hide = () => {
+    setSide(false)
+    search(null)
+  }
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+        event.preventDefault()
+        showSettings(true)
+        return
+      }
+      if(event.key==='Escape'&&skills){showSkills(false);return}
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
+        event.preventDefault()
+        setSide(true)
+        search('')
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [setSide,skills])
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 850px)')
+    const resize = () => setCompact(narrow.matches)
+    narrow.addEventListener('change', resize)
+    return () => narrow.removeEventListener('change', resize)
+  }, [])
+  const mac = host.platform === 'darwin'
+  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation'
+  useEffect(() => {
+    if (engine) engine.suspended = !visible
+  }, [visible])
+  return (
+    <main
+      data-can-reference={desktop || cloud.available}
+      className={'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
+      style={{ '--conversation': sidebarWidth + 'px' } as CSSProperties}
+    >
+      {side && <Sidebar onRoot={onRoot} onSkills={openSkills} onSettings={() => showSettings(true)} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
+      {!side && (
+        <div className="wb-reopen">
+          <button title={tr('展开侧边栏')} onClick={() => setSide(true)}>
+            <PanelLeft />
+          </button>
+          {desktop && view === 'conversation' && (
+            <button title={tr('展开工作区')} onClick={() => setView('split')}>
+              <PanelRight />
+            </button>
+          )}
+        </div>
+      )}
+      {settings && <Settings close={() => showSettings(false)} />}
+      {skills&&<SkillCenter close={()=>showSkills(false)}/>}
+      <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
+      <section className="wb-space" aria-label={tr('工作区')}>
+        {root && <Tabs root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
+        <div className="wb-content">
+          <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
+          {desktop && browser !== 'closed' && <BrowserTab covered={settings || skills || (compact && side)} />}
+          {dir && !browsing && mode !== 'canvas' && !preview && <Directory dir={dir} />}
+          {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
+          {preview && active && (
+            <div className="wb-preview">
+              {isSeed(active) ? (
+                <SeedDetail key={active.path} entry={active} />
+              ) : isTextual(active.fileType) ? (
+                <CodeView tab={active} />
+              ) : (
+                <Preview
+                  autoPlay={!preview.restored}
+                  files={preview.files}
+                  index={preview.index}
+                  source={source}
+                  onIndex={(i) => {
+                    useUi.getState().open(preview.files, i)
+                    engine?.selectEntry(preview.files[i])
+                  }}
+                  onClose={() => useUi.getState().set({ preview: null })}
+                />
+              )}
+            </div>
+          )}
+          {view !== 'conversation' && <Toast onUndo={() => void undoLatest()} />}
+        </div>
+      </section>
+      {view === 'conversation' && <Toast onUndo={() => void undoLatest()} />}
+      {desktop && <FileTask />}
+    </main>
+  )
+}

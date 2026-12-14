@@ -1,12 +1,19 @@
+import { useT } from '../preferences/i18n'
+import { Sparkles, X } from 'lucide-react'
+import { referenceEntry } from '../agent/actions'
+import { desktop, host } from '../sources/runtime'
 import { useEffect } from 'react'
 import { useUi } from './store'
 import { engine } from '../App'
 
-const MOD = window.desktop.platform === 'darwin' ? '⌘' : 'Ctrl+'
+const MOD = host.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
-/** 底部提示条，5 秒后消失；带撤销按钮 */
+/** 操作提示保留 8 秒，普通消息保留 5 秒。 */
 export function Toast({ onUndo }: { onUndo: () => void }) {
+  const tr = useT()
   const toast = useUi(s => s.toast)
+  const selected = useUi(s => s.selected)
+  const renaming = useUi(s => !!s.renaming)
   const set = useUi(s => s.set)
   useEffect(() => {
     if (!toast) return
@@ -16,9 +23,13 @@ export function Toast({ onUndo }: { onUndo: () => void }) {
   if (!toast) return null
   return (
     <div className={'toast ' + (toast.kind ?? '')} role="status" key={toast.id}>
-      <span>{toast.text}</span>
+      <span title={toast.text}>{toast.text}</span>
+      {desktop && selected?.kind === 'dir' && selected.path === toast.goto && !renaming &&
+        <button className="toast-agent" type="button" title="将文件夹引用到对话" onClick={() => referenceEntry(selected)}>
+          <Sparkles size={13} />{tr('交给 Agent')}</button>}
       {toast.goto && <button type="button" onClick={() => { void engine?.showPath(toast.goto!); set({ toast: null }) }}>查看</button>}
-      {toast.undo && <button type="button" onClick={onUndo}>撤销 <kbd>{MOD}Z</kbd></button>}
+      {toast.undo && !renaming && <button type="button" onClick={onUndo}>撤销 <kbd>{MOD}Z</kbd></button>}
+      <button type="button" aria-label="关闭提示" onClick={() => set({ toast: null })}><X size={13}/></button>
     </div>
   )
 }

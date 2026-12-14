@@ -1,0 +1,21 @@
+.wb .composer-picker {
+  position:fixed; inset:auto; margin:0; box-sizing:border-box; padding:5px;
+  background:var(--night-panel,#fff); color:var(--ink); border:1px solid var(--edge);
+  border-radius:14px; box-shadow:var(--float); overflow:hidden;
+}
+.wb .composer-picker:popover-open { display:flex; flex-direction:column; }
+.wb .picker-heading { display:flex; justify-content:space-between; gap:6px; color:var(--dim); font-size:11px; padding:5px 9px 8px; }
+.wb .composer-picker [role=listbox] { overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.wb .composer-picker [role=option] {
+  display:flex; gap:10px; align-items:center; cursor:pointer; padding:7px 9px; border-radius:9px;
+}
+.wb .composer-picker [role=option]:hover { background:var(--soft); }
+.wb .composer-picker [role=option][aria-selected=true] { background:var(--night-green-wash,#ebf5f1); }
+.wb .composer-picker [role=status] { color:var(--dim); text-align:center; padding:12px; }
+.wb .composer-picker .result-mark, .wb .picker-symbol { width:34px; height:32px; }
+.wb .picker-symbol { display:grid; place-items:center; flex:none; color:var(--night-green,#267865); }
+.wb .picker-body { min-width:0; flex:1; text-align:left; }
+.wb .picker-body :is(strong,small) { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb .picker-body strong { font-weight:500; font-size:13px; }
+.wb .picker-body small { color:var(--dim); font-size:11px; margin-top:2px; }
+.wb .desktop-dock .agent-reference .result-mark { width:20px; height:20px; border-radius:4px; }

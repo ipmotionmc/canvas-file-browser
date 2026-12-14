@@ -2,22 +2,46 @@ import type { LayoutEditState } from '../canvas/layoutEditor'
 import { create } from 'zustand'
 import type { Entry } from '@core/types'
 import type { FileTaskProgress } from '@core/fileTask'
-import type { NavigationState, Stats } from '../canvas/engine'
+import type { CanvasEngine, NavigationState, Stats } from '../canvas/engine'
+import type { SeedInput } from '@core/seedSelection'
+import type { Seed, ShotLink } from '@core/seed'
 
 export interface Crumb { id: number; name: string; path?: string }   // 自动分组没有 path
 
+export type DirectoryView = 'canvas' | 'grid' | 'list' | 'gallery'
+export interface SeedDraft {
+  dir: string
+  kind?: 'image' | 'video'
+  anchor?: ReturnType<CanvasEngine['seedAnchor']>
+  initial?: Seed
+  editPath?: string
+  tablePath?: string
+  inputs?: SeedInput[]
+}
+
+type ShotFocus = { link: ShotLink; seedId?: string }
 interface UiState {
+  canvasPanel: 'help' | 'settings' | null
+  seedDraft: SeedDraft | null
+  browser: 'closed' | 'visible' | 'background'
+  mode: DirectoryView
+  tabs: Entry[]
+  open: (files: Entry[], index: number, shotFocus?: ShotFocus) => void
+  refresh: number
   layoutEdit: LayoutEditState
   root: Entry | null
   crumbs: Crumb[]
   stats: Stats | null
   navigation: NavigationState
   selected: Entry | null
+  multiSelection: Entry[]
   inspectorOpen: boolean
-  preview: { files: Entry[]; index: number } | null
+  preview: { files: Entry[]; index: number; shotFocus?: ShotFocus; restored?: boolean } | null
   pathEditing: string | null     // 路径输入框打开时的初始内容
   pathMode: 'go' | 'root'
   pathJumping: boolean
+  canUndoFiles: boolean
+  canRedoFiles: boolean
   fileBusy: boolean
   fileTask: FileTaskProgress | null
   codeFocus: Entry | null
@@ -26,10 +50,31 @@ interface UiState {
   set: (p: Partial<UiState>) => void
 }
 
+export function workspaceReference(state: Pick<UiState, 'browser' | 'preview' | 'selected'>) {
+  if (state.browser === 'visible') return null
+  return state.preview ? state.preview.files[state.preview.index] ?? null : state.selected
+}
+
 export const useUi = create<UiState>(set => ({
-  layoutEdit: { active: false, busy: false, status: '', canUndo: false },
-  root: null, crumbs: [], stats: null, selected: null, inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
-  navigation: { canBack: false, canForward: false, moving: false, dir: null },
-  pathJumping: false, fileBusy: false, fileTask: null,
-  set: p => set(p),
+  canvasPanel: null, seedDraft: null,
+  layoutEdit: { active: false, busy: false, status: '', canUndo: false, canRedo: false },
+  root: null, crumbs: [], stats: null, selected: null, multiSelection: [], inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
+  navigation: { canBack: false, canReturnToOrigin: false, canForward: false, moving: false, dir: null },
+  pathJumping: false, canUndoFiles: false, canRedoFiles: false, fileBusy: false, fileTask: null,
+  browser: 'closed', mode: 'canvas', tabs: [], refresh: 0,
+  open: (files, index, shotFocus) => set(state => {
+    const file = files[index]
+    if (!file) return {}
+    const tabs = state.tabs.some(t => t.path === file.path)
+      ? state.tabs.map(t => t.path === file.path ? file : t)
+      : [...state.tabs, file]
+    return { tabs, browser: state.browser === 'closed' ? 'closed' : 'background', preview: { files, index, shotFocus }, pathEditing: null }
+  }),
+  set: p => set(state => ({
+    ...(state.browser === 'visible' && p.browser !== 'visible' && ('preview' in p || p.renaming || p.root) ? { browser:'background' as const } : {}),
+    ...(p.fileBusy === false || 'renaming' in p && p.renaming === null ? { refresh: state.refresh+1 } : {}),
+    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], seedDraft: null, toast: null } : {}),
+    ...(p.renaming ? { mode: 'canvas' as const, preview: null } : {}),
+    ...p
+  })),
 }))

@@ -21,5 +21,5 @@ export function updatePreview(preview: PreviewState | null, previous: Entry, cur
   const active = updated[preview.index]
   if (!active) return null
   const files = updated.filter((entry): entry is Entry => entry !== null)
-  return { files, index: files.indexOf(active) }
+  return { ...preview, files, index: files.indexOf(active) }
 }

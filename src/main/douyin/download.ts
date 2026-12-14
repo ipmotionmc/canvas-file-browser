@@ -1,0 +1,112 @@
+import type { DownloadItem, Session, WebContents } from 'electron'
+import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { publishCapture, type Source } from './files'
+import { checkPage, type Inspect } from './collect'
+import { targetPage } from '@core/douyin'
+
+const maxSize = 300 * 1024 * 1024
+export function downloadAllowed(value: string) {
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'blob:') return url.origin === 'https://www.douyin.com'
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      /(^|\.)(douyin\.com|douyinvod\.com|douyinpic\.com|bytecdn\.cn|bytedance\.com)$/i.test(url.hostname)
+    )
+  } catch {
+    return false
+  }
+}
+
+// All downloads are denied except for one explicit, time-limited request
+// from the same work in the same isolated tab. The site chooses availability.
+export class SiteDownload {
+  private accept?: (item: DownloadItem, from: WebContents) => boolean
+  constructor(isolated: Session) {
+    isolated.on('will-download', (event, item, from) => {
+      if (!this.accept?.(item, from)) event.preventDefault()
+    })
+  }
+  async save(
+    page: WebContents,
+    source: Source,
+    root: string,
+    inspect: Inspect,
+    signal: AbortSignal,
+    check: () => void,
+    progress: (s: string) => void
+  ) {
+    const dir = await fs.mkdtemp(join(tmpdir(), 'canvas-video-'))
+    const tempPath = join(dir, 'media.mp4')
+    try {
+      check()
+      await new Promise<void>((resolve, reject) => {
+        let active: DownloadItem | undefined
+        let ended = false
+        let timer = setTimeout(() => finish('未收到抖音的下载，请确认该作品允许下载'), 35000)
+        const stop = () => finish('已取消下载')
+        const finish = (failure?: string) => {
+          if (ended) return
+          ended = true
+          clearTimeout(timer)
+          signal.removeEventListener('abort', stop)
+          this.accept = undefined
+          if (failure) {
+            if (active && active.getState() === 'progressing') active.cancel()
+            reject(Error(failure))
+          } else resolve()
+        }
+        signal.addEventListener('abort', stop, { once: true })
+        this.accept = (item, from) => {
+          if (active || page !== from || page.isDestroyed() || targetPage(page.getURL())?.url !== source.url)
+            return false
+          if (
+            !downloadAllowed(item.getURL()) ||
+            (!/\.mp4$/i.test(item.getFilename()) && item.getMimeType() !== 'video/mp4')
+          )
+            return false
+          if (item.getTotalBytes() > maxSize) {
+            finish('视频超过 300 MB')
+            return false
+          }
+          active = item
+          item.setSavePath(tempPath)
+          clearTimeout(timer)
+          timer = setTimeout(() => finish('视频下载超时'), 180000)
+          progress('正在下载视频…')
+          item.on('updated', () => {
+            if (ended) return
+            if (item.getReceivedBytes() > maxSize) {
+              finish('视频超过 300 MB')
+              return
+            }
+            progress('下载中 · ' + (item.getReceivedBytes() / 1048576).toFixed(1) + ' MB')
+          })
+          item.once('done', (_event, state) => finish(state === 'completed' ? undefined : '下载已中断'))
+          return true
+        }
+        progress('正在查找作品的官方下载入口…')
+        void inspect('download', false, true)
+          .then((result) => {
+            if (ended || active) return
+            checkPage(result, source)
+            progress(
+              result.state === 'download'
+                ? '等待网页开始下载…'
+                : '请在 35 秒内点击作品自带的下载按钮。如未开放下载，请取消。'
+            )
+          })
+          .catch((e) => finish(e.message))
+      })
+      check()
+      return await publishCapture(root, source, { tempPath }, check)
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+}

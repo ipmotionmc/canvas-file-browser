@@ -24,6 +24,9 @@ export class OperationRecorder {
     if (options.sourceId) this.sources.set(options.sourceId, { signature, operation })
     return clone(operation)
   }
+  get sequence() { return this.state.sequence }
+  latestVersion(nodeId: string) { return this.state.nodes[nodeId]?.versionIds.at(-1) ?? null }
+  get viewer() { return this.state.viewer && { ...this.state.viewer } }
   snapshot() { return clone(this.state) }
   finish(meta: Pick<ReplayBundle, 'id' | 'title' | 'description'>, segments?: TimeSegment[], duration?: number): ReplayBundle {
     const sourceDuration = Math.max(this.lastAt, duration ?? this.now() - this.startedAt, 1)

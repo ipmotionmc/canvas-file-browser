@@ -30,10 +30,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { filter: brightness(1.08); }
 kbd { font-family: var(--font-mono); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
 
-#stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
-#stage.dragging { cursor: grabbing; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: default; display: block; }
 #stage.space { cursor: grab; }
-#stage.moving { cursor: copy; }
+#stage.dragging { cursor: grabbing; }
+#stage.moving { cursor: move; }
 
 .hud { position: absolute; z-index: 2; }
 
@@ -400,8 +400,11 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 #stage.resizing-width { cursor: ew-resize; }
 #stage.resizing-height { cursor: ns-resize; }
 #stage.resizing-both { cursor: nwse-resize; }
+#stage.resizing-reverse { cursor: nesw-resize; }
 #stage.header-action { cursor: pointer; }
 #stage.folder-grab { cursor: grab; }
+#stage.folder-move { cursor: move; }
+#stage.selection-move { cursor: move; }
 
 .folder-size { margin: 0 0 14px; padding: 12px 0; border-top: 1px solid #364b55; border-bottom: 1px solid #364b55; }
 .folder-size-title { display: flex; justify-content: space-between; font-size: 11px; color: #c7dadf; margin-bottom: 9px; }

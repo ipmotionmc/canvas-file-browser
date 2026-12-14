@@ -1,0 +1,130 @@
+import { randomUUID } from 'node:crypto'
+import { assemblySchema, type AssemblyPlan } from './assemblyPlan'
+import type { AssemblyResult } from './assembly'
+import { z } from 'zod'
+import { MediaError } from './files'
+import {
+  jobLimits,
+  descriptions,
+  schemas,
+  imageSchema,
+  videoSchema,
+  statusSchema,
+  type SequenceInput,
+  type ImageInput,
+  type VideoInput,
+  type MediaJobView,
+  type MediaToolBridge,
+} from './contracts'
+
+export interface AssemblyContext {
+  signal: AbortSignal
+  report(id: string, state: 'running' | 'failed' | 'completed', text: string, file?: string): void
+}
+
+interface SessionActions {
+  assemble(plan: AssemblyPlan, progress: (text: string) => void): Promise<AssemblyResult>
+  assemblyAvailable(): Promise<boolean>
+  report?: AssemblyContext['report']
+  capabilities(): { image: boolean; video: boolean; references: boolean }
+  sequence(input: SequenceInput): Promise<unknown>
+  sequenceStatus(input: z.infer<typeof schemas.media_sequence_status>): Promise<unknown>
+  image(input: ImageInput): Promise<MediaJobView>
+  video(input: VideoInput): Promise<MediaJobView>
+  status(id: string, waitSeconds: number): Promise<MediaJobView>
+}
+
+// The caller binds the session and root. Neither is accepted from model arguments.
+export function createMediaBridge(actions: SessionActions): MediaToolBridge {
+  return {
+    specs: Object.entries(schemas).map(([name, schema]) => ({
+      type: 'function' as const,
+      name: name as keyof typeof schemas,
+      description: descriptions[name as keyof typeof schemas],
+      inputSchema: z.toJSONSchema(schema) as Record<string, unknown>,
+    })),
+    call: async (name, input) => {
+      const id = name === 'media_assemble' ? 'film-' + randomUUID() : undefined
+      try {
+        let value: unknown
+        if (name === 'media_capabilities') {
+          schemas.media_capabilities.parse(input)
+          value = {
+            ...actions.capabilities(),
+            assembly: await actions.assemblyAvailable(),
+            models: { image: 'nano-banana-2', video: 'seedance-2.0' },
+            imageSizes: ['1K', '2K', '4K'],
+            videoLimits: {
+              durationSeconds: { min: 5, max: 15 },
+              resolution: '720p',
+              modes: ['text', 'reference'],
+              maxImages: 9,
+              maxVideos: 3,
+              maxAudio: 3,
+            },
+            limits: jobLimits,
+            paths:
+              'Relative to this session directory; quote paths containing spaces with backticks. Existing outputs are never overwritten.',
+          }
+        } else if (name === 'media_sequence') {
+          value = await actions.sequence(schemas.media_sequence.parse(input))
+        } else if (name === 'media_sequence_status') {
+          value = await actions.sequenceStatus(schemas.media_sequence_status.parse(input))
+        } else if (id) {
+          const result = await actions.assemble(assemblySchema.parse(input), (text) =>
+            actions.report?.(id, 'running', text)
+          )
+          const details =
+            result.clips +
+            ' 镜 · ' +
+            Number(result.durationSeconds.toFixed(2)) +
+            ' 秒 · ' +
+            result.width +
+            ' × ' +
+            result.height
+          actions.report?.(
+            id,
+            'completed',
+            result.checked ? '素材检查通过 · ' + details : details,
+            result.outputPath
+          )
+          value = result
+        } else if (name === 'media_generate_image') value = await actions.image(imageSchema.parse(input))
+        else if (name === 'media_generate_video') value = await actions.video(videoSchema.parse(input))
+        else if (name === 'media_job_status') {
+          const args = statusSchema.parse(input)
+          value = await actions.status(args.jobId, args.waitSeconds ?? 0)
+        } else throw new MediaError('未知媒体工具')
+        return { success: true, text: JSON.stringify(value) }
+      } catch (error) {
+        if (id) {
+          const message =
+            error instanceof MediaError
+              ? error.message
+              : error instanceof z.ZodError
+                ? '剪辑参数无效，请核对 ' +
+                  error.issues
+                    .slice(0, 4)
+                    .map((issue) => issue.path.join('.') || '时间线')
+                    .join('、')
+                : '合成未完成，请检查项目文件、输出目录和本机 FFmpeg'
+          actions.report?.(id, 'failed', message)
+          return { success: false, text: JSON.stringify({ error: message }) }
+        }
+        return {
+          success: false,
+          text: JSON.stringify({
+            error:
+              error instanceof MediaError
+                ? error.message
+                : error instanceof z.ZodError
+                  ? name === 'media_job_status'
+                    ? '请使用生成结果中完整的 jobId（UUID）和 0 至 30 的整数 waitSeconds，不要使用 requestId 或重新提交生成'
+                    : '工具参数不符合约定，请检查字段、时长和输出路径'
+                  : '媒体工具处理失败，请检查宿主配置；未返回供应商原始错误',
+          }),
+        }
+      }
+    },
+  }
+}

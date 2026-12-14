@@ -1,3 +1,4 @@
+import { projectDir, atomicFile } from '../projectStorage'
 import { MAX_REPLAY_RESOURCE_BYTES, MAX_REPLAY_TOTAL_BYTES } from '@core/replay/limits'
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
@@ -6,17 +7,19 @@ import type { AgentSession } from '@core/agent'
 import type { CanvasScene, RecordingStatus } from '@core/canvasScene'
 import { createReplayState, OperationRecorder, recommendPresentation, parseReplay, verifyResources, nodePath, type FileChange, type ReplayResource, type ReplayBundle } from '@core/operations'
 import { parseDirectoryLayout } from '@core/directoryLayout'
-import { pathWithin } from '../agents/files'
+import { pathWithin } from '../pathWithin'
 
 const OMIT = new Set(['node_modules', '.git', '.cache', '.next', 'dist', 'build', 'coverage', '.DS_Store'])
 const TYPES: Record<string, string> = { '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.gif':'image/gif', '.mp4':'video/mp4', '.webm':'video/webm', '.mp3':'audio/mpeg', '.wav':'audio/wav' }
 const TEXT = new Set(['.md','.txt','.csv','.tsv','.json','.js','.mjs','.cjs','.jsx','.ts','.mts','.cts','.tsx','.css','.html','.py','.sh','.yaml','.yml','.toml','.srt','.svg'])
 
-interface FileState { id: string; hash?: string; kind: 'file' | 'directory'; inode: string }
+interface FileState { stamp?: string; id: string; hash?: string; kind: 'file' | 'directory'; inode: string }
 
 /** Native capture boundary. It observes files and sessions; it never runs agent tools. */
 export class RecordingService {
   private recorder?: OperationRecorder
+  private starting?: Promise<RecordingStatus>
+  private stopping?: Promise<{ path: string; status: RecordingStatus }>
   private files = new Map<string, FileState>()
   private root = ''; private sessionId?: string
   private timer?: ReturnType<typeof setInterval>
@@ -28,27 +31,47 @@ export class RecordingService {
   private sceneSignature = ''; private cameraSignature = ''; private selection?: string | null
   private clockStarted = 0; private clockOffset = 0
   private toolObservations = new Map<string,{id:string;revision:number;status:string}>()
-  constructor(private outputDirectory: string) {}
-  status() { return { ...this.state, warnings: [...this.state.warnings], operations: this.recorder?.snapshot().sequence ?? this.state.operations } }
-  async start(root: string, sessionId?: string) {
-    if (this.state.active) throw new Error('已有录制进行中')
+  private project?:string
+  constructor(private outputDirectory: string,private currentRoot?:()=>string|null) {}
+  private async captureProject(root:string) {
+    const selected=this.currentRoot?.()
+    this.project=selected ? await fs.realpath(selected) : undefined
+    if(this.project && !pathWithin(this.project,root)) throw Error('录制路径不属于当前项目')
+  }
+  status() { return { ...this.state, warnings: [...this.state.warnings], operations: this.recorder?.sequence ?? this.state.operations } }
+  start(root: string, sessionId?: string) {
+    return this.begin(() => this.startNew(root, sessionId))
+  }
+  resume(root: string, source: unknown, sessionId?: string) {
+    return this.begin(() => this.restore(root, source, sessionId))
+  }
+  private async begin(open: () => Promise<RecordingStatus>) {
+    if (this.state.active || this.starting || this.stopping) throw new Error('已有录制进行中')
+    this.starting = open()
+    try { return await this.starting } finally { this.starting = undefined }
+  }
+  private async startNew(root: string, sessionId?: string) {
     this.root = await fs.realpath(root); this.sessionId = sessionId
+    await this.captureProject(this.root)
     this.signatures.clear(); this.files.clear(); this.previousMessages.clear(); this.seenSessions.clear()
     this.toolObservations.clear(); this.queue=Promise.resolve(); this.clockStarted=performance.now();this.clockOffset=0
     this.sceneSignature = ''; this.cameraSignature = ''; this.selection = undefined
     this.state = { active: true, root: this.root, sessionId, operations: 0, warnings: [] }
     this.recorder = new OperationRecorder(createReplayState(basename(this.root)), {})
     this.files.set(this.root, { id: 'root', kind: 'directory', inode: '' })
-    try { await this.scan(); this.timer = setInterval(() => this.enqueue(() => this.scan()), 600) }
-    catch (e) { this.state.active = false; throw e }
-    return this.status()
+    return this.startScanning()
   }
   /** Continue a saved observation log. Source OPs and resources remain unchanged. */
-  async resume(root:string, source:unknown, sessionId?:string) {
+  private async restore(root:string, source:unknown, sessionId?:string) {
     if(this.state.active) throw new Error('请先结束当前录制')
     const bundle=parseReplay(source);await verifyResources(bundle.resources)
     const canonical=await fs.realpath(root)
-    if(bundle.initial.nodes[bundle.initial.rootId].name!==basename(canonical)) throw new Error('回放与当前工作目录名称不匹配')
+    if(bundle.initial.nodes[bundle.initial.rootId].name!==basename(canonical)) {
+      if (!this.currentRoot || await fs.realpath(this.currentRoot() ?? '.')!==canonical)
+        throw new Error('回放与当前工作目录名称不匹配')
+      bundle.initial.nodes[bundle.initial.rootId].name=basename(canonical)
+    }
+    await this.captureProject(canonical)
     if(this.timer)clearInterval(this.timer)
     this.root=canonical;this.sessionId=sessionId;this.queue=Promise.resolve()
     this.signatures.clear();this.files.clear();this.previousMessages.clear();this.seenSessions.clear();this.toolObservations.clear()
@@ -68,10 +91,22 @@ export class RecordingService {
     this.clockOffset=bundle.sourceDuration;this.clockStarted=performance.now()
     this.state={active:true,root:canonical,sessionId,operations:bundle.operations.length,warnings:[]}
     this.append('chapter.marked',{title:'继续录制：恢复当前文件状态'},{kind:'system',id:'recorder-resume'})
-    try{await this.scan();this.timer=setInterval(()=>this.enqueue(()=>this.scan()),600)}catch(error){this.state.active=false;throw error}
-    return this.status()
+    return this.startScanning()
+  }
+  private async startScanning() {
+    // Queue observations arriving while the initial directory snapshot is read.
+    this.queue = this.scan()
+    try {
+      await this.queue
+      this.timer = setInterval(() => this.enqueue(() => this.scan()), 600)
+      return this.status()
+    } catch (error) {
+      this.state.active = false
+      throw error
+    }
   }
   private enqueue(work: () => Promise<void> | void) {
+    if (this.stopping) return
     this.queue = this.queue.then(async () => { if (this.state.active) await work() }).catch(error => {
       this.state.error = String(error); this.state.active = false; if (this.timer) clearInterval(this.timer)
     })
@@ -87,7 +122,7 @@ export class RecordingService {
     const visit = async (dir: string) => {
       const entries = await fs.readdir(dir, { withFileTypes: true })
       for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name))) {
-        if (entry.name.startsWith('.') || OMIT.has(entry.name) || entry.isSymbolicLink()) continue
+        if (entry.name.startsWith('.') || entry.name.toLowerCase().endsWith('.seed.json') || OMIT.has(entry.name) || entry.isSymbolicLink()) continue
         const path = join(dir, entry.name), stat = await fs.lstat(path)
         if (!stat.isDirectory() && !stat.isFile()) continue
         if (next.size >= 2000) throw new Error('录制目录超过 2000 项，请选择更小的创作目录')
@@ -106,9 +141,11 @@ export class RecordingService {
         const ext = extname(entry.name).toLowerCase(), mime = TYPES[ext] ?? (TEXT.has(ext) ? (ext === '.json' ? 'application/json' : 'text/plain') : null)
         if (!mime || stat.size > MAX_REPLAY_RESOURCE_BYTES) { next.delete(path); this.warn(`未打包：${relative(this.root, path)}（格式或大小不支持）`); continue }
         if (mime.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) { if (old) next.set(path,old); else next.delete(path); continue }
+        item.stamp = [inode,stat.size,stat.mtimeMs,stat.ctimeMs].join(':')
+        if (old?.stamp === item.stamp) continue
         const bytes = await fs.readFile(path), after = await fs.stat(path)
         // Do not record a partially read render output. The next observation retries it.
-        if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) { if (old) next.set(path, old); else next.delete(path); continue }
+        if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs || after.ino !== stat.ino) { if (old) next.set(path, old); else next.delete(path); continue }
         const hash = createHash('sha256').update(bytes).digest('hex'); item.hash = hash
         if (old?.hash === hash) continue
         const resourceId = 'sha256:' + hash
@@ -122,8 +159,8 @@ export class RecordingService {
           if (total + bytes.length > MAX_REPLAY_TOTAL_BYTES) throw new Error('录制资源超过 64 MB，请停止后缩小录制范围')
           recorder.resources[resourceId] = resource
         }
-        const current = recorder.snapshot().nodes[id], expectedVersionId = current?.versionIds.at(-1) ?? null
-        changes.push({ type:'file.written', id, parentId, name:entry.name, ...(!current ? { initialRect:{ x:40 + next.size % 4 * 220, y:90 + Math.floor(next.size / 4) * 150, width:200, height:130 } } : {}), expectedVersionId, versionId:'version-' + randomUUID(), resourceId })
+        const expectedVersionId = recorder.latestVersion(id)
+        changes.push({ type:'file.written', id, parentId, name:entry.name, ...(!old ? { initialRect:{ x:40 + next.size % 4 * 220, y:90 + Math.floor(next.size / 4) * 150, width:200, height:130 } } : {}), expectedVersionId, versionId:'version-' + randomUUID(), resourceId })
       }
     }
     try { await visit(this.root) }
@@ -203,23 +240,40 @@ export class RecordingService {
       if (camera !== this.cameraSignature) { this.append('canvas.camera.changed', view, {kind:'user',id:'canvas'}); this.cameraSignature = camera }
       const selection = scene.selected ? this.files.get(scene.selected.path)?.id ?? null : null
       if (selection !== this.selection) { this.append('canvas.selection.changed', { nodeId:selection }, {kind:'user',id:'canvas'}); this.selection = selection }
-      const current = this.recorder!.snapshot().viewer
-      const nodeId = viewerPath ? this.files.get(viewerPath)?.id : null, versionId = nodeId ? this.recorder!.snapshot().nodes[nodeId]?.versionIds.at(-1) : null
+      const current = this.recorder!.viewer
+      const nodeId = viewerPath ? this.files.get(viewerPath)?.id : null, versionId = nodeId ? this.recorder!.latestVersion(nodeId) : null
       if (nodeId && versionId && (current?.nodeId !== nodeId || current.versionId !== versionId)) this.append('viewer.opened', {nodeId,versionId}, {kind:'user',id:'canvas'})
       else if (!nodeId && current) this.append('viewer.closed', {}, {kind:'user',id:'canvas'})
     })
   }
-  async stop() {
+  async flush() {
+    if (this.starting) await this.starting
+    if (this.stopping) await this.stopping
+    else if (this.state.active || (this.state.error && !this.state.path)) await this.stop()
+  }
+  stop() {
+    if (!this.stopping) this.stopping = this.finish().finally(() => { this.stopping = undefined })
+    return this.stopping
+  }
+  private async finish() {
+    if (this.starting) await this.starting
     if (this.timer) clearInterval(this.timer)
     await this.queue
     if (!this.recorder) throw new Error('还没有录制')
-    if (this.state.active) await this.scan()
+    if (this.state.active) {
+      try { await this.scan() } catch(error) { this.state.error=String(error) }
+    }
     this.state.active = false
     const bundle = this.recorder.finish({ id:'recording-' + randomUUID(), title:basename(this.root), description:'本机 Agent 与真实文件画布的录制。工具仅回放记录，不会再次执行。' },undefined,this.clockOffset+performance.now()-this.clockStarted)
     bundle.presentation.segments = recommendPresentation(bundle.operations, bundle.sourceDuration)
-    await fs.mkdir(this.outputDirectory, { recursive:true })
-    const path = join(this.outputDirectory, bundle.id + '.canvas-replay.json')
-    await fs.writeFile(path, JSON.stringify(bundle))
+    let path:string
+    try {
+      const destination=this.project ? await projectDir(this.project,'changesets',true) : this.outputDirectory
+      if(!this.project) await fs.mkdir(destination, { recursive:true,mode:0o700 })
+      path = join(destination,bundle.id+'.canvas-replay.json')
+      await atomicFile(path, JSON.stringify(bundle),true)
+    }
+    catch(error) { this.state.error=String(error); throw error }
     this.state.path = path
     return { status:this.status(), path }
   }

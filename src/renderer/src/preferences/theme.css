@@ -1,0 +1,51 @@
+/* The local fallback on each token preserves the original light palette. */
+:root[data-theme] {
+  --panel:#fff; --hover:#192d4e0b; --accent-wash:#e3f1eb; --accent-ink:#156f5c;
+}
+:root[data-theme=dark] {
+  --night-text:#eef0f3; --night-body:#c8cfd7; --night-muted:#a1acb8;
+  --night-panel:#202327; --night-surface:#282c31; --night-inset:#333840;
+  --night-line:#363c44; --night-strong-line:#506172; --night-hover:#ffffff0f;
+  --night-green:#79d7be; --night-green-wash:#213f38;
+  --night-blue:#94bcff; --night-blue-wash:#263a54;
+  --night-warm:#ffb581; --night-warm-wash:#412f29;
+  --panel:var(--night-panel); --hover:var(--night-hover);
+  --accent-wash:var(--night-green-wash); --accent-ink:var(--night-green);
+}
+[data-theme=dark] :is(.wb,.cloud-login,.cloud-menu-layer,.canvas-menu-layer) {
+  color-scheme:dark;
+  --edge:var(--night-line); --ink:var(--night-text); --dim:var(--night-muted);
+  --soft:#292d33; --blue:var(--night-blue); --float:0 2px 8px #0002,0 9px 28px #0003;
+}
+[data-theme=dark] .wb .wb-sidebar {background:#191c20}
+[data-theme=dark] .wb :is(.agent-panel,.wb-conversation,.wb-space) {background:#1d2024}
+[data-theme=dark] .wb :is(.agent-dock,.desktop-dock) {background:transparent}
+[data-theme=dark] .wb :is(.canvas-dock,.wb-search,.desktop-dock .agent-composer),
+[data-theme=dark] .canvas-menu {background:#282c32;border-color:#3b414a;box-shadow:var(--float)}
+[data-theme=dark] .wb .agent-composer:focus-within {border-color:#578e82}
+[data-theme=dark] .wb .agent-message.user {background:#2a2f35}
+[data-theme=dark] .wb .agent-tools .agent-send:not(:disabled) {background:#74d3ba;color:#102c24}
+[data-theme=dark] .wb .agent-tools .agent-send:disabled {background:#343940;color:#87939e}
+[data-theme=dark] .wb .wb-session[aria-pressed=true] {background:#30363e}
+[data-theme=dark] .wb .wb-session[aria-pressed=true] .thread-label {color:#eff3f6}
+[data-theme=dark] .wb :is(.wb-sidebar,.canvas-dock,.wb-tab-row,.agent-tools) button:hover:not(:disabled) {background:var(--hover);color:var(--ink)}
+[data-theme=dark] .wb .canvas-dock button[aria-pressed=true] {color:var(--night-blue);background:var(--night-blue-wash)}
+[data-theme=dark] .wb :is(.agent-composer,.wb-search,.skill-page,.preferences) :is(input,textarea)::placeholder {color:#98a3af}
+[data-theme=dark] .canvas-menu {border:1px solid var(--night-line)}
+[data-theme=dark] .wb .skill-page button.primary {background:#247b68;color:white}
+.wb .wb-sidebar > button.open-settings {margin-top:auto;flex:none}
+.wb :is(.agent-message.user,.agent-message .agent-message-text,.notes-log,.desktop-dock #agent-prompt,.cloud-conversation textarea) {font-size:var(--chat-size,14px);line-height:1.65}
+.wb .desktop-dock #agent-prompt {font-size:var(--chat-size,14px)}
+:root[lang=en] .wb-sidebar {width:clamp(205px,17vw,250px)}
+:root[lang=en] .wb .wb-sidebar > button {font-size:13px}
+:root[lang=en] .wb .canvas-dock .layout-mode {width:auto;max-width:108px}
+:root[lang=en] .wb .agent-welcome h3 {font-size:22px}
+:root[lang=en] .canvas-menu {width:260px}
+:root[data-motion=reduce] .wb *, :root[data-motion=reduce] .wb *::before, :root[data-motion=reduce] .wb *::after {
+  transition-duration:0s!important; animation-duration:.01ms!important; animation-iteration-count:1!important;scroll-behavior:auto!important;
+}
+[data-theme=dark] .wb .cloud-conversation {
+  --faint:var(--night-muted); --line:var(--night-line); --pine:var(--night-green);
+}
+.wb .cloud-conversation #agent-prompt, .wb .agent-message .agent-message-text.agent-md,
+.wb .cloud-conversation .creative-response > p {font-size:var(--chat-size,14px);line-height:1.65}

@@ -13,10 +13,15 @@ export interface Entry {
   size: number
   mtime: number
   fileType?: FileType
+  seed?: import('./seed').SeedCard
+  /** Archived inputs of a known output, relative to the workspace asset root. */
+  generationRefs?: import('./seed').GenerationRef[]
+  seedSlot?: Pick<Entry,'id'|'name'|'path'> & Pick<import('./seed').SeedCard,'tableSource'|'seedId'|'aspectRatio'> & { manual?: true }
   ignored?: boolean   // node_modules 之类：默认折叠，不自动展开
 }
 
 export interface FileSource {
+  mediaHash?(path: string): Promise<string>
   readCsv?(path: string): Promise<CsvSnapshot>
   csvAttachments?(path: string, references: string[]): Promise<CsvAttachment[]>
   readLayout?(path: string): Promise<LayoutSnapshot>

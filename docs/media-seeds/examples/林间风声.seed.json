@@ -1,0 +1,11 @@
+{
+  "format": "canvas-file-browser/media-seed",
+  "version": 1,
+  "seedId": "7c616c6b-0451-412b-b18c-d6e510439ab1",
+  "kind": "audio",
+  "model": "unconfigured",
+  "prompt": "清晨松林，微风穿过枝叶。近处有两声鸟鸣，无配乐，无人声。",
+  "references": [],
+  "parameters": { "durationSeconds": 8 },
+  "outputName": "林间风声.wav"
+}

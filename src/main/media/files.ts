@@ -20,9 +20,12 @@ export async function scopedFile(root: string, input: string) {
 /** Quotes support spaces. Bare paths stop at prose punctuation, preserving encounter order. */
 export function promptPaths(prompt: string): string[] {
   const found: string[] = []
-  const token = /`([^`\n]+)`|"([^"\n]+)"|'([^'\n]+)'|([^\s`"'，。；：！？、（）()<>\[\]{}]+\.(?:png|jpe?g|webp|mp4|mov|webm|mp3|wav|m4a))/gi
+  const token = /@「([^」\n]+)」|`([^`\n]+)`|"([^"\n]+)"|'([^'\n]+)'|([^\s「」`"'，。；：！？、（）()<>\[\]{}]+?\.(?:png|jpe?g|webp|mp4|mov|webm|mp3|wav|m4a))(?![a-zA-Z0-9_\/-]|\.[a-zA-Z0-9])/gi
   for (const match of prompt.matchAll(token)) {
-    const candidate = (match[1] ?? match[2] ?? match[3] ?? match[4]).trim()
+    // A plain @filename may follow Chinese prose without a separating space.
+    const bare = match[5]
+    if (bare && /^(?:https?:|data:)/i.test(bare)) continue
+    const candidate = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? bare.slice(bare.lastIndexOf('@') + 1)).trim()
     if (mimeTypes[extname(candidate).toLowerCase()] && !/^(?:https?:|data:)/i.test(candidate)) found.push(candidate)
   }
   return [...new Set(found)]
@@ -36,7 +39,7 @@ async function duration(path: string): Promise<number> {
     }
   }
   binary ??= 'ffprobe'
-  return new Promise((resolveDuration, reject) => execFile(binary, ['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',path], { timeout:15000, maxBuffer:4096, env:{ PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' } }, (error, out) => {
+  return new Promise((resolveDuration, reject) => execFile(binary, ['-v','error','-protocol_whitelist','file','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',path], { timeout:15000, maxBuffer:4096, env:{ PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' } }, (error, out) => {
     const seconds = Number(out.trim())
     if (error || !Number.isFinite(seconds) || seconds <= 0) reject(new MediaError('无法读取参考音视频时长，请安装 ffprobe 并检查文件'))
     else resolveDuration(seconds)
@@ -66,7 +69,7 @@ export function validateReferences(kind: 'image' | 'video', refs: MediaReference
   if (videos.some(r => r.duration! < 2 || r.duration! > 15.2) || videos.reduce((n,r) => n + r.duration!,0) > 15.2) throw new MediaError('参考视频每段需为 2–15 秒，总时长不超过 15 秒')
   if (audio.some(r => r.duration! < 1.8 || r.duration! > 15.2)) throw new MediaError('参考音频需为 2–15 秒')
 }
-export async function outputTarget(root: string, input: string, kind: 'image' | 'video'): Promise<string> {
+export async function outputTarget(root: string, input: string, kind: 'image' | 'video', createParent = true): Promise<string> {
   if (isAbsolute(input) || !within(root, resolve(root,input))) throw new MediaError('输出文件必须位于会话目录内')
   if (!(kind === 'video' ? /\.mp4$/i : /\.(png|jpe?g|webp)$/i).test(input)) throw new MediaError('视频输出使用 .mp4，图片输出使用 .png、.jpg 或 .webp')
   const target = resolve(root,input), parent = dirname(target)
@@ -76,8 +79,10 @@ export async function outputTarget(root: string, input: string, kind: 'image' | 
     try { if (!within(root, await fs.realpath(existing))) throw new MediaError('输出目录链接不能超出会话目录'); break }
     catch (error) { if (error instanceof MediaError) throw error; const next = dirname(existing); if (next === existing) throw new MediaError('输出目录不可用'); existing = next }
   }
-  await fs.mkdir(parent,{recursive:true})
-  if (!within(root, await fs.realpath(parent))) throw new MediaError('输出目录已改变')
+  if (createParent) {
+    await fs.mkdir(parent,{recursive:true})
+    if (!within(root, await fs.realpath(parent))) throw new MediaError('输出目录已改变')
+  }
   if (await fs.lstat(target).then(() => true, () => false)) throw new MediaError('输出文件已存在，请使用新的文件名')
   return target
 }

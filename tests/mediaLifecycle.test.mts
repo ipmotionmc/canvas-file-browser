@@ -75,3 +75,49 @@ test('clearing thumbnails settles waiting layouts and old completions cannot ove
   assert.equal(closed.length, bitmapId, 'each bitmap is closed once')
   assert.deepEqual(await store.prepare([entries[0]]), [null])
 })
+
+test('overview work reserves two slots and a foreground request upgrades a queued thumbnail', async () => {
+  const started: string[] = []
+  const { source, requests } = pendingSource()
+  const read = source.thumbnail
+  source.thumbnail = (entry, size) => { started.push(entry.id); return read(entry, size) }
+  const store = new ThumbStore(source)
+  for (const entry of entries.slice(0, 10)) assert.equal(store.prefetch(entry), true)
+  assert.deepEqual(started, ['0', '1', '2', '3'])
+  assert.equal(store.prefetch(entries[1]), false)
+  assert.equal(store.prefetch(entries[7]), false)
+  store.get(entries[9])
+  store.get(entries[12])
+  store.get(entries[13])
+  assert.deepEqual(started, ['0', '1', '2', '3', '9', '12'])
+  requests[0](null)
+  await tick()
+  assert.equal(started.at(-1), '13')
+  for (let i = 1; i < requests.length; i++) { requests[i](null); await tick() }
+  assert.equal(started.length, 12)
+  assert.equal(new Set(started).size, started.length)
+  store.dispose()
+})
+
+test('an original is not drawable before decode and cache-only lookups never start reads', async t => {
+  const original = globalThis.Image
+  let complete!: () => void
+  class DecodingImage {
+    src = ''; complete = true; naturalWidth = 1024
+    removeAttribute() { this.src = '' }
+    decode() { return new Promise<void>(resolve => { complete = resolve }) }
+  }
+  globalThis.Image = DecodingImage as unknown as typeof Image
+  const { source, requests } = pendingSource(), store = new HiresStore(source)
+  t.after(() => { globalThis.Image = original; store.dispose() })
+  assert.equal(store.peek(entries[0]), null)
+  assert.equal(requests.length, 0)
+  store.get(entries[0])
+  requests[0](new Blob(['original']))
+  await tick()
+  assert.equal(store.get(entries[0]), null)
+  assert.equal(store.peek(entries[0]), null)
+  complete(); await tick()
+  assert.equal(store.peek(entries[0])?.naturalWidth, 1024)
+  assert.equal(requests.length, 1)
+})

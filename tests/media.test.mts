@@ -22,6 +22,9 @@ test('media schemas restrict duration, modes and unknown credential fields',()=>
   assert.equal(imageSchema.safeParse({...image,key:'private'}).success,false)
 })
 test('prompt references preserve order, quotes and Chinese names',()=>{
+  assert.deepEqual(promptPaths('参考@山林.png的色调，搭配@音效/风声.wav，@山林.png'), ['山林.png','音效/风声.wav'])
+  assert.deepEqual(promptPaths('https://example.org/@user/image.jpg'), [])
+  assert.deepEqual(promptPaths('参考@「素材/人物 01.png」的姿态，配合@「风声.wav」'),['素材/人物 01.png','风声.wav'])
   assert.deepEqual(promptPaths('Use `素材/镜头 01.png`, ./refs/clip.mp4 和 “示例”。 Again `素材/镜头 01.png`.'),['素材/镜头 01.png','./refs/clip.mp4'])
 })
 test('reference and output paths reject traversal and external symlinks',async t=>{
@@ -81,8 +84,10 @@ test('Seedance reference API registers assets, preserves roles and cleans stagin
     if(String(url).includes('GetAsset')) return Response.json({Result:{Id:'asset-one',Status:'Active'}})
     return Response.json({id:'task-one'})
   },{stage:async()=>({url:'https://storage.example/input?signature=secret',cleanup:async()=>{cleaned++}})})
-  assert.equal(await provider.video({...image,mode:'reference',durationSeconds:5},[{path:'clip.mp4',relativePath:'clip.mp4',mime:'video/mp4',kind:'video',bytes:10,duration:5}],()=>{}),'task-one')
+  assert.equal(await provider.video({...image,prompt:'参考@「clip.mp4」的运动',mode:'reference',durationSeconds:5},[{path:'clip.mp4',relativePath:'clip.mp4',mime:'video/mp4',kind:'video',bytes:10,duration:5,purpose:'镜头运动'}],()=>{}),'task-one')
   const final=bodies.at(-1)!;assert.equal(final.model,'seedance-2.0');assert.equal(final.duration,5);assert.equal(final.resolution,'720p');assert.equal(cleaned,1)
+  assert.match((final.content as {text:string}[])[0].text,/参考Video 1的运动/)
+  assert.match((final.content as {text:string}[])[0].text,/clip\.mp4 = Video 1 \(镜头运动\)/)
   assert.deepEqual((final.content as unknown[])[1],{type:'video_url',video_url:{url:'asset://asset-one'},role:'reference_video'})
 })
 test('agent environment strips generation credentials and storage keys',()=>{
@@ -123,7 +128,13 @@ test('background media finishes in the original agent card after a chat turn end
   const {root,cwd}=await setup(t);const provider=fake();let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve})
   provider.image=async()=>{await pending;return {data:Buffer.from('image'),mime:'image/png'}}
   const media=new MediaService(join(root,'media'),provider);await media.initialize()
-  const runner=async(_executable,session,_prompt,_sink,_signal,_refs,bridge)=>{await bridge.call('media_generate_image',image)}
+  const runner=async(_executable,session,_prompt,sink,_signal,_refs,bridge)=>{
+    sink.tool('call','media_generate_image',JSON.stringify(image),'running')
+    const result=await bridge.call('media_generate_image',image)
+    sink.tool('call','media_generate_image',result.text,'completed')
+    sink.tool('poll','media_job_status',result.text,'completed')
+    sink.tool('other','mcp__canvas_media__media_generate_video','failed admission','failed')
+  }
   const agent=new AgentService({directory:join(root,'agent'),currentRoot:()=>cwd,media,emit:()=>{},detect:async()=>[{provider:'codex',available:true,executable:'/not-executed'}],runners:{codex:runner,claude:runner}})
   await agent.initialize();const session=await agent.create('codex',cwd)
   try {
@@ -131,6 +142,7 @@ test('background media finishes in the original agent card after a chat turn end
     for(let i=0;i<100 && session.status!=='completed';i++) await new Promise(r=>setTimeout(r,5))
     assert.equal(session.status,'completed')
     assert.equal(session.messages.filter(m=>parseMediaJob(m.text)).length,1)
+    assert.equal(session.messages.filter(m=>m.text==='failed admission').length,1)
     release();await media.settle()
     const cards=session.messages.filter(m=>parseMediaJob(m.text))
     assert.equal(cards.length,1);assert.equal(cards[0].state,'completed');assert.equal(parseMediaJob(cards[0].text)?.state,'succeeded')

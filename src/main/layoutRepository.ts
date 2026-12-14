@@ -45,7 +45,7 @@ export function saveLayouts(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
 }
 async function saveBatch(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
   const locks: string[] = [], staged: string[] = []
-  const records: { path: string; before: string | null; after: string; temp: string }[] = []
+  const records: { path: string; before: string | null; after: string | null; temp: string }[] = []
   const committed: typeof records = []
   try {
     if (!Array.isArray(writes) || !writes.length || writes.length > 128 || new Set(writes.map(w => w.path)).size !== writes.length) throw new Error('布局保存请求无效。')
@@ -55,22 +55,29 @@ async function saveBatch(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
       locks.push(lock); await handle.close()
     }
     for (const w of writes) {
-      const doc = parseDirectoryLayout(w.document), before = await rawLayout(w.path)
+      const before = await rawLayout(w.path)
       if (before !== null) parseDirectoryLayout(JSON.parse(before))
       if ((before === null ? null : hash(before)) !== w.expectedRevision) throw new Error('布局已被其他窗口或 Agent 修改，本次排版未覆盖它。请在更新后的布局上重试。')
-      const after = JSON.stringify(doc, null, 2) + '\n'
-      if (Buffer.byteLength(after) > LIMIT) throw new Error('布局超过 4 MB。')
       const temp = join(w.path, `.layout-${randomUUID()}.tmp`)
       staged.push(temp)
+      if (w.document === null) {
+        if (before === null) throw Error('没有可还原的布局')
+        records.push({ path: w.path, before, after: null, temp })
+        continue
+      }
+      const after = JSON.stringify(parseDirectoryLayout(w.document), null, 2) + '\n'
+      if (Buffer.byteLength(after) > LIMIT) throw new Error('布局超过 4 MB。')
       const handle = await fs.open(temp, 'wx')
       try { await handle.writeFile(after); await handle.sync() } finally { await handle.close() }
       records.push({ path: w.path, before, after, temp })
     }
     for (const record of records) {
       if (await rawLayout(record.path) !== record.before) throw new Error('保存期间布局被修改，本次操作已取消。')
-      await fs.rename(record.temp, join(record.path, LAYOUT_FILE)); committed.push(record)
+      if (record.after === null) await fs.unlink(join(record.path, LAYOUT_FILE))
+      else await fs.rename(record.temp, join(record.path, LAYOUT_FILE))
+      committed.push(record)
     }
-    return { ok: true, snapshots: records.map(r => ({ path: r.path, snapshot: { document: JSON.parse(r.after), revision: hash(r.after) } })) }
+    return { ok: true, snapshots: records.map(r => ({ path: r.path, snapshot: r.after === null ? missingLayout() : { document: JSON.parse(r.after), revision: hash(r.after) } })) }
   } catch (error) {
     // Best effort rollback of this batch only; never overwrite a later external edit.
     let rollbackFailed = false

@@ -3,10 +3,41 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
-import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSendInput, AgentSession, AgentSnapshot } from '@core/agent'
+import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSendInput, AgentModelRetry, AgentSession, AgentSnapshot } from '@core/agent'
 import type { CsvAttachment, CsvSchema, CsvSchemaResult, CsvSnapshot } from '@core/csvTable'
 
+import type {Seed,SeedHistory} from '@core/seed'
 const api = {
+  seeds:{
+    jobs:(_root:string):Promise<import('@core/media').ProjectJob[]>=>ipcRenderer.invoke('seeds:jobs'),
+    save:(dir:string,seed:Seed):Promise<string>=>ipcRenderer.invoke('seeds:save',dir,seed),
+    update:(path:string,expected:Seed,next:Seed):Promise<string>=>ipcRenderer.invoke('seeds:update',path,expected,next),
+    history:(path:string):Promise<SeedHistory>=>ipcRenderer.invoke('seeds:history',path),
+    attach:(path:string,seed:Seed):Promise<void>=>ipcRenderer.invoke('seeds:attach',path,seed),
+    snapshot:(id:string,index:number):Promise<Uint8Array>=>ipcRenderer.invoke('seeds:snapshot',id,index),
+    capabilities:():Promise<{image:boolean;video:boolean;references:boolean}>=>ipcRenderer.invoke('seeds:capabilities'),
+    submit:(path:string,seed:Seed,sessionId?:string|null):Promise<boolean>=>ipcRenderer.invoke('seeds:submit',path,seed,sessionId),
+    resume:(id:string):Promise<void>=>ipcRenderer.invoke('seeds:resume',id)
+  },
+  browser: {
+    run: (request: import('@core/douyin').CaptureRequest | {kind:'open';url:string}):Promise<import('@core/douyin').CaptureResult|{opened:string}> => ipcRenderer.invoke('browser:run',request),
+    onFocus: (listener:()=>void)=>{
+      const update=()=>listener()
+      ipcRenderer.on('browser:focus',update)
+      return ()=>{ipcRenderer.removeListener('browser:focus',update)}
+    },
+    onProgress: (listener:(value:import('@core/douyin').CaptureProgress)=>void)=>{
+      const update=(_event:Electron.IpcRendererEvent,value:import('@core/douyin').CaptureProgress)=>listener(value)
+      ipcRenderer.on('browser:progress',update)
+      return ()=>{ipcRenderer.removeListener('browser:progress',update)}
+    },
+    action: (action: import('@core/browser').BrowserAction) => ipcRenderer.send('browser:action', action),
+    onState: (listener: (state: import('@core/browser').BrowserState) => void) => {
+      const update = (_event: Electron.IpcRendererEvent, state: import('@core/browser').BrowserState) => listener(state)
+      ipcRenderer.on('browser:state', update)
+      return () => { ipcRenderer.removeListener('browser:state', update) }
+    }
+  },
   recording: {
     status: (): Promise<import('@core/canvasScene').RecordingStatus> => ipcRenderer.invoke('recording:status'),
     start: (path: string, sessionId?: string): Promise<import('@core/canvasScene').RecordingStatus> => ipcRenderer.invoke('recording:start', path, sessionId),
@@ -14,18 +45,23 @@ const api = {
     scene: (scene: import('@core/canvasScene').CanvasScene, viewer?: string | null): Promise<void> => ipcRenderer.invoke('recording:scene', scene, viewer),
     stop: (): Promise<{ path: string; status: import('@core/canvasScene').RecordingStatus }> => ipcRenderer.invoke('recording:stop'),
     export: (): Promise<string | null> => ipcRenderer.invoke('recording:export'),
-  },
+  } satisfies import('@core/canvasScene').RecordingHost,
   csv: {
     read: (path: string): Promise<CsvSnapshot> => ipcRenderer.invoke('csv:read', path),
+    edit: (path: string, edit: import('@core/csvEdit').CsvEdit, revision: string): Promise<string> => ipcRenderer.invoke('csv:edit', path, edit, revision),
     saveSchema: (path: string, schema: CsvSchema, revision: string | null): Promise<CsvSchemaResult> => ipcRenderer.invoke('csv:schema', path, schema, revision),
     attachments: (path: string, references: string[]): Promise<CsvAttachment[]> => ipcRenderer.invoke('csv:attachments', path, references),
   },
   agent: {
+    revealSession: (id: string): Promise<void> => ipcRenderer.invoke('agent:revealSession', id),
+    referenceFiles: (cwd: string): Promise<{ files: import('@core/agent').AgentReference[]; partial: boolean }> =>
+      ipcRenderer.invoke('agent:referenceFiles', cwd),
     pickImages: (cwd: string): Promise<import('@core/agent').AgentReference[]> => ipcRenderer.invoke('agent:pickImages',cwd),
     snapshot: (): Promise<AgentSnapshot> => ipcRenderer.invoke('agent:snapshot'),
-    detect: (): Promise<AgentInstallation[]> => ipcRenderer.invoke('agent:detect'),
+    detect: (provider?: AgentProvider): Promise<AgentInstallation[]> => ipcRenderer.invoke('agent:detect', provider),
     create: (provider: AgentProvider, cwd: string): Promise<AgentSession> => ipcRenderer.invoke('agent:create', provider, cwd),
-    send: (input: AgentSendInput): Promise<AgentSession> => ipcRenderer.invoke('agent:send', input),
+    send: (input: AgentSendInput | AgentModelRetry): Promise<AgentSession> => ipcRenderer.invoke('agent:send', input),
+    stopSequence: (sessionId: string, id: string): Promise<void> => ipcRenderer.invoke('agent:stopSequence', sessionId, id),
     stop: (sessionId: string): Promise<void> => ipcRenderer.invoke('agent:stop', sessionId),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipcRenderer.invoke('agent:answer', sessionId, requestId, answer),
     onEvent: (listener: (event: AgentEvent) => void) => {

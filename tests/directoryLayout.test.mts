@@ -8,6 +8,40 @@ import { readLayout, saveLayouts, layoutDirectoryInRoot } from '../src/main/layo
 import { bubbleLayout, geometry, assignGeometry, snapshotGeometry, restoreGeometry, setFrame, applyDirectoryLayout, arrangeChildren, frameBox, type SpatialNode } from '../src/renderer/src/canvas/spatialLayout.ts'
 import { folderHeader, FOLDER_HEADER_HEIGHT } from '../src/renderer/src/canvas/folderHeader.ts'
 import { planMap } from '../src/renderer/src/canvas/layout.ts'
+import { seedPlacement } from '../src/renderer/src/canvas/seedPlacement.ts'
+import { placeNear, resizeFrame, expandFrame, contentMinimum } from '../src/renderer/src/canvas/spatialLayout.ts'
+import { frameHandles, resizeCursor } from '../src/renderer/src/canvas/resizeHandles.ts'
+
+test('new seeds center on free space and skip adjacent occupied intervals', () => {
+  const items = [0, 120, 240].map(x => ({ x, y: 0, width: 100, height: 600, scale: 1 }))
+  assert.deepEqual(placeNear({x: 500, y: 300}, 100, 120, items), { x: 450, y: 240 })
+  assert.deepEqual(placeNear({x: 185, y: 300}, 100, 120, items), { x: 368, y: 240 })
+})
+
+test('a new derivative uses the nearest visible free side and preserves its target aspect', () => {
+  const source = { x: 350, y: 250, width: 300, height: 180, scale: .3 }
+  const viewport = { x: 0, y: 0, w: 980, h: 680 }
+  const point = { x: 0, y: 0, width: 240, beside: { source, viewport, gap: 40 } }
+  const seed = { kind: 'video' as const, aspectRatio: '9:16' }
+  const right = seedPlacement(point, seed, [source])
+  assert.deepEqual(right, { x: 690, y: 220, width: 135, height: 240, scale: .135 })
+  const left = seedPlacement(point, seed, [source, right])
+  assert.equal(left.x + left.width, source.x - 40)
+  const narrow = { ...point, beside: { ...point.beside, viewport: { ...viewport, w: 675 } } }
+  assert.deepEqual(seedPlacement(narrow, seed, [source]), left)
+  const below = seedPlacement(point, { kind: 'image', aspectRatio: '16:9' }, [source, right, left])
+  assert.equal(below.y, source.y + source.height + 40)
+  assert.equal(below.x + below.width / 2, source.x + source.width / 2)
+})
+
+test('manual draft placement stays centered, then rechecks for new files before saving', () => {
+  const point = { x: 120, y: 75, width: 250 }
+  const audio = { kind: 'audio' as const }
+  const empty = seedPlacement(point, audio, [])
+  assert.deepEqual(empty, { x: -5, y: 25, width: 250, height: 100, scale: .25 })
+  const next = seedPlacement(point, audio, [empty])
+  assert.ok(Math.abs(next.y - empty.y) >= 128)
+})
 
 async function directory(t: Parameters<Parameters<typeof test>[1]>[0]) {
   const dir = await fs.mkdtemp(join(tmpdir(), 'canvas-layout-'))
@@ -69,6 +103,58 @@ function node(parent: SpatialNode | null, x: number, y: number, w: number, h: nu
   const n = { parent, pos: { x, y }, s: scale, width: w, height: h, children: [] as SpatialNode[] }
   parent?.children?.push(n); return n
 }
+test('eight resize handles anchor opposite sides in parent space without scaling contents', () => {
+  const handles = frameHandles({ x: 10, y: 10, w: 400, h: 280 })
+  assert.equal(new Set(handles.map(h => h.edge)).size, 8)
+  assert.equal(resizeCursor('sw'), 'reverse')
+  assert.equal(resizeCursor('ne'), 'reverse')
+  for (const { edge } of handles) {
+    const root = node(null, 0, 0, 1000, 700)
+    const folder = node(root, 100, 120, 1000, 700, .4)
+    node(folder, 180, 160, 300, 200)
+    node(root, 510, 100, 300, 200)
+    const before = snapshotGeometry(root)
+    assert.equal(resizeFrame(folder, edge, 40, 20), false)
+    const box = frameBox(folder)
+    assert.equal(box.x, edge.includes('w') ? 140 : 100)
+    assert.equal(box.y, edge.includes('n') ? 140 : 120)
+    assert.equal(box.x + box.width, edge.includes('e') ? 540 : 500)
+    assert.equal(box.y + box.height, edge.includes('s') ? 420 : 400)
+    assert.deepEqual(folder.pos, { x: 100, y: 120 })
+    assert.equal(folder.s, .4)
+    assert.equal(expandFrame(folder), false)
+    for (const [n, original] of before) if (n !== folder) assert.deepEqual(geometry(n), original)
+  }
+})
+
+test('inward resize clamps to padded nested frames and retains positive origins on refresh', () => {
+  const folder = node(null, 0, 0, 1000, 700)
+  const nested = node(folder, 200, 170, 600, 400, .5)
+  nested.originX = -40
+  nested.originY = -20
+  assert.equal(resizeFrame(folder, 'nw', 10000, 10000), true)
+  assert.equal(folder.originX, 152)
+  assert.equal(folder.originY, 104)
+  assert.deepEqual(contentMinimum(folder), { width: 356, height: 284 })
+  assert.equal(resizeFrame(folder, 'se', -10000, -10000), true)
+  assert.equal(folder.width, 356)
+  assert.equal(folder.height, 284)
+  assert.equal(expandFrame(folder), false)
+})
+
+test('empty folder stays resizable at minimum extent and handles simplify when zoomed out', () => {
+  const folder = node(null, 0, 0, 1000, 700)
+  assert.equal(resizeFrame(folder, 'nw', 9999, 9999), true)
+  assert.deepEqual([folder.width, folder.height], [240, 160])
+  assert.equal(expandFrame(folder), false)
+  assert.equal(resizeFrame(folder, 'w', -50, 10), false)
+  assert.deepEqual([folder.width, folder.height], [290, 160])
+  const edges = (w: number, h: number) => frameHandles({ x: 0, y: 0, w, h }).map(h => h.edge)
+  assert.equal(edges(56, 40).length, 4)
+  assert.deepEqual(edges(28, 20), ['se'])
+  assert.deepEqual(edges(12, 8), [])
+})
+
 test('explicit arrange wraps using current width, retaining sizes, origins, layers and nested content', () => {
   const root = node(null, 0, 0, 2000, 1600)
   const folder = node(root, 100, 100, 700, 600, .5)
@@ -178,4 +264,18 @@ test('month view layouts validate and round-trip without treating group labels a
   assert.deepEqual(await fs.readdir(dir), ['layout.json'], 'no month folders are created')
   assert.throws(() => parseDirectoryLayout({ ...view, grouping: { mode: 'month', groups: { [label]: { ...view.grouping.groups[label], width: NaN } } } }))
   assert.throws(() => parseDirectoryLayout({ ...view, grouping: { mode: 'month', groups: { [label]: { ...view.grouping.groups[label], items: { '../outside': document().items['照片.png'] } } } } }))
+})
+
+test('undo removes only the exact generated layout and leaves unrelated JSON untouched', async t => {
+  const path = await directory(t)
+  const saved = await saveLayouts([{ path, expectedRevision: null, document: document() }])
+  assert.ok(saved.ok)
+  const expectedRevision = saved.snapshots[0].snapshot.revision!
+  assert.equal((await saveLayouts([{ path, expectedRevision: 'stale', document: null }])).ok, false)
+  assert.deepEqual((await readLayout(path)).document, document())
+  assert.equal((await saveLayouts([{ path, expectedRevision, document: null }])).ok, true)
+  assert.deepEqual(await fs.readdir(path), [])
+  await fs.writeFile(join(path,'layout.json'), '{"ordinary":true}')
+  assert.equal((await saveLayouts([{ path, expectedRevision: (await readLayout(path)).revision!, document: null }])).ok, false)
+  assert.equal(await fs.readFile(join(path,'layout.json'),'utf8'), '{"ordinary":true}')
 })

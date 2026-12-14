@@ -1,13 +1,42 @@
+import { hiddenFolder } from '@core/folderVisibility'
+import type { Preferences, Locale } from '@core/preferences'
+import { isCsv } from '@core/csvTable'
+import { assetPaper, assetRadius, pageMark } from './assetSurface'
+import type { AgentFileChange } from '@core/agent'
+import { TaskChanges, paintTaskChange } from './taskChanges'
+import type { DirectoryView, Change } from '@core/canvasGroups'
+import { folderGutter, selectionFocusArea, selectionOffsets, selectionPadding, type SelectionAction } from './selectionLayout'
+import { paintOverviewTile, previewBox } from './overviewTiles'
+import { paintStack, planStacks, stackCover, stackViewport, revealThreshold, StackTransition, type OverviewStack } from './overviewStacks'
+import { MediaReveal } from './mediaReveal'
+import { advanceSeedReveal, beginSeedReveal, paintResultStatus, paintRevealingFrame, revealBounds, type SeedReveal } from './seedReveal'
+import { FolderTextures } from './folderTextures'
+import { CameraMotion, WheelGesture, type WheelMode } from './cameraMotion'
+import { detailOpacity, FILE_HIT_PX, fileHitDistance, overviewItemAt, paintFolderOverview, paintMiniPage } from './folderOverview'
+import { planAssetRows, planFolderColumns } from './adaptiveLayout'
+import { planSmallFolder } from './smallFolderLayout'
+import { notePreview } from './notePreview'
+import { FolderMotion } from './folderMotion'
+import { paintFolderSurface } from './folderSurface'
+import { groupTitle, paintGroupTitle, type GroupTitle } from './groupTitle'
+import { generationGroup, type GenerationGroup } from './generationGroup'
+import { paintDotGrid } from './dotGrid'
+import { placeTransfer, trimmedFrame } from './transferPlacement'
+import { paintLanding, projectSlot, paintDropHint } from './folderDrop'
+import { FolderExit, paintFolderExit } from './folderExit'
+import { DragAlignment, paintGuides, selectionBounds } from './dragAlignment'
+import { Marquee } from './marquee'
 import type { CanvasScene } from '@core/canvasScene'
 import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
-import { LayoutEditor, type LayoutEditState, type ResizeAxis } from './layoutEditor'
-import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum } from './spatialLayout'
+import { frameHandles, resizeCursor } from './resizeHandles'
+import { LayoutEditor, type LayoutEditState } from './layoutEditor'
+import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum, geometry, type FolderShape } from './spatialLayout'
 import { entryRevision, isTextual, type Entry, type FileSource, type FileType } from '@core/types'
-import { W0, H0, HEAD, GAP, planGrid, planMap, spanFor, type Layout } from './layout'
-import { planGallery } from './galleryLayout'
-import { mediaBounds, mediaCaption, type MediaRect } from './mediaGeometry'
-import { focusArea, focusCamera, withinFocusArea } from './focusGeometry'
-import { group, estimateSlots } from './buckets'
+import { W0, H0, PAD, HEAD, GAP, PORTRAIT_RATIO, planGrid, planMap, planGroupRows, planWorkbench, spanFor, type Layout } from './layout'
+import { planGallery, planPortraitColumn, planPortraitRows } from './galleryLayout'
+import { fitMediaCaption, mediaBounds, mediaCaption, seedAspect, seedBounds, type MediaRect } from './mediaGeometry'
+import { draftCamera, focusArea, focusCamera, projectOverview, withinFocusArea } from './focusGeometry'
+import { group, estimateSlots, type Grouped } from './buckets'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type FolderAction } from './folderHeader'
 import { ThumbStore, HiresStore, HoverVideo } from './media'
 import { TextStore, TextDoc, COLORS } from './text'
@@ -21,7 +50,7 @@ const PREFETCH_RATIO = 0.75       // 预取阈值
 const HIRES_PX = 480              // 图片屏幕宽度超过它换原图
 const HOVER_PLAY_PX = 160         // 视频屏幕宽度超过它，悬停时播放
 const FOCUS_PX = 320              // 路径跳转到文件时，可见内容长边的目标尺寸
-const DRAG_MIN_PX = 40            // 文件小于这个宽度时按住拖动是平移，不是拖文件
+const DRAG_MIN_PX = 40            // Minimum width for folder handles and legacy file dragging.
 const DRAG_START_PX = 4           // 按下后移动超过它才算开始拖
 const SPRING_MS = 800             // 拖着东西停在收起的文件夹上这么久，自动飞进去
 const SPRING_STILL_PX = 8         // 计时期间指针移动超过它就重新计时
@@ -37,7 +66,7 @@ const CODE_PX = 560               // 宽于它画真实代码（字号 = 格宽 
 const CODE_FS = 75
 const WHEEL_LATCH_MS = 250        // 一次滚动手势滚的是文件，就一直滚文件，停顿这么久才会交还给画布
 
-export type WheelMode = 'auto' | 'trackpad' | 'mouse'
+export type { WheelMode } from './cameraMotion'
 
 export interface Config { expand: number; thumb: number; cache: number }
 
@@ -47,27 +76,32 @@ export interface MapOverview {
   nodes: { id: number; name: string; x: number; y: number; w: number; h: number; color: string }[]
   viewport: { x: number; y: number; w: number; h: number }
 }
-export interface Stats { fps: number; drawn: number; loaded: number; unloaded: number; depth: number; zoom: string; thumbs: number; count: number; map: MapOverview }
-export interface NavigationState { canBack: boolean; canForward: boolean; moving: boolean; dir: Entry | null }
+export interface Stats { generation?: GenerationGroup; contentDirection?: number; stackedOverview?: boolean; emptyProject?: boolean; fps: number; drawn: number; loaded: number; unloaded: number; depth: number; zoom: string; thumbs: number; count: number; map: MapOverview }
+export interface NavigationState { canReturnToOrigin: boolean; canBack: boolean; canForward: boolean; moving: boolean; dir: Entry | null }
 
 export interface Callbacks {
   /** Only direct input and user navigation animation; never loading, resize or host playback. */
   onCameraInput?(): void
   onLayoutEdit?(state: LayoutEditState): void
+  onLayoutCommit?(): void
   onPath(path: Node[]): void
   onNavigation?(state: NavigationState): void
   onStats(s: Stats): void
   onOpen(files: Entry[], index: number): void
+  onSeedOpen?(entry: Entry): void
   onSelect(entry: Entry | null): void
+  taskActive?(project: string, directory: string): boolean
+  onAgentDrag?(entry: Entry | null, event?: PointerEvent, selection?: Entry[]): boolean
+  onMultiSelect?(entries: Entry[]): void
   onEntryChange?(previous: Entry, current: Entry | null): void
   /** 拖拽放下：把 file 移到 dest。由界面层调用数据源执行，完成后回调 afterMove */
-  onMove(file: Entry, dest: Entry): void
+  onMove(file: Entry, dest: Entry, point?: { x: number; y: number }, entries?: Entry[]): void
   /** 给用户的一句提示（比如拖放被拒绝的原因） */
   onNotice(text: string): void
   /** 代码文件进入 / 退出聚焦阅读（界面层在格子上盖真正的编辑器） */
   onFocus(entry: Entry | null): void
   /** 右键：target 是点中的文件或文件夹（点在自动分组上为 null），dir 是新建文件夹会放进去的真实目录 */
-  onContextMenu(ctx: { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean }): void
+  onContextMenu(ctx: { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[] }): void
 }
 
 /** 某一项当前在屏幕上的位置，给画布上方的 HTML 覆盖层（比如重命名输入框）定位用 */
@@ -75,23 +109,36 @@ export interface ScreenRect { x: number; y: number; w: number; h: number; kind: 
 
 type State = 'unloaded' | 'loading' | 'loaded' | 'error'
 
+import { GenerationLinks } from './generationLinks'
+import { seedPlacement, type SeedPoint } from './seedPlacement'
+import {projectSeeds} from '@core/seed'
+import { canPlay, overPlay, paintPlay, playButton, type PlayButton } from './playback'
+import { paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
 let nextId = 1
 export class Node {
+  branchIndex = 0
   id = nextId++
   depth: number
   pos = { x: 0, y: 0 }; s = 1              // 在父坐标系中的位置与缩放
   width = W0; height = H0
   originX = 0; originY = 0; z = 0
+  hiddenFolders?: Entry[]
   layoutSnapshot: LayoutSnapshot = missingLayout()
+  mediaReveal?: MediaReveal
+  seedReveal?: SeedReveal
+  generation?: GenerationGroup
+  resultAt?: number
   mediaSize: { revision: string; width: number; height: number } | null = null
   children: Node[] | null = null
   state: State = 'unloaded'
   expanded = false; lastSeen = 0; loadedAt = 0
   childCount = 0; bucketCount = 0
+  readonly initialCount: number
   layout: Layout | null = null
+  autoLayoutShape?: FolderShape
   token = 0                                // 释放后作废进行中的加载
   pending: Promise<void> | null = null     // 进行中的加载，给需要等待的调用方（路径跳转）用
-  flashAt = 0                              // 刚被移动过来，画一个渐隐的高亮
+  flashAt = -Infinity                              // 刚被移动过来，画一个渐隐的高亮
   scroll = 0                               // 代码格子滚到第几行（可以是小数）
   textVisible = 0                          // 上一帧代码格子里能放下几行
   opened = false                           // 被忽略的目录（node_modules 等）用户主动打开过
@@ -104,8 +151,9 @@ export class Node {
     public items: Entry[] | null = null,   // 虚拟分组预先分配到的条目
   ) {
     this.depth = parent ? parent.depth + 1 : 0
+    this.initialCount = items?.length ?? entry?.childCount ?? 0
     if (kind === 'dir') {
-      this.childCount = items ? items.length : entry?.childCount ?? 0
+      this.childCount = this.initialCount
       this.placeholder()
     }
   }
@@ -120,12 +168,18 @@ export class Node {
   get virtual() { return !this.entry }
   /** node_modules 之类：默认折叠，不自动加载 */
   get ignored() { return !!this.entry?.ignored && !this.opened }
+  get seedRatio() {
+    if (this.entry?.seed) return seedAspect(this.entry.seed.kind, this.entry.seed.aspectRatio)
+    if (this.entry?.seedSlot) return seedAspect(this.fileType, this.entry.seedSlot.aspectRatio)
+    return undefined
+  }
   get fileType(): FileType { return this.entry?.fileType ?? 'doc' }
 }
 
 const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
 const TYPE_LABEL: Record<FileType, string> = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文档' }
 const DIR_FILL = ['#1b2025', '#1d2329', '#20262c']
+const BRANCH_COLORS = ['#6684af', '#459c8a', '#c89250', '#947bbd', '#bf748d']
 const DIRECTORY_COLORS = ['#86bfb3', '#9aafd4', '#c5ae83', '#b2a1c9', '#8fb9cf', '#b5bc8e']
 function directoryColor(node: Node): string {
   let branch = node
@@ -139,8 +193,34 @@ const FONT = '"IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif'
 const MONO = '"IBM Plex Mono",Menlo,monospace'
 
 interface Cam { anchor: Node; ox: number; oy: number; z: number }
-interface ViewPosition { cam: Cam; selected: Node | null }
-interface Hit { node: Node; sx: number; sy: number; sw: number; sh: number }
+export interface CanvasBookmark { path: string; id: string; x: number; y: number; zoom: number }
+interface ViewPosition { cam: Cam; selected: Node | null; delivery?: boolean }
+type SelectionListener = (frame: MediaRect | undefined, width: number, height: number, titles: MediaRect[]) => void
+interface Hit { play?: PlayButton; header?: ReturnType<typeof folderHeader>; stack?: OverviewStack<Node>; node: Node; sx: number; sy: number; sw: number; sh: number }
+
+// Directory sources return fresh objects on focus. Compare the full projected
+// entry, including seed metadata that may change independently of media bytes.
+function sameEntry(a: Entry | null, b: Entry) {
+  return !!a && a.id === b.id && a.path === b.path && a.name === b.name &&
+    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime &&
+    a.childCount === b.childCount && a.fileType === b.fileType && a.ignored === b.ignored &&
+    (a.seed === b.seed || JSON.stringify(a.seed) === JSON.stringify(b.seed)) &&
+    (a.seedSlot === b.seedSlot || JSON.stringify(a.seedSlot) === JSON.stringify(b.seedSlot)) &&
+    (a.generationRefs === b.generationRefs || JSON.stringify(a.generationRefs) === JSON.stringify(b.generationRefs))
+}
+
+function sameListing(node: Node, { direct, buckets }: Grouped) {
+  const children = node.children
+  if (!children || children.length !== direct.length + buckets.length || node.bucketCount !== buckets.length) return false
+  if (!direct.every((entry, index) => sameEntry(children[index].entry, entry))) return false
+  // Compare the records already held by unopened month groups. Never expand
+  // them just to decide whether a foreground refresh changed the canvas.
+  return buckets.every((bucket, index) => {
+    const child = children[direct.length + index]
+    return child.name === bucket.name && child.items?.length === bucket.items.length &&
+      child.items.every((entry, i) => sameEntry(entry, bucket.items[i]))
+  })
+}
 
 const now = () => performance.now()
 const inside = (x: number, y: number, n: Node) => {
@@ -155,29 +235,113 @@ export class CanvasEngine {
   /** Space occupied by an overlay composer, without changing camera coordinates. */
   bottomInset = 0
   viewInsets = { horizontal: 112, vertical: 190 }
+  workbench = false
+  private dark = false
+  private language: Locale = 'zh-CN'
+  private grid = true
+  private showCaptions = true
+  private zoomSpeed = 1
+  private reduceEffects = false
+  private get motionReduced() { return this.reduceEffects || this.reducedMotion.matches }
+
+  private hiddenNames = new Set<string>()
+
+  configureWorkbench(options: Preferences, dark: boolean, language: Locale) {
+    if (this.dark !== dark || this.language !== language || this.showCaptions !== options.captions)
+      this.folderTextures.clear()
+    this.dark = dark
+    this.language = language
+    this.grid = options.grid
+    this.showCaptions = options.captions
+    this.zoomSpeed = options.zoomSpeed
+    this.reduceEffects = options.reduceMotion
+    this.overviewStacks = options.overviewStacks
+    this.snapToNodes = options.snapToNodes
+    this.wheelMode = options.wheelMode
+    const names = options.hiddenFolders
+    if (names.length !== this.hiddenNames.size || names.some(name => !this.hiddenNames.has(name))) {
+      this.hiddenNames = new Set(names)
+      if (this.root) this.queueRefresh([...this.observedDirs].map(d => d.entry!.path))
+    }
+  }
+
+  snapToNodes = true
+  overviewStacks = false
+  private folderTextures = new FolderTextures()
+  private stackPlans = new WeakMap<Node, OverviewStack<Node>[]>()
+  private stackTransitions = new WeakMap<OverviewStack<Node>, StackTransition>()
+  private stackedFiles = new Set<Node>()
+  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  private stackCovers = 0
+  private stackedOverview = false
+  referenceRoot = (path: string) => path
+  private panTool = false
+  get handTool() { return this.panTool }
+  set handTool(value: boolean) {
+    this.panTool = value
+    this.canvas.classList.toggle('space', value || this.spaceHeld)
+  }
+  suspended = false
+  pickReference?: (file: Entry) => void
+  draftReferences?: Map<string, string>
+  beginReferenceDrag?: (file: Entry, event: PointerEvent) => boolean
   updatesPaused = false
 
   private ctx: CanvasRenderingContext2D
   private VW = 0; private VH = 0; private dpr = 1
   private root: Node | null = null
   private cam!: Cam
+  private deferredBookmark?: CanvasBookmark
   private externalCamera: { view: { x: number; y: number; zoom: number }; frame: { width: number; height: number } } | null = null
   private loadedDirs = new Set<Node>()
+  private appliedLayouts = new WeakMap<Node, LayoutSnapshot>()
+  private loadedImages?: Map<string, Entry>
+  private readonly folderMotion = new FolderMotion()
+  private readonly taskChanges = new TaskChanges()
+  private readonly generationLinks = new GenerationLinks()
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
   private drawnStack: Hit[] = []
+  private captions: { node: Node; image: MediaRect; alpha: number; emphasized: boolean }[] = []
   private drawnDirs: Hit[] = []; private drawnFiles: Hit[] = []
-  private fly: { node: Node; from: Cam; to: { ox: number; oy: number; z: number }; t0: number; dur: number } | null = null
+  private fly: { node: Node; from: Cam; to: { ox: number; oy: number; z: number }; t0: number; dur: number; zoomStep: boolean; spotlight?: Node[] } | null = null
   private selected: Node | null = null
+  private multiple = new Set<Node>()
+  private selectedEntries: Entry[] = []
+  private marquee?: Marquee<Node>
+  private multiFrame?: MediaRect & { member: Node }
+  private selectionListeners = new Set<SelectionListener>()
+  subscribeSelectionFrame(listener: SelectionListener) {
+    this.selectionListeners.add(listener)
+    // A toolbar can change into a much larger recipe between frames.
+    // Position it before the first paint using the most recent canvas hits.
+    if (this.selected) this.publishSelectionFrame()
+    return () => { this.selectionListeners.delete(listener) }
+  }
+  private publishSelectionFrame() {
+    if (!this.selectionListeners.size) return
+    const titles: MediaRect[] = []
+    for (const hit of this.drawnStack) if (hit.header) titles.push(hit.header)
+    const path = this.selected?.entry?.path
+    const frame = this.marquee ? undefined : this.multiple.size > 1 ? this.multiFrame
+      : path ? this.visibleSelection(path) ?? undefined : undefined
+    for (const listener of this.selectionListeners) listener(frame, this.VW, this.VH, titles)
+  }
   private backViews: ViewPosition[] = []
   private forwardViews: ViewPosition[] = []
   private readerOrigin: ViewPosition | null = null
-  private deliveryOrigin: ViewPosition | null = null
   private mouse: { x: number; y: number } | null = null
   private galleryPreparing = false
   private thumbs: ThumbStore; private hires: HiresStore; private video: HoverVideo
   private raf = 0
   private lastCrumbKey = ''
+  private zoomPercent = 100
+  private zoomListeners = new Set<() => void>()
+  getZoomPercent = () => this.zoomPercent
+  subscribeZoom = (listener: () => void) => {
+    this.zoomListeners.add(listener)
+    return () => { this.zoomListeners.delete(listener) }
+  }
   private fpsAcc = 0; private fpsN = 0; private lastT = now()
   private disposers: (() => void)[] = []
   private disposed = false
@@ -196,11 +360,15 @@ export class CanvasEngine {
   private pendingFocus: Node | null = null                             // 飞过去之后再聚焦
   private wheelLatch: { node: Node; until: number } | null = null
   private drawnLabels: { node: Node; line: number; x: number; y: number; w: number; h: number }[] = []
-  private lastPadAt = -1e9
+  private hoverPreview?: { node: Node; since: number }
+  private readonly wheelGesture = new WheelGesture()
+  private readonly motion = new CameraMotion()
   private spaceHeld = false; private spaceUsed = false
   /** 拖文件的状态。target 是会真正放进去的目录（已穿过自动分组），hover 是指针下最小的框（可能是分组），用来计时自动飞入 */
   private drag: {
     node: Node
+    nodes: Set<Node>
+    mixed: boolean
     target: Node | null; reason: string; via: string
     home: Cam                                           // 开始拖时的相机，Esc 取消时飞回来
     hover: Node | null; hoverSince: number; hoverX: number; hoverY: number
@@ -212,13 +380,22 @@ export class CanvasEngine {
   constructor(private canvas: HTMLCanvasElement, private source: FileSource, private cb: Callbacks) {
     this.layoutEditor = new LayoutEditor(source, {
       root: () => this.root,
+      folderExit: (node, start, peers) => this.folderExit(node, start, peers),
+      alignment: moving => this.createAlignment(moving),
+      committed: cb.onLayoutCommit,
+      currentNode: path => this.findLoaded(path),
       beginView: () => { this.layoutHome = { ...this.cam }; this.layoutEdgeSince = Infinity },
       restoreView: () => { if (this.layoutHome) this.cam = { ...this.layoutHome }; this.layoutHome = null },
-      publish: state => cb.onLayoutEdit?.(state), notice: text => cb.onNotice(text),
+      layoutChanged: dir => {
+        this.folderTextures.invalidate(dir)
+        this.stackPlans.delete(dir)
+      },
+      publish: state => cb.onLayoutEdit?.(state),
+      notice: text => cb.onNotice(text),
       refresh: paths => this.refresh(paths),
     })
     this.ctx = canvas.getContext('2d')!
-    this.thumbs = new ThumbStore(source)
+    this.thumbs = new ThumbStore(source, entry => this.folderTextures.imageReady(entry))
     this.hires = new HiresStore(source)
     this.video = new HoverVideo(source)
     this.texts = new TextStore(source)
@@ -234,32 +411,82 @@ export class CanvasEngine {
   }
 
   dispose() {
+    this.motion.cancel()
     this.disposed = true
+    this.zoomListeners.clear()
+    this.selectionListeners.clear()
     if (this.refreshTimer) clearTimeout(this.refreshTimer)
     if (this.root?.entry) void this.source.watchDirectories?.(this.root.entry.path, []).catch(() => {})
     cancelAnimationFrame(this.raf)
     this.disposers.forEach(d => d())
     this.video.set(null)
+    this.folderTextures.clear()
     this.thumbs.dispose()
     this.hires.dispose()
   }
 
+  markTaskChanges(project: string, changes: AgentFileChange[]) {
+    if (!this.workbench || this.root?.entry?.path !== project) return
+    const time = now()
+    for (const change of changes) this.taskChanges.record(project, change.path, change.kind, time)
+  }
+
   setRoot(entry: Entry) {
+    this.framingProject = this.workbench && !this.externalCamera
+    this.taskChanges.clear()
+    this.folderMotion.clear()
+    this.motion.cancel()
+    this.wheelGesture.reset()
+    this.wheelLatch = null
+    this.deferredBookmark = undefined
     this.layoutEditor.reset()
+    this.folderTextures.clear()
     if (this.root) this.unloadDir(this.root)
     this.thumbs.clear()
     this.hires.clear()
     this.video.set(null)
     this.dirtyPaths.clear()
     this.unfocus()
-    this.selected = null; this.cb.onSelect(null); this.fly = null
+    this.marquee = undefined; this.select(null); this.fly = null
     this.backViews = []; this.forwardViews = []
-    this.deliveryOrigin = null
     this.root = new Node(entry.name, 'dir', null, entry)
+    if (this.workbench) this.root.opened = true
     this.cam = { anchor: this.root, ...this.fitView(this.root) }
     this.restoreExternalCamera()
     this.lastCrumbKey = ''
     this.ensureLoaded(this.root)
+    this.publishNavigation()
+  }
+
+  /** Measure the usable viewport's center in the current folder, independent of parent reflow. */
+  bookmark(): CanvasBookmark | undefined {
+    if (this.deferredBookmark) return this.deferredBookmark
+    if (!this.VW || !this.VH || this.root?.state !== 'loaded') return
+    const dir = this.currentPath().findLast(n => n.kind === 'dir' && n.entry)
+    if (!dir?.entry || dir.state !== 'loaded') return
+    const c = this.camInFrame(this.cam, dir)
+    return {
+      path: dir.entry.path, id: dir.entry.id,
+      x: (c.ox - dir.originX) / dir.width,
+      y: (c.oy - this.bottomInset / (2 * c.z) - dir.originY) / dir.height,
+      zoom: c.z / this.fitZ(dir),
+    }
+  }
+
+  async restoreBookmark(view: CanvasBookmark) {
+    if (!this.root || ![view.x, view.y, view.zoom].every(Number.isFinite) ||
+      Math.abs(view.x) > 2 || Math.abs(view.y) > 2 || view.zoom < .05 || view.zoom > 1e6) return
+    if (!this.VW || !this.VH) { this.deferredBookmark = view; return }
+    const root = this.root, input = this.cameraChangedAt
+    const dir = await this.walkTo(view.path)
+    if (!dir || typeof dir === 'string' || dir.kind !== 'dir' || dir.entry?.id !== view.id ||
+      !(await this.load(dir)) || this.disposed || root !== this.root || !this.attached(dir) ||
+      this.fly || this.drag || input !== this.cameraChangedAt) return
+    this.motion.cancel()
+    this.framingProject = false
+    const z = this.fitZ(dir) * view.zoom
+    this.cam = { anchor: dir, z, ox: dir.originX + view.x * dir.width,
+      oy: dir.originY + view.y * dir.height + this.bottomInset / (2 * z) }
     this.publishNavigation()
   }
 
@@ -288,6 +515,8 @@ export class CanvasEngine {
     if (!bounds || ![view.x, view.y, view.zoom, bounds.width, bounds.height].every(Number.isFinite)
       || view.zoom <= 0 || bounds.width <= 0 || bounds.height <= 0) return
     // Retain the host's view across asynchronous root loading and container resizing.
+    this.motion.cancel()
+    this.framingProject = false
     this.externalCamera = { view: { ...view }, frame: { width: bounds.width, height: bounds.height } }
     this.fly = null
     this.restoreExternalCamera()
@@ -300,7 +529,14 @@ export class CanvasEngine {
     this.cam = { anchor: this.root, ox: view.x, oy: view.y, z: Math.max(1e-9, fit * view.zoom) }
   }
 
+  private framingProject = false
+  private cameraChangedAt = -Infinity
+  private overviewReads = new Set<Node>()
+  private overviewImages = 0
   private cameraInput() {
+    this.framingProject = false
+    this.deferredBookmark = undefined
+    this.cameraChangedAt = now()
     if (this.externalCamera) {
       const view = this.cameraView(this.externalCamera.frame)
       if (view) this.externalCamera.view = view
@@ -317,6 +553,26 @@ export class CanvasEngine {
 
   private fitView(node: Node) {
     const z = this.fitZ(node)
+    if (this.workbench && node === this.root && node.children?.length && this.VW > 0 && this.VH > this.bottomInset) {
+      let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity
+      let titles = false, captions = false
+      // Keep a single directory in the project overview without entering it.
+      // Do not read unopened descendants or recompute after a thumbnail arrives.
+      let limit = Math.min(this.VW / W0, (this.VH - this.bottomInset) / H0) * 1.65
+      for (const child of node.children) {
+        const r = frameBox(child)
+        const rect = { x: r.x, y: r.y, w: r.width, h: r.height }
+        const visible = child.seedRatio ? mediaBounds(rect, child.seedRatio, 1) : rect
+        x = Math.min(x, visible.x); y = Math.min(y, visible.y)
+        right = Math.max(right, visible.x + visible.w); bottom = Math.max(bottom, visible.y + visible.h)
+        if (child.kind === 'dir') {
+          titles = true
+          limit = Math.min(limit, this.fitZ(child) * .94 / child.s)
+        } else if (child.fileType === 'image' || child.fileType === 'video') captions = true
+      }
+      if (right > x && bottom > y) return projectOverview({ x, y, w: right - x, h: bottom - y },
+        this.VW, this.VH, this.bottomInset, titles, captions, limit, this.viewInsets)
+    }
     return { ox: node.originX + node.width / 2, oy: node.originY + node.height / 2 + this.bottomInset / (2 * z), z }
   }
 
@@ -355,7 +611,7 @@ export class CanvasEngine {
       if (this.layoutEditor.interacting) { node.state = 'unloaded'; return }
       if (snapshot) node.layoutSnapshot = snapshot
       this.rebuild(node, entries)
-      if (node === this.root && !node.loadedAt && !this.fly && !this.externalCamera) this.cam = { anchor: node, ...this.fitView(node) }
+      if (node === this.root && !node.loadedAt && !this.fly && !this.externalCamera && (!this.workbench || this.framingProject)) this.cam = { anchor: node, ...this.fitView(node) }
       node.state = 'loaded'; node.loadedAt = now()
       this.loadedDirs.add(node)
     }
@@ -367,7 +623,12 @@ export class CanvasEngine {
         if (node.token !== token || this.disposed) return
         try { const { entries, snapshot } = await this.readDirectory(node); finish(entries, snapshot) }
         catch { if (node.token === token) node.state = 'error' }
-      }).finally(() => { if (node.token === token) node.pending = null })
+      }).finally(() => {
+        if (node.token === token) {
+          node.pending = null
+          this.overviewReads.delete(node)
+        }
+      })
     }
   }
 
@@ -435,31 +696,77 @@ export class CanvasEngine {
    * 相机存的是锚点自身坐标，锚点对象不换，父级重排版时画面就不会跳。
    */
   private rebuild(node: Node, entries: Entry[]) {
-    if (node.layoutSnapshot.document) entries = entries.filter(e => e.name !== LAYOUT_FILE)
+    const previouslyHidden = node.hiddenFolders
+    if (this.workbench && !node.virtual) {
+      node.hiddenFolders = this.hiddenNames.size ? entries.filter(e => hiddenFolder(e, this.hiddenNames)) : undefined
+      if (node.hiddenFolders?.length) entries = entries.filter(e => !hiddenFolder(e, this.hiddenNames))
+    }
+    if (this.workbench && !node.virtual && entries.some(e => e.seed?.result)) entries = projectSeeds(entries)
+    const snapshot = node.layoutSnapshot
+    if (snapshot.document) entries = entries.filter(e => e.name !== LAYOUT_FILE)
+    const doc = snapshot.document
+    const g = node.items || (doc && !doc.grouping) ? { direct: entries, buckets: [] } : group(entries)
+    const previousLayout = this.appliedLayouts.get(node)
+    if (node.state === 'loaded' && !node.virtual &&
+        previousLayout && previousLayout.revision === snapshot.revision && previousLayout.error === snapshot.error &&
+        (previousLayout.document === snapshot.document ||
+          JSON.stringify(previousLayout.document) === JSON.stringify(snapshot.document)) &&
+        sameListing(node, g)) return false
+
+    this.folderTextures.invalidate(node)
+    if (this.loadedImages) this.folderTextures.coversChanged()
+    this.loadedImages = undefined
     const old = new Map<string, Node>()
     const byPath = new Map<string, Node>()
     for (const c of node.children ?? []) old.set(c.entry ? 'e' + c.entry.id : 'b' + c.name, c)
     for (const c of node.children ?? []) if (c.entry) byPath.set(c.entry.path, c)
-    const doc = node.layoutSnapshot.document
-    const g = node.items || (doc && !doc.grouping) ? { direct: entries, buckets: [] } : group(entries)
     const kids: Node[] = []
+    const project = this.root?.entry?.path, dir = (node.entry ?? node.realDir?.entry)?.path
+    const tracking = this.workbench && node.state === 'loaded' && project && dir && this.cb.taskActive?.(project, dir)
     for (const e of g.direct) {
       // Atomic saves replace the inode; retain the file's selection and camera node.
       const samePath = byPath.get(e.path)
-      const r = old.get('e' + e.id) ?? (e.kind === 'file' && samePath?.entry && old.has('e' + samePath.entry.id) ? samePath : undefined)
+      // A manual link can merge two already visible entries. Redirect the seed tab
+      // before removing its old node, without treating the real file as deleted.
+      const seedNode = e.seedSlot && old.get('e' + e.seedSlot.id)
+      const outputNode = old.get('e' + e.id)
+      if (seedNode?.entry && outputNode) {
+        old.delete('e' + seedNode.entry.id)
+        if (this.selected === seedNode) this.select(outputNode)
+        this.cb.onEntryChange?.(seedNode.entry, e)
+      }
+      const r = outputNode ?? seedNode ?? (e.kind === 'file' && samePath?.entry && old.has('e' + samePath.entry.id) ? samePath : undefined)
       if (r && r.kind === e.kind) {
         old.delete('e' + r.entry!.id)
         const previous = r.entry!
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
+        const revised = entryRevision(previous) !== entryRevision(e)
+        if (!e.seedSlot || previous.seedSlot?.id !== e.seedSlot.id || revised) {
+          r.seedReveal = undefined
+          r.resultAt = undefined
+        }
+        // A manual association can merge two visible files. Never cover an
+        // existing result with the old seed or announce it as newly generated.
+        if (this.workbench && !outputNode && seedNode?.entry?.seed) {
+          if (e.fileType === 'image' || e.fileType === 'video') {
+            r.seedReveal = beginSeedReveal(seedNode.entry.seed, now(), e.seedSlot?.manual)
+            r.seedReveal.frame = r.lastSeen
+          } else if (e.fileType === 'audio') r.resultAt = now()
+        }
         r.entry = e; r.name = e.name
-        if (entryRevision(previous) !== entryRevision(e)) {
+        if (revised || JSON.stringify(previous.seedSlot) !== JSON.stringify(e.seedSlot) ||
+          JSON.stringify(previous.seed) !== JSON.stringify(e.seed)) {
+          if (tracking && e.kind === 'file') this.taskChanges.record(project, e.path, 'modified', now())
           if (this.selected === r) this.select(r)
           if (this.focus === r) this.cb.onFocus(e)
           this.cb.onEntryChange?.(previous, e)
         }
         if (r.kind === 'dir') { r.childCount = r.state === 'loaded' ? r.childCount : e.childCount ?? 0; if (r.state !== 'loaded') r.placeholder() }
         kids.push(r)
-      } else kids.push(new Node(e.name, e.kind, node, e))
+      } else {
+        if (tracking && !previouslyHidden?.some(h => h.id === e.id)) this.taskChanges.record(project, e.path, 'added', now())
+        kids.push(new Node(e.name, e.kind, node, e))
+      }
     }
     for (const b of g.buckets) {
       const r = old.get('b' + b.name)
@@ -470,49 +777,99 @@ export class CanvasEngine {
         kids.push(r)
       } else kids.push(new Node(b.name, 'dir', node, null, b.items))
     }
+    const present = tracking && old.size ? new Set(g.direct.map(e => e.path)) : undefined
     for (const r of old.values()) {
-      this.removed(r)
+      const hidden = !!node.hiddenFolders?.some(h => h.id === r.entry?.id)
+      if (!hidden && tracking && r.entry && !present?.has(r.entry.path))
+        this.taskChanges.record(project, r.entry.path, 'deleted', now())
+      this.removed(r, hidden)
       if (r.kind === 'dir') this.unloadDir(r)
     }
+    if (!node.parent) kids.forEach((child, i) => { child.branchIndex = i })
     node.children = kids
+    if (this.workbench) node.generation = generationGroup(node, kids, node.generation, now())
     node.bucketCount = g.buckets.length
     node.childCount = entries.length
     if (this.selected === node) this.select(node)
-    const mediaCount = kids.filter(k => k.kind === 'file' && (k.fileType === 'image' || k.fileType === 'video')).length
-    node.layout = mediaCount >= Math.max(1, kids.length * .6)
+    const mediaCount = kids.filter(k => {
+      const type = this.workbench ? k.entry?.seed?.kind ?? k.fileType : k.fileType
+      return k.kind === 'file' && (type === 'image' || type === 'video')
+    }).length
+    const shape = node === this.root && kids.every(k => k.kind === 'dir') ? 'map'
+      : node.autoLayoutShape ?? 'default'
+    const seedRatios = this.workbench && kids.length <= 24 && kids.every(k => k.entry?.seed || k.entry?.seedSlot)
+      ? kids.map(k => k.seedRatio!) : []
+    const folders = kids.some(k => k.kind === 'dir')
+    let adaptive: Layout | null = null
+    let compact: Layout | null = null
+    if (this.workbench && !doc && !node.bucketCount && kids.length <= 24) {
+      if (shape === 'map') adaptive = planFolderColumns(kids.map(k => k.initialCount))
+      else if (!folders) {
+        const ratios = kids.map(k => k.seedRatio ?? (k.fileType === 'video' ? 16/9 :
+          k.fileType === 'audio' ? 2.5 : k.fileType === 'image' ? 4/3 : null))
+        if (node.parent && !node.virtual && kids.length <= 4)
+          compact = planSmallFolder(ratios, shape === 'portrait')
+        if (!compact && ratios.some(r => r !== null)) {
+          // Stable listing metadata only. Decoding a preview must never move
+          // an item under the pointer or change the slot of a finished seed.
+          adaptive = planAssetRows(ratios.map(r => r ?? 1), {
+            justify: kids.length >= 5 && mediaCount === kids.length,
+            bottom: shape === 'portrait' ? W0 * PORTRAIT_RATIO : H0,
+          })
+        }
+      }
+    }
+    // Portrait seed sheets target the nominal landscape frame. A tall folder
+    // has its own full-height plan, including for a single seed or result.
+    const portraits = shape === 'portrait' && (compact || adaptive) ? null
+      : planPortraitRows(seedRatios) ?? planPortraitColumn(seedRatios)
+    const startingLayout = this.workbench
+      ? portraits ?? compact ?? adaptive
+        ?? planWorkbench(kids.length, folders, shape)
+        ?? (folders && kids.length <= 32 ? planGroupRows(kids.map(k => k.kind === 'dir')) : null)
+      : null
+    node.layout = startingLayout ?? (mediaCount >= Math.max(1, kids.length * .6)
       ? planGallery(kids.map(k => {
+        const ratio = this.workbench && k.seedRatio
+        if (ratio) return ratio
         const image = k.entry && this.thumbs.peek(k.entry)
         return image ? image.width / image.height : k.kind === 'dir' ? W0 / H0 : 4 / 3
       }))
-      : planMap(kids.map(k => k.kind === 'dir' ? 1.2 + spanFor(k.childCount) * 0.1 : 1))
-    this.reflowLayouts()
+      : planMap(kids.map(k => k.kind === 'dir' ? 1.2 + spanFor(k.childCount) * 0.1 : 1)))
+    this.reflowLayouts(node)
+    this.appliedLayouts.set(node, snapshot)
+    return true
   }
 
-  /** Recompute top-down frames, then bottom-up extents. A late child read cannot
-   * leave an ancestor inflated after undo or an external layout replacement. */
-  private reflowLayouts() {
-    if (!this.root) return
-    this.root.originX = this.root.layoutSnapshot.document?.canvas?.x ?? 0
-    this.root.originY = this.root.layoutSnapshot.document?.canvas?.y ?? 0
-    this.root.width = this.root.layoutSnapshot.document?.canvas?.width ?? W0
-    this.root.height = this.root.layoutSnapshot.document?.canvas?.height ?? H0
+  /** A new subtree only needs its own layout and possible ancestor growth.
+   * Reconcile shrinking frames once at the end of a changed refresh batch. */
+  private reflowLayouts(start = this.root) {
+    if (!start) return
+    if (start === this.root) {
+      const frame = start.layoutSnapshot.document?.canvas
+      start.originX = frame?.x ?? 0
+      start.originY = frame?.y ?? 0
+      start.width = frame?.width ?? W0
+      start.height = frame?.height ?? H0
+    }
     const visit = (node: Node) => {
       if (!node.children || !node.layout) return
+      this.stackPlans.delete(node)
       const groupItems = node.virtual ? node.parent?.layoutSnapshot.document?.grouping?.groups[node.name]?.items : undefined
       const document = node.virtual ? (groupItems ? { ...emptyLayout(), items: groupItems } : null) : node.layoutSnapshot.document
       applyDirectoryLayout(node.children, node.layout, document)
       node.children.forEach(visit)
       if (expandFrame(node)) bubbleLayout(node)
     }
-    visit(this.root)
+    visit(start)
   }
 
-  private removed(node: Node) {
+  private removed(node: Node, hidden = false) {
     if (this.fly?.node === node) this.fly = null
-    if (node.entry) this.cb.onEntryChange?.(node.entry, null)
-    if (this.selected === node) this.select(null)
+    if (!hidden && node.entry) this.cb.onEntryChange?.(node.entry, null)
+    if (this.selected === node || this.multiple.has(node)) this.select(null)
     if (this.focus === node || this.pendingFocus === node) this.unfocus()
-    node.children?.forEach(child => this.removed(child))
+    node.children?.forEach(child => this.removed(child, hidden))
   }
 
   /** 重新读取这些目录。它们的上一级也刷新，因为条目数变了会影响在上一级里占几格 */
@@ -521,7 +878,12 @@ export class CanvasEngine {
     const root = this.root
     if (!root || this.disposed) return true
     if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
+    const emptyProject = this.workbench && root.state === 'loaded' && root.children?.length === 0
     const want = new Set(dirPaths)
+    const settle = this.workbench && !this.motionReduced && !this.drag && !this.fly
+      ? this.folderMotion.capture(this.drawnDirs.filter(h => h.node.parent && h.node.entry &&
+          want.has(h.node.entry.path) && Math.max(h.sw, h.sh) >= 64).map(h => h.node), now())
+      : undefined
     const todo = new Set<Node>()
     for (const d of this.observedDirs) {
       if (want.has(d.entry!.path)) { todo.add(d); const p = d.realDir; if (p) todo.add(p) }
@@ -530,7 +892,7 @@ export class CanvasEngine {
     for (const d of [...this.loadedDirs]) for (const c of d.children ?? []) {
       if (c.kind === 'dir' && c.entry && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
     }
-    let success = true
+    let success = true, changed = false
     await Promise.all([...todo].map(async d => {
       if (d.pending) await d.pending
       if (root !== this.root || this.disposed || !this.observedDirs.has(d)) return
@@ -540,18 +902,30 @@ export class CanvasEngine {
         if (this.layoutEditor.interacting) { this.queueRefresh([path]); return }
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
           d.layoutSnapshot = snapshot
-          this.rebuild(d, entries); d.state = 'loaded'; this.loadedDirs.add(d)
+          if (this.rebuild(d, entries)) changed = true
+          d.state = 'loaded'; this.loadedDirs.add(d)
         }
       } catch {
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
-          this.rebuild(d, []); d.state = 'error'; success = false
+          this.rebuild(d, []); d.state = 'error'; success = false; changed = true
         }
       }
     }))
     if (root === this.root && !this.disposed) {
       if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
-      this.reflowLayouts()
+      if (changed) {
+        this.reflowLayouts()
+        if (success && !this.motionReduced) settle?.(now())
+      }
       this.reattachCam()
+      // First imports can arrive via upload, the desktop watcher, or an agent.
+      // A user may have panned far from the origin while the project was empty.
+      if (emptyProject && root.children?.length && !this.externalCamera && !this.fly) {
+        const fit = this.fitView(root)
+        const view = this.camInFrame(this.cam, root)
+        if (Math.abs(view.z / fit.z - 1) > .001 || Math.hypot(view.ox - fit.ox, view.oy - fit.oy) * fit.z > 1)
+          this.flyTo(root, fit)
+      }
       this.lastCrumbKey = ''
       if (!success) this.cb.onNotice('部分目录暂时无法读取；恢复后会自动更新，也可以手动刷新。')
     }
@@ -565,11 +939,24 @@ export class CanvasEngine {
   }
 
   /** 移动完成：刷新两边目录，选中并高亮新位置的文件 */
-  async afterMove(fromDir: string, toDir: string, newPath: string) {
-    await this.refresh([fromDir, toDir])
-    const n = this.findLoaded(newPath)
-    this.select(n?.kind === 'file' ? n : null)
-    if (n) n.flashAt = now()
+  async afterMove(fromDir: string, toDir: string, paths: string | string[], changed: string[] = []) {
+    const root = this.root
+    await this.refresh([fromDir, toDir, ...changed])
+    if (root !== this.root || this.disposed) return
+    const wanted = new Set(Array.isArray(paths) ? paths : [paths])
+    const nodes: Node[] = []
+    for (const dir of this.loadedDirs) {
+      if ((dir.virtual ? dir.realDir : dir)?.entry?.path !== toDir) continue
+      for (const child of dir.children ?? []) if (child.entry && wanted.has(child.entry.path)) nodes.push(child)
+    }
+    this.selectMany(new Set(nodes))
+    if (nodes.length <= 16) for (const node of nodes) node.flashAt = now()
+    const n = nodes[0]
+    if (nodes.length === 1 && n.kind === 'dir') {
+      const r = this.screenRect(n)
+      if (r.x + r.w < 32 || r.y + r.h < 32 || r.x > this.VW - 32 || r.y > this.VH - 72)
+        this.focusNode(n, Math.min(500, this.VW * .72, this.VH * .68))
+    }
   }
 
   private findLoaded(path: string): Node | null {
@@ -579,10 +966,17 @@ export class CanvasEngine {
   }
 
   private unloadDir(node: Node) {
+    this.folderTextures.invalidate(node)
+    this.overviewReads.delete(node)
+    this.appliedLayouts.delete(node)
+    this.stackPlans.delete(node)
+    if (this.loadedImages) this.folderTextures.coversChanged()
+    this.loadedImages = undefined
     node.children?.forEach(c => { if (c.kind === 'dir') this.unloadDir(c) })
     if (node.state === 'loaded') this.unloadCount++
-    if (this.selected && this.selected.parent === node) { this.selected = null; this.cb.onSelect(null) }
+    if (this.selected?.parent === node || [...this.multiple].some(n => n.parent === node)) this.select(null)
     if (this.focus?.parent === node || this.pendingFocus?.parent === node) this.unfocus()
+    node.generation = undefined
     node.children = null; node.state = 'unloaded'; node.expanded = false; node.token++
     this.loadedDirs.delete(node)
     if (this.observedDirs.delete(node)) void this.syncWatches()
@@ -593,6 +987,9 @@ export class CanvasEngine {
     const protectedSet = new Set<Node>()
     for (let a: Node | null = this.cam.anchor; a; a = a.parent) protectedSet.add(a)
     for (let a: Node | null = this.selected; a; a = a.parent) protectedSet.add(a)
+    for (const node of this.multiple) {
+      for (let a: Node | null = node; a && !protectedSet.has(a); a = a.parent) protectedSet.add(a)
+    }
     this.pruneHistory()
     for (const view of [...this.backViews, ...this.forwardViews, ...(this.readerOrigin ? [this.readerOrigin] : [])]) {
       for (let a: Node | null = view.cam.anchor; a; a = a.parent) protectedSet.add(a)
@@ -626,10 +1023,14 @@ export class CanvasEngine {
     return cur
   }
 
-  private normalize() {
+  // Changing the floating origin must never change magnification during a pan.
+  private reanchor() {
     const cam = this.cam, VW = this.VW
-    // 向上：anchor 在屏幕上比视口小，则切换到父节点
-    while (cam.anchor.parent && cam.z * cam.anchor.width < VW) Object.assign(cam, this.toParent(cam))
+    while (cam.anchor.parent && (cam.z * cam.anchor.width < VW ||
+        cam.ox < cam.anchor.originX || cam.ox > cam.anchor.originX + cam.anchor.width ||
+        cam.oy < cam.anchor.originY || cam.oy > cam.anchor.originY + cam.anchor.height)) {
+      Object.assign(cam, this.toParent(cam))
+    }
     // 向下：某个子目录覆盖视口且包含屏幕中心，则切换到它
     for (;;) {
       const a = cam.anchor
@@ -638,6 +1039,12 @@ export class CanvasEngine {
       if (!c || c.kind !== 'dir' || cam.z * c.s * c.width < VW) break
       Object.assign(cam, this.toChild(cam, c))
     }
+  }
+
+  private normalize(pivot?: { x: number; y: number; factor: number }) {
+    this.reanchor()
+    const cam = this.cam, VW = this.VW
+    const requested = cam.z
     // 根目录不允许缩得太小
     if (cam.anchor === this.root) {
       const minZ = Math.min(VW / cam.anchor.width, this.VH / cam.anchor.height) * 0.5
@@ -648,17 +1055,50 @@ export class CanvasEngine {
     const under = a.state === 'loaded' ? paintOrder(a.children!).findLast(c => inside(cam.ox, cam.oy, c)) ?? null : null
     if (under && under.kind === 'file') cam.z = Math.min(cam.z, VW * 1.5 / (under.s * under.width))
     else if (!under) cam.z = Math.min(cam.z, VW * 20 / a.width)
+    // A pan may put a larger file under the center. A pinch must never jump
+    // back to its fit limit or reverse direction on the first small delta.
+    if (pivot) {
+      const previous = requested / pivot.factor
+      cam.z = pivot.factor >= 1
+        ? Math.min(requested, Math.max(previous, cam.z))
+        : Math.max(requested, Math.min(previous, cam.z))
+    }
+    // Keep the pivot fixed even when the zoom limit clips part of the wheel delta.
+    if (pivot && requested !== cam.z) {
+      const difference = 1 / requested - 1 / cam.z
+      cam.ox += (pivot.x - VW / 2) * difference
+      cam.oy += (pivot.y - this.VH / 2) * difference
+    }
   }
 
   // ---------- 渲染 ----------
   private resize() {
+    this.motion.cancel()
     this.dpr = Math.min(window.devicePixelRatio || 1, 2)
+    if (!this.canvas.clientWidth || !this.canvas.clientHeight) return
     const prevW = this.VW
+    const visible = this.workbench && this.cam && this.root && !this.fly && prevW
+      ? this.camInFrame(this.cam, this.currentPath().at(-1)!) : null
+    const previousFit = this.fitZ(visible?.anchor)
     this.VW = this.canvas.clientWidth; this.VH = this.canvas.clientHeight
     this.canvas.width = Math.round(this.VW * this.dpr); this.canvas.height = Math.round(this.VH * this.dpr)
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
+    if (this.deferredBookmark) {
+      const view = this.deferredBookmark
+      this.deferredBookmark = undefined
+      void this.restoreBookmark(view)
+    }
     if (this.externalCamera) { this.fly = null; this.restoreExternalCamera() }
-    else if (this.cam && prevW === 0) this.cam.z = this.fitZ()
+    else if (this.cam && this.root) {
+      if (prevW === 0 || (this.framingProject && !this.fly && !this.layoutEditor.interacting)) this.cam = {anchor:this.root, ...this.fitView(this.root)}
+      else if (visible) {
+        const nextFit = this.fitZ(visible.anchor)
+        if (Math.abs(visible.z / previousFit - 1) < .005)
+          visible.oy += this.bottomInset / 2 * (1/nextFit - 1/previousFit)
+        visible.z *= nextFit / previousFit
+        this.cam = visible
+      }
+    }
   }
 
   private clampRect(x: number, y: number, w: number, h: number) {
@@ -679,6 +1119,15 @@ export class CanvasEngine {
     return text.slice(0, lo) + '…'
   }
 
+  private requestOverview = (entry: Entry, edge: number) => {
+    if (edge < 22) return
+    this.requestGroupPreview(entry, edge)
+  }
+  private requestGroupPreview = (entry: Entry, edge: number) => {
+    if (edge >= 9 && this.overviewImages < 8 && this.thumbs.prefetch(entry)) this.overviewImages++
+  }
+  private peekOverview = (entry: Entry) => this.thumbs.peek(entry)
+
   private drawNode(node: Node, ox: number, oy: number, z: number, alpha: number) {
     const { ctx, VW, VH, cfg } = this
     const sw = node.width * z, sh = node.height * z
@@ -687,23 +1136,43 @@ export class CanvasEngine {
     this.drawnCount++
     if (node.kind === 'file') { this.drawFile(node, sx, sy, sw, sh, alpha); return }
     this.drawnStack.push({ node, sx, sy, sw, sh })
-    if (this.drag?.node === node) alpha *= 0.3
+    const gesture = this.layoutEditor.gesture
+    if (this.drag?.nodes.has(node) || ((gesture?.exit?.preview || gesture?.drop?.progress === 1) && gesture.drop?.moving.has(node))) alpha *= 0.3
     if (node.ignored) { this.drawIgnored(node, sx, sy, sw, sh, alpha); return }
 
-    // 展开/折叠状态（滞回）
-    node.expanded = node.expanded ? sw >= cfg.expand * COLLAPSE_RATIO : sw >= cfg.expand
-    // Read one visible level for honest folder covers; descendants still wait for zoom.
-    if (sw >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
+    // Rendering follows the same curve in both zoom directions. Only pointer
+    // ownership has hysteresis, so a stopped pinch cannot toggle hit targets.
+    const edge = this.workbench ? Math.max(sw, sh) : sw
+    const detail = this.workbench && node.parent ? detailOpacity(edge, cfg.expand * COLLAPSE_RATIO, cfg.expand) : 1
+    node.expanded = this.workbench ? detail >= (node.expanded ? .35 : .65)
+      : sw >= (node.expanded ? cfg.expand * COLLAPSE_RATIO : cfg.expand)
+    // Additional visible groups share a bounded, one-level preview budget at rest.
+    const settled = !this.fly && this.lastT - this.cameraChangedAt >= 140
+    if (edge >= Math.min(150, cfg.expand * PREFETCH_RATIO)) this.ensureLoaded(node)
+    else if (this.workbench && node.parent && settled && node.state === 'unloaded' &&
+        this.overviewReads.size < 4 && Math.max(this.observedDirs.size, this.loadedDirs.size) < Math.floor(cfg.cache * .8)) {
+      // A small album inside a clearly visible group should not look empty on
+      // first visit. Keep dense or distant collections lazy.
+      const parentEdge = Math.max(node.parent.width, node.parent.height) * z / node.s
+      const smallAlbum = parentEdge >= 200 && node.childCount <= 12 && edge >= 44
+      if (Math.min(sw, sh) >= (smallAlbum ? 30 : 62)) {
+        this.ensureLoaded(node)
+        if (node.pending) this.overviewReads.add(node)
+      }
+    }
 
-    const [cx, cy, cw, ch] = this.clampRect(sx, sy, sw, sh)
+    const frame = { x: sx, y: sy, w: sw, h: sh }
+    const surface = this.workbench && node.parent && !this.motionReduced
+      ? this.folderMotion.project(node, frame, z, this.lastT) : frame
+    const [cx, cy, cw, ch] = this.clampRect(surface.x, surface.y, surface.w, surface.h)
     ctx.globalAlpha = alpha
 
-    if (sw < 40) {
+    if (sw < 40 && !this.workbench) {
       // 层级 1：色块 + 数量
-      ctx.fillStyle = node.virtual ? '#34465c' : '#3b4250'
+      ctx.fillStyle = this.workbench ? this.tint(node) + '28' : node.virtual ? '#34465c' : '#3b4250'
       this.roundRect(sx, sy, sw, sh, 2); ctx.fill()
       if (sw >= 26) {
-        ctx.fillStyle = '#c8ced8'; ctx.font = `500 ${Math.max(8, sw * 0.3)}px ${FONT}`
+        ctx.fillStyle = this.workbench ? '#364558' : '#c8ced8'; ctx.font = `500 ${Math.max(8, sw * 0.3)}px ${FONT}`
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
         ctx.fillText(String(node.childCount), sx + sw / 2, sy + sh / 2)
       }
@@ -711,18 +1180,51 @@ export class CanvasEngine {
       return
     }
 
-    // The directory boundary stays visible at every scale; color belongs to its root branch.
-    const tint = directoryColor(node)
-    ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#171c21'
-    this.roundRect(cx, cy, cw, ch, Math.min(14, sw * 0.035)); ctx.fill()
-    ctx.strokeStyle = node.parent ? tint + '2c' : '#30383e'; ctx.lineWidth = 1
-    if (node.virtual) ctx.setLineDash([5, 5])
-    ctx.stroke(); ctx.setLineDash([])
+    // Only child directories are framed on the project canvas.
+    const tint = this.tint(node)
+    if (this.workbench) {
+      if (node.parent) {
+        const active = this.selected === node || this.multiple.has(node) || this.drag?.target === node
+        const lifted = gesture?.moved && !gesture.resize && gesture.node === node && !gesture.exit?.preview
+        paintFolderSurface(ctx, { x: cx, y: cy, w: cw, h: ch }, node.parent === this.root, active, lifted, this.dark)
+      }
+    } else {
+      ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#171c21'
+      this.roundRect(cx, cy, cw, ch, Math.min(14, sw * 0.035)); ctx.fill()
+      ctx.strokeStyle = node.parent ? tint + '2c' : '#30383e'; ctx.lineWidth = 1
+      if (node.virtual) ctx.setLineDash([5, 5])
+      ctx.stroke(); ctx.setLineDash([])
+    }
     this.drawnDirs.push({ node, sx, sy, sw, sh })
 
-    if (!node.expanded) {
+    const title = this.workbench && node.parent ? groupTitle(node, surface, VW, this.fitZ(node.parent), sw, gesture?.before) : null
+    const fade = this.workbench && this.motionReduced ? 1 : Math.min(1, (now() - node.loadedAt) / 220)
+    if (this.workbench && node.parent && (detail < 1 || node.state !== 'loaded')) {
+      if (node.state === 'loaded') {
+        node.lastSeen = this.frameNo
+        ctx.globalAlpha = alpha * fade * (1 - detail * detail)
+        const rect = { x:sx, y:sy, w:sw, h:sh }
+        let editing = gesture?.moved ? gesture.node : null
+        while (editing && editing.depth > node.depth) editing = editing.parent
+        if (editing === node) paintFolderOverview(ctx, node, rect, this.peekOverview, true, this.seedCover)
+        else this.folderTextures.draw(ctx, node, rect, this.dpr, settled, this.peekOverview,
+          node.childCount <= 12 ? this.requestGroupPreview : this.requestOverview, this.seedCover)
+        ctx.globalAlpha = alpha
+      }
+      if (node.state !== 'loaded' || detail === 0 || !node.children?.length) {
+        if (sw >= 68 && sh >= 48 && (node.state === 'error' || node.children?.length === 0)) {
+          ctx.fillStyle = node.state === 'error' ? '#a64e30' : '#778497'
+          ctx.font = '10px ' + FONT
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+          ctx.fillText(node.state === 'error' ? '读取失败' : '空', sx + sw / 2, sy + sh / 2 + 8)
+        }
+        this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
+        return
+      }
+    }
+    if (!this.workbench && !node.expanded) {
       this.drawDirectoryCover(node, sx, sy, sw, sh, alpha, tint)
-      this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
+      this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
       return
     }
 
@@ -736,7 +1238,7 @@ export class CanvasEngine {
         this.roundRect(gx, gy, gw, gh, 4); ctx.stroke()
       }
       ctx.setLineDash([])
-      this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
+      this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
       return
     }
 
@@ -744,57 +1246,179 @@ export class CanvasEngine {
     if (node.children!.length === 0) {
       ctx.fillStyle = '#5c6573'; ctx.font = `${Math.max(12, Math.min(28, sw * 0.03))}px ${FONT}`
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('空文件夹', sx + sw / 2, sy + sh / 2)
-      this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
+      if (!this.workbench || node.parent) ctx.fillText(this.language === 'en' ? 'Empty folder' : this.language === 'zh-TW' ? '空資料夾' : '空文件夹', sx + sw / 2, sy + sh / 2)
+      this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
       return
     }
-    const fade = Math.min(1, (now() - node.loadedAt) / 220)
+    const firstCaption = this.captions.length, firstHit = this.drawnStack.length
+    const filesBefore = this.drawnFiles.length, dirsBefore = this.drawnDirs.length
+    const liveAlpha = alpha * fade * (1 - (1 - detail) ** 2)
+    const stacked = this.drawStacks(node, ox, oy, z, liveAlpha)
     for (const c of paintOrder(node.children!)) {
-      this.drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, alpha * fade)
+      const opacity = stacked?.get(c) ?? 0
+      if (opacity >= 1) continue
+      const hits = this.drawnStack.length, files = this.drawnFiles.length, labels = this.captions.length
+      this.drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, liveAlpha * (1 - opacity))
+      if (opacity >= .5) {
+        // Only the dominant layer is interactive during the transition.
+        this.drawnStack.length = hits
+        this.drawnFiles.length = files
+        this.captions.length = labels
+      }
     }
+    if (!node.expanded) {
+      this.drawnStack.length = firstHit
+      this.drawnFiles.length = filesBefore
+      this.drawnDirs.length = dirsBefore
+      this.captions.length = firstCaption
+    } else if (this.captions.length > firstCaption) this.drawCaptions(firstCaption, firstHit)
     // Chrome is drawn after this group's contents, before later siblings: no click-through.
-    this.drawFolderHeader(node, sx, sy, sw, sh, alpha)
+    this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
   }
 
-  private drawFolderHeader(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number) {
-    const h = folderHeader({ x: sx, y: sy, w: sw, h: sh }, this.VW)
+  private drawStacks(dir: Node, ox: number, oy: number, z: number, alpha: number) {
+    if (!this.workbench || !this.overviewStacks || !dir.children || dir.children.length < 12 ||
+        (this.marquee && this.mouse && this.marquee.dragged(this.mouse))) return
+    let stacks = this.stackPlans.get(dir)
+    if (!stacks) {
+      const items = dir.children.filter(c => c.kind === 'file' && !c.entry?.seed).map(item => {
+        const { x, y, width, height } = frameBox(item)
+        return { item, frame: { x, y, w: width, h: height } }
+      })
+      stacks = planStacks(items)
+      this.stackPlans.set(dir, stacks)
+    }
+    if (!stacks.length) return
+    const area = stackViewport(this.VW, this.VH)
+    const reduced = this.motionReduced
+    let hidden: Map<Node, number> | undefined
+    for (const stack of stacks) {
+      let transition = this.stackTransitions.get(stack)
+      if (!transition) {
+        transition = new StackTransition()
+        this.stackTransitions.set(stack, transition)
+      }
+      const opacity = transition.update(stack.size * z, revealThreshold(stack, area), this.lastT, reduced)
+      if (!opacity || stack.members.some(c => this.selected === c || this.multiple.has(c))) continue
+      hidden ??= new Map()
+      for (const child of stack.members) {
+        hidden.set(child, opacity)
+        if (opacity >= .5) this.stackedFiles.add(child)
+      }
+      const b = stack.bounds
+      const rect = stackCover({
+        x: (b.x - ox) * z + this.VW / 2, y: (b.y - oy) * z + this.VH / 2, w: b.w * z, h: b.h * z
+      })
+      const { x, y, w, h } = rect
+      if (x + w < 0 || y + h < 0 || x > this.VW || y > this.VH) continue
+      const cover = stack.members.find(c => c.fileType === 'image') ?? stack.members[0]
+      // Never decode a video or fan out into all of a stack's files at overview scale.
+      const image = cover.fileType !== 'image' || !cover.entry ? null
+        : w >= 64 && this.stackCovers++ < 8 ? this.thumbs.get(cover.entry) : this.thumbs.peek(cover.entry)
+      const hover = opacity >= .5 && !!this.mouse && !this.handTool && !this.spaceHeld &&
+        this.mouse.x >= x && this.mouse.x <= x + w && this.mouse.y >= y && this.mouse.y <= y + h
+      this.ctx.globalAlpha = alpha * opacity
+      paintStack(this.ctx, rect, stack.members.length, cover.fileType, image, hover, FONT)
+      this.drawnCount++
+      if (opacity >= .5) {
+        if (!dir.parent) this.stackedOverview = true
+        this.drawnStack.push({ node: dir, stack, sx: x, sy: y, sw: w, sh: h })
+      }
+    }
+    return hidden
+  }
+
+  private openStack(dir: Node, stack: OverviewStack<Node>) {
+    const b = stack.bounds
+    const area = stackViewport(this.VW, this.VH)
+    const target = focusCamera(b, area, this.VW, this.VH, Math.max(area.w, area.h))
+    target.z = Math.max(target.z, 32 / stack.size)
+    // The entire region can fit in a narrow pane at just below the usual
+    // thumbnail threshold. Explicitly opening it should still reveal images.
+    const previews = stack.members.flatMap(child => {
+      if (child.fileType !== 'image' || !child.entry) return []
+      const box = frameBox(child)
+      const x = (box.x - target.ox) * target.z + this.VW / 2
+      const y = (box.y - target.oy) * target.z + this.VH / 2
+      return x < this.VW && y < this.VH && x + box.width * target.z > 0 && y + box.height * target.z > 0
+        ? [child.entry] : []
+    })
+    if (previews.length <= 32) void this.thumbs.prepare(previews)
+    this.navigateTo(dir, target)
+  }
+
+  // Wait for the whole folder so the next row participates in collision checks too.
+  private drawCaptions(start: number, firstHit: number) {
+    const { ctx } = this
+    ctx.save()
+    ctx.font = `11px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    for (let i = start; i < this.captions.length; i++) {
+      const { node, image, emphasized, alpha } = this.captions[i]
+      const label = fitMediaCaption(image, this.drawnStack, firstHit)
+      if (!label) continue
+      const left = Math.max(label.x, 0), right = Math.min(label.x + label.w, this.VW)
+      if (right <= left) continue
+      ctx.globalAlpha = alpha
+      ctx.fillStyle = this.dark ? emphasized ? '#75d8c0' : '#c3cad3' : emphasized ? '#156c5c' : '#445368'
+      ctx.fillText(this.fitText(node.name, right - left), (left + right) / 2, label.y + label.h / 2)
+      this.drawnStack.push({ node, sx: label.x, sy: label.y, sw: label.w, sh: label.h })
+    }
+    this.captions.length = start
+    ctx.restore()
+  }
+
+  private tint(node: Node) {
+    if (!this.workbench) return directoryColor(node)
+    let branch = node
+    while (branch.parent?.parent) branch = branch.parent
+    return BRANCH_COLORS[branch.branchIndex % BRANCH_COLORS.length]
+  }
+
+  private drawFolderHeader(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number, title: GroupTitle | null) {
+    const h = this.workbench ? title : folderHeader({ x: sx, y: sy, w: sw, h: sh }, this.VW)
+    const { ctx } = this, tint = this.tint(node)
     if (!h || h.w <= 0 || h.y + h.h < 0 || h.y > this.VH) return
-    const { ctx } = this, tint = directoryColor(node)
     const hovered = !!this.mouse && this.mouse.x >= h.x && this.mouse.x <= h.x + h.w && this.mouse.y >= h.y && this.mouse.y <= h.y + h.h
     const active = hovered || this.selected === node
-    const actions = node.virtual || !active ? [] : h.actions
+    const actions = node.virtual || !active || this.drag || this.layoutEditor.gesture?.moved ? [] : h.actions
     ctx.save(); ctx.globalAlpha = alpha
-    ctx.fillStyle = this.selected === node ? '#283632' : '#20282d'
-    this.roundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 1, 8); ctx.fill()
-    ctx.fillRect(h.x + 1, h.y + h.h / 2, h.w - 2, h.h / 2)
-    ctx.fillStyle = tint + (active ? '30' : '12'); ctx.fillRect(h.x + 1, h.y + h.h - 1, h.w - 2, 1)
-    // A grip communicates that the whole header moves the group, not just its title.
-    ctx.fillStyle = tint
-    if (node.parent && (!node.virtual || this.layoutEditor.active)) {
-      for (const dx of [12, 17]) for (const dy of [11, 16, 21]) { this.roundRect(h.x + dx, h.y + dy, 2, 2, 1); ctx.fill() }
-    } else { this.roundRect(h.x + 12, h.y + 12, 4, 10, 2); ctx.fill() }
-    const titleEnd = Math.min(h.x + h.w - 12, ...actions.map(a => a.x - 10))
-    const available = Math.max(0, titleEnd - h.x - 30)
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `500 12px ${FONT}`
-    const countSpace = available > 280 && node.bucketCount ? 110 : available > 140 ? 54 : 0
-    const title = this.fitText(node.name, Math.max(0, available - countSpace))
-    ctx.fillStyle = active ? '#e0e8e5' : '#b4c0c1'; ctx.fillText(title, h.x + 30, h.y + h.h / 2)
-    const titleWidth = ctx.measureText(title).width
-    if (countSpace) {
-      ctx.fillStyle = '#92a6ae'; ctx.font = `10px ${FONT}`
-      const label = node.state === 'loading' ? '加载中' : node.state === 'error' ? '读取失败'
-        : node.bucketCount && countSpace > 54 ? `${node.childCount} 项 · ${node.bucketCount} 个分组` : `${node.childCount} 项`
-      ctx.fillText(label, h.x + 38 + titleWidth, h.y + h.h / 2)
+    if (title) {
+      paintGroupTitle(ctx, node, title, active, tint, FONT, (text, width) => this.fitText(text, width), this.dark, this.language)
+    } else {
+      ctx.fillStyle = this.selected === node ? '#283632' : '#20282d'
+      this.roundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 1, 8); ctx.fill()
+      ctx.fillRect(h.x + 1, h.y + h.h / 2, h.w - 2, h.h / 2)
+      ctx.fillStyle = tint + (active ? '30' : '12'); ctx.fillRect(h.x + 1, h.y + h.h - 1, h.w - 2, 1)
+      // A grip communicates that the whole header moves the group, not just its title.
+      ctx.fillStyle = tint
+      if (node.parent && (!node.virtual || this.layoutEditor.active)) {
+        for (const dx of [12, 17]) for (const dy of [11, 16, 21]) { this.roundRect(h.x + dx, h.y + dy, 2, 2, 1); ctx.fill() }
+      } else { this.roundRect(h.x + 12, h.y + 12, 4, 10, 2); ctx.fill() }
+      const titleEnd = Math.min(h.x + h.w - 12, ...actions.map(a => a.x - 10))
+      const available = Math.max(0, titleEnd - h.x - 30)
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `500 12px ${FONT}`
+      const countSpace = available > 280 && node.bucketCount ? 110 : available > 140 ? 54 : 0
+      const title = this.fitText(node.name, Math.max(0, available - countSpace))
+      ctx.fillStyle = active ? '#e0e8e5' : '#b4c0c1'; ctx.fillText(title, h.x + 30, h.y + h.h / 2)
+      const titleWidth = ctx.measureText(title).width
+      if (countSpace) {
+        ctx.fillStyle = '#92a6ae'; ctx.font = `10px ${FONT}`
+        const label = node.state === 'loading' ? '加载中' : node.state === 'error' ? '读取失败'
+          : node.bucketCount && countSpace > 54 ? `${node.childCount} 项 · ${node.bucketCount} 个分组` : `${node.childCount} 项`
+        ctx.fillText(label, h.x + 38 + titleWidth, h.y + h.h / 2)
+      }
     }
     for (const a of actions) {
       const enabled = !this.layoutEditor.interacting && (a.action === 'menu' || this.layoutEditor.active)
       const hover = this.mouse && this.mouse.x >= a.x && this.mouse.x <= a.x + a.w && this.mouse.y >= a.y && this.mouse.y <= a.y + a.h
-      ctx.fillStyle = hover && enabled ? '#35483f' : '#ffffff06'
+      ctx.fillStyle = hover && enabled ? this.workbench ? this.dark ? '#414e5d' : '#dce9fb' : '#35483f' : '#ffffff06'
       this.roundRect(a.x, a.y, a.w, a.h, 5); ctx.fill()
-      ctx.fillStyle = enabled ? '#d0e6dc' : '#657a7d'; ctx.font = `${a.action === 'menu' ? 17 : 11}px ${FONT}`
+      ctx.fillStyle = enabled ? this.workbench ? this.dark ? '#dae0e9' : '#334155' : '#d0e6dc' : '#657a7d'; ctx.font = `${a.action === 'menu' ? 17 : 11}px ${FONT}`
       ctx.textAlign = 'center'; ctx.fillText(a.action === 'menu' ? '···' : '自动整理', a.x + a.w / 2, a.y + a.h / 2)
     }
-    this.drawnStack.push({ node, sx: h.x, sy: h.y, sw: h.w, sh: h.h })
+    this.drawnStack.push({ node, sx: h.x, sy: h.y, sw: h.w, sh: h.h, header: h })
     ctx.restore()
   }
 
@@ -814,7 +1438,7 @@ export class CanvasEngine {
         this.roundRect(x + pad, y + pad, 15, 11, 2); ctx.fill()
         ctx.fillRect(x + pad + 1, y + pad - 2, 6, 3)
       }
-      ctx.fillStyle = '#e2e9e9'; ctx.font = `500 ${fs}px ${FONT}`
+      ctx.fillStyle = this.workbench ? '#374558' : '#e2e9e9'; ctx.font = `500 ${fs}px ${FONT}`
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'
       ctx.fillText(this.fitText(node.name, w - pad * 2), x + pad, y + pad + 22)
     }
@@ -857,30 +1481,166 @@ export class CanvasEngine {
     })
   }
 
+  private drawSheet(node: Node, doc: TextDoc | null, x: number, y: number, w: number, h: number) {
+    const { ctx } = this, pad = Math.min(15, w * .075, h * .14), size = Math.min(13, Math.max(9, Math.round(w / 18)))
+    const table = doc?.table
+    const mark = w >= 116 ? size + 2 : 0
+    ctx.save()
+    assetPaper(ctx, x, y, w, h, this.dpr, false, this.dark)
+    ctx.strokeStyle = this.dark ? '#444d58' : '#dce3eb'; ctx.lineWidth = 1; ctx.stroke(); ctx.clip()
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillStyle = this.dark ? '#e0e6ee' : '#263b50'
+    ctx.font = '600 ' + (size + 2) + 'px ' + FONT
+    if (mark) pageMark(ctx, x + pad, y + pad, mark, isCsv(node.name))
+    const offset = mark ? mark + 5 : 0
+    ctx.fillText(this.fitText(node.name, w - pad * 2 - offset), x + pad + offset, y + pad)
+    ctx.font = size + 'px ' + FONT
+    const columns = table ? Math.max(1, Math.min(5, table.headers.length, Math.floor((w - 2 * pad) / 45))) : 1
+    const cell = (w - 2 * pad) / columns
+    const step = size * 1.8
+    const limit = Math.min(16, Math.ceil((h - pad - size * 3.45 - 3) / step))
+    const prose = doc && !table && limit > 0 && /\.(?:md|markdown|txt)$/i.test(node.name)
+      ? notePreview(doc.lines, cell - 4, limit, ctx) : undefined
+    for (let i = 0; doc && i < limit; i++) {
+      const top = y + pad + size * 2.45 + i * step
+      if (prose) {
+        if (i >= prose.length) break
+        ctx.fillStyle = this.dark ? '#c1cbd7' : '#526578'
+        ctx.fillText(prose[i], x + pad, top)
+        continue
+      }
+      const row = table ? (i === 0 ? table.headers : table.rows[i - 1]) : [doc.lines[i]]
+      if (!row || (!table && row[0] == null)) break
+      if (table && !i) {
+        ctx.fillStyle = this.dark ? '#23473f' : '#e8f5f1'
+        this.roundRect(x + pad - 3, top - 3, w - 2 * pad + 6, step - 1, 3)
+        ctx.fill()
+      } else if (table) {
+        ctx.fillStyle = this.dark ? '#414952' : '#e9eef2'
+        ctx.fillRect(x + pad, top + step - 4, w - 2 * pad, .75)
+      }
+      ctx.fillStyle = this.dark ? (table && !i ? '#86dec7' : '#c1cbd7') : table && !i ? '#197462' : '#526578'
+      for (let k = 0; k < columns; k++)
+        ctx.fillText(this.fitText((row[k] ?? '').slice(0, 100), cell - 4), x + pad + cell * k, top)
+    }
+    ctx.restore()
+  }
+
+  // Index only already loaded entries, on the first visible reference after a directory change.
+  private seedCover = (path: string) => {
+    if (!this.loadedImages) {
+      this.loadedImages = new Map()
+      for (const dir of this.loadedDirs) for (const child of dir.children ?? []) {
+        const file = child.entry
+        if (file?.fileType === 'image') this.loadedImages.set(file.path.replaceAll('\\', '/'), file)
+      }
+    }
+    if (!this.root?.entry) return
+    const root = this.referenceRoot(this.root.entry.path).replaceAll('\\', '/').replace(/\/$/, '')
+    return this.loadedImages.get(root + '/' + path)
+  }
+
+  /** During a zoom, intermediate frames may intersect dozens of unrelated images. */
+  private outsideFlightTarget(node: Node) {
+    if (!this.fly || this.fly.node !== node.parent) return false
+    const { ox, oy, z } = this.fly.to
+    const b = frameBox(node)
+    const x = (b.x - ox) * z + this.VW / 2, y = (b.y - oy) * z + this.VH / 2
+    return x >= this.VW || y >= this.VH || x + b.width * z <= 0 || y + b.height * z <= 0 ||
+      Math.max(b.width, b.height) * z < this.cfg.thumb
+  }
+
+  private drawSeed(card: NonNullable<Entry['seed']>, name: string, rect: MediaRect, mode: 'card' | 'preview' | 'backdrop' | 'compact' = 'card') {
+    const preview = mode === 'preview'
+    const ref = card.kind !== 'audio' && card.coverPath && this.seedCover(card.coverPath)
+    const settled = !this.fly && this.lastT - this.cameraChangedAt >= 140
+    const foreground = settled && (mode === 'card' || mode === 'compact')
+    const cover = ref ? (preview || (foreground && rect.w >= 196) ? this.thumbs.get(ref) : this.thumbs.peek(ref)) : null
+    if (ref && !cover && foreground && rect.w >= 96 && rect.w < 196 && rect.h >= 50)
+      this.requestGroupPreview(ref, rect.w)
+    paintSeed(this.ctx, card, name, rect, cover, mode === 'backdrop' || mode === 'compact' ? null : (text, width) => this.fitText(text, width),
+      !this.motionReduced && settled, preview, this.language)
+  }
+
+  private drawResultStatus(node: Node, rect: MediaRect) {
+    if (node.resultAt === undefined && !node.seedReveal) return
+    if (!paintResultStatus(this.ctx, rect, node.resultAt, this.lastT, this.motionReduced, node.entry?.seedSlot?.manual))
+      node.resultAt = undefined
+  }
+
   private drawFile(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number) {
-    if (Math.max(sw, sh) < 6) return
+    if (Math.max(sw, sh) < (this.workbench ? .5 : 6)) return
     const { ctx } = this
     const type = node.fileType, entry = node.entry!
     const color = TYPE_COLOR[type]
     const media = type === 'image' || type === 'video'
     const detailSize = media ? Math.max(sw, sh) : sw
     const cachedPreview = media ? this.thumbs.peek(entry) : null
-    const knownMedia = media && node.mediaSize?.revision === entryRevision(entry)
-    if (this.drag?.node === node) alpha *= 0.3
+    const revision = media ? entryRevision(entry) : ''
+    const knownMedia = media && node.mediaSize?.revision === revision
+    const gesture = this.layoutEditor.gesture
+    if (this.drag?.nodes.has(node) || ((gesture?.exit?.preview || gesture?.drop?.progress === 1) && gesture.drop?.moving.has(node))) alpha *= 0.3
     ctx.globalAlpha = alpha
     const register = (r: MediaRect) => {
-      const hit = { node, sx: r.x, sy: r.y, sw: r.w, sh: r.h }
+      const hit: Hit = { node, sx: r.x, sy: r.y, sw: r.w, sh: r.h }
       this.drawnFiles.push(hit); this.drawnStack.push(hit)
+      return hit
     }
-    if (detailSize < 40 && !cachedPreview && !knownMedia) {
-      // 层级 1：只画一个带类型色的小块
-      ctx.fillStyle = '#2a303a'; ctx.fillRect(sx, sy, sw, sh)
-      ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.7
-      const d = Math.max(2, sw * 0.28)
-      ctx.fillRect(sx + sw / 2 - d / 2, sy + sh / 2 - d / 2, d, d)
+    const frame = { x: sx, y: sy, w: sw, h: sh }
+    if (this.workbench && (entry.seed || type === 'audio')) {
+      const rect = this.visibleRect(node, frame)
+      if (rect.x > this.VW || rect.y > this.VH || rect.x + rect.w < 0 || rect.y + rect.h < 0) return
+      const hit = register(rect)
+      if (rect.w >= 100 && rect.h >= 60) assetPaper(ctx, rect.x, rect.y, rect.w, rect.h, this.dpr, this.selected === node)
+      if (entry.seed) {
+        node.lastSeen = this.frameNo
+        // Use the group's projected width so a wide draft and a narrow one
+        // in the same overview don't compete with different amounts of text.
+        const compact = entry.seed.state === 'draft' && this.selected !== node && this.previewable(hit) &&
+          node.parent && node.parent.childCount >= 5 && node.parent.width * sw / (node.width * node.s) < 410
+        this.drawSeed(entry.seed, entry.name, rect, compact ? 'compact' : 'card')
+      } else {
+        paintAudio(ctx, rect, entry.name, (text, width) => this.fitText(text, width))
+        this.drawResultStatus(node, rect)
+        this.drawPlay(hit, rect)
+      }
+      this.drawSelection(node, rect.x, rect.y, rect.w, rect.h)
+      return
+    }
+    if (this.workbench && isTextual(type) && (sw < CODE_PX || type === 'text' && sw < 1100 || sh < 38)) {
+      register(frame)
+      const detail = detailOpacity(Math.min(sw, sh * 2), 76, 104)
+      if (detail < 1) {
+        ctx.globalAlpha = alpha * (1 - detail * detail)
+        paintMiniPage(ctx, entry.name, frame)
+      }
+      if (detail > 0) {
+        const doc = this.texts.get(entry)
+        ctx.globalAlpha = alpha * (1 - (1 - detail) ** 2)
+        this.drawSheet(node, doc instanceof TextDoc ? doc : null, sx, sy, sw, sh)
+      }
       ctx.globalAlpha = alpha
-      register({ x: sx, y: sy, w: sw, h: sh })
       this.drawSelection(node, sx, sy, sw, sh)
+      return
+    }
+    const compact = this.workbench && media ? this.cfg.thumb : 40
+    // Let rapid pinches pass without filling the queue with tiny previews.
+    const small = this.workbench && media && detailSize < Math.max(compact, 55)
+    const deferred = this.workbench && media && !cachedPreview &&
+      (small || this.stackedFiles.has(node) || this.outsideFlightTarget(node))
+    if (deferred && small && !this.fly && this.lastT - this.cameraChangedAt >= 140 && !this.stackedFiles.has(node))
+      this.requestOverview(entry, detailSize)
+    if ((!media || !this.workbench && !cachedPreview && !knownMedia) && detailSize < compact) {
+      const r = frame
+      if (this.workbench) paintOverviewTile(ctx, type, r, this.dark)
+      else {
+        ctx.fillStyle = '#2a303a'; ctx.fillRect(sx, sy, sw, sh)
+        ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.7
+        const d = Math.max(2, sw * 0.28)
+        ctx.fillRect(sx + sw / 2 - d / 2, sy + sh / 2 - d / 2, d, d)
+      }
+      ctx.globalAlpha = alpha
+      register(r)
+      this.drawSelection(node, r.x, r.y, r.w, r.h)
       return
     }
     if (!media) register({ x: sx, y: sy, w: sw, h: sh })
@@ -888,11 +1648,33 @@ export class CanvasEngine {
       const doc = this.texts.get(entry)
       if (doc instanceof TextDoc) { this.drawText(node, doc, sx, sy, sw, sh, alpha); return }
     }
-    this.roundRect(sx, sy, sw, sh, Math.min(6, sw * 0.04))
-    if ((detailSize < this.cfg.thumb && !cachedPreview && !knownMedia) || !media) {
-      if (media) register({ x: sx, y: sy, w: sw, h: sh })
+    if (!media && this.workbench) {
+      ctx.save()
+      assetPaper(ctx, sx, sy, sw, sh, this.dpr)
+      ctx.strokeStyle = this.dark ? '#444d58' : '#dce3eb'; ctx.lineWidth = 1; ctx.stroke(); ctx.clip()
+      const size = Math.min(44, sw * .24, sh * .28)
+      const label = sw >= 72 && sh >= 68
+      const info = sw >= 152 && sh >= 124
+      const top = sy + (sh - size - (label ? 24 : 0) - (info ? 17 : 0)) / 2
+      pageMark(ctx, sx + (sw - size) / 2, top, size, false)
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      if (label) {
+        ctx.fillStyle = '#34465a'
+        ctx.font = '500 ' + Math.min(14, Math.max(10, sw / 14)) + 'px ' + FONT
+        ctx.fillText(this.fitText(node.name, sw - 16), sx + sw / 2, top + size + 17)
+      }
+      if (info) {
+        ctx.fillStyle = '#77869b'; ctx.font = '11px ' + FONT
+        ctx.fillText((ext(node.name) || TYPE_LABEL[type]) + ' · ' + fmtSize(entry.size), sx + sw / 2, top + size + 36)
+      }
+      ctx.restore()
+      this.drawSelection(node, sx, sy, sw, sh)
+      return
+    }
+    if (!media) {
+      this.roundRect(sx, sy, sw, sh, Math.min(6, sw * 0.04))
       // 层级 2：图标 + 类型色（音频、文档一直停在这一级，放大后多显示信息）
-      ctx.fillStyle = '#242a34'; ctx.fill()
+      ctx.fillStyle = this.workbench ? '#fff' : '#242a34'; ctx.fill()
       ctx.fillStyle = color
       const ic = Math.min(sw, sh) * 0.32
       this.roundRect(sx + sw / 2 - ic / 2, sy + sh / 2 - ic / 2 - (sw >= 70 ? sh * 0.06 : 0), ic, ic, ic * 0.2); ctx.fill()
@@ -902,7 +1684,7 @@ export class CanvasEngine {
         ctx.fillText(ext(node.name), sx + sw / 2, sy + sh / 2 - sh * 0.06)
       }
       if (sw >= 70) {
-        ctx.fillStyle = '#b7bec9'; ctx.font = `${Math.max(9, Math.min(16, sw * 0.08))}px ${FONT}`
+        ctx.fillStyle = this.workbench ? '#415269' : '#b7bec9'; ctx.font = `${Math.max(9, Math.min(16, sw * 0.08))}px ${FONT}`
         ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
         ctx.fillText(this.fitText(node.name, sw - 12), sx + sw / 2, sy + sh - Math.max(5, sh * 0.06))
       }
@@ -920,32 +1702,106 @@ export class CanvasEngine {
     if (type === 'video' && detailSize >= HOVER_PLAY_PX && this.video.ready(entry)) {
       src = this.video.el; iw = this.video.el.videoWidth; ih = this.video.el.videoHeight
     }
-    if (!src && type === 'image' && detailSize >= HIRES_PX) {
-      const img = this.hires.get(entry)
+    const highResolution = type === 'image' && detailSize >= HIRES_PX && !deferred
+    if (highResolution || (this.workbench && type === 'image' && !cachedPreview && knownMedia)) {
+      const img = highResolution ? this.hires.get(entry) : this.hires.peek(entry)
       if (img) { src = img; iw = img.naturalWidth; ih = img.naturalHeight }
     }
-    if (!src) {
+    if (!src && !deferred) {
       const preview = this.thumbs.get(entry)
       if (preview) { src = preview; iw = preview.width; ih = preview.height }
     }
-    const revision = entryRevision(entry)
-    if (iw && ih && (node.mediaSize?.revision !== revision || iw >= node.mediaSize.width)) node.mediaSize = { revision, width: iw, height: ih }
+    if (iw && ih && (node.mediaSize?.revision !== revision || iw > node.mediaSize.width ||
+        (iw === node.mediaSize.width && ih !== node.mediaSize.height)))
+      node.mediaSize = { revision, width: iw, height: ih }
     const dimensions = node.mediaSize?.revision === revision ? node.mediaSize : null
-    const image = mediaBounds({ x: sx, y: sy, w: sw, h: sh }, dimensions?.width ?? 0, dimensions?.height ?? 0)
+    let image = dimensions ? mediaBounds(frame, dimensions.width, dimensions.height)
+      : this.workbench && entry.seedSlot ? mediaBounds(frame, node.seedRatio!, 1) : frame
+    // Hold the last painted recipe until the first drawable frame, without
+    // requesting offscreen media or retaining failed placeholders indefinitely.
+    let reveal = 1, sharpness = 1
+    if (entry.seedSlot && node.seedReveal) {
+      node.mediaReveal = undefined
+      const t = this.lastT, transition = node.seedReveal
+      reveal = advanceSeedReveal(transition, t, this.frameNo, !!src, this.motionReduced)
+      node.resultAt = transition.start
+      if (reveal < 1) {
+        image = revealBounds(frame, transition, image)
+        if (image.w >= 100 && image.h >= 60)
+          assetPaper(ctx, image.x, image.y, image.w, image.h, this.dpr, this.selected === node)
+        ctx.globalAlpha = alpha * (1 - reveal ** 4)
+        this.drawSeed(transition.card, entry.seedSlot.name, image, 'backdrop')
+        ctx.globalAlpha = alpha
+        if (!src) {
+          const hit = register(image)
+          this.drawResultStatus(node, image)
+          if (type === 'video') this.drawPlay(hit, image)
+          this.drawSelection(node, image.x, image.y, image.w, image.h)
+          return
+        }
+      } else node.seedReveal = undefined
+    }
+    if (this.workbench && !node.seedReveal) {
+      const upgrading = highResolution && cachedPreview && src === cachedPreview
+      if (this.motionReduced) node.mediaReveal = undefined
+      else if (!src || upgrading || node.mediaReveal) {
+        const transition = node.mediaReveal ??= new MediaReveal()
+        const level = highResolution && cachedPreview ? upgrading ? 'preview' : 'original' : 'single'
+        if (!transition.update(this.frameNo, this.lastT, revision, image.w / image.h, !!src, level))
+          node.mediaReveal = undefined
+        sharpness = transition.sharpness
+        if (src && transition.opacity < 1) {
+          reveal = transition.opacity
+          ctx.globalAlpha = alpha * (1 - reveal * reveal)
+          paintOverviewTile(ctx, type, mediaBounds(frame, transition.aspect, 1))
+          ctx.globalAlpha = alpha
+        }
+      }
+      if (deferred && !src) {
+        paintOverviewTile(ctx, type, image)
+        register(image)
+        this.drawSelection(node, image.x, image.y, image.w, image.h)
+        return
+      }
+    }
     const { x, y, w, h } = image
-    register(image)
+    const imageHit = register(image)
     const caption = mediaCaption(image)
     // A visible filename remains clickable, but does not enlarge the image's selection.
     const mouseOver = (r: MediaRect) => !!this.mouse && this.mouse.x >= r.x && this.mouse.x <= r.x + r.w && this.mouse.y >= r.y && this.mouse.y <= r.y + r.h
     const emphasized = mouseOver(image) || mouseOver(caption) || this.selected === node
-    const showLabel = emphasized || (Math.max(w, h) >= 84 && w >= 44)
+    // At overview scale a fixed-height caption can obscure the next row.
+    const threshold = this.workbench && !this.multiple.has(node) ? 150 : 84
+    const readable = emphasized || (Math.max(w, h) >= threshold && w >= 44)
+    if (this.workbench && (this.showCaptions || emphasized) && readable && this.hoverPreview?.node !== node) {
+      const opacity = emphasized ? 1 : detailOpacity(Math.max(w,h), threshold, threshold + 32)
+      if (opacity > 0) this.captions.push({ node, image, alpha: alpha * (node.seedReveal ? reveal : 1) * opacity, emphasized })
+    }
+    const showLabel = !this.workbench && readable
     if (showLabel) this.drawnStack.push({ node, sx: caption.x, sy: caption.y, sw: caption.w, sh: caption.h })
     ctx.save()
+    ctx.globalAlpha = alpha * reveal
     if (src && iw && ih) {
       ctx.save()
-      this.roundRect(x, y, w, h, Math.min(3, w * .025))
-      ctx.clip(); ctx.drawImage(src, x, y, w, h)
+      if (this.workbench && !node.seedReveal && w >= 100 && h >= 60) assetPaper(ctx, x, y, w, h, this.dpr, emphasized)
+      else this.roundRect(x, y, w, h, this.workbench ? assetRadius(w, h) : Math.min(3, w * .025))
+      ctx.clip()
+      if (sharpness < 1 && cachedPreview) {
+        ctx.globalAlpha = alpha * reveal * (1 - sharpness ** 4)
+        ctx.drawImage(cachedPreview, x, y, w, h)
+        ctx.globalAlpha = alpha * reveal * sharpness
+      }
+      if (node.seedReveal) paintRevealingFrame(ctx, src, iw, ih, image)
+      else ctx.drawImage(src, x, y, w, h)
+      ctx.globalAlpha = alpha * reveal
+      if (this.workbench && w >= 80) {
+        ctx.strokeStyle = '#1026411c'
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+      }
       ctx.restore()
+    } else if (this.workbench) {
+      paintOverviewTile(ctx, type, image)
     } else {
       ctx.fillStyle = '#ffffff04'; this.roundRect(x, y, w, h, 4); ctx.fill()
       ctx.fillStyle = '#87999b'; ctx.globalAlpha = alpha * .35
@@ -958,12 +1814,17 @@ export class CanvasEngine {
         const video = this.video.el, progress = video.duration ? video.currentTime / video.duration : 0
         ctx.fillStyle = '#0008'; ctx.fillRect(x, y + h - 3, w, 3)
         ctx.fillStyle = ACCENT; ctx.fillRect(x, y + h - 3, w * progress, 3)
-      } else {
+      } else if (!this.workbench) {
         const r = Math.max(7, Math.min(22, w * .06)), bx = x + r + 6, by = y + h - r - 6
         ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill()
         ctx.fillStyle = '#fffffff0'; ctx.beginPath()
         ctx.moveTo(bx - r * .3, by - r * .45); ctx.lineTo(bx + r * .5, by); ctx.lineTo(bx - r * .3, by + r * .45); ctx.fill()
       }
+    }
+    if (this.workbench) {
+      ctx.globalAlpha = alpha
+      this.drawResultStatus(node, image)
+      if (type === 'video') this.drawPlay(imageHit, image)
     }
     if (showLabel) {
       ctx.fillStyle = emphasized ? '#e0e8e5' : '#a4b0b5'; ctx.font = `11px ${FONT}`
@@ -975,11 +1836,85 @@ export class CanvasEngine {
     this.drawSelection(node, x, y, w, h)
   }
 
+  private drawPlay(hit: Hit, rect: MediaRect) {
+    const entry = hit.node.entry
+    if (!entry || !canPlay(entry)) return
+    const button = playButton(rect, entry.fileType === 'audio')
+    if (!button) return
+    hit.play = button
+    paintPlay(this.ctx, button, !!this.mouse && overPlay(button, this.mouse))
+  }
+
+  private previewable(hit: Hit | null): boolean {
+    if (!hit || !this.workbench || !hit.node.entry) return false
+    if (hit.node.entry.seed) return hit.sw < 196 || hit.sh < 104
+    return (hit.node.fileType === 'image' || hit.node.fileType === 'video') && Math.max(hit.sw, hit.sh) < 132
+  }
+
+  /** A deliberate hover loads just one small thumbnail, never an entire row. */
+  private drawHoverPreview(hit: Hit | null, time: number) {
+    if (!hit || !this.previewable(hit) || this.fly || this.layoutEditor.interacting || this.spaceHeld ||
+        this.handTool || this.selected === hit.node || this.multiple.size || this.suspended) {
+      this.hoverPreview = undefined
+      return
+    }
+    if (this.hoverPreview?.node !== hit.node) this.hoverPreview = { node: hit.node, since: time }
+    if (time - this.hoverPreview.since < 300) return
+    const seed = hit.node.entry!.seed
+    const thumb = seed ? null : this.thumbs.get(hit.node.entry!)
+    if (!seed && (!thumb?.width || !thumb.height)) return
+    const tile = { x: hit.sx, y: hit.sy, w: hit.sw, h: hit.sh }
+    const box = previewBox(tile, this.VW, this.VH, thumb ? thumb.width / thumb.height : 16 / 9)
+    if (!box) return
+    const { x, y, w, h, imageW, imageH } = box
+    const { ctx } = this
+    ctx.save()
+    ctx.strokeStyle = '#4281d6'
+    ctx.lineWidth = 1.5
+    this.roundRect(tile.x - 2, tile.y - 2, tile.w + 4, tile.h + 4, 4)
+    ctx.stroke()
+    ctx.fillStyle = '#fff'
+    ctx.shadowColor = '#142b4833'
+    ctx.shadowBlur = 16
+    ctx.shadowOffsetY = 4
+    this.roundRect(x, y, w, h, 11)
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    const left = x + (w - imageW) / 2
+    ctx.save()
+    this.roundRect(left, y + 6, imageW, imageH, Math.min(7, imageW / 4, imageH / 4))
+    ctx.clip()
+    if (seed) this.drawSeed(seed, hit.node.name, { x: left, y: y + 6, w: imageW, h: imageH }, 'preview')
+    else if (thumb) ctx.drawImage(thumb, left, y + 6, imageW, imageH)
+    ctx.restore()
+    ctx.fillStyle = '#30415b'
+    ctx.font = `500 12px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const name = seed ? hit.node.name.replace(/\.seed\.json$/i, '') : hit.node.name
+    ctx.fillText(this.fitText(name, w - 16), x + w / 2, y + h - 16)
+    ctx.restore()
+  }
+
   /** 刚移动过来：外发光渐隐 */
   private drawFlash(node: Node, sx: number, sy: number, sw: number, sh: number) {
+    if (node.flashAt === -Infinity) return
     const f = (now() - node.flashAt) / FLASH_MS
-    if (f >= 1) return
+    if (f >= 1) { node.flashAt = -Infinity; return }
     const { ctx } = this
+    if (this.workbench) {
+      const progress = Math.min(1, f * 2)
+      if (progress === 1) { node.flashAt = -Infinity; return }
+      const pad = this.motionReduced ? 4 : 3 + 5 * (1 - progress) ** 3
+      const [x, y, w, h] = this.clampRect(sx - pad, sy - pad, sw + pad * 2, sh + pad * 2)
+      ctx.save()
+      ctx.globalAlpha = this.motionReduced ? .55 : (1 - progress) ** 2
+      this.roundRect(x, y, w, h, Math.min(10, sw * .04) + pad)
+      ctx.fillStyle = '#1c927211'; ctx.fill()
+      ctx.strokeStyle = '#218776a6'; ctx.lineWidth = 1.5; ctx.stroke()
+      ctx.restore()
+      return
+    }
     ctx.save(); ctx.globalAlpha = 1 - f
     ctx.shadowColor = ACCENT; ctx.shadowBlur = 24
     ctx.strokeStyle = ACCENT; ctx.lineWidth = 3
@@ -990,11 +1925,54 @@ export class CanvasEngine {
 
   private drawSelection(node: Node, sx: number, sy: number, sw: number, sh: number) {
     const { ctx } = this
+    if (this.workbench && !node.parent) return
     this.drawFlash(node, sx, sy, sw, sh)
-    if (node !== this.selected) return
+    if (this.workbench && node.entry && !node.entry.seed && !node.entry.seedSlot && !this.layoutEditor.interacting && !this.drag) {
+      const mark = this.taskChanges.get(node.entry.path, node.expanded, this.lastT)
+      if (mark) paintTaskChange(ctx, mark, { x: sx, y: sy, w: sw, h: sh }, this.lastT, this.motionReduced, FONT)
+    }
+    if (node !== this.selected && !this.multiple.has(node)) return
+    const g = this.layoutEditor.gesture
+    if (this.drag?.nodes.has(node) || ((g?.exit?.preview || g?.drop?.progress === 1) && g.drop?.moving.has(node))) return
+    if (this.marquee && !this.marquee.additive && this.mouse && this.marquee.dragged(this.mouse)) return
     ctx.save(); ctx.globalAlpha = 1
-    ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5
-    this.roundRect(sx - 1, sy - 1, sw + 2, sh + 2, Math.min(7, sw * 0.04) + 1); ctx.stroke()
+    const drag = this.layoutEditor.gesture
+    if (this.workbench && node.kind === 'file' && drag?.moved && drag.peers.length === 1 && !drag.resize && !drag.exit?.preview) {
+      ctx.shadowColor = '#123b3952'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4
+    }
+    ctx.strokeStyle = this.workbench ? this.dark ? '#6bd4ba' : '#167c70' : ACCENT
+    ctx.lineWidth = this.workbench ? node.kind === 'file' ? 2 : 1.25 : 1.5
+    const radius = this.workbench && node.kind === 'file' ? assetRadius(sw, sh) : Math.min(7, sw * .04)
+    const gap = this.workbench && node.kind === 'file' ? (Math.min(sw, sh) >= 48 ? 2.5 : 1.5) : 1
+    this.roundRect(sx - gap, sy - gap, sw + gap * 2, sh + gap * 2, radius + gap); ctx.stroke()
+    ctx.restore()
+  }
+
+  // A texture has no individual draw calls. Expose only the selected items to
+  // overlays, keeping the other compressed folders off the per-frame hit list.
+  private drawOverviewSelection(node: Node) {
+    if (node.kind !== 'file') return
+    let group: Node | null = null
+    for (let dir = node.parent; dir; dir = dir.parent) if (!dir.expanded) group = dir
+    if (!group || !this.drawnDirs.some(h => h.node === group)) return
+    const { x, y, w, h } = this.visibleRect(node, this.screenRect(node))
+    if (x > this.VW || y > this.VH || x + w < 0 || y + h < 0) return
+    this.drawnFiles.push({ node, sx: x, sy: y, sw: w, sh: h })
+    this.drawSelection(node, x, y, w, h)
+  }
+
+  private drawFileHover(hit: Hit) {
+    if (this.handTool || this.spaceHeld || this.layoutEditor.interacting || this.selected === hit.node ||
+        this.multiple.has(hit.node) || Math.max(hit.sw, hit.sh) < FILE_HIT_PX) return
+    const { ctx } = this
+    const { sx, sy, sw, sh } = hit
+    const radius = assetRadius(sw, sh)
+    ctx.save()
+    ctx.globalAlpha = 1
+    ctx.lineWidth = 1
+    ctx.strokeStyle = '#25837099'
+    this.roundRect(sx - 1.5, sy - 1.5, sw + 3, sh + 3, radius + 1.5)
+    ctx.stroke()
     ctx.restore()
   }
 
@@ -1036,9 +2014,10 @@ export class CanvasEngine {
     const ch = sh - barH
     ctx.save()
     const [kx, ky, kw, kh] = this.clampRect(sx, sy, sw, sh)
-    this.roundRect(kx, ky, kw, kh, Math.min(6, sw * 0.04)); ctx.clip()
-    ctx.fillStyle = '#1b1f26'; ctx.fillRect(kx, ky, kw, kh)
-    if (doc.table) drawCsvPreview(ctx, doc, sx, sy, sw, ch)
+    const light = this.workbench && !this.dark && !!doc.table
+    this.roundRect(kx, ky, kw, kh, this.workbench ? assetRadius(sw, sh) : Math.min(6, sw * 0.04)); ctx.clip()
+    ctx.fillStyle = light ? '#fff' : '#1b1f26'; ctx.fillRect(kx, ky, kw, kh)
+    if (doc.table) drawCsvPreview(ctx, doc, sx, sy, sw, ch, light)
     else if (code) this.drawCode(node, doc, sx, sy, sw, ch)
     else {
       const pad = Math.max(2, sw * 0.03)
@@ -1047,17 +2026,17 @@ export class CanvasEngine {
     }
     // 底部名字栏
     const by = sy + ch
-    ctx.fillStyle = '#242a34'; ctx.fillRect(kx, by, kw, barH)
-    ctx.fillStyle = TYPE_COLOR[node.fileType]; ctx.fillRect(sx, by, Math.max(3, sw * 0.012), barH)
+    ctx.fillStyle = light ? '#f3f7fa' : '#242a34'; ctx.fillRect(kx, by, kw, barH)
+    ctx.fillStyle = light ? '#419981' : TYPE_COLOR[node.fileType]; ctx.fillRect(sx, by, Math.max(3, sw * 0.012), barH)
     const fs = Math.max(10, Math.min(14, barH * 0.5, sw * 0.075))
     const vx0 = Math.max(sx, 0), vx1 = Math.min(sx + sw, this.VW), vw = vx1 - vx0
     const meta = vw >= 220 ? doc.table ? `${doc.table.rows.length}${doc.truncated ? '+' : ''} 条 · ${doc.table.headers.length} 列` : `${doc.lines.length}${doc.truncated ? '+' : ''} 行` : ''
     ctx.textBaseline = 'middle'
     let metaW = 0
     if (meta) { ctx.font = `${fs * 0.85}px ${MONO}`; metaW = ctx.measureText(meta).width + 12 }
-    ctx.fillStyle = '#e6e9ee'; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'
+    ctx.fillStyle = light ? '#30465a' : '#e6e9ee'; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'
     ctx.fillText(this.fitText(node.name, vw - 22 - metaW), vx0 + 12, by + barH / 2)
-    if (meta) { ctx.fillStyle = '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'; ctx.fillText(meta, vx1 - 10, by + barH / 2) }
+    if (meta) { ctx.fillStyle = light ? '#607488' : '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'; ctx.fillText(meta, vx1 - 10, by + barH / 2) }
     ctx.restore()
     if (this.focus === node) {
       ctx.save(); ctx.globalAlpha = 1; ctx.strokeStyle = '#6c9ef8'; ctx.lineWidth = 2
@@ -1192,7 +2171,11 @@ export class CanvasEngine {
       const a = c.anchor
       if (a.state !== 'loaded') break
       const hit = paintOrder(a.children!).findLast(k => inside(c.ox, c.oy, k))
-      if (!hit || hit.kind !== 'dir' || c.z * hit.s * hit.width < VW * 0.45) break
+      if (!hit || hit.kind !== 'dir') break
+      // A tall folder can fill the usable height while occupying very little width.
+      // Use the same fit as directory navigation, including the workspace toolbar.
+      const threshold = this.workbench ? this.fitZ(hit) * 0.98 : VW * 0.45 / hit.width
+      if (c.z * hit.s < threshold) break
       c = this.toChild(c, hit); path.push(hit)
     }
     return path
@@ -1200,11 +2183,13 @@ export class CanvasEngine {
 
   // ---------- 飞行动画 ----------
   /** 飞到 node；to 是 node 自身坐标系里的目标相机，默认适配视口 */
-  flyTo(node: Node, to = this.fitView(node)) {
+  flyTo(node: Node, to = this.fitView(node), zoomStep = false) {
+    this.motion.cancel()
     const from = this.camInFrame(this.cam, node)
     const dist = Math.abs(Math.log(to.z / from.z)) + Math.hypot(from.ox - to.ox, from.oy - to.oy) * from.z / this.VW
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-    this.fly = { node, from, to, t0: now(), dur: reduce ? 1 : Math.min(1100, 350 + dist * 160) }
+    const reduce = this.motionReduced
+    const dur = reduce ? 1 : zoomStep ? 160 : Math.min(1100, 350 + dist * 160)
+    this.fly = { node, from, to, t0: now(), dur, zoomStep }
     this.cameraInput()
     this.publishNavigation()
   }
@@ -1233,15 +2218,17 @@ export class CanvasEngine {
 
   get navigation(): NavigationState {
     this.pruneHistory()
-    return { canBack: this.backViews.length > 0, canForward: this.forwardViews.length > 0, moving: !!this.fly || !!this.drag, dir: this.currentDir() }
+    const canReturnToOrigin = !!(this.backViews.at(-1)?.delivery && this.backViews.at(-2)?.delivery)
+    return { canReturnToOrigin, canBack: this.backViews.length > 0, canForward: this.forwardViews.length > 0, moving: !!this.fly || !!this.drag, dir: this.currentDir() }
   }
 
   private publishNavigation() { this.cb.onNavigation?.(this.navigation) }
 
   /** Explicit directory jumps remember the exact previous camera, including pan and zoom. */
-  private navigateTo(node: Node, to = this.fitView(node)) {
+  private navigateTo(node: Node, to = this.fitView(node), delivery = false) {
     const before = this.captureView(), local = this.camInFrame(before.cam, node)
     if (Math.abs(local.z / to.z - 1) > 0.001 || Math.hypot(local.ox - to.ox, local.oy - to.oy) * to.z > 1) {
+      before.delivery = delivery
       this.backViews.push(before)
       if (this.backViews.length > 40) this.backViews.shift()
       this.forwardViews = []
@@ -1261,18 +2248,20 @@ export class CanvasEngine {
     this.pruneHistory()
     const view = this.backViews.pop()
     if (!view) return
-    this.forwardViews.push(this.captureView()); this.restoreView(view)
+    this.forwardViews.push({ ...this.captureView(), delivery: view.delivery }); this.restoreView(view)
   }
 
-  beginDeliveryReview() {
-    if (this.root && !this.deliveryOrigin) this.deliveryOrigin = this.captureView()
-  }
-
+  /** Collapse consecutive delivery jumps into one flight, keeping each step available via Forward. */
   endDeliveryReview() {
-    const origin = this.deliveryOrigin
-    this.deliveryOrigin = null
+    this.pruneHistory()
+    if (!this.backViews.at(-1)?.delivery) return
     this.closeReader()
-    if (origin && this.attached(origin.cam.anchor)) this.restoreView(origin)
+    let origin = this.captureView()
+    while (this.backViews.at(-1)?.delivery) {
+      this.forwardViews.push({ ...origin, delivery: true })
+      origin = this.backViews.pop()!
+    }
+    this.restoreView(origin)
   }
 
   forward() {
@@ -1280,7 +2269,7 @@ export class CanvasEngine {
     this.pruneHistory()
     const view = this.forwardViews.pop()
     if (!view) return
-    this.backViews.push(this.captureView()); this.restoreView(view)
+    this.backViews.push({ ...this.captureView(), delivery: view.delivery }); this.restoreView(view)
   }
 
   private mediaDimensions(n: Node) {
@@ -1290,7 +2279,32 @@ export class CanvasEngine {
 
   private visibleRect(n: Node, frame: MediaRect) {
     const size = this.mediaDimensions(n)
-    return size ? mediaBounds(frame, size.width, size.height) : frame
+    if (size) {
+      const image = mediaBounds(frame, size.width, size.height)
+      return n.seedReveal && n.seedReveal.frame === this.frameNo ? revealBounds(frame, n.seedReveal, image) : image
+    }
+    if (this.workbench && n.entry?.seed) return seedBounds(frame, n.entry.seed)
+    if (this.workbench && n.entry?.seedSlot) return mediaBounds(frame, seedAspect(n.fileType, n.entry.seedSlot.aspectRatio), 1)
+    return frame
+  }
+
+  private createAlignment(moving: Node[]) {
+    const parent = moving[0].parent
+    if (!this.workbench || !this.snapToNodes || !parent?.children) return
+    const { ox, oy, z } = this.camInFrame(this.cam, parent)
+    const w = this.VW / z, h = this.VH / z
+    const selected = new Set(moving)
+    const bounds = (node: Node) => {
+      const box = frameBox(node)
+      const frame = { x: box.x, y: box.y, w: box.width, h: box.height }
+      return node.kind === 'dir' ? { ...frame, folder: true } : this.visibleRect(node, frame)
+    }
+    const box = selectionBounds(moving.map(bounds))
+    const usable = (r: MediaRect) => Math.max(r.w, r.h) * z >= 28
+    if (!usable(box)) return
+    const targets = parent.children.filter(n => !selected.has(n) && !this.stackedFiles.has(n)).map(bounds).filter(usable)
+    const gutter = moving.every(n => n.kind === 'dir') ? folderGutter(this.fitZ(parent)) : undefined
+    if (targets.length) return new DragAlignment(box, targets, z, { x: ox - w / 2, y: oy - h / 2, w, h }, gutter)
   }
 
   private focusDestination(n: Node, preferredSize: number) {
@@ -1303,20 +2317,105 @@ export class CanvasEngine {
     return focusCamera(rect, area, this.VW, this.VH, preferredSize)
   }
 
-  /** 保留可读的目录全景，否则聚焦可见内容，长图与文件名也完整留在视口内。 */
-  private focusFile(file: Node) {
-    this.navigateTo(file.parent!, this.focusDestination(file, FOCUS_PX))
+  private visibleGeneration(dir: Node, time: number) {
+    if (!this.workbench || this.multiple.size || this.drag || this.layoutEditor.interacting) return
+    const selected = this.selected
+    const folder = selected?.kind === 'dir' ? selected
+      : selected?.entry?.seed || selected?.entry?.seedSlot ? selected.parent : null
+    const group = folder?.generation
+    if (group && group.items.length > 1 && this.drawnDirs.some(h => h.node === folder)) return group
+    if (dir.generation?.active) return dir.generation
+    let recent: GenerationGroup | undefined
+    for (const { node } of this.drawnDirs) {
+      if (node.generation?.active) return node.generation
+      if (node.generation && node.generation.visibleUntil > time) recent = node.generation
+    }
+    return recent
   }
 
-  /**
-   * 路径跳转：从根开始逐级加载，穿过自动分组，最后飞过去。
-   * 返回 null 表示成功，否则是给用户看的原因。
-   */
-  async reveal(target: string): Promise<string | null> {
-    const node = await this.walkTo(target)
+  private generationHover?: Node
+  private generationNode(folderId: number, itemId: number) {
+    for (const dir of this.loadedDirs) {
+      if (dir.id !== folderId || !dir.generation) continue
+      const child = dir.children?.find(c => c.id === itemId)
+      return child?.entry?.seed || child?.entry?.seedSlot ? child : undefined
+    }
+  }
+
+  highlightGeneration(folderId: number, itemId?: number) {
+    this.generationHover = itemId === undefined ? undefined : this.generationNode(folderId, itemId)
+  }
+
+  focusGeneration(folderId: number, itemId: number) {
+    if (this.layoutEditor.interacting || this.drag || this.suspended) return
+    const child = this.generationNode(folderId, itemId)
+    if (!child) return
+    this.focusFile(child)
+    this.select(child)
+  }
+
+  /** 保留可读的目录全景，否则聚焦可见内容，长图与文件名也完整留在视口内。 */
+  private focusFile(file: Node, delivery = false) {
+    this.navigateTo(file.parent!, this.focusDestination(file, FOCUS_PX), delivery)
+  }
+
+  // A shot is a viewing relationship, not a multi-selection. Frame the companion
+  // only when both files remain readable, without loading a second directory tree.
+  private focusShot(file: Node, other?: Node) {
+    const dir = file.parent!
+    const area = focusArea(this.VW, this.VH - this.bottomInset, 22)
+    const local = (node: Node) => {
+      const frame = this.camInFrame({anchor:dir,ox:0,oy:0,z:1},node)
+      return this.visibleRect(node,{
+        x:(node.originX-frame.ox)*frame.z, y:(node.originY-frame.oy)*frame.z,
+        w:node.width*frame.z, h:node.height*frame.z,
+      })
+    }
+    const targets = [file]
+    let destination = this.focusDestination(file, FOCUS_PX)
+    if (other && other !== file && other.kind === 'file' && this.attached(other)) {
+      const main = local(file), peer = local(other)
+      const box = selectionBounds([main,peer])
+      const pair = focusCamera(box, area, this.VW, this.VH, FOCUS_PX * 2)
+      if (Math.max(main.w,main.h)*pair.z >= 150 && Math.max(peer.w,peer.h)*pair.z >= 100) {
+        destination = pair
+        targets.push(other)
+      }
+    }
+    const legible = targets.every(node => {
+      const r = this.visibleRect(node, this.screenRect(node))
+      return Math.max(r.w,r.h) >= (node === file ? 180 : 100) && withinFocusArea(r,area)
+    })
+    if (!this.fly && legible) {
+      this.motion.cancel()
+      for (const target of targets) target.flashAt = now()
+    } else {
+      this.navigateTo(dir, destination, true)
+      if (this.fly) this.fly.spotlight = targets
+    }
+    this.select(file)
+  }
+
+  /** 路径跳转：从根开始逐级加载，穿过自动分组，最后飞过去。 */
+  async reveal(target: string, { delivery = false, shot }: {
+    delivery?: boolean
+    shot?: { companion?: string; current: () => boolean }
+  } = {}): Promise<string | null> {
+    const node = await this.walkTo(target, shot?.current)
+    if (shot && !shot.current()) return null
     if (typeof node === 'string') return node
     if (!node) return null
     if (node.kind === 'file') {
+      if (shot) {
+        // Use cached dimensions, the projected seed ratio or the node's frame.
+        // A missing video poster must never block navigation on browser decoding.
+        const peer = shot.companion ? this.findLoaded(shot.companion) : null
+        for (const item of [node,peer]) {
+          if (item?.entry && ['image','video'].includes(item.entry.fileType ?? '')) this.thumbs.get(item.entry)
+        }
+        this.focusShot(node,peer ?? undefined)
+        return null
+      }
       // A path can reach a picture before it has ever been drawn. Resolve its
       // thumbnail dimensions first, so the initial jump uses the visible image.
       if (node.entry && ['image', 'video'].includes(node.entry.fileType ?? '') && !this.mediaDimensions(node)) {
@@ -1325,24 +2424,34 @@ export class CanvasEngine {
         if (this.disposed || this.root !== root || !this.attached(node)) return null
         if (size && entryRevision(node.entry) === revision) node.mediaSize = { revision, ...size }
       }
-      this.focusFile(node); this.select(node)
+      this.focusFile(node, delivery); this.select(node)
     }
-    else this.navigateTo(node)
+    else if (!shot) this.navigateTo(node, undefined, delivery)
     return null
   }
 
   /** 从根开始逐级加载，穿过自动分组，找到 target 对应的节点；失败返回原因 */
-  private async walkTo(target: string): Promise<Node | string | null> {
+  private async walkTo(target: string, current?: () => boolean, retry = true): Promise<Node | string | null> {
     const root = this.root
     if (!root) return '还没有打开素材库'
     if (!under(root.entry!.path, target)) return '不在当前素材库内'
     let node = root
-    while (node.entry?.path !== target) {
+    const matches = (entry:Entry) => under(entry.path,target) || (!!current && entry.seedSlot?.path === target)
+    while (node.entry?.path !== target && !(current && node.entry?.seedSlot?.path === target)) {
       node.opened = true
       if (!(await this.load(node))) return `无法读取「${node.name}」`
-      if (this.root !== root) return null                     // 期间换了素材库
-      const next = node.children!.find(c => c.entry ? under(c.entry.path, target) : c.items!.some(e => under(e.path, target)))
-      if (!next) return '画布里没有这一项（可能是隐藏文件）'
+      if (this.root !== root || this.disposed || (current && !current())) return null
+      const next = node.children!.find(c => c.entry ? matches(c.entry) : c.items!.some(matches))
+      if (!next) {
+        // The receipt can beat the filesystem watcher. Retry just the stale branch once.
+        const dir = node.virtual ? node.realDir : node
+        if (current && retry && dir?.entry) {
+          await this.refresh([dir.entry.path])
+          if (this.root !== root || this.disposed || !current()) return null
+          return this.walkTo(target,current,false)
+        }
+        return '画布里没有这一项（可能是隐藏文件）'
+      }
       node = next
     }
     return node
@@ -1358,12 +2467,22 @@ export class CanvasEngine {
     const n = this.root?.entry?.path === path ? this.root : this.findLoaded(path)
     if (!n) return null
     const frame = this.screenRect(n)
-    if (this.mediaDimensions(n)) {
+    if (this.mediaDimensions(n) || (this.workbench && (n.entry?.seed || n.entry?.seedSlot))) {
       const image = this.visibleRect(n, frame)
       return { ...image, kind: n.kind, expanded: n.expanded, labelY: mediaCaption(image).y }
     }
     return { ...frame, kind: n.kind, expanded: n.expanded }
   }
+
+  visibleSelection(path: string) {
+    if (this.suspended || this.drag || this.layoutEditor.gesture?.moved || this.selected?.entry?.path !== path) return null
+    const hit = this.drawnFiles.findLast(f => f.node === this.selected)
+    return hit && { x: hit.sx, y: hit.sy, w: hit.sw, h: hit.sh }
+  }
+
+  // Limit placement checks to already drawn artwork. No folder walks or reads.
+  coversNeighbor = ({ x, y, w, h }: MediaRect) => this.drawnFiles.some(hit =>
+    hit.node !== this.selected && hit.sx < x + w && hit.sx + hit.sw > x && hit.sy < y + h && hit.sy + hit.sh > y)
 
   /** 让节点完整可见并达到目标长边；已经满足就不动。 */
   private focusNode(n: Node, minPx: number) {
@@ -1375,14 +2494,223 @@ export class CanvasEngine {
     this.flyTo(dir, this.focusDestination(n, minPx))
   }
 
+  /** Keep a creation point in the directory's coordinate space while the camera moves. */
+  seedAnchor(dir: string, clientX: number, clientY: number) {
+    const node = this.findLoaded(dir)
+    if (!node || node.kind !== 'dir' || this.suspended) return
+    const rect = this.canvas.getBoundingClientRect(), local = this.camInFrame(this.cam, node)
+    const x = local.ox + (clientX - rect.left - this.VW / 2) / local.z
+    const y = local.oy + (clientY - rect.top - this.VH / 2) / local.z
+    const width = Math.min(390, Math.max(50, 290 / local.z))
+    return this.createSeedAnchor(node, { x, y, width })
+  }
+
+  seedBeside(path: string) {
+    const file = this.findLoaded(path), node = file?.parent
+    if (!file || !node?.entry || this.suspended || !this.layoutEditor.active) return
+    const c = this.camInFrame(this.cam, node)
+    const source = frameBox(file)
+    const viewport = {
+      x: c.ox - (this.VW / 2 - 12) / c.z, y: c.oy - (this.VH / 2 - 12) / c.z,
+      w: (this.VW - 24) / c.z, h: (this.VH - 82) / c.z,
+    }
+    return this.createSeedAnchor(node, {
+      x: source.x + source.width, y: source.y + source.height / 2,
+      width: Math.max(4, Math.min(Math.max(source.width, source.height, 210 / c.z), 350 / c.z)),
+      beside: { source, viewport, gap: 38 / c.z },
+    })
+  }
+
+  private createSeedAnchor(node: Node, point: SeedPoint) {
+    const prior = node.layoutSnapshot.document ? undefined : new Map(node.children?.map(n => [n, geometry(n)]))
+    const siblings = node.children?.map(frameBox) ?? []
+    return { ...point, prior,
+      preview: (kind: 'image' | 'video' | 'audio', aspectRatio: string) =>
+        seedPlacement(point, { kind, aspectRatio }, siblings),
+      reveal: (slot: ReturnType<typeof seedPlacement>, panelHeight: number) => {
+        if (!this.attached(node) || this.suspended) return
+        const c = this.camInFrame(this.cam, node)
+        const rect = { x: slot.x, y: slot.y, w: slot.width, h: slot.height }
+        const screen = {
+          x: (rect.x - c.ox) * c.z + this.VW / 2, y: (rect.y - c.oy) * c.z + this.VH / 2,
+          w: rect.w * c.z, h: rect.h * c.z,
+        }
+        // Preserve manual right-click placement when it already fits above or below the editor.
+        if (!point.beside && screen.x >= 10 && screen.x + screen.w < this.VW - 10 &&
+          screen.y >= 10 && screen.y + screen.h < this.VH - 70 &&
+          (screen.y >= panelHeight + 24 || screen.y + screen.h <= this.VH - panelHeight - 84)) return
+        const frames = [rect]
+        if (point.beside) {
+          const { source } = point.beside
+          frames.push({ x: source.x, y: source.y, w: source.width, h: source.height })
+        }
+        const minZoom = node === this.root ? Math.min(this.VW / node.width,this.VH / node.height) * .5 : 0
+        const destination = draftCamera(selectionBounds(frames),rect,this.VW,this.VH,panelHeight,c.z,minZoom)
+        if(destination) this.flyTo(node,destination)
+      },
+      screen: (slot?: ReturnType<typeof seedPlacement>) => {
+        if (!this.attached(node) || this.suspended) return null
+        const c = this.camInFrame(this.cam, node)
+        return {
+          x: ((slot?.x ?? point.x) - c.ox) * c.z + this.VW / 2,
+          y: ((slot?.y ?? point.y) - c.oy) * c.z + this.VH / 2,
+          w: (slot?.width ?? 0) * c.z, h: (slot?.height ?? 0) * c.z,
+        }
+      },
+    }
+  }
+
+  dropDirectory(clientX: number, clientY: number) {
+    const rect = this.canvas.getBoundingClientRect()
+    const node = this.hitDir(clientX - rect.left, clientY - rect.top)?.node
+    return (node?.virtual ? node.realDir : node)?.entry ?? this.root?.entry ?? null
+  }
+
+  private directoryView(node: Node): DirectoryView {
+    if (!node.entry || node.virtual || !node.children || node.state !== 'loaded') throw Error('请等待目录加载完成')
+    if (node.layoutSnapshot.error) throw Error(node.layoutSnapshot.error)
+    return { path: node.entry.path, snapshot: node.layoutSnapshot, view: this.layoutEditor.document(node) }
+  }
+
+  async arrangeSelection(action: SelectionAction, toolbarHeight = 42) {
+    const nodes = [...this.multiple]
+    const parent = nodes[0]?.parent
+    if (!parent || nodes.some(n => n.parent !== parent)) {
+      this.cb.onNotice('请在同一层级选择要排版的项目')
+      return
+    }
+    const boxes = nodes.map(n => {
+      const box = frameBox(n)
+      return this.visibleRect(n, { x: box.x, y: box.y, w: box.width, h: box.height })
+    })
+    const previous = this.camInFrame(this.cam, parent)
+    const vertical = action === 'vertical' || action === 'left'
+    const gap = nodes.some(n => n.kind === 'dir')
+      ? folderGutter(this.fitZ(parent))[vertical ? 'y' : 'x']
+      : (vertical ? 32 : 16) / previous.z
+    const offsets = selectionOffsets(boxes, action, gap)
+    if (!offsets.some(o => Math.hypot(o.x, o.y) > 1e-6)) return
+    const x = Math.min(...boxes.map((r, i) => r.x + offsets[i].x))
+    const y = Math.min(...boxes.map((r, i) => r.y + offsets[i].y))
+    const w = Math.max(...boxes.map((r, i) => r.x + offsets[i].x + r.w)) - x
+    const h = Math.max(...boxes.map((r, i) => r.y + offsets[i].y + r.h)) - y
+    const area = selectionFocusArea(this.VW, this.VH, toolbarHeight)
+    const current = { x: (x - previous.ox) * previous.z + this.VW / 2, y: (y - previous.oy) * previous.z + this.VH / 2,
+      w: w * previous.z, h: h * previous.z }
+    const adjust = !withinFocusArea(current, area)
+    const restore = () => { if (this.attached(parent)) this.flyTo(parent, previous) }
+    const before = this.layoutEditor.lastUndoAt
+    await this.layoutEditor.shiftSelection(nodes, offsets, adjust ? restore : undefined)
+    if (adjust && this.attached(parent) && this.layoutEditor.lastUndoAt > before && nodes.every(n => this.multiple.has(n))) {
+      this.flyTo(parent, focusCamera({ x, y, w, h }, area, this.VW, this.VH, Math.max(current.w, current.h)))
+    }
+  }
+
+  groupPlacement() {
+    const parent = this.multiple.values().next().value?.parent
+    if (!parent || parent.virtual || [...this.multiple].some(n => n.parent !== parent)) return
+    const zoom = this.camInFrame(this.cam, parent).z
+    return { dir: this.directoryView(parent), margin: {
+      side: Math.max(PAD, 14 / zoom), top: Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / zoom), bottom: Math.max(PAD, 29 / zoom)
+    } }
+  }
+
+  async folderViews(path: string) {
+    const folder = await this.walkTo(path)
+    if (!folder || typeof folder === 'string' || !folder.parent || folder.parent.virtual || folder.ignored || !await this.load(folder))
+      throw Error('请先展开要解散的文件夹')
+    return { parent: this.directoryView(folder.parent), child: this.directoryView(folder) }
+  }
+
+  private folderExit(node: Node, start: { x: number; y: number }, peers = [node]) {
+    const parent = node.parent, target = parent?.parent
+    if (!this.workbench || (peers.length === 1 && node.kind !== 'dir') || !parent?.entry || !target?.entry ||
+        peers.some(n => !n.entry || n.parent !== parent) ||
+        parent.bucketCount || target.bucketCount || parent.layoutSnapshot.document?.grouping ||
+        target.layoutSnapshot.document?.grouping || !target.children) return
+    const cam = this.camInFrame(this.cam, target)
+    const left = this.VW / 2 - cam.ox * cam.z, top = this.VH / 2 - cam.oy * cam.z
+    return new FolderExit(target.entry, target === this.root, this.screenRect(parent), selectionBounds(peers.map(n => this.screenRect(n))),
+      start, this.VW, this.VH, () => (target.children ?? []).map(child => {
+        const box = frameBox(child)
+        return { x: left + box.x * cam.z, y: top + box.y * cam.z,
+          width: box.width * cam.z, height: box.height * cam.z, scale: 1 }
+      }))
+  }
+
+  folderExitFor(entry: Entry) {
+    const folder = this.findLoaded(entry.path)
+    if (folder?.entry?.id === entry.id) return this.folderExit(folder, { x: 0, y: 0 })
+  }
+
+  async movePlacement(file: Entry, dest: Entry, point?: { x: number; y: number }, entries = [file]): Promise<Change[]> {
+    const node = this.findLoaded(file.path), target = this.findLoaded(dest.path)
+    if (!node?.parent || !target || node.parent.virtual || target.ignored) return []
+    const parent = node.parent
+    if (!await this.load(target) || !this.attached(node) || !this.attached(target) || target.entry?.id !== dest.id)
+      throw Error('目录已变化，请重试')
+    const source = this.directoryView(parent), destination = this.directoryView(target)
+    if (source.view.grouping || destination.view.grouping) return []
+    const local = this.camInFrame(this.cam, target)
+    const factor = this.camInFrame(this.cam, parent).z / local.z
+    const center = point ? {
+      x: local.ox + (point.x - this.VW / 2) / local.z,
+      y: local.oy + (point.y - this.VH / 2) / local.z,
+    } : { x: target.originX + target.width / 2, y: target.originY + target.height / 2 }
+    placeTransfer(source, destination, entries, target, factor, center, !!point && parent.parent === target)
+    const views = [source, destination]
+    if (parent.parent?.entry && !parent.parent.bucketCount && !CanvasEngine.contains(parent, target)) {
+      const frame = trimmedFrame(parent, (parent.children ?? []).filter(c => Object.hasOwn(source.view.items, c.name)))
+      if (frame) {
+        const owner = parent.parent === target ? destination : this.directoryView(parent.parent)
+        const slot = owner.view.items[parent.name]
+        if (slot && !owner.view.grouping) {
+          Object.assign(slot, frame)
+          if (owner !== destination) views.push(owner)
+        }
+      }
+    }
+    return views.map(d => ({ path: d.path, before: d.snapshot.document, after: d.view }))
+  }
+
+  returnToCamera(view: CanvasScene['camera']) {
+    if (!this.root) return
+    const fit = Math.min(this.VW / this.root.width, this.VH / this.root.height)
+    if (fit > 0) this.flyTo(this.root, { ox: view.x, oy: view.y, z: view.zoom * fit })
+  }
+
+  /** Grouping should keep the user's current zoom whenever the result fits. */
+  async afterGroup(parent: string, path: string) {
+    await this.refresh([parent])
+    const folder = await this.walkTo(path)
+    if (!folder || typeof folder === 'string') return
+    this.select(folder)
+    const r = this.screenRect(folder)
+    if (r.x >= 0 && r.y >= 0 && r.x + r.w <= this.VW && r.y + r.h <= this.VH - this.bottomInset) return
+    this.focusNode(folder, Math.min(620, this.VW * .82, (this.VH - this.bottomInset) * .86))
+  }
+
   /** 新建完成：刷新目录，把新文件夹带到眼前并高亮 */
-  async afterCreate(parentDir: string, newPath: string) {
+  async afterCreate(parentDir: string, newPath: string, point?: ReturnType<CanvasEngine['seedAnchor']>) {
     await this.refresh([parentDir])
     const n = await this.walkTo(newPath)
     if (!n || typeof n === 'string') return
-    n.flashAt = now()
+    if (point && n.entry?.seed && n.parent?.entry?.path === parentDir && this.layoutEditor.active) {
+      await this.layoutEditor.placeSeed(n, point)
+      if (!this.attached(n)) return
+    }
+    if (!n.entry?.seed) n.flashAt = now()
     this.select(n)
-    this.focusNode(n, 150)
+    if (point && n.parent && n.entry?.seed) {
+      // Keep the directory and its breadcrumb in view even when a new row expands the frame.
+      const fit = this.fitView(n.parent)
+      if (Math.max(frameBox(n).width, frameBox(n).height) * fit.z >= 175) {
+        const area = focusArea(this.VW, this.VH - this.bottomInset)
+        if (this.currentDir()?.path !== parentDir || !withinFocusArea(this.screenRect(n), area)) this.flyTo(n.parent, fit)
+        return
+      }
+    }
+    this.focusNode(n, n.entry?.seed ? 290 : 150)
   }
 
   /** 重命名完成：刷新所在目录并高亮 */
@@ -1413,15 +2741,20 @@ export class CanvasEngine {
   overview() {
     if (!this.root) return
     this.navigateTo(this.root)
+    this.framingProject = this.workbench && !this.externalCamera
   }
   fitCurrent() {
     if (!this.root) return
-    this.flyTo(this.currentPath().at(-1)!)
+    const dir = this.currentPath().at(-1)!
+    if (dir === this.root) this.overview()
+    else this.flyTo(dir)
   }
   zoomBy(factor: number) {
     if (!this.root || !Number.isFinite(factor) || factor <= 0) return
-    const target = this.fly ? { anchor: this.fly.node, ...this.fly.to } : this.cam
-    this.flyTo(target.anchor, { ox: target.ox, oy: target.oy, z: target.z * factor })
+    const pending = this.fly
+    const reversing = pending?.zoomStep && (pending.to.z - pending.from.z) * (factor - 1) < 0
+    const target = pending && !reversing ? { anchor: pending.node, ...pending.to } : this.cam
+    this.flyTo(target.anchor, { ox: target.ox, oy: target.oy, z: target.z * factor }, this.workbench)
   }
   clearSelection() { this.select(null) }
   up() {
@@ -1432,8 +2765,8 @@ export class CanvasEngine {
   private stepFly() {
     const fly = this.fly
     if (!fly) return
-    const k = Math.min(1, (now() - fly.t0) / fly.dur)
-    const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
+    const k = this.suspended ? 1 : Math.min(1, (now() - fly.t0) / fly.dur)
+    const e = fly.zoomStep ? 1 - (1 - k) ** 3 : k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
     const cam = this.cam
     cam.anchor = fly.node
     cam.ox = fly.from.ox + (fly.to.ox - fly.from.ox) * e
@@ -1442,16 +2775,31 @@ export class CanvasEngine {
     this.ensureLoaded(fly.node)
     if (k >= 1) {
       this.fly = null
+      if (fly.spotlight?.[0] === this.selected) {
+        for (const node of fly.spotlight) if (this.attached(node)) node.flashAt = now()
+      }
       if (this.pendingFocus === fly.node) { this.focus = fly.node; this.pendingFocus = null; this.cb.onFocus(fly.node.entry) }
     }
-    this.normalize()
+    this.normalize(fly.zoomStep ? { x: this.VW / 2, y: this.VH / 2, factor: cam.z / fly.from.z } : undefined)
     this.cameraInput()
     if (k >= 1) this.publishNavigation()
   }
 
   // ---------- 选中与预览 ----------
+  private selectMany(nodes: Set<Node>) {
+    this.multiFrame = undefined
+    if (nodes.size < 2) { this.select(nodes.values().next().value ?? null); return }
+    this.selected = null
+    this.multiple = nodes
+    this.cb.onSelect(null)
+    this.selectedEntries = [...nodes].map(n => n.entry!)
+    this.cb.onMultiSelect?.(this.selectedEntries)
+  }
   private select(node: Node | null) {
+    this.multiFrame = undefined
+    if (this.multiple.size) { this.multiple.clear(); this.selectedEntries = []; this.cb.onMultiSelect?.([]) }
     this.selected = node
+    if (this.workbench && node?.kind === 'dir' && this.layoutEditor.active) this.ensureLoaded(node)
     this.cb.onSelect(node?.entry ? (node.kind === 'dir' && node.state === 'loaded' ? { ...node.entry, childCount: node.childCount } : node.entry) : null)
   }
   /** 打开预览：列表是同一目录（或同一分组）下的所有文件 */
@@ -1459,7 +2807,11 @@ export class CanvasEngine {
     if (!node) return
     if (node.kind === 'dir') { node.opened = true; this.ensureLoaded(node); this.navigateTo(node); return }
     if (!node.parent?.children) return
-    if (isTextual(node.fileType)) { this.focusText(node); return }
+    if (this.workbench && node.entry?.seed && this.cb.onSeedOpen) {
+      this.cb.onSeedOpen(node.entry)
+      return
+    }
+    if (!this.workbench && isTextual(node.fileType)) { this.focusText(node); return }
     const files = node.parent.children.filter(c => c.kind === 'file')
     this.cb.onOpen(files.map(f => f.entry!), files.indexOf(node))
   }
@@ -1472,93 +2824,182 @@ export class CanvasEngine {
   private hitTop(x: number, y: number) {
     return this.drawnStack.findLast(d => x >= d.sx && x <= d.sx + d.sw && y >= d.sy && y <= d.sy + d.sh) ?? null
   }
-  private hitHeaderAction(x: number, y: number) {
+  private hitAction(x: number, y: number) {
     const top = this.hitTop(x, y)
+    if (top?.play && overPlay(top.play, { x, y })) return { node: top.node, action: 'play' as const }
+    if (top?.stack) return { node: top.node, action: 'stack' as const, stack: top.stack }
     // Compute from the current pointer, so a quick click also works before the hover frame.
-    if (!top || top.node.kind !== 'dir' || top.node.virtual || top.node.ignored) return null
-    const rect = this.drawnDirs.findLast(d => d.node === top.node)
-    if (!rect) return null
-    const header = folderHeader({ x: rect.sx, y: rect.sy, w: rect.sw, h: rect.sh }, this.VW)
-    const action = header?.actions.find(a => x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h)
+    if (!top || top.node.kind !== 'dir' || top.node.virtual || top.node.ignored || (this.workbench && !top.node.parent)) return null
+    const action = top.header?.actions.find(a => x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h)
     return action ? { ...action, node: top.node } : null
   }
-  private hitFile(x: number, y: number) {
+  private hitFile(x: number, y: number): Hit | null {
     const top = this.hitTop(x, y)
-    return top?.node.kind === 'file' ? this.drawnFiles.findLast(d => d.node === top.node) ?? top : null
+    if (!top) return null
+    if (top.node.kind === 'file') return this.drawnFiles.findLast(d => d.node === top.node) ?? top
+    if (!this.workbench || top.header || top.stack || top.node.ignored) return null
+    if (top.node.expanded) {
+      let nearest: Hit | null = null, best = Infinity
+      for (const hit of this.drawnFiles) {
+        if (hit.node.parent !== top.node || Math.min(hit.sw, hit.sh) >= 24 || Math.max(hit.sw, hit.sh) < FILE_HIT_PX) continue
+        const distance = fileHitDistance({ x: hit.sx, y: hit.sy, w: hit.sw, h: hit.sh }, x, y)
+        if (Number.isFinite(distance) && distance <= best) { nearest = hit; best = distance }
+      }
+      return nearest
+    }
+    const hit = overviewItemAt(top.node, { x: top.sx, y: top.sy, w: top.sw, h: top.sh }, x, y,
+      (node, rect) => this.visibleRect(node, rect))
+    if (!hit || hit.node.kind !== 'file' || Math.max(hit.rect.w, hit.rect.h) < FILE_HIT_PX) return null
+    const { rect } = hit
+    return { node: hit.node, sx: rect.x, sy: rect.y, sw: rect.w, sh: rect.h }
   }
   private hitDir(x: number, y: number) {
     const top = this.hitTop(x, y)
     return top ? this.drawnDirs.findLast(d => CanvasEngine.contains(d.node, top.node)) ?? null : null
   }
 
-  // ---------- 交互 ----------
-  private zoomAt(mx: number, my: number, f: number) {
-    const cam = this.cam, VW = this.VW, VH = this.VH
-    const px = cam.ox + (mx - VW / 2) / cam.z, py = cam.oy + (my - VH / 2) / cam.z
-    cam.z *= f
-    cam.ox = px - (mx - VW / 2) / cam.z; cam.oy = py - (my - VH / 2) / cam.z
-    this.normalize()
-  }
-
-  /**
-   * 滚轮事件来自触控板还是鼠标。浏览器不直接告诉我们，按特征猜：
-   * 触控板有横向分量、小数步长、wheelDelta 不是 120 的倍数。手势中途不切换（300ms 内见过触控板特征就算触控板）。
-   */
-  private isTrackpad(e: WheelEvent) {
-    if (this.wheelMode !== 'auto') return this.wheelMode === 'trackpad'
-    const wd = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
-    const pad = e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || (!!wd && wd % 120 !== 0))
-    const t = now()
-    if (pad) this.lastPadAt = t
-    return t - this.lastPadAt < 300
-  }
-
-  /**
-   * 滚轮 / 触控板。聚焦阅读的编辑器也会把它不处理的滚动转发到这里。
-   * 指针在"真实代码"那一层的格子上时，竖向滚动先滚文件，滚到头才交还给画布（同一次手势内不交还）。
-   */
-  wheel(e: WheelEvent, x: number, y: number) {
-    if (!this.root) return
-    this.fly = null
-    {
-      if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-        const h = this.hitFile(x, y)
-        const t = now()
-        if (h && isTextual(h.node.fileType) && h.sw >= CODE_PX && h.node.textVisible) {
-          const n = h.node
-          const lineH = (h.sw / CODE_FS) * 1.45
-          const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
-          const doc = this.texts.get(n.entry!)
-          const total = doc instanceof TextDoc ? doc.lines.length : 0
-          const max = Math.max(0, total - n.textVisible + 2)
-          const before = n.scroll
-          n.scroll = Math.min(max, Math.max(0, n.scroll + dy / lineH))
-          const latched = this.wheelLatch?.node === n && t < this.wheelLatch.until
-          if (n.scroll !== before || latched) { this.wheelLatch = { node: n, until: t + WHEEL_LATCH_MS }; return }
-        }
-      }
-      if (e.ctrlKey) {
-        // 触控板捏合（浏览器把它报成 ctrl + 滚轮）
-        this.zoomAt(x, y, Math.exp(-e.deltaY * 0.01))
-      } else if (this.isTrackpad(e) && !e.metaKey) {
-        // 触控板双指滑动：平移
-        this.cam.ox += e.deltaX / this.cam.z; this.cam.oy += e.deltaY / this.cam.z; this.normalize()
-      } else {
-        // 鼠标滚轮（或按住 ⌘ 滚动）：缩放
-        this.zoomAt(x, y, Math.exp(-e.deltaY * 0.0018))
+  private marqueeSelection(box: Marquee<Node>, end: { x: number; y: number }) {
+    const hits: Hit[] = []
+    if (box.dragged(end) && this.attached(box.scope)) {
+      // Project only the starting level, including children normally rendered as one texture.
+      const { ox, oy, z } = this.camInFrame(this.cam, box.scope)
+      for (const node of box.scope.children ?? []) {
+        if (!node.entry) continue
+        const x = (node.pos.x + node.originX * node.s - ox) * z + this.VW / 2
+        const y = (node.pos.y + node.originY * node.s - oy) * z + this.VH / 2
+        const r = this.visibleRect(node, { x, y, w: node.width * node.s * z, h: node.height * node.s * z })
+        if (r.x > this.VW || r.y > this.VH || r.x + r.w < 0 || r.y + r.h < 0) continue
+        hits.push({ node, sx: r.x, sy: r.y, sw: r.w, sh: r.h })
       }
     }
+    const previous = this.selected ? [this.selected] : this.multiple
+    return { hits, selected: box.collect(end, hits, previous, node => node.parent === box.scope) }
+  }
+
+  private agentSelection(press: Node) {
+    if (this.multiple.size > 1 && this.multiple.has(press))
+      return this.selectedEntries
+  }
+
+  private drawMultiFrame() {
+    this.multiFrame = undefined
+    const gesture = this.layoutEditor.gesture
+    if (!this.workbench || !this.layoutEditor.active || this.multiple.size < 2 || this.marquee ||
+        gesture?.exit?.preview || gesture?.drop?.progress === 1) return
+    const members = [...this.multiple], member = members[0]
+    if (members.some(n => n.parent !== member.parent)) return
+    const box = selectionBounds(members.map(n => this.visibleRect(n, this.screenRect(n))))
+    const { ctx } = this
+    const pad = selectionPadding
+    const frame = { member, x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 }
+    this.multiFrame = frame
+    ctx.save()
+    ctx.globalAlpha = 1
+    const lifting = this.layoutEditor.gesture?.moved && !this.layoutEditor.gesture.exit?.preview
+    if (lifting) {
+      ctx.fillStyle = '#167c7009'
+      this.roundRect(frame.x, frame.y, frame.w, frame.h, 10); ctx.fill()
+    }
+    ctx.strokeStyle = lifting ? '#167c70ca' : '#167c7080'
+    ctx.lineWidth = lifting ? 1.5 : 1
+    ctx.setLineDash([4, 4])
+    this.roundRect(frame.x, frame.y, frame.w, frame.h, 10)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // Whitespace between selected siblings is a grip. Never cover other files or controls.
+  private selectionGrip(x: number, y: number) {
+    const frame = this.multiFrame
+    if (!frame || !this.layoutEditor.active || x < frame.x || y < frame.y ||
+        x > frame.x + frame.w || y > frame.y + frame.h) return null
+    const top = this.hitTop(x, y)
+    return top && top.node === frame.member.parent && !top.header && !top.stack ? frame.member : null
+  }
+
+  // ---------- 交互 ----------
+  private panBy(dx: number, dy: number) {
+    this.cam.ox += dx / this.cam.z
+    this.cam.oy += dy / this.cam.z
+    this.reanchor()
     this.cameraInput()
+  }
+
+  private zoomAt(mx: number, my: number, f: number, shiftX = 0, shiftY = 0) {
+    const cam = this.cam, VW = this.VW, VH = this.VH
+    // Map the previous contact midpoint to the new one in a single transform.
+    const px = cam.ox + (mx - shiftX - VW / 2) / cam.z
+    const py = cam.oy + (my - shiftY - VH / 2) / cam.z
+    const factor = Math.max(.125, Math.min(8, f))
+    cam.z *= factor
+    cam.ox = px - (mx - VW / 2) / cam.z
+    cam.oy = py - (my - VH / 2) / cam.z
+    this.normalize({ x: mx, y: my, factor })
+    this.cameraInput()
+  }
+
+  private stepMotion(t: number) {
+    if (this.suspended || this.fly || this.drag || this.layoutEditor.interacting || this.motionReduced) {
+      this.motion.cancel()
+      return
+    }
+    const motion = this.motion.step(t)
+    if (motion?.kind === 'pan') this.panBy(motion.dx, motion.dy)
+    if (motion?.kind === 'zoom') this.zoomAt(motion.x, motion.y, Math.exp(motion.logScale))
+  }
+
+  /** All overlays pass viewport coordinates through the same canvas origin. */
+  wheelFromClient(e: WheelEvent) {
+    const rect = this.canvas.getBoundingClientRect()
+    this.wheel(e, e.clientX - rect.left, e.clientY - rect.top)
+  }
+
+  wheel(e: WheelEvent, x: number, y: number) {
+    if (!this.root || this.layoutEditor.interacting || this.marquee) return
+    const time = now()
+    const input = this.wheelGesture.read(e, this.wheelMode, time, this.VW, this.VH)
+    if (!input) return
+    this.hoverPreview = undefined
+    this.fly = null
+    // Keep the rest of a scroll gesture inside the document at its boundary.
+    if (!e.ctrlKey && !e.metaKey && Math.abs(input.dy) >= Math.abs(input.dx)) {
+      const h = this.hitFile(x, y)
+      if (h && isTextual(h.node.fileType) && h.sw >= CODE_PX && h.node.textVisible) {
+        const n = h.node
+        const lineH = (h.sw / CODE_FS) * 1.45
+        const doc = this.texts.get(n.entry!)
+        const total = doc instanceof TextDoc ? doc.lines.length : 0
+        const max = Math.max(0, total - n.textVisible + 2)
+        const before = n.scroll
+        n.scroll = Math.min(max, Math.max(0, n.scroll + input.dy / lineH))
+        if (n.scroll !== before || (this.wheelLatch?.node === n && time < this.wheelLatch.until)) {
+          this.motion.cancel()
+          this.wheelLatch = { node: n, until: time + WHEEL_LATCH_MS }
+          return
+        }
+      }
+    }
+    this.wheelLatch = null
+    if (input.kind === 'pan') {
+      this.motion.cancel()
+      this.panBy(input.dx, input.dy)
+    } else if (input.direct || !this.workbench || this.motionReduced || this.drag) {
+      this.motion.cancel()
+      this.zoomAt(x, y, Math.exp(input.logScale * this.zoomSpeed))
+    } else {
+      this.zoomAt(x, y, Math.exp(this.motion.wheel(x, y, input.logScale * this.zoomSpeed, time)))
+    }
   }
 
   private bindInput() {
     const canvas = this.canvas
-    const pointers = new Map<number, { x: number; y: number }>()
+    const pointers = new Map<number, { x: number; y: number; startX: number; startY: number }>()
     // pan：按在空白处（或按着空格）平移；press：按在文件或文件夹把手上，还没决定是点击还是拖
     let pan = false, press: Node | null = null, lastPinch = 0, moved = 0
-    let actionPress: { node: Node; action: FolderAction } | null = null
+    let gripPress = false
+    let actionPress: { node: Node; action: FolderAction | 'stack' | 'play'; stack?: OverviewStack<Node> } | null = null
     let lpTimer = 0                                            // 长按拿起文件夹
-    let lastClick: { t: number; x: number; y: number } | null = null
+    let lastClick: { t: number; x: number; y: number; target: Node | null } | null = null
     const clearHold = () => { clearTimeout(lpTimer); lpTimer = 0; this.hold = null }
     const rel = (e: { clientX: number; clientY: number }) => {
       const r = canvas.getBoundingClientRect()
@@ -1570,44 +3011,93 @@ export class CanvasEngine {
     }
     const setCursor = () => {
       canvas.classList.toggle('dragging', pan && pointers.size > 0)
-      canvas.classList.toggle('space', this.spaceHeld)
-      canvas.classList.toggle('moving', !!this.drag || !!this.layoutEditor.gesture)
-      canvas.classList.toggle('layout-moving', !!this.layoutEditor.gesture && !this.layoutEditor.gesture.resize)
-      const axis = !this.spaceHeld && this.layoutEditor.active
-        ? this.layoutEditor.gesture?.resize || (this.mouse && this.resizeHandleAt(this.mouse.x, this.mouse.y)?.axis) : null
-      for (const direction of ['width', 'height', 'both']) canvas.classList.toggle(`resizing-${direction}`, axis === direction)
-      const action = !this.spaceHeld && this.mouse ? this.hitHeaderAction(this.mouse.x, this.mouse.y) : null
-      const folder = !this.spaceHeld && !action && this.mouse ? this.hitDirHandle(this.mouse.x, this.mouse.y) : null
-      canvas.classList.toggle('folder-grab', !!folder?.parent && !this.layoutEditor.interacting && !axis)
-      canvas.classList.toggle('header-action', !!action && !this.layoutEditor.interacting)
-      canvas.title = action?.action === 'arrange' ? '按当前宽度整理，只改变坐标；可撤销' : action ? '文件夹快捷菜单'
+      canvas.classList.toggle('space', (this.spaceHeld || this.handTool))
+      const gesture = this.layoutEditor.gesture
+      canvas.classList.toggle('moving', !!this.drag || !!gesture?.moved)
+      canvas.classList.toggle('layout-moving', !!gesture?.moved)
+      const edge = !(this.spaceHeld || this.handTool) && this.layoutEditor.active
+        ? gesture ? gesture.resize : this.mouse && this.resizeHandleAt(this.mouse.x, this.mouse.y)?.edge : null
+      const axis = edge && resizeCursor(edge)
+      for (const direction of ['width', 'height', 'both', 'reverse']) canvas.classList.toggle(`resizing-${direction}`, axis === direction)
+      const action = !(this.spaceHeld || this.handTool) && this.mouse ? this.hitAction(this.mouse.x, this.mouse.y) : null
+      const hover = !action && !axis && !gesture && !this.drag && !this.spaceHeld && !this.handTool && this.mouse
+      const file = hover ? this.hitFile(hover.x, hover.y) : null
+      const grip = hover && !file && this.selectionGrip(hover.x, hover.y)
+      canvas.classList.toggle('selection-move', !!grip)
+      const folder = hover && !file && !grip ? this.hitDirHandle(hover.x, hover.y) : null
+      canvas.classList.toggle('folder-grab', !this.workbench && !!folder?.parent)
+      canvas.classList.toggle('folder-move', this.workbench && !!folder?.parent)
+      canvas.classList.toggle('header-action', !!action && !this.layoutEditor.interacting && !this.drag && !axis)
+      canvas.title = axis ? '拖动调整文件夹边界，内容保持原位'
+        : grip ? '拖动整个选区'
+        : action?.action === 'play' ? '播放 ' + action.node.name
+        : action?.action === 'stack' ? ''
+        : action?.action === 'arrange' ? '按当前宽度整理，只改变坐标；可撤销' : action ? '文件夹快捷菜单'
+        : this.workbench && this.layoutEditor.active && folder?.entry && folder.parent?.parent
+          ? '拖出父框可移到上一级，拖动中按住 Shift 仅调整位置'
         : folder?.parent ? (folder.virtual ? '拖动月份分组，只改变画布位置；双击查看内容' : '拖动标题栏或边框，移动整个文件夹；空格拖动平移画布')
-        : this.mouse ? this.hitFile(this.mouse.x, this.mouse.y)?.node.name ?? '' : ''
+        : file && !this.previewable(file) ? file.node.name : ''
     }
 
     on(canvas, 'pointerdown', e => {
       if (!this.root || e.button !== 0 || this.layoutEditor.busy) return
+      this.folderMotion.clear()
+      this.motion.cancel()
+      this.wheelGesture.reset()
+      this.wheelLatch = null
+      if (this.pickReference && !this.spaceHeld && !this.handTool) {
+        const { x, y } = rel(e), file = this.hitFile(x, y)?.node.entry
+        if (file) {
+          e.preventDefault()
+          lastClick = null
+          this.pickReference(file)
+          return
+        }
+      }
+      if (this.beginReferenceDrag && !pointers.size && !this.spaceHeld && !this.handTool && !e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        const { x, y } = rel(e), file = this.hitFile(x, y)?.node.entry
+        if (file && this.beginReferenceDrag(file, e)) {
+          lastClick = null
+          return
+        }
+      }
       if (this.focus) this.unfocus()
       try { canvas.setPointerCapture(e.pointerId) } catch { /* 指针已失效 */ }
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
       if (pointers.size === 1) {
-        moved = 0; this.fly = null
+        moved = 0; this.fly = null; gripPress = false
         const { x, y } = rel(e)
-        const resize = !this.spaceHeld && this.layoutEditor.active ? this.resizeHandleAt(x, y) : null
-        actionPress = !this.spaceHeld && !resize ? this.hitHeaderAction(x, y) : null
+        const resize = !(this.spaceHeld || this.handTool) && this.layoutEditor.active ? this.resizeHandleAt(x, y) : null
+        const f = this.spaceHeld || this.handTool || resize ? null : this.hitFile(x, y)
+        const additive = e.shiftKey || e.metaKey || e.ctrlKey
+        const grip = !f && !resize && !additive && !this.spaceHeld && !this.handTool && this.selectionGrip(x, y)
+        // Selecting never writes a layout or starts a file move.
+        if (!resize && !grip && this.workbench && !this.spaceHeld && !this.handTool && e.pointerType !== 'touch' && !this.pickReference) {
+          const hit = f?.node ?? this.hitDirHandle(x, y)
+          if ((additive && hit?.entry) || (!hit && !this.hitAction(x, y))) {
+            const scope = hit?.parent ?? this.hitDir(x, y)?.node ?? this.root
+            this.marquee = new Marquee({ x, y }, scope, hit ?? null, additive)
+            this.mouse = { x, y }; press = null; pan = false
+            return
+          }
+        }
+        actionPress = !(this.spaceHeld || this.handTool) && !resize ? this.hitAction(x, y) : null
         if (actionPress) {
-          this.select(actionPress.node); press = null; pan = false; lastClick = null
+          if (actionPress.action !== 'stack') this.select(actionPress.node)
+          press = null; pan = false; lastClick = null
           this.mouse = { x, y }; setCursor(); return
         }
-        const f = this.spaceHeld ? null : this.hitFile(x, y)
-        const d = this.spaceHeld || (f && Math.max(f.sw, f.sh) >= DRAG_MIN_PX) ? null : this.hitDirHandle(x, y)
+        const d = this.spaceHeld || this.handTool || f || resize ? null : this.hitDirHandle(x, y)
         if (resize) { press = resize.node; pan = false }
-        else if (f && Math.max(f.sw, f.sh) >= DRAG_MIN_PX) { press = f.node; pan = false }
+        else if (grip) { press = grip; gripPress = true; pan = false }
+        else if (f && Math.max(f.sw, f.sh) >= (this.workbench ? FILE_HIT_PX : DRAG_MIN_PX)) { press = f.node; pan = false }
         else if (d) { press = d; pan = false }
         else {
           press = null; pan = true
+          if (this.workbench && (this.handTool || this.spaceHeld || e.pointerType === 'touch'))
+            this.motion.beginPan(now())
           // 按在文件夹框内空白处：马上移动是平移，按住不动一会儿就拿起这个文件夹
-          const body = this.spaceHeld ? null : this.hitDirBody(x, y)
+          const body = (this.spaceHeld || this.handTool) ? null : this.hitDirBody(x, y)
           if (body && !this.layoutEditor.active) {
             this.hold = { x, y, t0: now() }
             lpTimer = window.setTimeout(() => {
@@ -1620,15 +3110,22 @@ export class CanvasEngine {
             }, LONG_PRESS_MS)
           }
         }
-        if (press && this.layoutEditor.active) {
-          this.select(press)
+        if (press && this.layoutEditor.active && !(this.workbench && e.altKey && !resize && press.entry)) {
+          const parent = press.parent
+          const together = !resize && this.multiple.has(press) && [...this.multiple].every(n => n.parent === parent)
+          const peers = together ? paintOrder([...this.multiple]) : []
+          if (!together) this.select(press)
           this.cam = this.camInFrame(this.cam, press.parent ?? press)
           const z = this.cam.z
-          if (!this.layoutEditor.begin(press, resize?.axis ?? false, x, y, z)) { press = null; pan = true }
+          if (!this.layoutEditor.begin(press, resize?.edge ?? false, x, y, z, peers)) { press = null; pan = true }
         }
         this.mouse = { x, y }
       }
       if (pointers.size === 2) {
+        this.cb.onAgentDrag?.(null)
+        this.marquee = undefined
+        lastClick = null
+        moved = DRAG_START_PX
         // 第二根手指：放弃拖动，转成捏合
         clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); press = null; actionPress = null; pan = false
         const [a, b] = [...pointers.values()]; lastPinch = Math.hypot(a.x - b.x, a.y - b.y)
@@ -1637,66 +3134,151 @@ export class CanvasEngine {
     })
     on(canvas, 'pointermove', e => {
       this.mouse = rel(e)
+      if (this.marquee) return
       setCursor()
       const p = pointers.get(e.pointerId); if (!p) return
       const dx = e.clientX - p.x, dy = e.clientY - p.y
       p.x = e.clientX; p.y = e.clientY
-      const cam = this.cam
-      if (actionPress) { moved += Math.abs(dx) + Math.abs(dy); return }
+      // A shaky tap may cross many pixels in total without ever leaving the click target.
+      if (actionPress || press) moved = Math.max(moved, Math.hypot(e.clientX - p.startX, e.clientY - p.startY))
+      if (actionPress) return
       if (pointers.size === 1 && press) {
-        moved += Math.abs(dx) + Math.abs(dy)
-        if (this.layoutEditor.active) { this.layoutEditor.move(this.mouse.x, this.mouse.y); setCursor(); return }
+        if (moved > DRAG_START_PX && press.entry && !this.layoutEditor.gesture?.resize &&
+            this.cb.onAgentDrag?.(press.entry, e, this.agentSelection(press))) {
+          this.layoutEditor.gesture?.drop?.clear()
+          this.layoutEditor.gesture?.alignment?.clear()
+          this.mouse = null
+          return
+        }
+        if (this.layoutEditor.gesture) { this.layoutEditor.move(this.mouse.x, this.mouse.y, e.shiftKey); setCursor(); return }
         if (!this.drag && moved > DRAG_START_PX) { this.startDrag(press); setCursor() }
         if (this.drag) { this.drag.clientX = e.clientX; this.drag.clientY = e.clientY }
       } else if (pointers.size === 1 && pan) {
         moved += Math.abs(dx) + Math.abs(dy)
         if (moved >= DRAG_START_PX) clearHold()
         if (this.spaceHeld) this.spaceUsed = true
-        cam.ox -= dx / cam.z; cam.oy -= dy / cam.z; this.normalize(); this.cameraInput()
+        this.motion.drag(-dx, -dy, now())
+        this.panBy(-dx, -dy)
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()]
         const d = Math.hypot(a.x - b.x, a.y - b.y)
         const m = rel({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 })
-        if (lastPinch > 0) this.zoomAt(m.x, m.y, d / lastPinch)
+        this.zoomAt(m.x, m.y, lastPinch > 1 && d > 1 ? d / lastPinch : 1, dx / 2, dy / 2)
         lastPinch = d
-        cam.ox -= dx / 2 / cam.z; cam.oy -= dy / 2 / cam.z; this.normalize(); this.cameraInput()
       }
     })
     const endPointer = (e: PointerEvent) => {
-      const single = pointers.size === 1
+      const pointer = pointers.get(e.pointerId)
+      if (!pointer) return
       pointers.delete(e.pointerId)
+      if (press || actionPress) moved = Math.max(moved, Math.hypot(e.clientX - pointer.startX, e.clientY - pointer.startY))
       lastPinch = 0
       clearHold()
+      if (pointers.size > 0) {
+        pan = pointers.size === 1
+        lastClick = null
+        moved = DRAG_START_PX
+        setCursor()
+        return
+      }
+      if (pan && moved >= DRAG_START_PX && e.type === 'pointerup' && !this.motionReduced)
+        this.motion.release(now())
+      else this.motion.cancel()
+      if (this.marquee) {
+        const box = this.marquee
+        this.marquee = undefined
+        if (e.type === 'pointerup') {
+          const end = rel(e)
+          const blankClick = !box.additive && !box.dragged(end)
+          if (blankClick && lastClick && !lastClick.target && now() - lastClick.t < DBL_MS &&
+              Math.hypot(end.x - lastClick.x, end.y - lastClick.y) < DBL_PX) {
+            lastClick = null
+            this.doubleClick(end.x, end.y)
+          } else {
+            lastClick = blankClick ? { t: now(), ...end, target: null } : null
+            this.selectMany(this.marqueeSelection(box, end).selected)
+          }
+        }
+        setCursor()
+        return
+      }
       if (actionPress) {
-        const pressed = actionPress, { x, y } = rel(e), hit = this.hitHeaderAction(x, y)
+        const pressed = actionPress, { x, y } = rel(e), hit = this.hitAction(x, y)
         actionPress = null; lastClick = null; press = null; pan = false; setCursor()
-        if (single && e.type === 'pointerup' && moved < DRAG_START_PX && hit?.node === pressed.node && hit.action === pressed.action) {
-          if (hit.action === 'arrange') void this.arrangeFolder(hit.node.entry!.path)
+        if (e.type === 'pointerup' && moved < DRAG_START_PX && hit?.node === pressed.node && hit.action === pressed.action) {
+          if (hit.action === 'stack') {
+            if (pressed.stack === hit.stack) this.openStack(hit.node, hit.stack)
+          } else if (hit.action === 'play') this.openPreview(hit.node)
+          else if (hit.action === 'arrange') void this.arrangeFolder(hit.node.entry!.path)
           else this.cb.onContextMenu({ x: e.clientX, y: e.clientY, target: hit.node.entry!, dir: hit.node.entry!, isRoot: hit.node === this.root })
         }
         return
       }
+      // Dropping onto chat is a reference only. Roll back the provisional
+      // layout (and any edge pan) before the editor can persist or move files.
+      if (press?.entry && moved > DRAG_START_PX && !this.layoutEditor.gesture?.resize &&
+          e.type === 'pointerup' && this.cb.onAgentDrag?.(press.entry, e, this.agentSelection(press))) {
+        this.layoutEditor.cancel()
+        this.cancelDragAndReturn()
+        lastClick = null; press = null; pan = false; setCursor()
+        return
+      }
+      this.cb.onAgentDrag?.(null)
+      const resizing = this.layoutEditor.gesture?.resize
+      if (this.layoutEditor.gesture && e.type === 'pointerup') {
+        const { x, y } = rel(e)
+        const gesture = this.layoutEditor.gesture
+        const armed = !!gesture.exit?.preview && !gesture.drop?.target && !this.dropFolderAt(x, y)
+        if ((gesture.exit || gesture.drop?.target) && (x < 0 || y < 0 || x > this.VW || y > this.VH)) {
+          this.layoutEditor.cancel()
+          lastClick = null; pan = false; press = null; setCursor()
+          return
+        }
+        const hover = !e.shiftKey && gesture.drop?.target ? this.dropFolderAt(x, y)?.node : undefined
+        if (hover?.entry && gesture.drop?.ready(hover) && gesture.node.entry) {
+          this.layoutEditor.cancel(true)
+          this.layoutHome = null
+          lastClick = null; pan = false; press = null; setCursor()
+          this.sendMove(gesture.node.entry, hover.entry, gesture.peers, { x, y })
+          return
+        }
+        this.layoutEditor.move(x, y, e.shiftKey)
+        const exit = gesture.exit
+        if (armed && exit?.preview && gesture.node.entry) {
+          const rect = exit.preview
+          // Roll back transient layout changes before computing both on-disk layouts.
+          this.layoutEditor.cancel(true)
+          this.layoutHome = null
+          lastClick = null; pan = false; press = null; setCursor()
+          this.sendMove(gesture.node.entry, exit.target, gesture.peers, { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 })
+          return
+        }
+      }
       const layoutMoved = this.layoutEditor.gesture?.moved
       if (this.layoutEditor.gesture) void this.layoutEditor.end(e.type !== 'pointerup')
-      if (layoutMoved) { lastClick = null; pan = false; press = null; setCursor(); return }
+      if (layoutMoved || resizing || (gripPress && !this.drag)) { lastClick = null; pan = false; press = null; setCursor(); return }
       if (this.drag) {
-        if (e.type === 'pointerup') this.drop(); else this.cancelDrag()
+        if (e.type === 'pointerup') {
+          this.drag.clientX = e.clientX; this.drag.clientY = e.clientY
+          this.mouse = rel(e)
+          this.stepDrag()
+          this.drop()
+        } else this.cancelDrag()
         lastClick = null
-      } else if (single && moved < DRAG_START_PX && e.type === 'pointerup') {
+      } else if (!this.handTool && !this.spaceHeld && moved < DRAG_START_PX && e.type === 'pointerup') {
         const { x, y } = rel(e), t = now()
-        if (lastClick && t - lastClick.t < DBL_MS && Math.hypot(x - lastClick.x, y - lastClick.y) < DBL_PX) {
+        const file = press ? null : this.hitFile(x, y)
+        const target = press ?? (file ? Math.max(file.sw, file.sh) >= FILE_HIT_PX ? file.node : null : this.hitDirHandle(x, y))
+        if (lastClick && lastClick.target === target && t - lastClick.t < DBL_MS && Math.hypot(x - lastClick.x, y - lastClick.y) < DBL_PX) {
           // 双击：两次都是没移动的点击才算。不用浏览器的 dblclick，它在拖动后也会触发
           lastClick = null
           this.doubleClick(x, y)
         } else {
-          lastClick = { t, x, y }
-          // File cards and folder headers select; group whitespace remains a pan surface.
-          const folder = this.hitDirHandle(x, y)
-          const hit = press ? { node: press, sw: DRAG_MIN_PX } : this.hitFile(x, y) ?? (folder ? { node: folder, sw: DRAG_MIN_PX } : null)
-          this.select(hit && hit.sw >= 12 ? hit.node : null)
+          lastClick = { t, x, y, target }
+          this.select(target)
         }
       } else lastClick = null
-      if (pointers.size === 0) { pan = false; press = null }
+      pan = false; press = null
       setCursor()
     }
     on(canvas, 'pointerup', endPointer)
@@ -1707,33 +3289,35 @@ export class CanvasEngine {
       if (!this.root) return
       e.preventDefault()
       if (this.layoutEditor.interacting) return
-      const { x, y } = rel(e)
-      this.wheel(e, x, y)
+      this.wheelFromClient(e)
     }, { passive: false })
 
 
     on(canvas, 'contextmenu', e => {
+      this.motion.cancel()
       if (!this.root || this.drag || this.layoutEditor.interacting) return
       e.preventDefault()
       const { x, y } = rel(e)
       const f = this.hitFile(x, y)
       let target: Node | null, dir: Node
-      if (f && f.sw >= 12) { target = f.node; dir = f.node.realDir! ; this.select(f.node) }
+      if (f && Math.max(f.sw, f.sh) >= FILE_HIT_PX) { target = f.node; dir = f.node.realDir! }
       else {
         const d = this.hitDir(x, y)
         // Whitespace belongs to a directory for paste/create, but isn't the
         // directory card itself. Only headers, borders and collapsed cards select.
-        const handle = this.hitDirHandle(x, y, true)
+        const handle = this.selectionGrip(x, y) ?? this.hitDirHandle(x, y, true)
         const n = handle ?? d?.node ?? this.root
         target = handle && !handle.virtual ? handle : null
         dir = n.virtual ? n.realDir! : n
-        this.select(target)
       }
-      this.cb.onContextMenu({ x: e.clientX, y: e.clientY, target: target?.entry ?? null, dir: dir.entry!, isRoot: target === this.root })
+      const selection = target && this.multiple.has(target) ? [...this.multiple].map(n => n.entry!) : undefined
+      if (!selection) this.select(target)
+      this.cb.onContextMenu({ x: e.clientX, y: e.clientY, target: target?.entry ?? null, dir: dir.entry!, isRoot: target === this.root, selection })
     })
 
 
     on(window, 'keydown', e => {
+      if (e.key === 'Shift') this.layoutEditor.bypassAlignment(true)
       if (!this.keyboardEnabled || !this.root) return
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement)?.closest?.('button')) return
@@ -1749,11 +3333,14 @@ export class CanvasEngine {
         return
       }
       if (e.key === 'Escape') {
+        this.motion.cancel()
+        this.cb.onAgentDrag?.(null)
         actionPress = null
-        if (this.layoutEditor.gesture) { this.layoutEditor.cancel(); press = null; pan = false; setCursor() }
+        if (this.marquee) { this.marquee = undefined; pointers.clear(); setCursor() }
+        else if (this.layoutEditor.gesture) { this.layoutEditor.cancel(); press = null; pan = false; setCursor() }
         else if (this.drag) { this.cancelDragAndReturn(); press = null; setCursor() }
         else if (this.focus) this.closeReader()
-        else if (this.selected) this.select(null); else this.up()
+        else if (this.selected || this.multiple.size) this.select(null); else this.up()
       } else if (e.key === ' ' && this.drag) {
         // 拖动中按空格：立刻飞进指针下的文件夹，不用等
         e.preventDefault()
@@ -1765,11 +3352,12 @@ export class CanvasEngine {
       } else if (e.key === 'Enter') { if (this.selected) { e.preventDefault(); this.openPreview() } }
     })
     on(window, 'keyup', e => {
+      if (e.key === 'Shift') this.layoutEditor.bypassAlignment(false)
       if (e.key !== ' ' || !this.spaceHeld) return
       this.spaceHeld = false; setCursor()
       if (!this.spaceUsed && this.keyboardEnabled && this.selected) this.openPreview()
     })
-    on(window, 'blur', () => { this.spaceHeld = false; clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; actionPress = null; pan = false; setCursor() })
+    on(window, 'blur', () => { this.motion.cancel(); this.wheelGesture.reset(); this.cb.onAgentDrag?.(null); this.marquee = undefined; this.spaceHeld = false; clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; actionPress = null; pan = false; setCursor() })
   }
 
   private hitLabel(x: number, y: number) {
@@ -1780,7 +3368,7 @@ export class CanvasEngine {
   private doubleClick(x: number, y: number) {
     if (!this.root) return
     const f = this.hitFile(x, y)
-    if (f && f.sw >= 12) {
+    if (f && Math.max(f.sw, f.sh) >= FILE_HIT_PX) {
       const label = this.hitLabel(x, y)
       if (label?.node === f.node) f.node.scroll = Math.max(0, label.line - 3)
       this.select(f.node); this.openPreview(f.node); return
@@ -1842,53 +3430,93 @@ export class CanvasEngine {
       if (this.layoutEditor.interacting || !this.layoutEditor.active || n.children !== children || n.layoutSnapshot.revision !== revision) {
         this.cb.onNotice('目录或布局已变化，请重新排列图片墙。'); return
       }
-      const ratios = new Map(media.map((c, i) => [c, previews[i] ? previews[i]!.width / previews[i]!.height : 4 / 3]))
+      const ratios = new Map(media.map((c, i) => [c, previews[i] ? previews[i]!.width / previews[i]!.height : c.seedRatio ?? 4 / 3]))
       this.cam = this.camInFrame(this.cam, n.parent ?? n)
       const scale = this.screenRect(n).w / n.width
       const top = Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 18) / scale,
         ...n.children!.filter(c => c.kind === 'dir').map(c => { const box = frameBox(c); return box.y + box.height + 28 - n.originY }))
-      await this.layoutEditor.gallery(n, files, planGallery(files.map(c => ratios.get(c) ?? 4 / 3), n.width, top, Math.max(H0, n.height)))
+      const aspects = files.map(c => ratios.get(c) ?? c.seedRatio ?? 4 / 3)
+      const height = Math.max(H0, n.height)
+      const sheet = files.length >= 5 && files.every(f => f.seedRatio || ratios.has(f))
+        ? planAssetRows(aspects, { width: n.width, top, bottom: height, justify: true }) : null
+      const layout = planPortraitRows(aspects, n.width, top, height) ?? sheet ?? planGallery(aspects, n.width, top, height)
+      await this.layoutEditor.gallery(n, files, layout)
     } finally { this.galleryPreparing = false }
   }
 
   private resizeHandles() {
     const n = this.selected
-    if (!n || n.kind !== 'dir' || n.state !== 'loaded') return []
-    const r = this.screenRect(n)
-    return [
-      { node: n, axis: 'both' as ResizeAxis, x: r.x + r.w, y: r.y + r.h },
-      { node: n, axis: 'width' as ResizeAxis, x: r.x + r.w, y: r.y + r.h / 2 },
-      { node: n, axis: 'height' as ResizeAxis, x: r.x + r.w / 2, y: r.y + r.h },
-    ]
+    if (!n || (this.workbench && !n.parent) || n.kind !== 'dir' || n.state !== 'loaded') return []
+    return frameHandles(this.screenRect(n)).map(handle => ({ ...handle, node: n }))
   }
 
-  private resizeHandleAt(x: number, y: number) {
-    return this.resizeHandles().find(h => Math.abs(x - h.x) <= 14 && Math.abs(y - h.y) <= 14) ?? null
+  private resizeHandleAt(x: number, y: number, handles = this.resizeHandles()) {
+    // Leave the rest of the border available for moving the group by its frame.
+    const handle = handles.find(h => Math.abs(x - h.x) <= 10 && Math.abs(y - h.y) <= 10)
+    if (!handle) return null
+    const top = this.hitTop(x, y)
+    if (top?.header && top.node !== handle.node && CanvasEngine.contains(handle.node, top.node)) return null
+    const action = this.hitAction(x, y)?.action
+    return action === 'menu' || action === 'arrange' ? null : handle
   }
 
   private drawLayoutHandles() {
-    if (!this.layoutEditor.active) return
-    const { ctx } = this
-    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = '#b9d1c6'; ctx.strokeStyle = '#19332e'; ctx.lineWidth = 1.5
-    for (const h of this.resizeHandles()) {
-      const w = h.axis === 'height' ? 16 : 9, height = h.axis === 'width' ? 16 : 9
-      this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 3); ctx.fill(); ctx.stroke()
+    if (!this.layoutEditor.active || this.layoutEditor.gesture?.drop?.progress === 1 || this.layoutEditor.gesture?.exit?.preview) return
+    const handles = this.resizeHandles()
+    if (!handles.length) return
+    const { ctx, mouse } = this
+    const g = this.layoutEditor.gesture
+    const active = g?.resize || (!g && mouse && !this.handTool && !this.spaceHeld
+      ? this.resizeHandleAt(mouse.x, mouse.y, handles)?.edge : null)
+    const ink = this.workbench ? '#258370' : '#b9d1c6'
+    ctx.save(); ctx.globalAlpha = 1
+    ctx.lineWidth = 1.3
+    for (const h of handles) {
+      const cursor = resizeCursor(h.edge)
+      const w = cursor === 'height' ? 14 : cursor === 'width' ? 5 : 7
+      const height = cursor === 'width' ? 14 : cursor === 'height' ? 5 : 7
+      const hot = active === h.edge
+      ctx.fillStyle = hot ? ink : this.workbench ? '#fff' : '#19332e'
+      ctx.strokeStyle = hot ? '#fff' : ink
+      this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 2.5); ctx.fill(); ctx.stroke()
+    }
+    if (g?.resize && g.moved && mouse) {
+      const size = geometry(g.node)
+      const label = Math.round(size.width) + ' × ' + Math.round(size.height) + (g.limited ? '  ·  已达边界' : '')
+      ctx.font = '500 11px ' + FONT
+      const w = Math.ceil(ctx.measureText(label).width) + 18
+      const x = Math.max(6, Math.min(this.VW - w - 6, mouse.x + 14))
+      const y = Math.max(6, mouse.y + 40 > this.VH ? this.VH - 56 : mouse.y + 13)
+      ctx.fillStyle = '#23313ce8'
+      this.roundRect(x, y, w, 24, 7); ctx.fill()
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(label, x + w / 2, y + 12)
     }
     ctx.restore()
   }
 
   // ---------- 拖文件 ----------
   private startDrag(node: Node) {
-    this.select(node)
-    this.drag = { node, target: null, reason: '', via: '', home: { ...this.cam }, hover: null, hoverSince: 0, hoverX: 0, hoverY: 0, edgeSince: Infinity, crumbEl: null, clientX: 0, clientY: 0 }
+    if (!this.multiple.has(node)) this.select(node)
+    const nodes = this.multiple.has(node) ? new Set(this.multiple) : new Set([node])
+    const mixed = [...nodes].some(n => !n.entry || n.realDir !== node.realDir)
+    this.drag = { node, nodes, mixed, target: null, reason: '', via: '', home: { ...this.cam }, hover: null, hoverSince: 0, hoverX: 0, hoverY: 0, edgeSince: Infinity, crumbEl: null, clientX: 0, clientY: 0 }
   }
 
   /**
-   * 文件夹的「把手」：收起状态下整个框都能按住拖；展开后拖标题栏或边框，框内空白处留给平移。
+   * 文件夹的「把手」：收起状态下整个框都能按住拖；展开后拖标题栏或边框，框内空白处用于框选或平移。
    * 根目录不能拖；自动分组只在自由摆放中调整视图位置。
    */
   private hitDirHandle(x: number, y: number, includeRoot = false): Node | null {
     const top = this.hitTop(x, y)
+    // A compact parent is painted as one texture. Its visible subfolders
+    // still own the exposed area of their tiles, without opening them.
+    if (this.workbench && top && !top.header && !top.stack && top.node.kind === 'dir' && !top.node.expanded) {
+      const hit = overviewItemAt(top.node, { x: top.sx, y: top.sy, w: top.sw, h: top.sh }, x, y,
+        (node, rect) => this.visibleRect(node, rect))
+      if (hit?.node.kind === 'dir' && hit.node.entry && Math.min(hit.rect.w, hit.rect.h) >= 16)
+        return hit.node
+    }
     // Include a small band outside the frame; an overlapping foreground node still wins.
     const edge = this.drawnDirs.findLast(d => {
       const n = d.node
@@ -1899,9 +3527,13 @@ export class CanvasEngine {
     })
     if (edge) return edge.node
     const best = this.hitDir(x, y)
-    if (!best || best.sw < DRAG_MIN_PX) return null
+    if (!best || best.sw < (this.workbench ? 22 : DRAG_MIN_PX)) return null
     const n = best.node
-    if ((!n.parent && !this.layoutEditor.active && !includeRoot) || (n.virtual && !this.layoutEditor.active)) return null
+    if ((this.workbench && !n.parent) || (!n.parent && !this.layoutEditor.active && !includeRoot) || (n.virtual && !this.layoutEditor.active)) return null
+    if (this.workbench) {
+      const small = Math.min(best.sw, best.sh) < 56
+      return top?.header || small || (!n.expanded && !n.children?.length) ? n : null
+    }
     if (!n.expanded) return n
     const head = Math.min(FOLDER_HEADER_HEIGHT, best.sh / 3)
     return y <= best.sy + head ? n : null
@@ -1920,9 +3552,66 @@ export class CanvasEngine {
     return false
   }
 
+  private sendMove(file: Entry, dest: Entry, peers: Node[], point?: { x: number; y: number }) {
+    if (peers.length <= 1) this.cb.onMove(file, dest, point)
+    else this.cb.onMove(file, dest, point, peers.map(n => n.entry!))
+  }
+
+  private insideSelection(nodes: Set<Node>, target: Node | null) {
+    for (let n = target; n; n = n.parent) if (nodes.has(n)) return true
+    return false
+  }
+
+  private dropFolderAt(x: number, y: number) {
+    const g = this.layoutEditor.gesture, drop = g?.drop
+    if (!this.workbench || !drop || !g.node.entry || g.bypass || g.node.parent?.virtual ||
+        x < 8 || y < 8 || x > this.VW - 8 || y > this.VH - 8 || Math.hypot(x - g.x, y - g.y) < 14) return
+    const shelf = g.exit?.shelf
+    if (shelf && x >= shelf.x && x <= shelf.x + shelf.w && y >= shelf.y && y <= shelf.y + shelf.h) return
+    // Ignore dragged subtrees, then use paint order so a covered sibling can't steal the drop.
+    const hit = this.drawnDirs.findLast(h => x >= h.sx && x <= h.sx + h.sw && y >= h.sy && y <= h.sy + h.sh &&
+      !this.insideSelection(drop.moving, h.node) && !CanvasEngine.contains(h.node, g.node))
+    if (!hit?.node.entry || hit.node.ignored || Math.min(hit.sw, hit.sh) < 28) return
+    const inset = drop.ready(hit.node) ? 1 : 7
+    if (x > hit.sx + inset && x < hit.sx + hit.sw - inset && y > hit.sy + inset && y < hit.sy + hit.sh - inset)
+      return hit
+  }
+
+  private drawFolderDrop() {
+    const g = this.layoutEditor.gesture, drop = g?.drop, m = this.mouse
+    if (!this.workbench || !drop || !m) return false
+    const h = this.dropFolderAt(m.x, m.y)
+    drop.update(h?.node, m.x, m.y, now())
+    if (!h) return false
+    const ready = drop.ready(h.node)
+    const { ctx } = this
+    const [x, y, w, height] = this.clampRect(h.sx, h.sy, h.sw, h.sh)
+    ctx.save()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = ready ? '#17816e' : '#17816e95'
+    ctx.fillStyle = ready ? '#198b751a' : '#198b750a'
+    ctx.lineWidth = ready ? 1.75 : 1.25
+    if (!ready) ctx.setLineDash([5, 4])
+    this.roundRect(x, y, w, height, 13); ctx.fill(); ctx.stroke()
+    // Don't open a folder or request any media just to draw a landing preview.
+    if (ready && h.node.state === 'loaded' && !h.node.bucketCount && !h.node.layoutSnapshot.document?.grouping &&
+        !g.node.parent?.layoutSnapshot.document?.grouping) {
+      const { ox, oy, z } = this.camInFrame(this.cam, h.node)
+      const left = this.VW / 2 - ox * z, top = this.VH / 2 - oy * z
+      const center = { x: (m.x - left) / z, y: (m.y - top) / z }
+      const tiles = drop.preview(h.node, center, z, () => g.peers.map(n => projectSlot(g.before.get(n)!, g.zoom / z)))
+      paintLanding(ctx, tiles, left, top, z)
+    }
+    ctx.restore()
+    const count = g.peers.length > 1 ? g.peers.length + ' 项 · ' : ''
+    paintDropHint(ctx, m, this.VW, this.VH, count + (ready ? '松开移入' : '停留移入') + '「' + h.node.name + '」',
+      drop.progress, FONT, (text, width) => this.fitText(text, width))
+    return true
+  }
+
   private springNow() {
     const d = this.drag
-    if (!d?.hover || CanvasEngine.contains(d.node, d.hover)) return
+    if (!d?.hover || this.insideSelection(d.nodes, d.hover)) return
     this.flyTo(d.hover)
     d.hoverSince = Infinity
   }
@@ -1931,14 +3620,14 @@ export class CanvasEngine {
     if (!this.drag) return
     this.drag.crumbEl?.classList.remove('drop-hover')
     this.drag = null
-    this.canvas.classList.remove('moving')
+    this.canvas.classList.toggle('moving', false)
   }
 
   private drop() {
     const d = this.drag
     this.cancelDrag()
     if (!d) return
-    if (d.target?.entry && d.node.entry) this.cb.onMove(d.node.entry, d.target.entry)
+    if (d.target?.entry && d.node.entry) this.sendMove(d.node.entry, d.target.entry, [...d.nodes], d.crumbEl ? undefined : this.mouse ?? undefined)
     else if (d.reason) this.cb.onNotice(`没有移动：${d.reason}`)
   }
 
@@ -1966,7 +3655,7 @@ export class CanvasEngine {
     const src = d.node.realDir
 
     // 顶部面包屑：悬停飞回那一级，也可以直接放进去
-    const el = document.elementFromPoint(d.clientX, d.clientY) as HTMLElement | null
+    const el = document.elementFromPoint?.(d.clientX, d.clientY) as HTMLElement | null
     const crumbEl = el?.closest?.('[data-crumb-id]') as HTMLElement | null
     if (crumbEl !== d.crumbEl) { d.crumbEl?.classList.remove('drop-hover'); crumbEl?.classList.add('drop-hover'); d.crumbEl = crumbEl }
     let hover: Node | null = null
@@ -1979,16 +3668,18 @@ export class CanvasEngine {
     }
 
     // 落点：穿过自动分组到真实目录；不能是原来的目录，文件夹不能放进自己里面
-    let target: Node | null = hover
+    let target: Node | null = hover ?? (this.workbench && m.x >= 0 && m.x <= this.VW && m.y >= 0 && m.y <= this.VH ? this.root : null)
     while (target?.virtual) target = target.parent
-    if (target === d.node) target = null                    // 还停在被拖的文件夹自己上面
+    if (target && d.nodes.has(target)) target = null
     const bucket = hover?.virtual ? hover : null             // 自动分组只是视图，要说清楚会放到哪
     d.reason = ''; d.via = ''
-    if (target && target === src) {
+    if (d.mixed) {
+      d.reason = '请移动同一目录下的项目'
+    } else if (target && target === src) {
       d.reason = bucket
         ? `「${bucket.name}」是自动分组，不是真实文件夹；「${d.node.name}」已经在「${target.name}」里了`
         : `「${d.node.name}」已经在「${target.name}」里了`
-    } else if (target && CanvasEngine.contains(d.node, target)) {
+    } else if (target && this.insideSelection(d.nodes, target)) {
       d.reason = `不能把「${d.node.name}」放进它自己里面`
     } else if (target && bucket) {
       d.via = `（「${bucket.name}」是自动分组）`
@@ -1996,7 +3687,7 @@ export class CanvasEngine {
     d.target = target && !d.reason ? target : null
 
     // 悬停自动飞入：只对收起的文件夹和面包屑，并且指针要基本停住。展开的文件夹能看到内容，直接放就行
-    const springable = !!hover && !CanvasEngine.contains(d.node, hover) && (!!crumbEl || !hover.expanded)
+    const springable = !!hover && !this.insideSelection(d.nodes, hover) && (!!crumbEl || !hover.expanded)
     const drift = Math.hypot(m.x - d.hoverX, m.y - d.hoverY)
     if (hover !== d.hover || this.fly || drift > SPRING_STILL_PX) {
       d.hover = hover; d.hoverSince = springable ? t : Infinity; d.hoverX = m.x; d.hoverY = m.y
@@ -2010,7 +3701,7 @@ export class CanvasEngine {
     if (!vx && !vy) d.edgeSince = Infinity
     else if (!isFinite(d.edgeSince)) d.edgeSince = t
     else if (!this.fly && t - d.edgeSince > EDGE_DELAY_MS) {
-      this.cam.ox += vx * 16 / this.cam.z; this.cam.oy += vy * 16 / this.cam.z; this.normalize()
+      this.cam.ox += vx * 16 / this.cam.z; this.cam.oy += vy * 16 / this.cam.z; this.reanchor()
     }
   }
 
@@ -2020,6 +3711,30 @@ export class CanvasEngine {
     return (names.length > 3 ? '…/' : '') + names.slice(-3).join('/')
   }
 
+  private drawMoveHint(name: string, destination: string, ready: boolean) {
+    const { ctx, mouse } = this
+    if (!mouse) return
+    ctx.save()
+    ctx.globalAlpha = 1
+    ctx.font = '500 12px ' + FONT
+    const w = Math.max(1, Math.min(300, this.VW - 16,
+      Math.max(ctx.measureText(name).width, ctx.measureText(destination).width) + 26))
+    const x = Math.max(8, mouse.x + w + 24 > this.VW ? mouse.x - w - 14 : mouse.x + 14)
+    const y = Math.max(8, mouse.y + 80 > this.VH ? mouse.y - 66 : mouse.y + 14)
+    ctx.shadowColor = '#203e5220'; ctx.shadowOffsetY = 3; ctx.shadowBlur = 12
+    ctx.fillStyle = '#fffffffa'
+    this.roundRect(x, y, w, 52, 11); ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.strokeStyle = ready ? '#99c9bf' : '#d9e0e7'
+    ctx.lineWidth = 1; ctx.stroke()
+    ctx.fillStyle = '#253446'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ctx.fillText(this.fitText(name, w - 24), x + 12, y + 16)
+    ctx.fillStyle = ready ? '#167664' : '#63748b'
+    ctx.font = '11px ' + FONT
+    ctx.fillText(this.fitText(destination, w - 24), x + 12, y + 35)
+    ctx.restore()
+  }
+
   /** 拖动中的覆盖层：目标框高亮、悬停计时、跟手的缩略图和提示 */
   private drawDrag() {
     const d = this.drag, m = this.mouse
@@ -2027,12 +3742,29 @@ export class CanvasEngine {
     const { ctx } = this
     ctx.save(); ctx.globalAlpha = 1
     const th = d.target && this.drawnDirs.find(h => h.node === d.target)
-    if (th) {
+    if (th && (!this.workbench || th.node.parent)) {
       const [x, y, w, h] = this.clampRect(th.sx, th.sy, th.sw, th.sh)
-      ctx.fillStyle = 'rgba(232,163,60,.08)'; this.roundRect(x, y, w, h, 10); ctx.fill()
-      ctx.strokeStyle = ACCENT; ctx.lineWidth = 2; ctx.stroke()
+      ctx.fillStyle = this.workbench ? '#23887512' : 'rgba(232,163,60,.08)'
+      this.roundRect(x, y, w, h, 10); ctx.fill()
+      ctx.strokeStyle = this.workbench ? '#238875' : ACCENT; ctx.lineWidth = 2; ctx.stroke()
     }
-    // 跟手的缩略图
+    if (this.workbench) {
+      const dest = d.target === this.root ? '项目根目录' : d.target && this.pathLabel(d.target)
+      this.drawMoveHint(d.nodes.size > 1 ? '已选 ' + d.nodes.size + ' 项' : d.node.name, dest ? '松开移至 ' + dest + d.via : d.reason || '拖到目标文件夹 · Esc 取消', !!dest)
+    } else this.drawDragThumbnail(d, m)
+    // 悬停计时圈：满了就飞进去
+    if (d.hover && isFinite(d.hoverSince) && !this.fly) {
+      const k = Math.min(1, (now() - d.hoverSince) / SPRING_MS)
+      if (k > 0.15) {
+        ctx.strokeStyle = this.workbench ? '#238875' : ACCENT; ctx.lineWidth = 3; ctx.lineCap = 'round'
+        ctx.beginPath(); ctx.arc(m.x, m.y, 14, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke()
+      }
+    }
+    ctx.restore()
+  }
+
+  private drawDragThumbnail(d: NonNullable<CanvasEngine['drag']>, m: { x: number; y: number }) {
+    const { ctx } = this
     const gw = 132, gh = 92, gx = m.x + 16, gy = m.y + 12
     ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6
     ctx.fillStyle = '#242a34'; this.roundRect(gx, gy, gw, gh, 8); ctx.fill()
@@ -2064,25 +3796,17 @@ export class CanvasEngine {
     ctx.fillStyle = d.target ? ACCENT : d.reason ? '#5a2e2e' : 'rgba(28,32,39,.95)'; this.roundRect(gx, ly, lw, 24, 12); ctx.fill()
     ctx.fillStyle = d.target ? '#1a1407' : d.reason ? '#f3c4c4' : '#b7bec9'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillText(this.fitText(label, lw - 20), gx + 10, ly + 12)
-    // 悬停计时圈：满了就飞进去
-    if (d.hover && isFinite(d.hoverSince) && !this.fly) {
-      const k = Math.min(1, (now() - d.hoverSince) / SPRING_MS)
-      if (k > 0.15) {
-        ctx.strokeStyle = ACCENT; ctx.lineWidth = 3; ctx.lineCap = 'round'
-        ctx.beginPath(); ctx.arc(m.x, m.y, 14, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke()
-      }
-    }
-    ctx.restore()
   }
 
   /** Move the viewport at its edges so a single layout drag can travel beyond the screen. */
   private stepLayoutDrag(elapsed: number) {
     const g = this.layoutEditor.gesture, mouse = this.mouse
-    if (!g?.moved || !mouse) { this.layoutEdgeSince = Infinity; return }
+    if (!g?.moved || !mouse || g.resize || g.drop?.target) { this.layoutEdgeSince = Infinity; return }
     const velocity = (value: number, low: number, high: number) => value < low + EDGE_PX
       ? -Math.min(1, (low + EDGE_PX - value) / EDGE_PX)
       : value > high - EDGE_PX ? Math.min(1, (value - high + EDGE_PX) / EDGE_PX) : 0
-    const vx = velocity(mouse.x, 0, this.VW), vy = velocity(mouse.y, 64, this.VH)
+    const vx = velocity(mouse.x, 0, this.VW)
+    const vy = g.exit && !g.bypass && mouse.y <= 50 ? 0 : velocity(mouse.y, 0, this.VH)
     if (!vx && !vy) { this.layoutEdgeSince = Infinity; return }
     if (!Number.isFinite(this.layoutEdgeSince)) this.layoutEdgeSince = now()
     if (now() - this.layoutEdgeSince < EDGE_DELAY_MS) return
@@ -2092,9 +3816,35 @@ export class CanvasEngine {
     this.layoutEditor.pan(dx, dy)
   }
 
+  // Show a way back only on a settled, genuinely blank workspace. Work
+  // from loaded top-level frames, without opening folders or moving the view.
+  private contentDirection(camera: Cam, time: number) {
+    if (!this.workbench || this.fly || this.drag || this.marquee || this.layoutEditor.interacting ||
+        time - this.cameraChangedAt < 220 || this.canvas.classList.contains('dragging') ||
+        !this.root?.children?.length || this.drawnStack.some(hit => hit.node !== this.root || hit.stack)) return
+    let best = Infinity, angle: number | undefined
+    for (const child of this.root.children) {
+      const box = frameBox(child)
+      const dx = Math.max(box.x, Math.min(camera.ox, box.x + box.width)) - camera.ox
+      const dy = Math.max(box.y, Math.min(camera.oy, box.y + box.height)) - camera.oy
+      const distance = dx * dx + dy * dy
+      if (distance < best) {
+        best = distance
+        angle = Math.atan2(dy, dx)
+      }
+    }
+    return angle
+  }
+
   // ---------- 主循环 ----------
   private frame = () => {
     this.raf = requestAnimationFrame(this.frame)
+    if (this.suspended && this.lastCrumbKey && !this.fly && !this.drag && !this.layoutEditor.interacting) {
+      this.motion.cancel()
+      this.video.set(null)
+      this.lastT = now()
+      return
+    }
     const t = now(), elapsed = t - this.lastT
     this.fpsAcc += t - this.lastT; this.fpsN++; this.lastT = t
     this.frameNo++
@@ -2102,10 +3852,14 @@ export class CanvasEngine {
     this.texts.frame = this.frameNo
     const { ctx, VW, VH } = this
     ctx.globalAlpha = 1
-    ctx.fillStyle = '#11181d'; ctx.fillRect(0, 0, VW, VH)
+    ctx.fillStyle = this.workbench ? this.dark ? '#16191d' : '#f5f7f9' : '#11181d'; ctx.fillRect(0, 0, VW, VH)
     if (!this.root) return
     this.stepFly()
+    this.stepMotion(t)
     this.stepLayoutDrag(elapsed)
+    this.overviewImages = 0
+    this.folderTextures.beginFrame(this.motionReduced ? undefined : this.lastT)
+    this.stackedFiles.clear(); this.stackCovers = 0; this.stackedOverview = false
     this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []; this.drawnStack = []
     // 聚焦中的代码格子缩小到画不出代码了，就退出聚焦；飞行被打断则放弃等待聚焦
     if (this.focus && this.screenRect(this.focus).w < CODE_PX) this.unfocus()
@@ -2114,14 +3868,29 @@ export class CanvasEngine {
     // 从根开始绘制：先把相机换算到根坐标系
     let c = { ...this.cam }
     while (c.anchor.parent) c = this.toParent(c)
+    const zr = c.z / this.fitZ()
+    // The zoom readout follows the rendered camera. Keep the heavier minimap
+    // and stats on their existing sampling interval.
+    const percent = Math.round(zr * 100)
+    if (percent !== this.zoomPercent) {
+      this.zoomPercent = percent
+      for (const listener of this.zoomListeners) listener()
+    }
     // A world-aligned dot field makes panning and zooming legible outside the groups.
-    const spacing = 36 * Math.pow(2, Math.log2(c.z / this.fitZ()) % 1)
-    const dx = ((VW / 2 - c.ox * c.z) % spacing + spacing) % spacing
-    const dy = ((VH / 2 - c.oy * c.z) % spacing + spacing) % spacing
-    ctx.fillStyle = '#29343b'
-    for (let x = dx; x < VW; x += spacing) for (let y = dy; y < VH; y += spacing) ctx.fillRect(x, y, 1, 1)
+    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - c.ox * c.z, VH / 2 - c.oy * c.z, c.z, zr, this.dark)
+    else {
+      const spacing = 36 * Math.pow(2, Math.log2(c.z / this.fitZ()) % 1)
+      const dx = ((VW / 2 - c.ox * c.z) % spacing + spacing) % spacing
+      const dy = ((VH / 2 - c.oy * c.z) % spacing + spacing) % spacing
+      ctx.fillStyle = '#29343b'
+      for (let x = dx; x < VW; x += spacing) for (let y = dy; y < VH; y += spacing) ctx.fillRect(x, y, 1, 1)
+    }
     this.drawNode(this.root, c.ox, c.oy, c.z, 1)
     ctx.globalAlpha = 1
+    if (this.workbench) {
+      if (this.selected) this.drawOverviewSelection(this.selected)
+      for (const node of this.multiple) this.drawOverviewSelection(node)
+    }
     for (const h of this.drawnDirs) this.drawSelection(h.node, h.sx, h.sy, h.sw, h.sh)
     if (this.hold) {
       // 长按拿起文件夹的进度（开头一小段不画，免得普通点击也闪一下）
@@ -2132,12 +3901,63 @@ export class CanvasEngine {
         ctx.restore()
       }
     }
+    this.drawMultiFrame()
+    this.publishSelectionFrame()
     this.drawLayoutHandles()
+    const gesture = this.layoutEditor.gesture
+    const hovering = this.drawFolderDrop()
+    if (!hovering && !gesture?.exit?.preview && gesture?.alignment?.guides.length && gesture.node.parent) {
+      const { ox, oy, z } = this.camInFrame(this.cam, gesture.node.parent)
+      paintGuides(ctx, gesture.alignment.guides, VW / 2 - ox * z, VH / 2 - oy * z, z, this.dpr)
+    }
+    if (!hovering && gesture?.exit && !gesture.bypass && this.mouse) {
+      paintFolderExit(ctx, gesture.exit, FONT, (text, w) => this.fitText(text, w), gesture.peers.length)
+      if (gesture.exit.preview && this.mouse.y > 54) {
+        const count = gesture.peers.length > 1 ? gesture.peers.length + ' 项 · ' : ''
+        paintDropHint(ctx, this.mouse, VW, VH, count + '松开移至「' + gesture.exit.destination + '」',
+          1, FONT, (text, width) => this.fitText(text, width))
+      }
+    }
     this.stepDrag()
     this.drawDrag()
+    if (this.marquee && this.mouse && this.marquee.dragged(this.mouse)) {
+      const { hits, selected } = this.marqueeSelection(this.marquee, this.mouse)
+      this.marquee.draw(ctx, this.mouse, hits, selected, { x: VW, y: VH })
+    }
 
     // 悬停播放：鼠标下足够大的视频（平移、拖文件时不播）
-    const hv = this.mouse && !this.drag && !this.canvas.classList.contains('dragging') ? this.hitFile(this.mouse.x, this.mouse.y) : null
+    const still = !this.workbench || (!this.fly && t - this.cameraChangedAt >= 100)
+    const hv = still && this.mouse && !this.marquee && !this.drag && !this.canvas.classList.contains('dragging') ? this.hitFile(this.mouse.x, this.mouse.y) : null
+    if (this.workbench && !this.drag && !this.layoutEditor.interacting) {
+      const highlighted = this.generationHover
+      if (highlighted && this.attached(highlighted) && !this.stackedFiles.has(highlighted)) {
+        const r = this.visibleRect(highlighted, this.screenRect(highlighted))
+        this.drawFileHover({ node: highlighted, sx: r.x, sy: r.y, sw: r.w, sh: r.h })
+      }
+      if (hv && this.mouse && !this.resizeHandleAt(this.mouse.x, this.mouse.y)) this.drawFileHover(hv)
+      if (this.draftReferences) {
+        const labels = this.draftReferences
+        for (const file of this.drawnFiles) {
+          const path = file.node.entry?.path
+          const label = path && labels.get(path.replaceAll('\\', '/'))
+          if (!label) continue
+          paintReferenceBadge(ctx, file, label)
+        }
+      }
+      const entry = this.selected?.entry
+      if (!this.draftReferences && !this.beginReferenceDrag && !this.pickReference &&
+          (entry?.seed?.coverPath || entry?.generationRefs) && this.root.entry) {
+        const to = this.drawnFiles.findLast(f => f.node === this.selected)
+        if (to && Math.max(to.sw, to.sh) >= 145 && Math.min(to.sw, to.sh) >= 72) {
+          const cover = entry.seed?.coverPath && this.seedCover(entry.seed.coverPath)
+          const from = cover ? this.drawnFiles.findLast(f => f.node.entry === cover)
+            : this.generationLinks.find(entry, this.drawnFiles, this.referenceRoot(this.root.entry.path), this.source)
+          if (from && from !== to) paintSeedLink(this.ctx, from, to, this.drawnFiles)
+        }
+      }
+    }
+    const overPlayer = hv?.play && this.mouse && overPlay(hv.play, this.mouse)
+    this.drawHoverPreview(this.beginReferenceDrag || overPlayer ? null : hv, t)
     this.video.set(hv && hv.node.fileType === 'video' && Math.max(hv.sw, hv.sh) >= HOVER_PLAY_PX ? hv.node.entry : null)
 
     if (this.frameNo % 30 === 0) this.evictIfNeeded()
@@ -2149,15 +3969,18 @@ export class CanvasEngine {
     if (this.frameNo % 10 === 0) {
       this.publishNavigation()
       const fps = Math.round(1000 / (this.fpsAcc / this.fpsN)); this.fpsAcc = 0; this.fpsN = 0
-      const zr = c.z / this.fitZ()
       this.cb.onStats({
+        generation: this.visibleGeneration(path[path.length - 1], t),
+        contentDirection: this.contentDirection(c, t),
+        stackedOverview: this.stackedOverview,
+        emptyProject: this.root.state === 'loaded' && !this.root.children?.length,
         fps, drawn: this.drawnCount, loaded: this.loadedDirs.size, unloaded: this.unloadCount,
         depth: path.length - 1, thumbs: this.thumbs.size,
         count: path[path.length - 1].childCount,
         zoom: zr < 1e4 ? zr.toFixed(zr < 10 ? 2 : 0) + '×' : '10^' + Math.log10(zr).toFixed(1),
         map: {
           x: this.root.originX, y: this.root.originY, width: this.root.width, height: this.root.height,
-          nodes: (this.root.children ?? []).filter(n => n.kind === 'dir').map(n => ({ id: n.id, name: n.name, x: n.pos.x + n.originX * n.s, y: n.pos.y + n.originY * n.s, w: n.width * n.s, h: n.height * n.s, color: n.kind === 'dir' ? directoryColor(n) : TYPE_COLOR[n.fileType] })),
+          nodes: this.stackedOverview ? [] : (this.root.children ?? []).filter(n => this.workbench || n.kind === 'dir').slice(0,250).map(n => ({ id: n.id, name: n.name, x: n.pos.x + n.originX * n.s, y: n.pos.y + n.originY * n.s, w: n.width * n.s, h: n.height * n.s, color: n.kind === 'dir' ? this.tint(n) : TYPE_COLOR[n.fileType] })),
           viewport: { x: c.ox - VW / (2 * c.z), y: c.oy - VH / (2 * c.z), w: VW / c.z, h: VH / c.z },
         },
       })

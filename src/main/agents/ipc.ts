@@ -1,14 +1,17 @@
-import { app, BrowserWindow, ipcMain, dialog, type IpcMainInvokeEvent } from 'electron'
-import type { AgentAnswer, AgentProvider, AgentSendInput } from '@core/agent'
+import type {BrowserTask} from '../douyin/agent'
+import { app, BrowserWindow, ipcMain, dialog, shell, type IpcMainInvokeEvent } from 'electron'
+import type { AgentAnswer, AgentProvider, AgentSendInput, AgentModelRetry } from '@core/agent'
 import { promises as fs } from 'node:fs'
 import { join, basename, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { pathWithin } from './files'
+import { pathWithin, referenceFiles } from './files'
+import { checkCodexAccount } from './codexAccount'
 import { AgentService } from './service'
-import { createMediaService } from '../media/bootstrap'
+import type {MediaService} from '../media/service'
+import {registerSeedIpc} from '../media/ipc'
 
-export async function registerAgentIpc(currentRoot: () => string | null) {
-  const service = new AgentService({ directory: app.getPath('userData'), currentRoot, media:await createMediaService(app.getPath('userData')), emit: event => {
+export async function registerAgentIpc(currentRoot: () => string | null, media:MediaService, browser?:BrowserTask) {
+  const service = new AgentService({ directory: app.getPath('userData'), currentRoot, media, browser, emit: event => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send('agent:event', event)
   } })
   await service.initialize()
@@ -17,6 +20,15 @@ export async function registerAgentIpc(currentRoot: () => string | null) {
     const url = event.sender.getURL(), dev = process.env.ELECTRON_RENDERER_URL
     if (!(dev ? new URL(url).origin === new URL(dev).origin : url.startsWith('file://'))) throw new Error('Agent 请求来源无效')
   }
+  registerSeedIpc(media,currentRoot,trusted, (id, cwd) => service.snapshot().sessions.some(s => s.id === id && s.cwd === cwd))
+  ipcMain.handle('agent:referenceFiles', async (event, cwd: string) => {
+    trusted(event)
+    const root = currentRoot()
+    if (!root || !cwd) throw new Error('工作目录无效')
+    const result = await referenceFiles(root, cwd)
+    if (root !== currentRoot()) throw new Error('工作目录已切换')
+    return result
+  })
   ipcMain.handle('agent:pickImages', async (event, cwd: string) => {
     trusted(event)
     const canonical = await fs.realpath(cwd), root = currentRoot()
@@ -37,10 +49,22 @@ export async function registerAgentIpc(currentRoot: () => string | null) {
     }
     return result
   })
+  ipcMain.handle('agent:revealSession', async (event,id:string) => {
+    trusted(event)
+    shell.showItemInFolder(await service.sessionFile(id))
+  })
   ipcMain.handle('agent:snapshot', event => { trusted(event); return service.snapshot() })
-  ipcMain.handle('agent:detect', event => { trusted(event); return service.detect() })
+  ipcMain.handle('agent:detect', async (event, provider?: AgentProvider) => {
+    trusted(event)
+    const installations = await service.detect()
+    const cli = installations.find(item => item.provider === 'codex' && item.available)
+    if (provider !== 'codex' || !cli?.executable) return installations
+    const accountLabel = await checkCodexAccount(cli.executable)
+    return installations.map(item => item === cli ? { ...item, accountLabel } : item)
+  })
   ipcMain.handle('agent:create', (event, provider: AgentProvider, cwd: string) => { trusted(event); return service.create(provider, cwd) })
-  ipcMain.handle('agent:send', (event, input: AgentSendInput) => { trusted(event); return service.send(input) })
+  ipcMain.handle('agent:send', (event, input: AgentSendInput | AgentModelRetry) => { trusted(event); return service.send(input) })
+  ipcMain.handle('agent:stopSequence', (event, sessionId: string, id: string) => { trusted(event); return service.stopSequence(sessionId,id) })
   ipcMain.handle('agent:stop', (event, sessionId: string) => { trusted(event); service.stop(sessionId) })
   ipcMain.handle('agent:answer', (event, sessionId: string, requestId: string, answer: AgentAnswer) => { trusted(event); service.answer(sessionId, requestId, answer) })
   return service

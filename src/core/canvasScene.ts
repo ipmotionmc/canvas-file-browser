@@ -11,3 +11,12 @@ export interface CanvasScene {
 }
 
 export interface RecordingStatus { active: boolean; root?: string; sessionId?: string; operations: number; path?: string; error?: string; warnings: string[] }
+
+export interface RecordingHost {
+  status(): Promise<RecordingStatus>
+  start(path: string, sessionId?: string): Promise<RecordingStatus>
+  resume(path: string, sessionId?: string): Promise<RecordingStatus | null>
+  scene(scene: CanvasScene, viewer?: string | null): Promise<void>
+  stop(): Promise<{ path: string; status: RecordingStatus }>
+  export(): Promise<string | null>
+}

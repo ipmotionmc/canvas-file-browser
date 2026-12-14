@@ -1,11 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fileMenu } from '../src/renderer/src/ui/fileMenu.ts'
+import { fileMenu, fileMenuShortcut } from '../src/renderer/src/ui/fileMenu.ts'
 import type { Entry, MenuItem } from '../src/core/types.ts'
 
 const dir: Entry = { id: 'dir', name: '素材', path: '/project/素材', kind: 'dir', size: 0, mtime: 0 }
 const file: Entry = { ...dir, id: 'file', name: '照片.png', path: '/project/素材/照片.png', kind: 'file', fileType: 'image' }
 const actions = (items: MenuItem[]): Exclude<MenuItem, { type: 'separator' }>[] => items.flatMap(item => 'type' in item ? [] : [item, ...actions(item.submenu ?? [])])
+
+test('menu shortcuts resolve nested actions, exact modifiers and disabled destinations', () => {
+  const items = fileMenu({ x: 0, y: 0, target: file, dir, isRoot: false }, { count: 0, mode: 'copy' }, true, true)
+  const key = { code: 'KeyN', metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }
+  assert.equal(fileMenuShortcut(items, key, true), 'new:text')
+  assert.equal(fileMenuShortcut(items, { ...key, shiftKey: true }, true), 'mkdir')
+  assert.equal(fileMenuShortcut(items, { ...key, code: 'KeyV' }, true), undefined)
+  assert.equal(fileMenuShortcut(items, { ...key, code: 'Backspace', metaKey: false }, true), undefined)
+  assert.equal(fileMenuShortcut(items, { ...key, code: 'KeyC', altKey: true }, true), 'copy-path')
+  assert.equal(fileMenuShortcut(items, { ...key, code: 'KeyC', metaKey: false, ctrlKey: true }, false), 'copy-files')
+})
 
 test('file, folder, root and virtual-group menus expose the right destination and enabled actions', () => {
   for (const target of [file, dir, null]) for (const isRoot of [false, true]) {
@@ -13,6 +24,7 @@ test('file, folder, root and virtual-group menus expose the right destination an
     assert.equal(items.find(i => i.id === 'paste')?.enabled, false)
     assert.ok(items.find(i => i.id === 'new:csv'))
     assert.ok(items.find(i => i.id === 'new:empty'))
+    assert.equal(items.some(i => i.id === 'new-seed'), target?.kind !== 'file')
     assert.equal(!!items.find(i => i.id === 'trash'), !!target && !isRoot)
     assert.equal(!!items.find(i => i.id === 'copy-files'), !!target && !isRoot)
     assert.equal(!!items.find(i => i.id === 'layout'), target?.kind !== 'file')
@@ -21,4 +33,61 @@ test('file, folder, root and virtual-group menus expose the right destination an
   assert.equal(cut.find(i => i.id === 'paste')?.label, '移动到「素材」')
   assert.equal(cut.find(i => i.id === 'paste')?.enabled, true)
   assert.equal(cut.find(i => i.id === 'layout')?.enabled, false)
+})
+
+test('canvas commands prioritize the target and isolate destructive actions', () => {
+  for (const target of [null, dir, file]) {
+    const items = fileMenu({ x: 0, y: 0, target, dir, isRoot: false }, { count: 1, mode: 'copy' }, true, true)
+    const ids = items.map(item => 'type' in item ? '-' : item.id)
+    assert.equal(ids[0], !target ? 'new-seed' : target === dir ? 'enter' : 'preview')
+    assert.ok(ids.includes('agent-reference'))
+    if (target) {
+      assert.equal(ids.at(-1), 'trash')
+      assert.equal(ids.at(target === dir ? -3 : -2), '-')
+      assert.ok(ids.includes('more'))
+      assert.ok(!ids.includes('refresh'))
+    }
+    const all = actions(items).map(item => item.id)
+    assert.equal(new Set(all).size, all.length)
+    for (const item of items) {
+      if (!('type' in item)) assert.ok(!item.submenu?.some(child => 'submenu' in child))
+    }
+    for (const command of ['details', 'copy-path', 'refresh', 'new:csv', 'paste', 'mkdir']) assert.ok(all.includes(command))
+  }
+})
+
+test('web canvas omits desktop commands even inside submenus and keeps file downloads', () => {
+  for (const target of [null, dir, file]) {
+    const items = fileMenu({ x: 0, y: 0, target, dir, isRoot: false }, { count: 0, mode: 'copy' }, true, false, false)
+    const all = actions(items)
+    assert.equal(all.some(i => ['agent-reference', 'agent-session', 'reveal'].includes(i.id)), false)
+    assert.equal(all.find(i => i.id === 'open')?.label, target === file ? '下载文件' : undefined)
+    for (const group of [items, ...all.map(i => i.submenu ?? [])]) {
+      const dividers = group.map(i => 'type' in i ? '-' : 'x').join('')
+      assert.doesNotMatch(dividers, /^-|--|-$/)
+    }
+  }
+})
+
+test('multi-select menu groups only siblings and hides single-file destructive commands', () => {
+  const menu = (path: string) => fileMenu({
+    x: 1, y: 2, target: file, dir, isRoot: false, selection: [file, { ...file, id: 'other', path }]
+  }, { count: 0, mode: 'copy' }, true, true)
+  const shortcut = { code: 'KeyG', metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }
+  const same = menu(dir.path + '/b.png')
+  assert.equal(fileMenuShortcut(same, shortcut, true), 'group')
+  assert.ok(actions(same).some(a => a.id === 'align-left'))
+  assert.ok(!actions(same).some(a => a.id === 'trash'))
+  const mixed = menu('/other/b.png')
+  assert.equal(fileMenuShortcut(mixed, shortcut, true), undefined)
+  assert.deepEqual(actions(mixed).filter(a => a.enabled !== false).map(a => a.id), ['clear-selection'])
+})
+
+test('move up keeps the folder intact and is offered separately from dissolve only for nested folders', () => {
+  const ids = (target: Entry, canMoveUp: boolean) =>
+    actions(fileMenu({ x: 0, y: 0, target, dir, isRoot: false, canMoveUp }, { count: 0, mode: 'copy' }, true, true)).map(a => a.id)
+  assert.ok(ids(dir, true).includes('move-up'))
+  assert.ok(ids(dir, true).includes('dissolve'))
+  assert.ok(!ids(dir, false).includes('move-up'))
+  assert.ok(!ids(file, true).includes('move-up'))
 })

@@ -1,0 +1,43 @@
+import type { DirectoryHost } from './cloud'
+import type { LayoutWrite } from '@core/directoryLayout'
+import { type DirectoryChange, type Entry, type FileSource } from '@core/types'
+
+/** 画布只接收 FileSource，宿主负责路径、传输和权限。 */
+export class DirectorySource implements FileSource {
+  constructor(
+    private host: DirectoryHost,
+    private url: (entry: Entry) => string,
+    readonly mediaHash?: (path: string) => Promise<string>
+  ) {}
+  readCsv(path: string) {
+    return this.host.csv.read(path)
+  }
+  csvAttachments(path: string, references: string[]) {
+    return this.host.csv.attachments(path, references)
+  }
+  readLayout(path: string) {
+    return this.host.readLayout(path)
+  }
+  saveLayouts(writes: LayoutWrite[]) {
+    return this.host.saveLayouts(writes)
+  }
+  root() {
+    return this.host.root()
+  }
+  list(path: string) {
+    return this.host.list(path)
+  }
+  async thumbnail(entry: Entry, size: number) {
+    const buf = await this.host.thumb(entry.path, entry.mtime, entry.size, size, entry.fileType ?? 'doc')
+    return buf ? new Blob([buf as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : null
+  }
+  contentUrl(entry: Entry) {
+    return this.url(entry)
+  }
+  watchDirectories(root: string, paths: string[]) {
+    return this.host.watchDirectories(root, paths)
+  }
+  onDirectoryChange(listener: (event: DirectoryChange) => void) {
+    return this.host.onDirectoryChange(listener)
+  }
+}

@@ -1,4 +1,4 @@
-import { watch, promises as fs, type FSWatcher } from 'node:fs'
+import { watch, promises as fs, type FSWatcher, type WatchListener } from 'node:fs'
 import { isAbsolute, relative, resolve, join } from 'node:path'
 import type { DirectoryChange } from '../core/types'
 
@@ -8,14 +8,19 @@ export class DirectoryWatcher {
   private root: string
   private emit: (event: DirectoryChange) => void
   private desired = new Set<string>()
-  private handles = new Map<string, { watcher: FSWatcher; identity: string }>()
+  private handles = new Map<string, { watcher: FSWatcher; identity: string; mtimeMs: number; reportedAt: number }>()
   private dirty = new Set<string>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private retry: ReturnType<typeof setInterval> | null = null
   private generation = 0
   private checking = new Map<string, Promise<void>>()
 
-  constructor(root: string, emit: (event: DirectoryChange) => void) {
+  constructor(
+    root: string,
+    emit: (event: DirectoryChange) => void,
+    private readonly subscribe = (path: string, listener: WatchListener<string>) =>
+      watch(path, { persistent: false }, listener)
+  ) {
     this.root = resolve(root)
     this.emit = emit
   }
@@ -29,7 +34,7 @@ export class DirectoryWatcher {
     }
     if (this.desired.size && !this.retry) {
       // Reattach after a watched directory is replaced or temporarily unavailable.
-      // This checks the directory inode only, not its whole subtree.
+      // Reuse the directory stat to catch missed member changes without walking the subtree.
       this.retry = setInterval(() => {
         for (const path of this.desired) void this.ensure(path, true)
       }, 2000)
@@ -63,9 +68,17 @@ export class DirectoryWatcher {
       if (generation !== this.generation || !this.desired.has(path)) return
       if (!st.isDirectory()) throw new Error('Not a directory')
       const identity = st.dev + ':' + st.ino
-      if (previous?.identity === identity) return
+      if (previous?.identity === identity) {
+        // A native event can be lost just after subscription. Only repeat a
+        // refresh if this change was not already covered by a delivered batch.
+        if (previous.mtimeMs !== st.mtimeMs) {
+          if (st.mtimeMs > previous.reportedAt || st.mtimeMs < previous.mtimeMs) this.changed(path)
+          previous.mtimeMs = st.mtimeMs
+        }
+        return
+      }
       previous?.watcher.close(); this.handles.delete(path)
-      const watcher = watch(path, { persistent: false }, (_type, filename) => {
+      const watcher = this.subscribe(path, (_type, filename) => {
         if (this.handles.get(path)?.watcher !== watcher) return
         this.changed(path)
         // A renamed/recreated child directory needs a watcher on the new inode.
@@ -74,7 +87,7 @@ export class DirectoryWatcher {
           if (this.desired.has(child)) void this.ensure(child, true)
         }
       })
-      this.handles.set(path, { watcher, identity })
+      this.handles.set(path, { watcher, identity, mtimeMs: st.mtimeMs, reportedAt: 0 })
       watcher.on('error', () => {
         if (this.handles.get(path)?.watcher !== watcher) return
         watcher.close(); this.handles.delete(path); this.changed(path)
@@ -95,6 +108,11 @@ export class DirectoryWatcher {
       this.timer = null
       const paths = [...this.dirty].filter(p => this.desired.has(p))
       this.dirty.clear()
+      const reportedAt = Date.now()
+      for (const path of paths) {
+        const handle = this.handles.get(path)
+        if (handle) handle.reportedAt = reportedAt
+      }
       if (paths.length) this.emit({ root: this.root, paths })
     }, 180)
   }

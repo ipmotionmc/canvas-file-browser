@@ -1,0 +1,235 @@
+import { usePreferences } from '../preferences/store'
+import { useT } from '../preferences/i18n'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { answerPreview } from '../agent/markdown'
+import { LocalPreview } from './Cloud'
+import {
+  FolderPlus, Folder, FolderOpen, ChevronRight, Plus,
+  Blocks,
+  LogOut,
+  LoaderCircle,
+  CircleAlert,
+  Pause,
+  PanelLeft,
+  PanelRight,
+  Search,
+  SquarePen,
+  Settings2,
+  X,
+} from 'lucide-react'
+import type { ConversationSummary } from '@core/cloud'
+import { desktop } from '../sources/runtime'
+import { useUi } from '../ui/store'
+import { openProjectPath, toast } from '../ui/ops'
+import type { Entry } from '@core/types'
+import { projectGroups, recentFolders } from './sessionProjects'
+import { request } from '../sources/cloud'
+import { useAgent } from '../agent/store'
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+function dateFormat(locale: string, kind: 'time' | 'date') {
+  const key = locale + kind
+  if (!formatters.has(key)) formatters.set(key, new Intl.DateTimeFormat(locale, kind === 'time'
+    ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric' }))
+  return formatters.get(key)!
+}
+function resultSummary(session: ConversationSummary) {
+  if (session.status !== 'completed') return
+  switch (session.action) {
+    case 'sequence':
+      return '分镜 · 关键帧 · 成片'
+    case 'storyboard':
+      return '已保存分镜表'
+    case 'image':
+      return '已生成图片'
+    case 'video':
+      return '已生成视频'
+    case 'reply':
+      return answerPreview(session.answer)
+  }
+}
+function SessionLine({ session, active, choose }: {
+  session: ConversationSummary
+  active: boolean
+  choose: (id: string) => void
+}) {
+  const tr = useT()
+  const { status = 'idle', title, activity } = session
+  const running = status === 'running' || status === 'starting'
+  const locale = usePreferences(s => s.locale)
+  const date = new Date(session.updatedAt)
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  const stamp = date.toDateString() === today.toDateString() ? dateFormat(locale, 'time').format(date)
+    : date.toDateString() === yesterday.toDateString() ? tr('昨天') : dateFormat(locale, 'date').format(date)
+  const summary = resultSummary(session)
+  const detail = (summary && session.action !== 'reply' ? tr(summary) : summary) || activity || ({
+    failed: tr('任务未完成'), stopped: tr('已停止'), waiting: tr('等待确认'), completed: tr('已完成'),
+    starting: tr('正在连接'), running: tr('正在处理'), idle: session.preview?.split('\n').at(-1) ?? '',
+  }[status])
+  const StateIcon = running ? LoaderCircle : status === 'failed' || status === 'waiting'
+    ? CircleAlert : status === 'stopped' ? Pause : null
+  const showProgress = running || status === 'waiting'
+  const accessible = [title, detail, stamp].filter(Boolean)
+  const menu = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    try {
+      const action = await window.desktop.popupMenu(
+        [{ id: 'show', label: tr('显示会话文件') }], event.clientX, event.clientY
+      )
+      if (action === 'show') await window.desktop.agent.revealSession(session.id)
+    } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
+  }
+  return (
+    <button className="wb-session" onContextMenu={desktop ? menu : undefined} data-state={status} aria-pressed={active}
+      aria-label={accessible.join('，')} title={accessible.join('\n')} onClick={() => choose(session.id)}>
+      <span className="thread-label">{title}</span>
+      <span className="thread-meta">
+        {StateIcon ? <StateIcon /> : <time dateTime={date.toISOString()}>{stamp}</time>}
+      </span>
+      {showProgress && detail && <span className="thread-activity">{detail}</span>}
+    </button>
+  )
+}
+export interface ConversationList {
+  sessions: ConversationSummary[]
+  recentProjects?: string[]
+  activeId: string | null
+  loaded: boolean
+  select(id: string | null, project?: string): void
+}
+
+export function Sidebar({
+  threads,
+  onSkills,
+  onSettings,
+  onProject,
+  onRoot,
+  hide,
+  query,
+  search,
+}: {
+  onSkills: () => void
+  onSettings: () => void
+  onRoot: (entry: Entry) => void
+  onProject: () => void
+  threads: ConversationList
+  hide: () => void
+  query: string | null
+  search: (value: string | null) => void
+}) {
+  const tr = useT()
+  const local = useContext(LocalPreview)
+  const view = useAgent((s) => s.view)
+  const setView = useAgent((s) => s.setView)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (query === '') input.current?.focus()
+  }, [query])
+  const needle = query?.trim().toLowerCase() ?? ''
+  const root = useUi(s => s.root)
+  const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
+  const groups = projectGroups(threads.sessions, root?.path, threads.recentProjects ?? recent, needle)
+  const first = groups[0]?.rows[0]
+  const [folded, setFolded] = useState<Set<string>>(() => new Set())
+  const switching = useRef(false)
+  const fold = (path: string, collapse: boolean) => setFolded(previous => {
+    const next = new Set(previous)
+    if (collapse) next.add(path)
+    else next.delete(path)
+    return next
+  })
+  const choose = async (id: string | null | undefined, path = root?.path) => {
+    if (!path) return onProject()
+    if (switching.current) return
+    const state = useUi.getState()
+    if (path !== state.root?.path) {
+      switching.current = true
+      const opened = await openProjectPath(path, onRoot)
+      switching.current = false
+      if (!opened) return
+    }
+    fold(path, false)
+    if (id !== undefined) threads.select(id, path)
+    search(null)
+    if (window.innerWidth <= 690) setView('conversation')
+    else if (view === 'workspace') setView('split')
+    if (window.innerWidth <= 850) hide()
+    if (id === null) requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
+  }
+  return (
+    <aside className="wb-sidebar" aria-label={tr('Agent 会话列表')}>
+      <div className="wb-head">
+        {view !== 'split' && (
+          <button title={tr('恢复三栏')} onClick={() => setView('split')}>
+            <PanelRight />
+          </button>
+        )}
+        <button title={tr('收起侧边栏')} onClick={hide}>
+          <PanelLeft />
+        </button>
+      </div>
+      <button onClick={onProject} title={tr('选择一个文件夹作为项目目录')}>
+        <FolderPlus />
+        {tr('新建项目')}</button>
+      <button onClick={() => choose(null)}>
+        <SquarePen />
+        {tr('新建会话')}</button>
+      <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>
+      {query === null ? (
+        <button onClick={() => search('')}>
+          <Search />
+          {tr('搜索会话')}<small>⌘ K</small>
+        </button>
+      ) : (
+        <div className="wb-search">
+          <input
+            ref={input}
+            placeholder={tr('搜索项目或会话')}
+            aria-label={tr('搜索会话')}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') search(null)
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && groups.length) void choose(first?.id, groups[0].path)
+            }}
+          />
+          <button onClick={() => search(null)} title={tr('结束搜索')}>
+            <X />
+          </button>
+        </div>
+      )}
+      <div className="wb-label">{needle ? tr('搜索结果') : tr('项目')}</div>
+      <nav className="wb-sessions" aria-label={tr('项目与会话')}>
+        {groups.map(({ path, rows, name, parent }) => {
+          const current = path === root?.path
+          const collapsed = !needle && folded.has(path)
+          const Mark = current ? FolderOpen : Folder
+          return <section key={path} className="thread-project" data-current={current} aria-label={path}>
+            <div className="project-line">
+              {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
+                aria-expanded={!collapsed} onClick={() => fold(path, !collapsed)}><ChevronRight /></button>}
+              <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
+                onClick={() => current && !needle ? fold(path, !collapsed) : void choose(undefined, path)}>
+                <Mark /><span>{name}{parent && <small>{parent}</small>}</span>
+              </button>
+              <button className="project-add" title={tr('新建会话') + ' · ' + name} aria-label={tr('新建会话') + ' · ' + name}
+                onClick={() => void choose(null, path)}><Plus /></button>
+            </div>
+            {!collapsed && rows.map(session => <SessionLine key={session.id} session={session}
+              active={current && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
+            {!collapsed && !rows.length && current && threads.loaded && <p>{tr('暂无会话')}</p>}
+          </section>
+        })}
+        {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
+      </nav>
+      <button className="open-settings" onClick={onSettings} aria-haspopup="dialog"><Settings2/>{tr('设置')}<small>{navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,'}</small></button>
+      {!desktop && !local && (
+        <button onClick={() => void request('logout').then(() => location.reload())}>
+          <LogOut />
+          {tr('退出登录')}</button>
+      )}
+    </aside>
+  )
+}

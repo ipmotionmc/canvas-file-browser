@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rename, unlink, rm } from 'node:fs/promises'
+import { watch } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -93,4 +94,20 @@ test('batches a burst of writes without delaying indefinitely', async t => {
   await until(() => events.length > 0)
   assert.ok(events.length < 12)
   assert.ok(events.every(event => event.paths.length === 1 && event.paths[0] === root))
+})
+
+test('periodic directory stat catches a file added without any native event', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cfb-missed-'))
+  const events: DirectoryChange[] = []
+  const watcher = new DirectoryWatcher(root, event => events.push(event),
+    path => watch(path, { persistent: false }, () => {}))
+  t.after(async () => { watcher.dispose(); await rm(root, { recursive: true, force: true }) })
+  await watcher.setDirectories([root])
+  await delay(30)
+  await writeFile(join(root, 'first.txt'), 'new')
+  await until(() => events.length > 0)
+  assert.deepEqual(events, [{ root, paths: [root] }])
+  await watcher.setDirectories([root])
+  await delay(250)
+  assert.equal(events.length, 1)
 })

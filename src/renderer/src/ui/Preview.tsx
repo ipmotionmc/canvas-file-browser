@@ -1,3 +1,6 @@
+import { useT } from '../preferences/i18n'
+import { AudioLines } from 'lucide-react'
+import { host, desktop } from '../sources/runtime'
 import { useEffect, useState } from 'react'
 import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 import { fmtSize } from '../canvas/engine'
@@ -7,6 +10,7 @@ const TEXT_EXT = ['txt', 'md', 'csv', 'tsv', 'json', 'yaml', 'yml', 'xml', 'log'
 const extOf = (n: string) => n.slice(n.lastIndexOf('.') + 1).toLowerCase()
 
 interface Props {
+  autoPlay?: boolean
   files: Entry[]
   index: number
   source: FileSource
@@ -14,7 +18,8 @@ interface Props {
   onClose: () => void
 }
 
-export function Preview({ files, index, source, onIndex, onClose }: Props) {
+export function Preview({ autoPlay = true, files, index, source, onIndex, onClose }: Props) {
+  const tr = useT()
   const entry = files[index]
   const [info, setInfo] = useState('')
   const [actual, setActual] = useState(false)   // 图片：适应窗口 / 实际大小
@@ -24,7 +29,8 @@ export function Preview({ files, index, source, onIndex, onClose }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'VIDEO' && (e.key === ' ' || e.key.startsWith('Arrow'))) return
+      if ((e.target as HTMLElement)?.closest('textarea,input,[contenteditable],select')) return
+      if ((e.target as HTMLElement)?.closest('video,audio') && (e.key === ' ' || e.key.startsWith('Arrow'))) return
       if (e.key === 'Escape' || (e.key === ' ' && entry.fileType !== 'video' && entry.fileType !== 'audio')) { e.preventDefault(); onClose() }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); onIndex((index + 1) % files.length) }
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); onIndex((index - 1 + files.length) % files.length) }
@@ -45,7 +51,7 @@ export function Preview({ files, index, source, onIndex, onClose }: Props) {
   const playable = browserPlayable(entry.name)
 
   return (
-    <div className={'preview' + (window.desktop.platform === 'darwin' ? ' mac-pad' : '')} role="dialog" aria-modal="true" aria-label={entry.name} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className={'preview' + (host.platform === 'darwin' ? ' mac-pad' : '')} role="dialog" aria-modal="false" aria-label={entry.name} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <header className="pv-head">
         <div className="pv-title">
           <span className="pv-name" title={entry.path}>{entry.name}</span>
@@ -54,29 +60,30 @@ export function Preview({ files, index, source, onIndex, onClose }: Props) {
         <div className="pv-actions">
           <span className="pv-count">{index + 1} / {files.length}</span>
           {entry.fileType === 'image' && (
-            <button type="button" onClick={() => setActual(a => !a)}>{actual ? '适应窗口' : '实际大小'}</button>
+            <button type="button" onClick={() => setActual(a => !a)}>{actual ? tr('适应窗口') : tr('实际大小')}</button>
           )}
-          <button type="button" onClick={() => window.desktop.open(entry.path)}>用默认应用打开</button>
-          <button type="button" onClick={() => window.desktop.reveal(entry.path)}>在文件夹中显示</button>
-          <button type="button" className="pv-close" onClick={onClose} aria-label="关闭">✕</button>
+          <button type="button" onClick={() => host.open(entry.path)}>{desktop?tr('用默认应用打开'):tr('下载文件')}</button>
+          {desktop && <button type="button" onClick={() => host.reveal(entry.path)}>{tr('在文件夹中显示')}</button>}
+          <button type="button" className="pv-close" onClick={onClose} aria-label={tr('关闭')}>✕</button>
         </div>
       </header>
 
       <div className={'pv-body' + (actual ? ' actual' : '')} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-        <Body key={revision} entry={entry} url={url} playable={playable} actual={actual} setInfo={setInfo} source={source} />
+        <Body autoPlay={autoPlay} key={revision} entry={entry} url={url} playable={playable} actual={actual} setInfo={setInfo} source={source} />
       </div>
 
       {files.length > 1 && (
         <>
-          <button type="button" className="pv-nav prev" aria-label="上一个" onClick={() => onIndex((index - 1 + files.length) % files.length)}>‹</button>
-          <button type="button" className="pv-nav next" aria-label="下一个" onClick={() => onIndex((index + 1) % files.length)}>›</button>
+          <button type="button" className="pv-nav prev" aria-label={tr('上一个')} onClick={() => onIndex((index - 1 + files.length) % files.length)}>‹</button>
+          <button type="button" className="pv-nav next" aria-label={tr('下一个')} onClick={() => onIndex((index + 1) % files.length)}>›</button>
         </>
       )}
     </div>
   )
 }
 
-function Body({ entry, url, playable, actual, setInfo, source }: { entry: Entry; url: string; playable: boolean; actual: boolean; setInfo: (s: string) => void; source: FileSource }) {
+function Body({ autoPlay, entry, url, playable, actual, setInfo, source }: { autoPlay: boolean; entry: Entry; url: string; playable: boolean; actual: boolean; setInfo: (s: string) => void; source: FileSource }) {
+  const tr = useT()
   const [failed, setFailed] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const [imgUrl, setImgUrl] = useState<string | null>(entry.fileType === 'image' && playable ? url : null)
@@ -106,16 +113,27 @@ function Body({ entry, url, playable, actual, setInfo, source }: { entry: Entry;
   }
   switch (entry.fileType) {
     case 'image':
-      if (!imgUrl) return <p className="pv-loading">生成预览中…</p>
+      if (!imgUrl) return <p className="pv-loading">{tr('生成预览中…')}</p>
       return <img className={actual ? 'actual' : ''} src={imgUrl} alt={entry.name} draggable={false}
-        onLoad={e => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}${playable ? '' : ' 预览图'}`)} onError={() => setFailed(true)} />
+        onLoad={e => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}${playable ? '' : ' ' + tr('预览图')}`)} onError={() => setFailed(true)} />
     case 'video':
-      return <video src={url} controls autoPlay
-        onLoadedMetadata={e => { const v = e.currentTarget; setInfo(`${v.videoWidth} × ${v.videoHeight} · ${fmtDur(v.duration)}`) }}
+      return <video aria-label={entry.name} src={url} controls playsInline autoPlay={autoPlay}
+        onLoadedMetadata={e => {
+          const v = e.currentTarget
+          if (v.videoWidth && v.videoHeight) v.style.setProperty('--video-aspect', String(v.videoWidth / v.videoHeight))
+          setInfo(`${v.videoWidth} × ${v.videoHeight} · ${fmtDur(v.duration)}`)
+        }}
         onError={() => setFailed(true)} />
     case 'audio':
-      return <div className="pv-audio"><div className="pv-icon audio">{extOf(entry.name).toUpperCase()}</div>
-        <audio src={url} controls autoPlay onLoadedMetadata={e => setInfo(fmtDur(e.currentTarget.duration))} onError={() => setFailed(true)} /></div>
+      return <div className="pv-audio">
+        <div className="pv-track">
+          <AudioLines size={26} aria-hidden="true" />
+          <div>
+            <strong title={entry.name}>{entry.name.replace(/\.[^.]+$/, '')}</strong>
+            <span>{extOf(entry.name).toUpperCase()} · {fmtSize(entry.size)}</span>
+          </div>
+        </div>
+        <audio aria-label={entry.name} src={url} controls autoPlay={autoPlay} onLoadedMetadata={e => setInfo(fmtDur(e.currentTarget.duration))} onError={() => setFailed(true)} /></div>
     default:
       if (isText) return <pre className="pv-text">{text ?? '读取中…'}</pre>
       return <Fallback entry={entry} msg="这个文件没有内置预览。" />
@@ -123,11 +141,12 @@ function Body({ entry, url, playable, actual, setInfo, source }: { entry: Entry;
 }
 
 function Fallback({ entry, msg }: { entry: Entry; msg: string }) {
+  const tr = useT()
   return (
     <div className="pv-fallback">
       <div className={'pv-icon ' + (entry.fileType ?? 'doc')}>{extOf(entry.name).toUpperCase().slice(0, 5)}</div>
       <p>{msg}</p>
-      <button type="button" className="primary" onClick={() => window.desktop.open(entry.path)}>用默认应用打开</button>
+      <button type="button" className="primary" onClick={() => host.open(entry.path)}>{desktop?tr('用默认应用打开'):tr('下载文件')}</button>
     </div>
   )
 }

@@ -1,13 +1,26 @@
-import { emptyLayout, type DirectoryLayout, type LayoutWrite, type LayoutItem, type GroupLayout } from '@core/directoryLayout'
+import { emptyLayout, replaceLayoutId, type DirectoryLayout, type LayoutWrite, type LayoutItem, type GroupLayout } from '@core/directoryLayout'
 import type { FileSource } from '@core/types'
-import { geometry, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, arrangeChildren, type Geometry, type SpatialNode } from './spatialLayout'
+import { FolderDrop } from './folderDrop'
+import type { FolderExit } from './folderExit'
+import type { DragAlignment } from './dragAlignment'
+import { geometry, dragExpansion, dragSnapshot, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, resizeFrame, contentBounds, type ResizeEdge, arrangeChildren, assignGeometry, frameBox, folderShape, type Geometry, type SpatialNode } from './spatialLayout'
+import { seedPlacement, type SeedPoint } from './seedPlacement'
 import type { Node } from './engine'
 import { W0, GAP, type Layout } from './layout'
 
-export type ResizeAxis = 'width' | 'height' | 'both'
-export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean }
+export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean; canRedo: boolean }
 interface Change { node: Node; before: DirectoryLayout; after: DirectoryLayout }
-interface Gesture { node: Node; resize: ResizeAxis | false; x: number; y: number; zoom: number; before: Map<SpatialNode, Geometry>; moved: boolean; previousStatus: string; panX: number; panY: number; lastX: number; lastY: number }
+interface HistoryStep { changes: Change[]; at: number; restoreCamera?: () => void }
+interface Gesture {
+  drop?: FolderDrop<Node>
+  exit?: FolderExit
+  expand?: () => void
+  alignment?: DragAlignment
+  bounds?: ReturnType<typeof contentBounds>
+  limited?: boolean
+  bypass: boolean
+  topZ: number
+  node: Node; peers: Node[]; resize: ResizeEdge | false; x: number; y: number; zoom: number; before: Map<SpatialNode, Geometry>; moved: boolean; previousStatus: string; panX: number; panY: number; lastX: number; lastY: number }
 
 /** A gesture is one reversible layout transaction, including ancestor frame expansion. */
 export class LayoutEditor {
@@ -15,77 +28,165 @@ export class LayoutEditor {
   busy = false
   gesture: Gesture | null = null
   private epoch = 0
-  private undoStack: { changes: Change[]; at: number }[] = []
+  private undoStack: HistoryStep[] = []
+  private redoStack: HistoryStep[] = []
+  get nextRedoAt() { return this.redoStack.at(-1)?.at ?? Infinity }
+  replaceFolderId(oldId: string, id: string) {
+    for (const step of [...this.undoStack, ...this.redoStack]) {
+      for (const change of step.changes) {
+        change.before = replaceLayoutId(change.before, oldId, id)
+        change.after = replaceLayoutId(change.after, oldId, id)
+      }
+    }
+  }
+  clearRedo() {
+    if (!this.redoStack.length) return
+    this.redoStack = []
+    this.publish()
+  }
   get lastUndoAt() { return this.undoStack.at(-1)?.at ?? 0 }
-  private status = '拖动排版 · 文件夹右下角调整尺寸'
+  private status = '拖动排版 · 拖动文件夹边角调整尺寸'
   constructor(private source: FileSource, private hooks: {
+    folderExit?(node: Node, start: { x: number; y: number }, peers: Node[]): FolderExit | undefined
+    alignment?(moving: Node[]): DragAlignment | undefined
+    layoutChanged?(dir: Node): void
+    committed?(): void
+    currentNode?(path: string): Node | null
     beginView?(): void; restoreView?(): void
     root(): Node | null; publish(state: LayoutEditState): void; notice(text: string): void
     refresh(paths: string[]): Promise<unknown>
   }) {}
   get interacting() { return !!this.gesture || this.busy }
-  publish() { this.hooks.publish({ active: this.active, busy: this.busy, status: this.status, canUndo: !!this.undoStack.length }) }
-  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.status = '拖动自由排版 · 选中文件夹可调整宽高'; this.publish() }
+  publish() { this.hooks.publish({ active: this.active, busy: this.busy, status: this.status, canUndo: !!this.undoStack.length, canRedo: !!this.redoStack.length }) }
+  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.redoStack = []; this.status = '拖动自由排版 · 选中文件夹可调整宽高'; this.publish() }
   toggle() { if (this.busy) return; this.cancel(); this.active = !this.active; this.publish() }
-  begin(node: Node, resize: ResizeAxis | false, x: number, y: number, zoom: number) {
+  begin(node: Node, resize: ResizeEdge | false, x: number, y: number, zoom: number, peers?: Node[]) {
     const root = this.hooks.root()
     if (!root || (!node.parent && !resize) || !this.active || this.busy) return false
     const parent = this.owner(node.parent ?? node)
     if (parent.layoutSnapshot.error) { this.hooks.notice(`${parent.name}：${parent.layoutSnapshot.error}`); return false }
 
     this.hooks.beginView?.()
-    this.gesture = { node, resize, x, y, zoom, before: snapshotGeometry(root), moved: false, previousStatus: this.status, panX: 0, panY: 0, lastX: x, lastY: y }
+    const before = peers ? dragSnapshot(node, peers) : snapshotGeometry(root)
+    this.gesture = { node, peers: peers?.length ? peers : [node], resize, x, y, zoom, before,
+      moved: false, previousStatus: this.status, panX: 0, panY: 0, lastX: x, lastY: y, topZ: 0, bypass: false }
     this.status = resize ? '调整尺寸 · 内容保持原大小' : '拖动排版 · 边缘自动扩展'; this.publish(); return true
   }
-  move(x: number, y: number) {
+  move(x: number, y: number, bypass = false) {
     const g = this.gesture
     if (!g) return
     if (Math.hypot(x - g.x, y - g.y) < 4 && !g.moved) return
-    g.moved = true; g.lastX = x; g.lastY = y
-    restoreGeometry(g.before)
-    const original = g.before.get(g.node)!, dx = (x - g.x) / g.zoom + g.panX, dy = (y - g.y) / g.zoom + g.panY
-    if (g.resize) setFrame(g.node, original.width + (g.resize === 'height' ? 0 : dx), original.height + (g.resize === 'width' ? 0 : dy))
-    else {
-      g.node.pos = { x: original.x + dx, y: original.y + dy }
-      g.node.z = Math.max(0, ...(g.node.parent?.children ?? []).map(n => n.z)) + 1
+    if (!g.moved && !g.resize) {
+      g.drop = new FolderDrop(g.peers)
+      g.exit = this.hooks.folderExit?.(g.node, { x: g.x, y: g.y }, g.peers)
+      g.alignment = this.hooks.alignment?.(g.peers)
+      for (const n of g.node.parent?.children ?? []) g.topZ = Math.max(g.topZ, n.z)
     }
-    bubbleLayout(g.node)
+    g.moved = true; g.lastX = x; g.lastY = y; g.bypass = bypass
+    if (bypass) g.drop?.clear()
+    restoreGeometry(g.before)
+    if (g.exit?.update(x, y, g.panX * g.zoom, g.panY * g.zoom, bypass)) {
+      g.alignment?.clear()
+      return
+    }
+    const rawX = (x - g.x) / g.zoom + g.panX, rawY = (y - g.y) / g.zoom + g.panY
+    const { dx, dy } = g.alignment?.move(rawX, rawY, g.panX, g.panY, bypass) ?? { dx: rawX, dy: rawY }
+    if (g.resize) {
+      // A frame drag never edits the children. Scan them only on the first move.
+      if (g.bounds === undefined) g.bounds = contentBounds(g.node)
+      g.limited = resizeFrame(g.node, g.resize, dx, dy, g.bounds)
+    } else {
+      let z = g.topZ
+      for (const n of g.peers) {
+        const old = g.before.get(n)!
+        n.pos = { x: old.x + dx, y: old.y + dy }
+        n.z = ++z
+      }
+    }
+    g.expand ??= dragExpansion(g.node, g.peers)
+    // Hold a nested folder's original boundary until it is dropped inside.
+    if (!g.exit || bypass) g.expand()
+  }
+  bypassAlignment(bypass: boolean) {
+    const g = this.gesture
+    if (g && (g.alignment || g.exit || g.drop) && g.bypass !== bypass) this.move(g.lastX, g.lastY, bypass)
   }
   pan(dx: number, dy: number) {
     const g = this.gesture
     if (!g?.moved) return
-    g.panX += dx; g.panY += dy; this.move(g.lastX, g.lastY)
+    g.panX += dx; g.panY += dy; this.move(g.lastX, g.lastY, g.bypass)
   }
-  cancel() {
-    if (this.gesture) { restoreGeometry(this.gesture.before); this.hooks.restoreView?.(); this.gesture = null; this.status = '已取消本次排版'; this.publish() }
+  cancel(keepView = false) {
+    if (!this.gesture) return
+    restoreGeometry(this.gesture.before)
+    if (!keepView) this.hooks.restoreView?.()
+    this.status = keepView ? this.gesture.previousStatus : '已取消本次排版'
+    this.gesture = null
+    this.publish()
   }
-  async end(cancel = false) {
+  async end(cancel = false, restoreCamera?: () => void) {
     const g = this.gesture, epoch = this.epoch
     if (!g) return
-    if (cancel || !g.moved) {
+    if (cancel || !g.moved || g.exit?.preview) {
       this.cancel()
       if (!g.moved) { this.status = g.previousStatus; this.publish() }
       return
     }
+    if (g.exit && !g.bypass) g.expand?.()
     this.gesture = null
-    const affected = new Set<Node>()
+    const changed = new Set<Node>()
     for (const [spatial, old] of g.before) {
       const n = spatial as Node
-      if (!sameGeometry(old, geometry(n))) affected.add(this.owner(n.parent ?? n))
+      if (!sameGeometry(old, geometry(n))) changed.add(n.parent ?? n)
     }
-    const changes = [...affected].map(node => ({ node, before: this.document(node, g.before), after: this.document(node) }))
+    for (const dir of changed) this.hooks.layoutChanged?.(dir)
+    const affected = new Set([...changed].map(dir => this.owner(dir)))
+    const changes = [...affected].map(node => ({ node, before: node.layoutSnapshot.document ?? this.document(node, g.before), after: this.document(node) }))
     if (!changes.length) { this.status = g.previousStatus; this.publish(); return }
     const saved = await this.save(changes, false)
     if (epoch !== this.epoch) return
-    if (saved) { this.undoStack.push({ changes, at: performance.now() }); if (this.undoStack.length > 30) this.undoStack.shift() }
-    else { restoreGeometry(g.before); this.hooks.restoreView?.() }
+    if (saved) {
+      this.redoStack = []
+      this.hooks.committed?.()
+      this.undoStack.push({ changes, at: performance.now(), restoreCamera })
+      if (this.undoStack.length > 30) this.undoStack.shift()
+    }
+    else {
+      restoreGeometry(g.before)
+      this.hooks.restoreView?.()
+      for (const dir of changed) this.hooks.layoutChanged?.(dir)
+    }
     this.publish()
     // Reconcile disk even on failure; failed writes must not leave an unsaved visual result.
     await this.hooks.refresh(changes.map(c => c.node.entry!.path))
   }
+  async placeSeed(node: Node, point: SeedPoint & { prior?: Map<Node, Geometry> }) {
+    const dir = node.parent
+    if (!dir?.children || this.interacting || !this.begin(node, false, 0, 0, 1)) return
+    this.gesture!.moved = true
+    const others = dir.children.filter(n => n !== node)
+    // The very first save can change the default grid. Keep the layout seen at right click.
+    if (!dir.layoutSnapshot.document && point.prior) for (const other of others) {
+      const old = point.prior.get(other)
+      if (old && other.kind === 'file') assignGeometry(other, old)
+    }
+    assignGeometry(node, seedPlacement(point, node.entry?.seed ?? {}, others.map(frameBox)))
+    bubbleLayout(node)
+    await this.end()
+  }
+  async shiftSelection(nodes: Node[], offsets: { x: number; y: number }[], restoreCamera?: () => void) {
+    if (this.interacting || !nodes.length || !this.begin(nodes[0], false, 0, 0, 1)) return
+    this.gesture!.moved = true
+    nodes.forEach((n, i) => {
+      n.pos = { x: n.pos.x + offsets[i].x, y: n.pos.y + offsets[i].y }
+    })
+    bubbleLayout(nodes[0])
+    await this.end(false, restoreCamera)
+  }
+
   async resize(node: Node, width: number, height: number) {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
-    if (!this.begin(node, 'both', 0, 0, 1)) return
+    if (!this.begin(node, 'se', 0, 0, 1)) return
     this.gesture!.moved = true
     setFrame(node, width, height); bubbleLayout(node)
     await this.end()
@@ -93,7 +194,7 @@ export class LayoutEditor {
   async arrange(node: Node, top: number, rowGap = GAP) {
     const error = this.owner(node).layoutSnapshot.error
     if (error) { this.hooks.notice(error); return }
-    if (!this.begin(node, 'both', 0, 0, 1)) return
+    if (!this.begin(node, 'se', 0, 0, 1)) return
     this.gesture!.moved = true
     arrangeChildren(node, top, rowGap)
     await this.end()
@@ -101,7 +202,7 @@ export class LayoutEditor {
   async gallery(node: Node, files: Node[], layout: Layout) {
     const error = this.owner(node).layoutSnapshot.error
     if (error) { this.hooks.notice(error); return }
-    if (!this.begin(node, 'both', 0, 0, 1)) return
+    if (!this.begin(node, 'se', 0, 0, 1)) return
     this.gesture!.moved = true
     files.forEach((file, i) => {
       const cell = layout.cells[i]
@@ -113,32 +214,61 @@ export class LayoutEditor {
     bubbleLayout(files[0] ?? node)
     await this.end()
   }
-  async undo() {
+  undo() { return this.replay(true) }
+  redo() { return this.replay(false) }
+
+  private async replay(undo: boolean) {
     if (this.interacting) return
-    const changes = this.undoStack.at(-1)?.changes
-    if (!changes) return
-    // Do not apply an old undo over changes made by another writer.
-    if (changes.some(c => JSON.stringify(c.node.layoutSnapshot.document) !== JSON.stringify(c.after))) {
-      this.undoStack = []; this.status = '布局已更新，旧的撤销记录已失效'; this.publish(); return
+    const from = undo ? this.undoStack : this.redoStack
+    const to = undo ? this.redoStack : this.undoStack
+    const step = from.at(-1)
+    if (!step) return
+    const changes = step.changes.map(c => {
+      const node = this.hooks.currentNode?.(c.node.entry!.path)
+      return node ? { ...c, node } : c
+    })
+    // A later edit or another writer must never be overwritten by history.
+    if (changes.some(c => JSON.stringify(c.node.layoutSnapshot.document) !== JSON.stringify(undo ? c.after : c.before))) {
+      from.length = 0
+      this.status = '布局已更新，旧的排版记录已失效'
+      this.hooks.notice(this.status)
+      this.publish()
+      return
     }
-    const epoch = this.epoch, saved = await this.save(changes, true)
+    const epoch = this.epoch, saved = await this.save(changes, undo)
     if (epoch !== this.epoch) return
-    if (saved) this.undoStack.pop()
-    this.publish(); await this.hooks.refresh(changes.map(c => c.node.entry!.path))
+    if (saved) {
+      from.pop()
+      to.push(step)
+      if (!undo) this.status = '已重做并保存'
+    }
+    this.publish()
+    await this.hooks.refresh(changes.map(c => c.node.entry!.path))
+    if (saved && undo && epoch === this.epoch) step.restoreCamera?.()
   }
   private owner(node: Node): Node { return node.virtual ? this.owner(node.parent!) : node }
+  private frame(node: Node, positions?: Map<SpatialNode, Geometry>) {
+    const box = positions?.get(node) ?? geometry(node)
+    return node.autoLayoutShape && node.autoLayoutShape !== folderShape(box)
+      ? { ...box, autoLayoutShape: node.autoLayoutShape } : box
+  }
   private items(node: Node, old: Record<string, LayoutItem>, positions?: Map<SpatialNode, Geometry>) {
     const items: DirectoryLayout['items'] = Object.create(null)
     for (const c of node.children ?? []) {
       if (!c.entry) continue
       const prior = (Object.hasOwn(old, c.name) ? old[c.name] : undefined) ?? Object.values(old).find(v => v.id === c.entry!.id)
-      items[c.name] = { ...prior, ...(positions?.get(c) ?? geometry(c)), id: c.entry.id }
+      items[c.name] = { ...prior, ...this.frame(c, positions), id: c.entry.id }
     }
     return items
   }
   document(node: Node, positions?: Map<SpatialNode, Geometry>): DirectoryLayout {
     const old = node.layoutSnapshot.document ?? emptyLayout()
     const items = this.items(node, old.items, positions)
+    // An edit to a visible sibling must not erase a hidden folder's placement.
+    for (const entry of node.hiddenFolders ?? []) {
+      const prior = Object.hasOwn(old.items, entry.name) ? old.items[entry.name] : undefined
+      if (prior) items[entry.name] = { ...prior, id: entry.id }
+    }
     const groups: Record<string, GroupLayout> = Object.create(null)
     for (const c of node.children ?? []) if (c.virtual) {
       const prior = old.grouping?.groups[c.name]
@@ -150,7 +280,7 @@ export class LayoutEditor {
         if (item) hiddenItems[entry.name] = { ...item, id: entry.id }
       }
       const inner = c.children ? this.items(c, prior?.items ?? {}, positions) : hiddenItems
-      groups[c.name] = { ...prior, ...(positions?.get(c) ?? geometry(c)), ...(c.children || prior?.items ? { items: inner } : {}) }
+      groups[c.name] = { ...prior, ...this.frame(c, positions), ...(c.children || prior?.items ? { items: inner } : {}) }
     }
     const { grouping: previousGrouping, ...base } = old
     const grouped = node.bucketCount > 0 || !!previousGrouping

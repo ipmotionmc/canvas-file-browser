@@ -6,7 +6,18 @@ const alias = { '@core': resolve(__dirname, 'src/core') }
 
 export default defineConfig({
   main: { resolve: { alias } },
-  preload: { resolve: { alias } },
+  preload: {
+    resolve: { alias },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          douyin: resolve(__dirname, 'src/preload/douyin.ts'),
+        },
+        output: { format: 'cjs' },
+      },
+    },
+  },
   renderer: {
     resolve: { alias },
     plugins: [react()],

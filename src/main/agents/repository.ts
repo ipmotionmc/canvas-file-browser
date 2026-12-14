@@ -13,6 +13,12 @@ export class AgentRepository {
     if (data.version !== 1 || !Array.isArray(data.sessions)) throw new Error('会话记录格式不支持，已保留原文件。')
     return data.sessions.map((session: AgentSession) => {
       if (!session.id || !session.cwd || !['codex', 'claude'].includes(session.provider) || !Array.isArray(session.messages)) throw new Error('会话记录不完整，已保留原文件。')
+      for (const message of session.messages) {
+        if ((message.browserStep || message.assemblyStep) && message.state === 'running') {
+          message.state = 'failed'
+          message.text = message.assemblyStep ? '上次合成已中断' : '上次采集已中断'
+        }
+      }
       return { ...session, requests: [], ...(agentBusy(session.status) ? { status: 'stopped' as const, activity: '上次任务已中断，可继续发送要求' } : {}) }
     })
   }

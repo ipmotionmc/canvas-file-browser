@@ -1,0 +1,45 @@
+import { cloud, rpc, type DirectoryHost } from './cloud'
+import { CLOUD_ROOT, cloudUrl } from '@core/cloud'
+import { entryRevision, type Entry } from '@core/types'
+import { DirectorySource } from './directorySource'
+
+export const desktop = typeof window !== 'undefined' && !!window.desktop
+export const host: DirectoryHost = desktop ? window.desktop : cloud
+
+// Both runtimes share the same explicit submit action. Saving a file never submits it.
+export const seedHost: Omit<Window['desktop']['seeds'], 'snapshot'> = desktop ? window.desktop.seeds : {
+  jobs: (root) => rpc('projectJobs',root),
+  capabilities: () => rpc('mediaCapabilities'),
+  submit: (path, seed) => rpc('submitSeed', path, seed),
+  resume: (id) => rpc('resumeSeed', id),
+  save: (dir, seed) => rpc('saveSeed', dir, seed),
+  update: (path, expected, next) => rpc('updateSeed', path, expected, next),
+  attach: (path, seed) => rpc('attachSeed', path, seed),
+  history: (path) => rpc('mediaHistory', path),
+}
+
+// Cloud seed paths stay account-relative even when a subfolder is the canvas root.
+export const assetRoot = (project: string) => desktop ? project : CLOUD_ROOT
+
+export async function initialProject() {
+  const home = await host.root()
+  if (home && !desktop) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('canvas-project') || 'null')
+      if (saved?.home === home.id) {
+        const entry = await host.setRoot(saved.path)
+        if (entry?.kind === 'dir' && entry.id === saved.id) return entry
+      }
+    } catch { /* Missing or expired bookmark. */ }
+  }
+  return home
+}
+
+function contentUrl(entry: Entry) {
+  const url = desktop ? 'cfb://local/' + encodeURIComponent(entry.path) + '?' : cloudUrl(entry.path) + '&'
+  return url + 'v=' + encodeURIComponent(entryRevision(entry))
+}
+export const directorySource = new DirectorySource(host, contentUrl, async path => {
+  const history = await seedHost.history(path)
+  return history.hash
+})

@@ -5,7 +5,7 @@ import { layoutCsvPreview, type CsvPreviewLayout } from './csvPreviewLayout'
 const layouts = new WeakMap<TextDoc, Map<string, CsvPreviewLayout>>()
 
 /** Zoomed-out table rendering shares field semantics with the focused HTML table. */
-export function drawCsvPreview(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, doc: TextDoc, x: number, y: number, width: number, height: number) {
+export function drawCsvPreview(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, doc: TextDoc, x: number, y: number, width: number, height: number, light = false) {
   const data = doc.table!
   const columns = doc.tableColumns.slice(0, 7)
   if (!columns.length) {
@@ -27,19 +27,19 @@ export function drawCsvPreview(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
   }
   const { fontSize: fs, headerHeight: headerH, numberWidth: numberW, lineHeight, padding } = layout
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, width, height); ctx.clip()
-  ctx.fillStyle = '#1c272d'; ctx.fillRect(x, y, width, height)
-  ctx.fillStyle = '#2a3c42'; ctx.fillRect(x, y, width, headerH)
+  ctx.fillStyle = light ? '#ffffff' : '#1c272d'; ctx.fillRect(x, y, width, height)
+  ctx.fillStyle = light ? '#e8f5f1' : '#2a3c42'; ctx.fillRect(x, y, width, headerH)
   ctx.font = `${fs}px "PingFang SC",sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'
   const positions = columns.map((column, index) => {
     const w = layout.columns[index].width, pos = { x: x + layout.columns[index].left, w }
-    ctx.save(); ctx.beginPath(); ctx.rect(pos.x + 3, y, w - 5, headerH); ctx.clip(); ctx.fillStyle = '#b9d0d2'
+    ctx.save(); ctx.beginPath(); ctx.rect(pos.x + 3, y, w - 5, headerH); ctx.clip(); ctx.fillStyle = light ? '#197462' : '#b9d0d2'
     if (width >= 170) ctx.fillText(`${CSV_FIELD_SYMBOLS[column.type]} ${column.label}`, pos.x + 5, y + headerH / 2)
     ctx.restore(); return pos
   })
   for (let r = 0; r < layout.rows.length; r++) {
     const row = layout.rows[r], top = y + row.top, rowH = row.height
-    ctx.fillStyle = r % 2 ? '#1f2d32' : '#1b282e'; ctx.fillRect(x, top, width, rowH)
-    if (width >= 240) { ctx.fillStyle = '#66818c'; ctx.fillText(String(r + 1), x + numberW * .3, top + rowH / 2) }
+    ctx.fillStyle = light ? (r % 2 ? '#f8fafb' : '#ffffff') : r % 2 ? '#1f2d32' : '#1b282e'; ctx.fillRect(x, top, width, rowH)
+    if (width >= 240) { ctx.fillStyle = light ? '#728496' : '#66818c'; ctx.fillText(String(r + 1), x + numberW * .3, top + rowH / 2) }
     columns.forEach((column, c) => {
       const pos = positions[c], value = data.rows[r][column.index] ?? ''
       ctx.save(); ctx.beginPath(); ctx.rect(pos.x, top, pos.w, rowH); ctx.clip()
@@ -59,7 +59,7 @@ export function drawCsvPreview(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
           tx += w + 4
         }
       } else {
-        ctx.fillStyle = column.type === 'number' ? '#c9bc92' : '#a8bdc4'
+        ctx.fillStyle = light ? '#405368' : column.type === 'number' ? '#c9bc92' : '#a8bdc4'
         if (width >= 170) {
           ctx.textBaseline = 'top'
           row.cells[c].forEach((line, index) => ctx.fillText(line, pos.x + padding, top + padding + index * lineHeight))
@@ -68,9 +68,9 @@ export function drawCsvPreview(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
       }
       ctx.restore()
     })
-    ctx.strokeStyle = '#34454b'; ctx.lineWidth = .7; ctx.beginPath(); ctx.moveTo(x, top + rowH); ctx.lineTo(x + width, top + rowH); ctx.stroke()
+    ctx.strokeStyle = light ? '#dae3e8' : '#34454b'; ctx.lineWidth = .7; ctx.beginPath(); ctx.moveTo(x, top + rowH); ctx.lineTo(x + width, top + rowH); ctx.stroke()
   }
-  ctx.strokeStyle = '#3b5057'; ctx.lineWidth = .7
+  ctx.strokeStyle = light ? '#dae3e8' : '#3b5057'; ctx.lineWidth = .7
   for (const pos of positions) { ctx.beginPath(); ctx.moveTo(pos.x, y); ctx.lineTo(pos.x, y + height); ctx.stroke() }
   ctx.restore()
 }

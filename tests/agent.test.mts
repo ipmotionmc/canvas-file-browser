@@ -10,11 +10,15 @@ import { AgentService } from '../src/main/agents/service.ts'
 import { agentBusy } from '../src/core/agent.ts'
 import { ClaudeTextMessages } from '../src/main/agents/claudeText.ts'
 import type { AgentSession, AgentSink } from '../src/core/agent.ts'
+import type { BrowserBridge } from '../src/main/douyin/agent.ts'
 
-async function fixture(t: any) {
+async function fixture(t: any, beforeRemove?: () => Promise<void>) {
   const dir = await fs.mkdtemp(join(tmpdir(), 'cfb-agent-'))
   const root = await fs.realpath(dir)
-  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  t.after(async () => {
+    try { await beforeRemove?.() }
+    finally { await fs.rm(root, { recursive: true, force: true }) }
+  })
   return root
 }
 async function eventually(check: () => boolean) {
@@ -84,7 +88,7 @@ test('atomic session saves preserve the latest completed turn, recover interrupt
 })
 
 test('service binds cwd, streams and persists native session identity, gates approvals and reconciles files', async t => {
-  const root = await fixture(t), work = join(root, 'work')
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
   await fs.mkdir(work)
   let nativeResume: string | undefined
   let accepted = false
@@ -97,7 +101,7 @@ test('service binds cwd, streams and persists native session identity, gates app
     sink.message('answer', '文件已写入')
   }
   const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }], runners: { codex: run, claude: run } })
-  await service.initialize(); t.after(() => service.dispose())
+  await service.initialize()
   await assert.rejects(service.create('codex', root), /工作目录/)
   const session = await service.create('codex', work)
   await service.send({ sessionId: session.id, text: '写脚本', references: [] })
@@ -119,12 +123,12 @@ test('service binds cwd, streams and persists native session identity, gates app
 })
 
 test('service refuses cross-workspace references and overlapping writers before invoking the CLI', async t => {
-  const root = await fixture(t), work = join(root, 'work')
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
   await fs.mkdir(work); await fs.writeFile(join(root, 'private.md'), 'private')
   let called = 0
   const run = async (_path: string, _session: AgentSession, _prompt: string, sink: AgentSink) => { called++; await sink.request({ kind: 'approval', title: 'wait', detail: '' }) }
   const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }], runners: { codex: run, claude: run } })
-  await service.initialize(); t.after(() => service.dispose())
+  await service.initialize()
   const first = await service.create('codex', work), second = await service.create('codex', work)
   await service.send({ sessionId: first.id, text: 'read', references: [{ name: 'private.md', path: join(root, 'private.md'), kind: 'file' }] })
   await eventually(() => first.status === 'failed'); assert.equal(called, 0)
@@ -133,4 +137,106 @@ test('service refuses cross-workspace references and overlapping writers before 
   await eventually(() => first.status === 'waiting')
   service.stop(first.id)
   await eventually(() => !agentBusy(first.status))
+})
+
+test('a normal model reply cannot mask a failed capture, and retry on the same session can recover',async t=>{
+  const root=await fixture(t, () => service.dispose()), work=join(root,'work')
+  await fs.mkdir(work)
+  const run=async (_path:string,_session:AgentSession,_text:string,sink:AgentSink,_signal:AbortSignal,_references?:unknown,_media?:unknown,browser?:BrowserBridge)=>{
+    assert.ok(browser)
+    await browser({kind:'comments'})
+    sink.message('done','操作结束')
+  }
+  let attempt=0
+  const service=new AgentService({directory:join(root,'store'),currentRoot:()=>work,emit:()=>{},detect:async()=>[{provider:'codex',available:true,executable:'test'}],
+    runners:{codex:run,claude:run},browser:async(_request,cwd,_signal,progress)=>{
+      progress?.('正在检查页面')
+      if(!attempt++)throw Error('作品加载超时')
+      const path=join(cwd,'评论.csv')
+      await fs.writeFile(path,'评论\n测试')
+      return {file:{id:'result',path,name:'评论.csv',kind:'file',size:13,mtime:Date.now()},count:1,note:'已保存 1 条评论',source:'https://www.douyin.com/video/7718311826370399514'}
+    }
+  })
+  await service.initialize()
+  const session=await service.create('codex',work)
+  const send=async()=>{
+    await service.send({sessionId:session.id,text:'采集评论',references:[]})
+    await eventually(()=>!agentBusy(session.status))
+  }
+  await send()
+  assert.equal(session.status,'failed')
+  assert.equal(session.error,'作品加载超时')
+  await send()
+  assert.equal(session.status,'completed')
+  assert.equal(session.error,undefined)
+  const steps=session.messages.filter(m=>m.browserStep)
+  assert.deepEqual(steps.map(m=>m.state),['failed','completed'])
+  assert.equal(steps[1].browserStep?.file?.path,join(work,'评论.csv'))
+})
+
+test('model retry uses the original request once, with its references and thread', async t => {
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
+  await fs.mkdir(work)
+  const path = join(work, '分镜表.csv')
+  await fs.writeFile(path, '镜号')
+  const attempts: { prompt: string; thread?: string; retry?: boolean }[] = []
+  const service = new AgentService({
+    directory: join(root, 'store'), currentRoot: () => work, emit: () => {},
+    detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }],
+    runners: {
+      claude: async () => assert.fail(),
+      codex: async (_exe, session, prompt, sink, _signal, refs, _media, _browser, retry) => {
+        attempts.push({prompt, thread: session.providerSessionId, retry})
+        assert.equal(refs?.[0].path, path)
+        if (!retry) {
+          sink.sessionId('thread')
+          throw new Error("The 'unsupported-model' model is not supported when using Codex with a ChatGPT account.")
+        }
+        sink.message('response', '完成')
+      },
+    },
+  })
+  await service.initialize()
+  const session = await service.create('codex', work)
+  const skill = { title: '分镜制作', instructions: '仅生成要求的镜头。' }
+  const input = {sessionId: session.id, text: '整理分镜', replyLanguage: 'en' as const, references: [{path, name: '分镜表.csv', kind: 'file' as const}], skill}
+  for (const invalid of [null, { ...skill, title: '' }, { ...skill, instructions: 'x'.repeat(16001) }])
+    await assert.rejects(service.send({ ...input, skill: invalid }), /技能/)
+  assert.equal(session.messages.length, 0)
+  await service.send(input)
+  skill.instructions = '后续编辑过的说明'
+  await eventually(() => session.status === 'failed')
+  const retry = {sessionId: session.id, retryMessageId: session.messages[0].id}
+  await assert.rejects(service.send({...retry, retryMessageId:'stale'}), /会话已更新/)
+  session.changes.push({path, name:'分镜表.csv', kind:'modified'})
+  await assert.rejects(service.send(retry), /会话已更新/)
+  session.changes = []
+  session.messages.push({id:'tool', role:'tool', text:'生成', at:Date.now()})
+  await assert.rejects(service.send(retry), /会话已更新/)
+  session.messages.pop()
+  await service.send(retry)
+  await assert.rejects(service.send(retry), /会话已更新/)
+  await eventually(() => session.status === 'completed')
+  assert.deepEqual(session.messages.map(m => m.role), ['user', 'assistant'])
+  assert.equal(session.error, undefined)
+  assert.equal(attempts.length, 2)
+  assert.equal(session.messages[0].text, '整理分镜')
+  assert.equal(session.messages[0].replyLanguage, 'en')
+  assert.match(attempts[0].prompt, /English/)
+  assert.equal(session.messages[0].skill?.instructions, '仅生成要求的镜头。')
+  assert.equal(attempts[0].prompt.split('仅生成要求的镜头。').length, 2)
+  assert.ok(!attempts[0].prompt.includes(skill.instructions))
+  assert.deepEqual(attempts[1], {prompt:attempts[0].prompt, thread:'thread', retry:true})
+  await assert.rejects(service.send(retry), /会话已更新/)
+})
+
+test('canvas batch references preserve order, deduplicate, and reject whole invalid batches', async () => {
+  const { mergeReferences } = await import('../src/renderer/src/agent/draftReferences.ts')
+  const files = Array.from({ length: 25 }, (_, i) => ({ path: '/art/' + i, name: String(i), kind: 'file' as const }))
+  const current = [files[0]]
+  assert.deepEqual(mergeReferences(current, [files[1], files[0], files[1]], '/art').references, files.slice(0, 2))
+  assert.equal(mergeReferences(current, files.slice(0, 24), '/art').references?.length, 24)
+  assert.match(mergeReferences(current, files, '/art').error!, /24/)
+  assert.match(mergeReferences(current, [files[1], { ...files[2], path: '/artist/2' }], '/art').error!, /工作目录/)
+  assert.deepEqual(current, [files[0]])
 })

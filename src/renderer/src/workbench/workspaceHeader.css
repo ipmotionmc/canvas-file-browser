@@ -1,0 +1,102 @@
+/* One fixed-height strip. A long path or extra tabs may consume width, never canvas height. */
+.wb-tab-row { gap:3px; padding:0 10px; color:var(--night-muted,#67717f); background:var(--night-panel,#fff); }
+.wb .wb-tab-row > button, .wb .wb-tab-row .create-actions button {
+  flex:none; height:29px; padding:0 6px; gap:5px; font-size:12px; white-space:nowrap;
+}
+.wb .wb-tab-row .lucide { width:15px; height:15px; stroke-width:1.75; }
+.wb .wb-tab-row .lucide-chevron-down { width:12px; height:12px; }
+.wb-tab-row .tab-divider { flex:none; height:15px; width:1px; margin:0 4px; background:var(--edge); }
+.wb .location-bar {
+  min-width:0; height:30px; flex:1;
+  border:0; padding:0; border-radius:8px; gap:0;
+}
+.wb .wb-tab-row .location-bar[data-active=false] { background:transparent; color:var(--night-muted,#67717f); }
+.wb .wb-tab-row .location-bar { background:var(--night-inset,#eff1f4); color:var(--night-text,#253141); }
+#directory-bar { display:flex; align-items:center; gap:4px; min-width:0; flex:0 0 clamp(128px,21cqw,232px); }
+.wb #directory-bar .history-nav .icon-btn, .wb #directory-bar .history-nav button.return-origin { width:23px; height:28px; padding:0; color:var(--dim); }
+.wb #directory-bar .location-ancestors { width:23px; height:26px; padding:0; flex:none; margin-right:2px; color:var(--night-muted,#6a7685); }
+.wb #crumbs { flex:auto; }
+.wb #crumbs :is(.crumb-parent,.crumb-divider) { display:none; }
+.wb #crumbs button.current {
+  font:550 12px var(--font-ui); color:inherit; min-width:0; gap:6px; padding:0 1px 0 9px;
+  background:transparent; border:none; border-radius:6px;
+}
+.wb #crumbs button.current svg { color:var(--night-body,#536174); }
+.wb #crumbs button.current:hover { color:var(--night-green,#126e5d); }
+.wb #directory-bar .location-bar:has(.drop-hover) { box-shadow:inset 0 0 0 1px #168269; }
+
+/* Pinned navigation, scrollable files, fixed launchers. */
+.wb-tabs { flex:1; min-width:0; overflow:hidden; }
+.wb-file-tabs { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; align-items:center; }
+.wb-tab { position:relative; display:flex; align-items:center; min-width:88px; max-width:194px; flex:1 1 0; height:30px; border-radius:8px; }
+.wb .wb-tab button[role=tab] { flex:1; justify-content:flex-start; font-size:12px; padding:0 6px 0 8px; height:100%; gap:6px; }
+.wb .wb-tab button[role=tab] svg { color:inherit; fill:none; width:14px; height:14px; }
+.wb .wb-tab button[role=tab]:hover:not(:disabled) { background:none; }
+.wb-tab:hover { color:var(--night-text,#334053); background:var(--night-surface,#f5f6f8); }
+.wb-tab:has([aria-selected=true]) { background:var(--night-inset,#eff1f4); color:var(--night-text,#253141); }
+.wb .wb-tab button+button { position:absolute; right:0; padding:0; pointer-events:none; flex:none; width:19px; height:20px; margin:0 3px; opacity:0; }
+.wb .wb-tab button+button svg { width:12px; height:12px; }
+.wb .wb-tab:is(:hover,:focus-within) button+button { opacity:1; pointer-events:auto; background:inherit; }
+.wb .wb-tab:is(:hover,:focus-within) button[role=tab] span { mask-image:linear-gradient(to left,transparent 13px,#000 24px); flex:1; text-align:left; }
+.wb .wb-tab-row button.view-choice { gap:3px; width:85px; }
+.wb .wb-tab-row > .menu-reserve { flex:none; width:27px; }
+.wb .wb-tab-row .create-actions > button:first-child { width:88px; font-weight:550; }
+.wb .wb-tab-row .create-actions > button:first-child span { flex:0 1 auto; }
+.wb .wb-tab-row .create-actions {
+  flex:none; display:flex; align-items:center; background:var(--night-green-wash,#eaf5f0); border-radius:8px; margin:0 3px; color:var(--night-green,#196957);
+}
+.wb .wb-tab-row .create-actions > button:last-child { width:23px; padding:0; position:relative; }
+.create-actions > button:last-child::before { content:''; position:absolute; left:0; top:8px; height:13px; width:1px; background:#17695730; }
+.wb .wb-tab-row .create-actions button:hover:not(:disabled) { color:var(--night-green,#0d5645); background:var(--night-green-wash,#d9eee5); }
+.wb-tab-row .upload { flex:none; -webkit-app-region:no-drag; }
+.wb .wb-tab-row .origin-action { color:var(--night-green,#196957); }
+
+/* Use the same row for path entry or for dropping files on an ancestor. */
+.wb .wb-tab-row:has(.editing-path) > :not(#directory-bar),
+.wb-space:has(#stage.moving:not(.layout-moving)) .wb-tab-row:has(#directory-bar) > :not(#directory-bar) { display:none; }
+.wb-space:has(#stage.moving:not(.layout-moving)) :is(#directory-bar,.location-bar) { max-width:none; flex:1; }
+.wb-space:has(#stage.moving:not(.layout-moving)) #crumbs :is(.crumb-parent,.crumb-divider) { display:flex; color:var(--night-muted,#647183); }
+.wb-space:has(#stage.moving:not(.layout-moving)) #crumbs button.drop-hover { color:var(--night-green,#196957); background:var(--night-green-wash,#d9eee5); }
+.wb #directory-bar.editing-path { flex:1; z-index:20; }
+.wb #directory-bar .pathbar { margin:0; max-width:none; color:var(--night-text,#253141); }
+.wb #directory-bar .pb-field { height:30px; background:var(--night-panel,white); border:1px solid var(--night-line,#9ebcb4); }
+.wb #directory-bar .pb-field input { color:inherit; font-size:13px; }
+.wb #directory-bar .pb-go { color:var(--night-green,#176957); height:100%; }
+.wb #directory-bar .pb-status { position:absolute; top:35px; left:0; margin:0; padding:6px 10px; box-sizing:border-box; color:var(--night-muted,#637184); background:var(--night-panel,white); border:1px solid var(--edge); }
+.wb #directory-bar .pb-status.bad { color:var(--night-warm,#ab4427); }
+.wb #directory-bar .pb-list { top:66px; box-shadow:var(--float); background:var(--night-panel,white); color:var(--night-text,#303a46); border-color:var(--edge); }
+.wb #directory-bar .pb-list li:is(.active,:hover) { background:var(--night-inset,#edf3f1); color:var(--night-green,#176957); }
+@container(max-width:820px) {
+  .wb .view-choice span { display:none; }
+  .wb .wb-tab-row button.view-choice { width:40px; }
+
+}
+@container(max-width:590px) {
+  .wb-tab-row { gap:1px; padding-inline:6px; }
+  .wb .create-actions span,.wb-tab-row .tab-divider { display:none; }
+  .wb .wb-tab-row .create-actions > button:first-child { width:28px; }
+  .wb .wb-tab-row > .menu-reserve { width:25px; }
+  .wb #directory-bar .history-nav button:disabled { display:none; }
+  #directory-bar { flex-basis:110px; }
+  .wb #directory-bar:has(.history-nav) .current svg { display:none; }
+  .wb .wb-tab-row > button { padding-inline:5px; }
+}
+@container(max-width:455px) {
+  #directory-bar { flex-basis:80px; }
+  .wb #directory-bar .history-nav { display:none; }
+  .wb #directory-bar:has(.history-nav) .current svg { display:block; }
+  .wb .wb-tab-row > .menu-reserve { width:23px; }
+  .wb .wb-tab-row button.view-choice { width:24px; }
+  .wb .wb-tab-row .create-actions { margin:0; }
+  .wb .wb-tab-row > button { padding-inline:4px; }
+  .wb .wb-tab-row .view-choice .lucide-chevron-down { display:none; }
+}
+@container(max-width:345px) {
+  #directory-bar { flex-basis:50px; }
+  .wb #crumbs .current span { display:none; }
+  .wb .wb-tab-row { gap:0; padding-right:4px; }
+}
+@media(hover:none) {
+  .wb .wb-tab button+button { opacity:1; pointer-events:auto; background:inherit; }
+  .wb .wb-tab button[role=tab] { padding-right:24px; }
+}

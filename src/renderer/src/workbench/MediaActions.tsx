@@ -1,0 +1,59 @@
+import { useT } from '../preferences/i18n'
+import { Film, ImageIcon, Images, MessageSquarePlus, Play, Sprout } from 'lucide-react'
+import { canReference } from '@core/seedSelection'
+import type { Entry } from '@core/types'
+import { engine } from '../App'
+import { canPlay } from '../canvas/playback'
+import { desktop } from '../sources/runtime'
+import { ShotLinkButton } from '../table/ShotResults'
+import { dirOf } from '../ui/ops'
+import { sendToConversation } from './agentReference'
+import { composeMedia } from './composeMedia'
+
+export type HistoryView = 'prompt' | 'references'
+
+export function MediaActions({ entry, onHistory }: { entry: Entry; onHistory: (view: HistoryView) => void }) {
+  const tr = useT()
+  const count = entry.generationRefs?.length ?? 0
+  const image = canReference('image', entry)
+  const video = canReference('video', entry)
+  const known = !!entry.seedSlot || !!count
+  return (
+    <>
+      {canPlay(entry) && (
+        <button title={'播放' + (entry.fileType === 'audio' ? tr('音频') : tr('视频'))} aria-label="播放" onClick={() => engine?.openPreview()}>
+          <Play />
+        </button>
+      )}
+      <button className={known ? 'asset-prompt' : ''} data-view="prompt"
+        title="查看生成来源和提示词" onClick={() => onHistory('prompt')}>
+        <Sprout />
+        {known ? tr('提示词') : tr('生成来源')}
+      </button>
+      {count > 0 && (
+        <button data-view="references" title="查看当时的参考快照" aria-label={'查看参考快照，共 ' + count + ' 份'}
+          onClick={() => onHistory('references')}>
+          <Images /><span>{tr('参考')}</span><small>{count}</small>
+        </button>
+      )}
+      <ShotLinkButton compact dir={dirOf(entry.path)} link={entry.seedSlot?.tableSource} seedId={entry.seedSlot?.seedId} />
+      {(image || video) && <i aria-hidden="true" />}
+      {image && (
+        <button title="以此图为参考生成图片" aria-label={tr('生图')} onClick={() => composeMedia('image', [entry])}>
+          <ImageIcon /><span>{tr('生图')}</span>
+        </button>
+      )}
+      {video && (
+        <button title="以此素材为参考生成视频" aria-label={entry.fileType === 'audio' ? '用于视频' : tr('生视频')}
+          onClick={() => composeMedia('video', [entry])}>
+          <Film /><span>{entry.fileType === 'audio' ? '用于视频' : tr('生视频')}</span>
+        </button>
+      )}
+      {(desktop || image) && (
+        <button className="send-to-agent" title="引用到当前会话" aria-label={tr('交给 Agent')} onClick={() => sendToConversation(entry)}>
+          <MessageSquarePlus />
+        </button>
+      )}
+    </>
+  )
+}
