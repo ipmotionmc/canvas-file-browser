@@ -4,6 +4,7 @@ import { ResourceUrls, bundleFilename } from '../resources'
 import { viewerFile, type Viewer } from './format'
 import { embedded } from '../config'
 import { typingCheckpoint } from './typewriter'
+import { withConversationPacing } from './conversationPacing'
 import { CASES } from '../cases'
 import type { ReplayBundle, ReplayCamera } from '../../../src/core/operations'
 import { ReplayTimeline, parseReplay, verifyResources, presentationDuration, sourceAt } from '../../../src/core/operations'
@@ -11,7 +12,7 @@ import { ReplayTimeline, parseReplay, verifyResources, presentationDuration, sou
 /** Pure playback orchestration. Recording lives in the native host, never in a mock agent. */
 export function useReplayController(initialBundle: ReplayBundle) {
   const [customLoaded,setCustomLoaded] = useState(new URLSearchParams(location.search).has('replay'))
-  const [bundle,setBundle] = useState(initialBundle), [segments,setSegments] = useState(initialBundle.presentation.segments)
+  const [bundle,setBundle] = useState(initialBundle), [segments,setSegments] = useState(() => withConversationPacing(initialBundle.operations, initialBundle.presentation.segments))
   const [typingFrom,setTypingFrom] = useState(() => typingCheckpoint(0,initialBundle.initial.messages))
   const [time,setTime] = useState(0), [playing,setPlaying] = useState(false), [speed,setSpeed] = useState(1)
   const [manualViewer,setManualViewer] = useState<Viewer | undefined>(), [manualCamera,setManualCamera] = useState<ReplayCamera | null>(null)
@@ -81,7 +82,7 @@ export function useReplayController(initialBundle: ReplayBundle) {
       if(file.size>MAX_REPLAY_FILE_BYTES)throw new Error('回放包不能超过 96 MB')
       const imported=parseReplay(JSON.parse(await file.text()));await verifyResources(imported.resources)
       if(ticket!==importTicket.current)return
-      setTypingFrom(typingCheckpoint(0,imported.initial.messages));setCustomLoaded(true);setBundle(imported);setSegments(imported.presentation.segments);setTime(0);setManualViewer(undefined);setManualCamera(null);setNotice('回放包已载入，资源校验通过。')
+      setTypingFrom(typingCheckpoint(0,imported.initial.messages));setCustomLoaded(true);setBundle(imported);setSegments(withConversationPacing(imported.operations, imported.presentation.segments));setTime(0);setManualViewer(undefined);setManualCamera(null);setNotice('回放包已载入，资源校验通过。')
     }catch(error){if(ticket===importTicket.current)setNotice('导入失败：'+String(error))}
     finally{if(ticket===importTicket.current){setLoading(false);if(fileInput.current)fileInput.current.value=''}}
   }

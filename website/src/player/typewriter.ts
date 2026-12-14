@@ -1,8 +1,9 @@
 import type { Operation, ReplayMessage, TimeSegment } from '../../../src/core/operations'
-import { presentationAt, presentationDuration } from '../../../src/core/operations'
+import { presentationAt } from '../../../src/core/operations'
 
 type TextEvent = { at: number; text: string }
 type TextVersion = TextEvent & { glyphs: string[]; times: number[] }
+type TextDraft = { sessionId: string; role: ReplayMessage['role']; text: string; events: TextEvent[] }
 export type TypingCheckpoint = { time: number; texts: Record<string, string> }
 export type TypingTracks = Map<string, TextVersion[]>
 
@@ -29,11 +30,10 @@ function lastAt<T>(items: T[], time: number, at: (item: T) => number): number {
  * Coalesce updates within one display frame to avoid quadratic per-token snapshots.
  * Canonical OPs, file changes and their source timestamps remain untouched. */
 export function buildTypingTracks(operations: Operation[], segments: TimeSegment[]): TypingTracks {
-  const drafts = new Map<string, { role: ReplayMessage['role']; text: string; events: TextEvent[] }>()
-  const duration = presentationDuration(segments)
+  const drafts = new Map<string, TextDraft>()
   for (const op of operations) {
     if (op.type === 'message.created') {
-      drafts.set(op.data.id, { role: op.data.role, text: '', events: [] })
+      drafts.set(op.data.id, { sessionId: op.data.sessionId, role: op.data.role, text: '', events: [] })
     } else if (op.type !== 'message.text.appended' && op.type !== 'message.text.replaced') continue
     const draft = drafts.get(op.data.id)
     if (!draft) continue
@@ -47,30 +47,56 @@ export function buildTypingTracks(operations: Operation[], segments: TimeSegment
     else draft.events.push({ at, text: visible })
   }
   const tracks: TypingTracks = new Map()
-  for (const [id, { events }] of drafts) {
-    if (!events.length) continue
+  const sessions = new Map<string, [string, TextDraft][]>()
+  for (const entry of drafts) {
+    if (!entry[1].events.length) continue
+    const session = sessions.get(entry[1].sessionId) ?? []
+    session.push(entry); sessions.set(entry[1].sessionId, session)
+  }
+  for (const messages of sessions.values()) {
+    for (const [id, versions] of scheduleBurst(messages, 1).tracks) tracks.set(id, versions)
+  }
+  return tracks
+}
+
+/** One writer per session. Delayed text can never precede its recorded update. */
+function scheduleBurst(messages: [string, TextDraft][], pace: number) {
+  const tracks: TypingTracks = new Map()
+  let end = 0
+  for (const [id, { events }] of messages) {
     const count = glyphsOf(events.at(-1)!.text).length
-    const budget = Math.min(4500, Math.max(700, count * 30))
-    const interval = Math.min(32, budget / Math.max(1, count))
-    const deadline = Math.min(duration, events.at(-1)!.at + budget)
+    const budget = Math.min(4500, Math.max(700, count * 30)) * pace
+    const interval = Math.min(32 * pace, budget / Math.max(1, count))
+    const gate = Math.max(events[0].at, tracks.size ? end + 180 * pace : 0)
+    const deadline = Math.max(events.at(-1)!.at, gate) + budget
     const versions: TextVersion[] = []
     for (const event of events) {
       const glyphs = glyphsOf(event.text), previous = versions.at(-1)
       const common = previous ? prefixLength(previous.glyphs, glyphs) : 0
       const times = previous?.times.slice(0, common) ?? []
-      let nextAt = Math.max(event.at, times.at(-1) ?? event.at)
+      let nextAt = Math.max(event.at, gate, times.at(-1) ?? 0)
       for (let i = common; i < glyphs.length; i++) { nextAt += interval; times.push(nextAt) }
       if (times.length && times.at(-1)! > deadline) {
-        // Preserve already displayed letters, and fit only the pending tail.
-        const shown = lastAt(times, event.at, t => t) + 1
+        const from = Math.max(event.at, gate)
+        const shown = lastAt(times, from, t => t) + 1
         const remaining = times.length - shown
-        for (let i = shown; i < times.length; i++) times[i] = event.at + Math.max(0, deadline - event.at) * (i - shown + 1) / remaining
+        for (let i = shown; i < times.length; i++) times[i] = from + Math.max(0, deadline - from) * (i - shown + 1) / remaining
       }
       versions.push({ ...event, glyphs, times })
     }
     tracks.set(id, versions)
+    end = Math.max(gate, ...versions.map(version => version.times.at(-1) ?? version.at))
   }
-  return tracks
+  return { tracks, end }
+}
+
+/** A queued reply has no bubble or cursor until its first character is due. */
+export function messageIsVisible(message: ReplayMessage, tracks: TypingTracks, time: number, checkpoint: TypingCheckpoint) {
+  if (Object.hasOwn(checkpoint.texts, message.id)) return true
+  const versions = tracks.get(message.id)
+  if (!versions) return true
+  const first = versions.find(version => version.times.length > 0)
+  return first ? time >= first.times[0] : true
 }
 
 /** Seeking installs a full-text checkpoint; resuming only types new observations. */
