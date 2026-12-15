@@ -20,6 +20,13 @@ const api = {
     resume:(id:string):Promise<void>=>ipcRenderer.invoke('seeds:resume',id)
   },
   browser: {
+    exportIpvise: (project: string, scope: import('@core/ipviseRoute').IpScope): Promise<import('@core/ipviseRoute').IpExport | null> =>
+      ipcRenderer.invoke('ipvise:export', project, scope),
+    onIpviseProgress: (listener: (v: {done:number; total:number}) => void) => {
+      const update = (_event: Electron.IpcRendererEvent, value: {done:number; total:number}) => listener(value)
+      ipcRenderer.on('ipvise:progress', update)
+      return () => { ipcRenderer.removeListener('ipvise:progress', update) }
+    },
     run: (request: import('@core/douyin').CaptureRequest | {kind:'open';url:string}):Promise<import('@core/douyin').CaptureResult|{opened:string}> => ipcRenderer.invoke('browser:run',request),
     onFocus: (listener:()=>void)=>{
       const update=()=>listener()

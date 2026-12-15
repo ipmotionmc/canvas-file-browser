@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 import { targetPage } from '@core/douyin'
-import { bounded } from './timeout'
+import { bounded } from '../browserTimeout'
 
 // Video and third-party assets can keep the load event pending after the DOM is ready.
 export async function navigateDouyin(page: WebContents, url: string, signal: AbortSignal) {

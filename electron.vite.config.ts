@@ -12,7 +12,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
-          douyin: resolve(__dirname, 'src/preload/douyin.ts'),
+          browser: resolve(__dirname, 'src/preload/browser.ts'),
         },
         output: { format: 'cjs' },
       },

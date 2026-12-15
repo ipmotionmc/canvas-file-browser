@@ -1,3 +1,5 @@
+import { ipviseProject, type IpScope } from '@core/ipviseRoute'
+import { exportPage } from './ipvise/browser'
 import { join } from 'node:path'
 import { Capture } from './douyin/capture'
 import { navigateDouyin } from './douyin/navigation'
@@ -42,7 +44,7 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
     const tab = new WebContentsView({
       webPreferences: {
         session: isolated,
-        preload: join(__dirname, '../preload/douyin.js'),
+        preload: join(__dirname, '../preload/browser.js'),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -156,6 +158,28 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       throw e
     }
   }
+  shell.ipc.handle('ipvise:export', async (event, project: string, scope: IpScope) => {
+    if (event.senderFrame !== shell.mainFrame || !view || !project ||
+      ipviseProject(view.webContents.getURL()) !== project || !['loaded', 'copied'].includes(scope))
+      throw Error('请打开 IPvise 项目')
+    if (opening || capture.busy) throw Error('浏览器任务进行中')
+    const controller = opening = new AbortController()
+    const page = view.webContents
+    const cancel = (event: Electron.WebContentsDidStartNavigationEventParams) => {
+      if (event.isMainFrame && (!event.isSameDocument || ipviseProject(event.url) !== project)) controller.abort()
+    }
+    page.on('did-start-navigation', cancel)
+    try {
+      return await exportPage(win, page, project, scope, controller.signal)
+    } catch (error) {
+      if (controller.signal.aborted) return null
+      throw error
+    } finally {
+      controller.abort()
+      page.off('did-start-navigation', cancel)
+      opening = undefined
+    }
+  })
   shell.ipc.handle('browser:run', async (event, req: BrowserRequest) => {
     if (
       event.senderFrame !== shell.mainFrame ||

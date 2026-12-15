@@ -152,7 +152,7 @@ export function Workbench({
         {root && <Tabs root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
-          {desktop && browser !== 'closed' && <BrowserTab covered={settings || skills || (compact && side)} />}
+          {desktop && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {preview && active && (

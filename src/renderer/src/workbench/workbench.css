@@ -393,3 +393,10 @@
 }
 .session-divider:is(:hover,:focus-visible,:active)::after { opacity:.65 }
 .wb:has(.session-divider:active) { user-select:none; cursor:col-resize }
+
+.wb .ipvise-bar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px 12px; border-bottom:1px solid var(--edge); font-size:12px; }
+.wb .ipvise-bar span { flex:1 1 165px; color:var(--night-muted,#657185); line-height:1.5; overflow-wrap:anywhere; }
+.wb .ipvise-bar span.ipvise-error { color:var(--night-warm,#ac4216); }
+.wb .ipvise-bar button { display:inline-flex; align-items:center; gap:5px; padding:6px 9px; border-radius:8px; color:var(--ink); background:var(--soft); border:0; font:inherit; }
+.wb .ipvise-bar .ipvise-primary { background:#176b59; color:white; }
+.wb .ipvise-bar button:hover { filter:brightness(.94); }

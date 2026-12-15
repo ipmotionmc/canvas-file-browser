@@ -1,3 +1,6 @@
+import { ipviseProject } from '@core/ipviseRoute'
+import type { Entry } from '@core/types'
+import { IpviseExport } from './IpviseExport'
 import { useT } from '../preferences/i18n'
 import { shareAddress, type CaptureProgress } from '@core/douyin'
 import { existingCommentsPrompt } from '@core/skills'
@@ -9,7 +12,7 @@ import { webAddress, type BrowserState } from '@core/browser'
 import { useAgent } from '../agent/store'
 import { useUi } from '../ui/store'
 
-export function BrowserTab({ covered }: { covered: boolean }) {
+export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const [task, progress] = useState<CaptureProgress>()
   const bridge = window.desktop.browser
@@ -18,6 +21,7 @@ export function BrowserTab({ covered }: { covered: boolean }) {
   const area = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<BrowserState>()
+  const project = ipviseProject(state?.url ?? '')
   const [address, setAddress] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
@@ -109,7 +113,8 @@ export function BrowserTab({ covered }: { covered: boolean }) {
         </button>
       </form>
       {(error || state?.error) && <small role="alert">{error || tr('加载失败 ·') + ' ' + state?.error}</small>}
-      {task && (
+      {project && <IpviseExport key={project} project={project} onRoot={onRoot} />}
+      {task && !project && (
         <div role="status" className="capture-status" data-error={!!task.error}>
           <span>{task.message}</span>
           {task.busy ? (

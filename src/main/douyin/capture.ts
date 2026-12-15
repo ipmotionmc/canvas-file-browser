@@ -2,7 +2,7 @@ import type { WebContents } from 'electron'
 import { promises as fs } from 'node:fs'
 import { navigateDouyin } from './navigation'
 import { researchProfile } from './research'
-import { bounded } from './timeout'
+import { bounded } from '../browserTimeout'
 import {
   defaultWorkLimit,
   maxWorks,
