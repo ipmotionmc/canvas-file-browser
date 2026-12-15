@@ -22,9 +22,9 @@ export function AgentFailure({ session, onRestore, detecting }: {
     <CircleAlert aria-hidden="true" />
     <div className="failure-content">
       <div role="alert">
-        <strong>{model ? tr('模型不可用') : tr('任务未完成')}</strong>
+        <strong>{model ? <>{tr('上次请求未能使用')} <bdi>{model}</bdi></> : tr('任务未完成')}</strong>
         {model
-          ? <p>{tr('当前 ChatGPT 账号不支持') + ' '}<bdi>{model}</bdi>。{!previous && '请先核对已生成的文件。'}</p>
+          ? !previous && <p>{tr('请先核对已生成的文件。')}</p>
           : <p>{expanded && showDetails ? null : <span>{error}</span>}{tr('已写入的文件会保留。')}</p>}
       </div>
       <div className="agent-recovery">
