@@ -1,6 +1,14 @@
 // UI copy only. Filenames, user messages and creative instructions stay in their source language.
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
-  "仅含已加载的布局、文本和可读预览，不含原件。复制选区可保留分组和输入草稿。": ["Loaded layout, text and previews only. Copy a selection for groups and input drafts.", "僅含已載入的佈局、文字和可讀預覽，不含原件。複製選區可保留分組和輸入草稿。"],
+  "导出已加载的布局、文本和预览。复制选区可保留分组和输入草稿。": ["Export loaded layout, text and previews. Copy a selection for groups and input drafts.", "匯出已載入的佈局、文字和預覽。複製選區可保留分組和輸入草稿。"],
+  "收集原件": ["Collect originals", "收集原件"],
+  "原件": ["originals", "原件"],
+  "在网页节点上点击下载，确认后逐个收集": ["Click Download on each node and confirm in the page.", "在網頁節點上點擊下載，確認後逐個收集"],
+  "请确认网页下载，或直接完成导出": ["Confirm the download in the page or finish now.", "請確認網頁下載，或直接完成匯出"],
+  "正在接收原件…": ["Receiving original…", "正在接收原件…"],
+  "文件无效或过大，可重试或保留预览": ["Invalid or oversized file. Retry or keep the preview.", "檔案無效或過大，可重試或保留預覽"],
+  "请逐个下载导出范围内尚未收集的节点": ["Download one new node within the export at a time.", "請逐個下載匯出範圍內尚未收集的節點"],
+  "完成导出": ["Finish export", "完成匯出"],
   "导出已复制选区": ["Export copied selection", "匯出已複製選區"],
   "导出画布": ["Export canvas", "匯出畫布"],
   "打开导出项目": ["Open exported project", "開啟匯出專案"],

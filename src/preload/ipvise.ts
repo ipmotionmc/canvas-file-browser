@@ -66,6 +66,17 @@ function loadedGraph() {
 
 export function installIpviseExport() {
   if (location.origin !== 'https://app.ipvise.ai') return
+  let collecting: string | null = null
+  ipcRenderer.on('ipvise:collect', (_, project: string | null) => { collecting = project })
+  window.addEventListener('click', event => {
+    if (!event.isTrusted || !collecting || ipviseProject(location.href) !== collecting ||
+      !(event.target instanceof Element)) return
+    const button = event.target.closest<HTMLButtonElement>('[data-slot="node-action-bar-pill"] button')
+    if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true' ||
+      !['下载','下載','Download','ダウンロード'].includes(button.getAttribute('aria-label') ?? '')) return
+    const node = button.closest<HTMLElement>('.react-flow__node[data-id]')
+    if (node) ipcRenderer.send('ipvise:download', node.dataset.id)
+  }, true)
   let copied: { project: string; key: string } | undefined
   // A key can only come from an explicit copy on this project in this tab.
   window.addEventListener('copy', event => {

@@ -27,9 +27,9 @@ export function downloadAllowed(value: string) {
 // from the same work in the same isolated tab. The site chooses availability.
 export class SiteDownload {
   private accept?: (item: DownloadItem, from: WebContents) => boolean
-  constructor(isolated: Session) {
+  constructor(isolated: Session, other?: (item: DownloadItem, from: WebContents) => boolean) {
     isolated.on('will-download', (event, item, from) => {
-      if (!this.accept?.(item, from)) event.preventDefault()
+      if (!this.accept?.(item, from) && !other?.(item, from)) event.preventDefault()
     })
   }
   async save(

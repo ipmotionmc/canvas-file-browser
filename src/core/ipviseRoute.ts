@@ -11,8 +11,15 @@ export type IpExport = {
   path: string
   nodes: number
   edges: number
+  originals: number
   previews: number
   notes: number
   drafts: number
   unresolved: number
+}
+
+export type IpProgress = {
+  done: number
+  total: number
+  collecting?: 'ready' | 'waiting' | 'receiving' | 'failed' | 'outside'
 }

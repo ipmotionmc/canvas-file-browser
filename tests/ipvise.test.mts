@@ -69,7 +69,7 @@ test('IPvise copied graph becomes a standalone, repeatable directory with local 
   assert.ok(first)
   assert.equal(peak, 3)
   const {path,...counts} = first
-  assert.deepEqual(counts, {nodes:16,edges:11,notes:12,previews:1,drafts:1,unresolved:1})
+  assert.deepEqual(counts, {nodes:16,edges:11,notes:12,originals:0,previews:1,drafts:1,unresolved:1})
   const layout = async (sub='') => parseDirectoryLayout(JSON.parse(await readFile(join(path,sub,'.canvas/layout.json'),'utf8')))
   assert.equal((await layout()).items['01 分组'].x, -100)
   assert.equal((await layout('01 分组')).items['02 镜头'].x, 20)
@@ -100,7 +100,7 @@ test('IPvise checks the snapshot before the picker, and removes partial outputs 
   assert.equal(await exportIpvise(project,'loaded',async () => undefined,source),null)
   let checks = 0
   await assert.rejects(exportIpvise(project,'loaded',choose,{...source,check(){
-    if (++checks === 6) throw Error('取消')
+    if (++checks === 9) throw Error('取消')
   }}),/取消/)
   assert.deepEqual(await readdir(dir),[])
 })

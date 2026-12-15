@@ -399,3 +399,6 @@
 .wb .ipvise-bar button { display:inline-flex; align-items:center; gap:5px; padding:6px 9px; border-radius:8px; color:var(--ink); background:var(--soft); border:0; font:inherit; }
 .wb .ipvise-bar .ipvise-primary { background:#176b59; color:white; }
 .wb .ipvise-bar button:hover { filter:brightness(.94); }
+.wb .ipvise-bar label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.wb .ipvise-bar label input { flex:none; width:14px; height:14px; margin:0; accent-color:#176b59; }
+.wb .ipvise-bar button:disabled { opacity:.5; }

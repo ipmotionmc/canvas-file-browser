@@ -60,7 +60,8 @@ export function readIpviseSelection(raw: string) {
 
 export type IpSelection = ReturnType<typeof readIpviseSelection>
 type Node = IpSelection['nodes'][number]
-export type IpAsset = { extension: 'jpg' | 'png' | 'webp' | 'avif' | 'gif' | 'mp4' | 'webm' | 'mp3' | 'wav' | 'm4a' | 'ogg'; bytes: Uint8Array }
+export type IpExtension = 'jpg' | 'png' | 'webp' | 'avif' | 'gif' | 'mp4' | 'webm' | 'mp3' | 'wav' | 'm4a' | 'ogg' | 'mov'
+export type IpAsset = { extension: IpExtension } & ({ bytes: Uint8Array } | { staged: string })
 
 function nameOf(node: Node, index: number) {
   const name = (node.label || node.type).normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/g, ' ').trim().replace(/[. ]+$/, '')
@@ -68,7 +69,7 @@ function nameOf(node: Node, index: number) {
 }
 
 export function ipviseFiles(project: string, scope: IpScope, graph: IpSelection, assets: Map<string, IpAsset>) {
-  const files = new Map<string, string | Uint8Array>()
+  const files = new Map<string, string | Uint8Array | {staged: string}>()
   const layouts = new Map([['', emptyLayout()]])
   const nodes = new Map(graph.nodes.map((node, i) => [node.clientId, { node, name: nameOf(node, i) }]))
   function folder(id?: string | null): string {
@@ -81,7 +82,7 @@ export function ipviseFiles(project: string, scope: IpScope, graph: IpSelection,
     const base = nodes.get(node.clientId)!.name
     const group = node.type === 'group'
     const asset = !group && assets.get(node.clientId)
-    const title = asset ? base + ' · 预览.' + asset.extension
+    const title = asset ? base + ('staged' in asset ? '.' : ' · 预览.') + asset.extension
       : base + (group ? '' : node.type === 'text' ? '.md' : ' · 节点.md')
     const path = dir + title
     if (!layouts.has(dir)) layouts.set(dir, emptyLayout())
@@ -98,12 +99,12 @@ export function ipviseFiles(project: string, scope: IpScope, graph: IpSelection,
     }).filter(d => d.model || d.prompt || d.connectedRefOrder?.length)
     const notes = drafts.map(d => [d.model, d.prompt].filter(Boolean).join('\n\n')).filter(Boolean)
     if (group && !layouts.has(path + '/')) layouts.set(path + '/', emptyLayout())
-    if (asset) files.set(path, asset.bytes)
+    if (asset) files.set(path, 'staged' in asset ? asset : asset.bytes)
     else if (!group) files.set(path, node.type === 'text' && node.data.text ? node.data.text :
       ['# ' + base, 'IPvise · ' + node.type, '未取得可用预览',
         ...notes.map(text => '## 输入草稿\n\n' + text)].join('\n\n'))
     return { clientId: node.clientId, type: node.type, itemId: node.itemId, parentId: node.parentId, label: node.label,
-      path, drafts, content: group ? 'group' : asset ? 'preview' :
+      path, drafts, content: group ? 'group' : asset ? ('staged' in asset ? 'original' : 'preview') :
         node.type === 'text' && node.data.text ? 'text' : 'note' }
   })
   for (const [dir, layout] of layouts) files.set(dir + '.canvas/layout.json', JSON.stringify(parseDirectoryLayout(layout)))

@@ -1,3 +1,4 @@
+import { OriginalCollector } from './ipvise/originals'
 import { ipviseProject, type IpScope } from '@core/ipviseRoute'
 import { exportPage } from './ipvise/browser'
 import { join } from 'node:path'
@@ -35,7 +36,9 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
   isolated.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
   let latest: CaptureProgress | undefined
   let notifyState: (() => void) | undefined
-  const capture = new Capture(root, new SiteDownload(isolated), (progress) => {
+  const originals = new OriginalCollector()
+  const downloads = new SiteDownload(isolated, (item, from) => originals.accept?.(item, from) ?? false)
+  const capture = new Capture(root, downloads, (progress) => {
     if (!view || shell.isDestroyed()) return
     latest = progress
     shell.send('browser:progress', progress)
@@ -158,7 +161,7 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       throw e
     }
   }
-  shell.ipc.handle('ipvise:export', async (event, project: string, scope: IpScope) => {
+  shell.ipc.handle('ipvise:export', async (event, project: string, scope: IpScope, collect: boolean) => {
     if (event.senderFrame !== shell.mainFrame || !view || !project ||
       ipviseProject(view.webContents.getURL()) !== project || !['loaded', 'copied'].includes(scope))
       throw Error('请打开 IPvise 项目')
@@ -170,7 +173,7 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
     }
     page.on('did-start-navigation', cancel)
     try {
-      return await exportPage(win, page, project, scope, controller.signal)
+      return await exportPage(win, page, project, scope, controller.signal, collect === true ? originals : undefined)
     } catch (error) {
       if (controller.signal.aborted) return null
       throw error

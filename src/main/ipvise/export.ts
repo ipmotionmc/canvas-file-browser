@@ -1,18 +1,19 @@
 import { promises as fs } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ipviseFiles, readIpviseSelection, type IpAsset } from '@core/ipvise'
+import { ipviseFiles, readIpviseSelection, type IpAsset, type IpExtension } from '@core/ipvise'
 import type { IpExport, IpScope } from '@core/ipviseRoute'
 
 export type ExportSource = {
   read: (node?: string) => Promise<unknown>
+  collect?: (folder: string, nodes: Map<string,string>) => Promise<Map<string,IpAsset>>
   check: () => void
   progress: (done: number, total: number) => void
 }
 
-function preview(value: unknown): IpAsset | undefined {
-  if (!(value instanceof Uint8Array) || value.length < 12 || value.length > 32 * 1024 * 1024) return
+export function mediaExtension(value: Uint8Array): IpExtension | undefined {
+  if (value.length < 12) return
   const tag = Buffer.from(value.subarray(0, 12)).toString('latin1')
-  const extension = tag.startsWith('\x89PNG\r\n\x1a\n') ? 'png' : tag.startsWith('\xff\xd8\xff') ? 'jpg' :
+  return tag.startsWith('\x89PNG\r\n\x1a\n') ? 'png' : tag.startsWith('\xff\xd8\xff') ? 'jpg' :
     tag.startsWith('RIFF') && tag.slice(8) === 'WEBP' ? 'webp' :
     tag.startsWith('RIFF') && tag.slice(8) === 'WAVE' ? 'wav' :
     /^GIF8[79]a/.test(tag) ? 'gif' : tag.startsWith('OggS') ? 'ogg' :
@@ -20,7 +21,12 @@ function preview(value: unknown): IpAsset | undefined {
     tag.startsWith('\x1a\x45\xdf\xa3') ? 'webm' :
     tag.slice(4, 8) !== 'ftyp' ? undefined :
     /^(avif|avis)$/.test(tag.slice(8)) ? 'avif' :
-    tag.slice(8) === 'M4A ' ? 'm4a' : /^(isom|iso[2-9]|mp4[12]|avc1|dash)$/.test(tag.slice(8)) ? 'mp4' : undefined
+    tag.slice(8) === 'qt  ' ? 'mov' : tag.slice(8) === 'M4A ' ? 'm4a' : /^(isom|iso[2-9]|mp4[12]|avc1|dash)$/.test(tag.slice(8)) ? 'mp4' : undefined
+}
+
+function preview(value: unknown) {
+  if (!(value instanceof Uint8Array) || value.length > 32 * 1024 * 1024) return
+  const extension = mediaExtension(value)
   if (extension) return { bytes: value, extension }
 }
 
@@ -37,7 +43,45 @@ export async function exportIpvise(
   if (!destination) return null
   source.check()
   const media = graph.nodes.filter(n => ['image','video','video_edit','upload','audio'].includes(n.type))
-  const assets = new Map<string, IpAsset>()
+  // Keep downloads in a separate staging area. Nothing is published until
+  // every node has a validated original, a preview, or an explanatory file.
+  const tmp = await fs.mkdtemp(join(destination, '.ipvise-'))
+  const path = join(destination, 'IPvise-' + project.slice(0,8) + '-' + tmp.slice(-6))
+  try {
+    source.check()
+    const downloads = join(tmp, '.downloads')
+    const assets = source.collect && media.length
+      ? await source.collect(downloads, new Map(media.map(n => [n.clientId, n.type])))
+      : new Map<string, IpAsset>()
+    source.check()
+    const originals = assets.size
+    await loadPreviews(source, media.filter(n => !assets.has(n.clientId)), assets)
+    source.check()
+    const { files, index } = ipviseFiles(project, scope, graph, assets)
+    const ids = new Set(index.map(x => x.clientId))
+    for (const [relative, data] of files) {
+      source.check()
+      const file = join(tmp, relative)
+      await fs.mkdir(dirname(file), {recursive:true, mode:0o700})
+      if (typeof data === 'string' || data instanceof Uint8Array)
+        await fs.writeFile(file, data, {flag:'wx', mode:0o600})
+      else await fs.rename(data.staged, file)
+    }
+    source.check()
+    if (source.collect) await fs.rm(downloads, {recursive:true, force:true})
+    source.check()
+    if (await fs.lstat(path).catch(e => { if (e.code !== 'ENOENT') throw e })) throw Error('导出目录重名')
+    await fs.rename(tmp, path)
+    return { path, nodes: index.length, edges: graph.edges.length, originals, previews: assets.size - originals,
+      notes: index.filter(n => n.content === 'note').length, drafts: index.filter(n => n.drafts.length).length,
+      unresolved: graph.edges.filter(e => !ids.has(e.source)).length }
+  } catch (error) {
+    await fs.rm(tmp, {recursive:true, force:true})
+    throw error
+  }
+}
+
+async function loadPreviews(source: ExportSource, media: {clientId: string}[], assets: Map<string, IpAsset>) {
   let next = 0, done = 0, bytes = 0
   let lastUpdate = 0
   const worker = async () => {
@@ -59,27 +103,4 @@ export async function exportIpvise(
   }
   await Promise.all([worker(), worker(), worker()])
   source.check()
-  const { files, index } = ipviseFiles(project, scope, graph, assets)
-  const ids = new Set(index.map(x => x.clientId))
-  // Isolate partial exports from directory watches. Only publish a complete
-  // tree and never merge into a user's existing folder.
-  const tmp = await fs.mkdtemp(join(destination, '.ipvise-'))
-  const path = join(destination, 'IPvise-' + project.slice(0,8) + '-' + tmp.slice(-6))
-  try {
-    for (const [relative, data] of files) {
-      source.check()
-      const file = join(tmp, relative)
-      await fs.mkdir(dirname(file), {recursive:true, mode:0o700})
-      await fs.writeFile(file, data, {flag:'wx', mode:0o600})
-    }
-    source.check()
-    if (await fs.lstat(path).catch(e => { if (e.code !== 'ENOENT') throw e })) throw Error('导出目录重名')
-    await fs.rename(tmp, path)
-  } catch (error) {
-    await fs.rm(tmp, {recursive:true, force:true})
-    throw error
-  }
-  return { path, nodes: index.length, edges: graph.edges.length, previews: assets.size,
-    notes: index.filter(n => n.content === 'note').length, drafts: index.filter(n => n.drafts.length).length,
-    unresolved: graph.edges.filter(e => !ids.has(e.source)).length }
 }

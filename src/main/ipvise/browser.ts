@@ -1,10 +1,11 @@
+import type { OriginalCollector } from './originals'
 import { dialog, type BrowserWindow, type IpcMainEvent, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { ipviseProject, type IpScope } from '@core/ipviseRoute'
 import { bounded } from '../browserTimeout'
 import { exportIpvise } from './export'
 
-export async function exportPage(win: BrowserWindow, page: WebContents, project: string, scope: IpScope, signal: AbortSignal) {
+export async function exportPage(win: BrowserWindow, page: WebContents, project: string, scope: IpScope, signal: AbortSignal, originals?: OriginalCollector) {
   const check = () => {
     if (signal.aborted || win.isDestroyed() || page.isDestroyed() || ipviseProject(page.getURL()) !== project)
       throw Error('页面已切换或导出已取消')
@@ -42,7 +43,9 @@ export async function exportPage(win: BrowserWindow, page: WebContents, project:
       properties: ['openDirectory', 'createDirectory'],
     })
     return result.canceled ? undefined : result.filePaths[0]
-  }, {read, check, progress(done, total) {
+  }, {read, check,
+    collect: originals && ((folder, nodes) => originals.collect(page, win.webContents, project, signal, folder, nodes)),
+    progress(done, total) {
     win.webContents.send('ipvise:progress', { done, total })
   }})
 }
