@@ -35,6 +35,42 @@ async function setup(t: import('node:test').TestContext, limit = 40) {
   }
 }
 const end = (b: ReplayBundle) => new ReplayTimeline(b).atSequence(b.operations.length)
+test('back-to-back tool updates survive automatic session batching and a restart', async (t) => {
+  const { root, history, restart } = await setup(t)
+  const session: AgentSession = {
+    projectRoot: root,
+    cwd: root,
+    id: 's',
+    title: 'check',
+    provider: 'codex',
+    status: 'running',
+    activity: '准备',
+    createdAt: 0,
+    updatedAt: 0,
+    requests: [],
+    changes: [],
+    messages: [{ role: 'user', id: 'u', text: '检查文件', at: 1 }],
+  }
+  history.session(session)
+  session.activity = '正在运行命令'
+  session.messages.push({ role: 'tool', id: 'cmd', title: '运行命令', text: 'input', state: 'running', at: 2 })
+  history.session(session)
+  session.activity = '正在处理结果'
+  Object.assign(session.messages.at(-1)!, { state: 'completed', text: 'output' })
+  history.session(session)
+  const next = await restart()
+  const bundle = await next.load(root, (await next.list(root)).items[0].id)
+  const timeline = new ReplayTimeline(bundle)
+  const states = bundle.operations.filter((op) => op.type === 'tool.updated').map((op) => {
+    const state = timeline.atSequence(op.sequence)
+    return [state.tools[0].status, state.tools[0].detail, state.sessions.s.activity]
+  })
+  assert.deepEqual(states, [
+    ['running', 'input', '正在运行命令'],
+    ['completed', 'output', '正在处理结果'],
+  ])
+})
+
 test('automatic history survives a restart and isolates work by project without a recording command', async (t) => {
   const { root, other, history, restart } = await setup(t)
   const doc = join(root, '分镜.csv'),

@@ -182,7 +182,6 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             typingFrom={c.typingFrom}
             onOpen={onOpen}
             onSeek={c.seek}
-            waiting={c.playing && c.activeSegment.kind === 'wait'}
           />
           <div
             className="split"

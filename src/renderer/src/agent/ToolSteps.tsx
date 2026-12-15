@@ -36,14 +36,16 @@ export function ToolSteps({ tools }: { tools: AgentMessage[] }) {
   const tr = useT()
   const [open, toggle] = useState(false)
   const failed = tools.filter(t => t.state === 'failed' && !sequenceLookupMiss(t)).length
-  const current = tools.find(t => t.state === 'running')
-  const names = [...new Set(tools.map(step => tr(title(step))))]
-  return <div className="tool-steps">
+  const running = tools.filter(t => t.state === 'running')
+  const names = [...new Set((running.length ? running : tools).map(step => tr(title(step))))]
+  const activity = running.length > 1 ? running.length + ' ' + tr('项进行中') : tr('进行中')
+  return <div className="tool-steps" data-running={running.length > 0}>
     {tools.length === 1 ? <Step step={tools[0]} /> : <>
       <button aria-expanded={open} onClick={() => toggle(!open)}>
-        <Indicator running={!!current} failed={!!failed} />
-        <span>{current ? '进行中 · ' + title(current) : names.length <= 2 ? names.join('、') : '执行记录'} · {tools.length} 步</span>
-        {!!failed && <small className="step-error">{failed} 步未完成</small>}
+        <Indicator running={!!running.length} failed={!!failed} />
+        <span>{names.length <= 2 ? names.join('、') : tr('执行记录')}</span>
+        <small>{running.length > 0 && activity + ' · '}{tools.length} {tr('步')}</small>
+        {!!failed && <small className="step-error">{failed} {tr('步未完成')}</small>}
         <ChevronRight aria-hidden />
       </button>
       {open && <div className="tool-children">{tools.map(step => <Step key={step.id} step={step} />)}</div>}

@@ -23,9 +23,9 @@ export function Pacing({
   original: boolean
   onOriginal: () => void
   onClose: () => void
-  onApply: (segments: TimeSegment[]) => void
+  onApply: (next: { edit: TimeSegment[]; paced: TimeSegment[] }) => void
 }) {
-  const [draft, setDraft] = useState(() => structuredClone(segments)),
+  const [draft, setDraft] = useState(segments),
     [error, setError] = useState('')
   const prepared = useMemo(() => {
     try {
@@ -37,7 +37,7 @@ export function Pacing({
   }, [operations, draft, sourceDuration])
   return (
     <Dialog title="演示节奏" className="pacing-modal" onClose={onClose}>
-      <p>按录制顺序调整各段时长，自动留出对话阅读时间。选择原始时间可查看实际的消息与文件更新时间。</p>
+      <p>演示会为逐字输入和短暂的工具调用留出时间。切换到原始时间可查看实际执行节奏。</p>
       <div className="pacing-summary">
         <span>
           实际过程 <b>{formatTime(sourceDuration)}</b>
@@ -46,7 +46,7 @@ export function Pacing({
         <span>
           演示时长 <b>{formatTime(presentationDuration(prepared ?? draft))}</b>
         </span>
-        <button onClick={() => setDraft(structuredClone(recommended))}>推荐节奏</button>
+        <button onClick={() => setDraft(recommended)}>推荐节奏</button>
         <button onClick={onOriginal} disabled={original}>
           {original ? '已用原始时间' : '按原始时间播放'}
         </button>
@@ -90,9 +90,8 @@ export function Pacing({
           onClick={() => {
             try {
               validateSegments(draft, sourceDuration)
-              const next = prepared ?? draft
-              validateSegments(next, sourceDuration)
-              onApply(next)
+              if (!prepared) throw Error('无法生成演示节奏')
+              onApply({ edit: draft, paced: prepared })
             } catch (error) {
               setError(String(error))
             }

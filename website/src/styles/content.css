@@ -446,19 +446,32 @@
 .csv-images video {
   max-height: 86px;
 }
-.work-status {
-  display: inline-flex;
+.chat-panel .activity-slot {
+  /* Keep the same baseline as a command alternates with result processing. */
+  min-height: 28px;
+}
+.chat-panel .work-status {
+  display: flex;
   align-items: center;
   gap: 7px;
   color: var(--muted);
   font-size: 12px;
+  line-height: 20px;
+  padding-block: 4px;
 }
-.work-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  background: #479f87;
-  border-radius: 50%;
+.chat-panel.wb .tool-steps button:has(> .step-spin) {
+  color: var(--ui-accent);
+  background: var(--ui-wash);
+}
+.chat-panel.wb .tool-steps button:has(> .step-spin) > span {
+  font-weight: 550;
+}
+.chat-panel.wb .step-spin,
+.chat-panel.wb .result-mark .spinner {
+  flex: none;
+  color: var(--ui-accent);
+  animation: none;
+  transform: rotate(var(--replay-angle, 0turn));
 }
 .generation-summary {
   display: inline-flex;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   ArrowDown,
   ChevronLeft,
@@ -6,6 +6,7 @@ import {
   File,
   Folder,
   Images,
+  LoaderCircle,
   MessageSquare,
   Video,
 } from 'lucide-react'
@@ -25,13 +26,12 @@ import { timeline } from '../../../src/renderer/src/agent/timeline'
 import '../../../src/renderer/src/agent/conversation.css'
 import '../../../src/renderer/src/agent/timeline.css'
 import { useChatScrollFollow } from './useChatScrollFollow'
-import { buildTypingTracks, presentedText, typingAt, type TypingCheckpoint } from './typewriter'
+import { activityCues, buildTypingTracks, presentedText, typingAt, type TypingCheckpoint } from './typewriter'
 
 type Props = {
   state: ReplayState
   onOpen: (id: string, versionId?: string) => void
   onSeek: (time: number) => void
-  waiting: boolean
   original: boolean
   operations: Operation[]
   segments: TimeSegment[]
@@ -70,7 +70,6 @@ export function Chat({
   state,
   onOpen,
   onSeek,
-  waiting,
   original,
   operations,
   segments,
@@ -88,6 +87,10 @@ export function Chat({
   const tracks = useMemo(
     () => (original || reduce ? null : buildTypingTracks(operations, segments)),
     [operations, segments, original, reduce]
+  )
+  const showActivity = useMemo(
+    () => tracks && activityCues(operations, segments, tracks),
+    [operations, segments, tracks]
   )
   const { messages, references, files } = useMemo(() => transcript(state), [state])
   const { scroll, content, following, resume, events } = useChatScrollFollow()
@@ -120,10 +123,23 @@ export function Chat({
   const count = pending
     ? messages.findIndex((m) => m.id === pending.message.id) + (pending.hidden ? 0 : 1)
     : messages.length
-  const rows = useMemo(() => timeline(messages.slice(0, count), '').displayRows, [messages, count])
+  const feed = useMemo(() => timeline(messages.slice(0, count), ''), [messages, count])
+  const rows = feed.displayRows
   const session =
     state.sessions[references.get(messages[count - 1]?.id)?.sessionId ?? ''] ??
     Object.values(state.sessions)[0]
+  // The recording owns activity. A 'wait' segment only describes how
+  // much the presentation compresses an interval, not what ran in it.
+  const activeTool = useMemo(
+    () => rows.some((row) => row.kind === 'tools' && row.tools.some((t) => t.state === 'running')),
+    [rows]
+  )
+  const working = !pending && rows.length > 0 && session?.status === 'running' && !feed.active.length
+  const caption = working && !activeTool && (!showActivity || showActivity(session.id, time))
+  const spin =
+    !reduce && (activeTool || caption || feed.active.length)
+      ? ({ '--replay-angle': (time % 950) / 950 + 'turn' } as CSSProperties)
+      : undefined
   // Bind Markdown to a recorded file version. No navigation to external URLs,
   // filesystem access or substitution of a later edit of the same document.
   function fileLink(messageId: string, label: string, target = label) {
@@ -221,7 +237,7 @@ export function Chat({
           data-following={following}
           {...events}
         >
-          <div className="chat-scroll-content" ref={content}>
+          <div className="chat-scroll-content" ref={content} style={spin}>
             {!rows.length && !pending && (!playing || turns[0]?.time - time > 1500) && (
               <div className="chat-welcome">
                 <MessageSquare size={26} />
@@ -313,8 +329,15 @@ export function Chat({
                 </article>
               )
             })}
-            {waiting && !drafting && rows.length > 0 && session?.status === 'running' && (
-              <small className="work-status">{session.activity || '处理中'}</small>
+            {working && (caption || rows.at(-1)?.kind === 'tools') && (
+              <div className="activity-slot">
+                {caption && (
+                  <small className="work-status">
+                    <LoaderCircle size={14} className="step-spin" aria-hidden />
+                    {session.activity || '处理中'}
+                  </small>
+                )}
+              </div>
             )}
           </div>
         </div>

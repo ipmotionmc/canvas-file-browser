@@ -22,7 +22,7 @@ export const CASES: ReplayCase[] = [
     file: 'lighthouse.canvas-replay.json',
     cover: 'lighthouse',
     real: true,
-    duration: '01:23',
+    duration: '01:31',
     film: true,
   },
   {
@@ -33,7 +33,7 @@ export const CASES: ReplayCase[] = [
     file: 'breakup-real.canvas-replay.json',
     cover: 'drama',
     real: true,
-    duration: '02:48',
+    duration: '03:39',
     film: true,
   },
   {
@@ -44,7 +44,7 @@ export const CASES: ReplayCase[] = [
     file: 'remotion-real.canvas-replay.json',
     cover: 'remotion',
     real: true,
-    duration: '00:58',
+    duration: '01:15',
     film: true,
   },
   {

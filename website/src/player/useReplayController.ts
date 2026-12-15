@@ -36,15 +36,17 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     )
   const urls = useMemo(() => new ResourceUrls(bundle.resources), [bundle])
   useEffect(() => () => urls.dispose(), [urls])
-  const recommended = useMemo(
-    () => withConversationPacing(bundle.operations, bundle.presentation.segments),
-    [bundle]
-  )
-  const [edit, setEdit] = useState(recommended)
+  // Only authored segments belong in the editor and the exported bundle.
+  // Short tool holds and typing intervals are derived from these on load.
+  const recommended = bundle.presentation.segments
+  const [{ edit, paced }, setPacing] = useState(() => ({
+    edit: recommended,
+    paced: withConversationPacing(bundle.operations, recommended),
+  }))
   const [original, setOriginal] = useState(false)
   const segments = useMemo(
-    () => (original ? originalTiming(bundle.sourceDuration) : edit),
-    [original, edit, bundle]
+    () => (original ? originalTiming(bundle.sourceDuration) : paced),
+    [original, paced, bundle]
   )
   const duration = presentationDuration(segments)
   const [time, setTime] = useState(film ? duration : 0)
@@ -100,8 +102,6 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     [bundle, segments]
   )
   const chapter = chapters.findLast((c) => c.time <= time)
-  let elapsed = 0
-  const activeSegment = segments.find((s) => (elapsed += s.duration) > time) ?? segments.at(-1)!
 
   useEffect(() => {
     if (!playing) return
@@ -146,11 +146,11 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     setEntered(true)
     setPlaying(true)
   }
-  function changeTiming(mode: 'original' | 'edited', next = edit) {
-    const at = mode === 'original' ? sourceTime : presentationAt(next, sourceTime)
+  function changeTiming(mode: 'original' | 'edited', next?: { edit: TimeSegment[]; paced: TimeSegment[] }) {
+    const at = mode === 'original' ? sourceTime : presentationAt(next?.paced ?? paced, sourceTime)
     setPlaying(false)
     setOriginal(mode === 'original')
-    setEdit(next)
+    if (next) setPacing(next)
     setTypingFrom(typingCheckpoint(at, state.messages))
     setTime(at)
     setPanel(null)
@@ -197,7 +197,9 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
         e.ctrlKey ||
         e.altKey ||
         panel ||
-        target.closest('input,textarea,select,summary,video,audio,dialog,.cm-editor,.ui-select[aria-expanded=true]')
+        target.closest(
+          'input,textarea,select,summary,video,audio,dialog,.cm-editor,.ui-select[aria-expanded=true]'
+        )
       )
         return
       if (e.key === 'Escape' && viewer) {
@@ -259,7 +261,6 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     duration,
     chapter,
     chapters,
-    activeSegment,
     typingFrom,
     entered,
     player,

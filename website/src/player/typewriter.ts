@@ -166,3 +166,27 @@ export function typingAt(
     if (typed.typing) return { message, hidden: false, text: typed.text }
   }
 }
+
+/** A brief gap between streamed tokens shouldn't flash a second activity
+ * indicator. Debounce only the generic caption, never an actual tool row.
+ * Use the presentation clock so pausing or scrubbing can't start a timer. */
+export function activityCues(operations: Operation[], segments: TimeSegment[], tracks: TypingTracks) {
+  const cues = new Map<string, number[]>()
+  for (const op of operations) {
+    if (op.type !== 'session.status.changed' && op.type !== 'message.created') continue
+    const id = op.data.sessionId
+    const times = cues.get(id) ?? []
+    if (op.type === 'session.status.changed') times.push(presentationAt(segments, op.at))
+    else {
+      for (const version of tracks.get(op.data.id) ?? []) times.push(version.times.at(-1) ?? version.at)
+    }
+    cues.set(id, times)
+  }
+  for (const times of cues.values()) times.sort((a, b) => a - b)
+  return (sessionId: string, time: number) => {
+    const times = cues.get(sessionId)
+    if (!times) return true
+    const i = lastAt(times, time, at => at)
+    return i < 0 || time - times[i] >= 250
+  }
+}
