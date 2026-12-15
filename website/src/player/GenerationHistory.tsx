@@ -20,7 +20,8 @@ export function GenerationHistory({ c }: { c: Controller }) {
   const link = (path: string, hash?: string) => {
     // A reference may have been renamed or replaced since submission. Bind it
     // to the original bytes, restricted to versions already at the playhead.
-    const matches = (v: string) => !hash || state.versions[v].resourceId === hash
+    const matches = (v: string) =>
+      !state.versions[v].unavailable && (!hash || state.versions[v].resourceId === hash)
     const named = files.get(path)
     const n = named?.versionIds.some(matches)
       ? named

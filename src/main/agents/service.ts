@@ -1,3 +1,4 @@
+import { sourceReferences } from './toolFiles'
 import { deliveryContext } from './conversation'
 import { locales, replyInstruction } from '@core/preferences'
 import {browserBridge,type BrowserTask,type BrowserBridge} from '../douyin/agent'
@@ -183,9 +184,10 @@ export class AgentService {
       const sink: AgentSink = {
         sessionId: id => { session.providerSessionId = id; this.publish(session) },
         message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
-        tool: (id, title, text, state) => {
+        tool: (id, title, text, state, files) => {
           if (this.deps.media && redundantMediaTool(title, state)) return
-          upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state })
+          const references = files && before ? sourceReferences(session.cwd,files,before.files) : []
+          upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}) })
         },
         activity: text => { if (signal.aborted) return; session.activity = text; this.publish(session) },
         request: request => {

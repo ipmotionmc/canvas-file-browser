@@ -1,6 +1,7 @@
+import { ProjectFiles } from './ProjectFiles'
 import { useEffect, useRef, useState } from 'react'
-import { Check, Copy, ExternalLink, FileText, FileVideo, Image, Table2 } from 'lucide-react'
-import { nodePath, presentationAt } from '@core/operations'
+import { Check, Copy, ExternalLink } from 'lucide-react'
+import { presentationAt } from '@core/operations'
 import { Dialog } from '../Dialog'
 import { bundleFilename } from '../resources'
 import type { ReplayCase } from '../cases'
@@ -29,32 +30,8 @@ export function PlayerPanels({ c, item, filename }: { c: Controller; item?: Repl
         />
       )
     case 'files':
-      return (
-        <Dialog title="成果文件" className="files-panel" onClose={close}>
-          <p>选择文件会跳到回放结尾，可在预览中切换历史版本。</p>
-          <div className="deliverable-links">
-            {!c.finalFiles.length && <p>回放结束时没有可查看的文件。</p>}
-            {c.finalFiles.map((n) => {
-              const version = c.finalState.versions[n.versionIds.at(-1)!]
-              const mime = c.bundle.resources[version.resourceId].mime
-              const Mark = mime.startsWith('image/')
-                ? Image
-                : mime.startsWith('video/')
-                  ? FileVideo
-                  : n.name.endsWith('.csv')
-                    ? Table2
-                    : FileText
-              return (
-                <button key={n.id} onClick={() => c.viewFinal(n.id)}>
-                  <Mark size={19} />
-                  <span>{nodePath(c.finalState, n.id)}</span>
-                  <small>{n.versionIds.length} 个版本</small>
-                </button>
-              )
-            })}
-          </div>
-        </Dialog>
-      )
+    case 'current-files':
+      return <ProjectFiles c={c} />
     default:
       return <Outline c={c} chapters={c.panel === 'chapters'} />
   }

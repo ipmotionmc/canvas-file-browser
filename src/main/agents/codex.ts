@@ -110,11 +110,14 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       if (!done && item.type === 'agentMessage') sink.activity('Codex 正在回复')
       if (item.type === 'agentMessage' && done) sink.message(String(item.id), String(item.text ?? ''))
       if (item.type === 'commandExecution') {
-        sink.tool(String(item.id), '运行命令', [item.command, item.aggregatedOutput].filter(Boolean).join('\n'), !done ? 'running' : ['failed', 'declined'].includes(item.status) ? 'failed' : 'completed')
+        sink.tool(String(item.id), '运行命令', [item.command, item.aggregatedOutput].filter(Boolean).join('\n'), !done ? 'running' : ['failed', 'declined'].includes(item.status) ? 'failed' : 'completed', {
+          cwd: item.cwd, command: item.command,
+          paths: Array.isArray(item.commandActions) ? item.commandActions.filter((a:any)=>a.type==='read').map((a:any)=>a.path) : []
+        })
         sink.activity(done ? 'Codex 正在处理结果' : '正在运行命令')
       }
       if (item.type === 'fileChange') {
-        sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed')
+        sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths:(item.changes ?? []).map((change:any)=>change.path) })
         sink.activity(done ? 'Codex 正在核对结果' : '正在写入文件')
       }
       if (item.type === 'mcpToolCall') sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? JSON.stringify(item.error ?? item.result ?? '') : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed')

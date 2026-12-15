@@ -92,7 +92,8 @@ test('automatic history survives a restart and isolates work by project without 
   assert.equal(state.sessions.session.status, 'completed')
   assert.ok(bundle.operations.some((o) => o.type === 'message.text.appended'))
   assert.equal(Object.values(state.nodes).find((n) => n.name === '分镜.csv')?.versionIds.length, 2)
-  assert.ok(!JSON.stringify(bundle).includes('unrelated'))
+  assert.ok(Object.values(bundle.initial.nodes).some((n) => n.name === 'unrelated.md'))
+  assert.ok(!Object.values(bundle.initial.nodes).some((n) => n.name === '分镜.csv'))
   await reopened.configure(root, false)
   reopened.session({ ...session, status: 'running', messages: [session.messages[1]] })
   reopened.edit(root, [doc])
@@ -233,4 +234,135 @@ test('resumed media stays in its initiating project across tab changes, restarts
   paused.generation(other, cwd, { ...video, jobId: 'local-video-2', phase: '查询中', state: 'running' })
   assert.equal((await paused.list(cwd)).items.length, 0)
   assert.equal((await paused.list(root)).items.length, 2)
+})
+
+test('sequence zero keeps the original directory tree, code and separate unavailable entries after restart', async (t) => {
+  const { root, history, restart } = await setup(t)
+  const code = join(root, '工程', 'scenes', 'clip.cjs')
+  await mkdir(join(root, '工程', 'scenes'), { recursive: true })
+  await mkdir(join(root, '空目录'))
+  await mkdir(join(root, '工程', 'node_modules'))
+  await writeFile(join(root, '工程', 'node_modules', 'ignored.js'), 'dependency')
+  await writeFile(join(root, '.env'), 'hidden')
+  await writeFile(join(root, 'secret.ts'), 'sensitive')
+  await writeFile(join(root, 'design.psd'), 'unsupported contents')
+  await writeFile(join(root, 'large.mp4'), Buffer.alloc(13 * 1024 * 1024))
+  await writeFile(join(root, '工程', 'main.rs'), 'fn main() {}')
+  await writeFile(code, 'const frames = 24')
+  const session: AgentSession = {
+    projectRoot: root,
+    cwd: root,
+    id: 's',
+    title: 'work',
+    provider: 'codex',
+    status: 'starting',
+    activity: '',
+    createdAt: 0,
+    updatedAt: 0,
+    requests: [],
+    changes: [],
+    messages: [{ role: 'user', id: 'u', text: 'start', at: 1 }],
+  }
+  history.session(session)
+  await history.flush(root)
+  session.messages.push({
+    role: 'tool',
+    id: 'cmd',
+    at: 3,
+    title: 'run',
+    state: 'completed',
+    text: 'node 工程/scenes/clip.cjs',
+    references: [{ path: code, kind: 'file', name: 'clip.cjs' }],
+  })
+  history.session(session)
+  await history.flush(root)
+  await writeFile(code, 'const frames = 480')
+  const output = join(root, '分镜.csv')
+  await writeFile(output, '标题')
+  history.edit(root, [output, code])
+  const next = await restart()
+  const item = (await next.list(root)).items[0]
+  assert.equal(item.incomplete, true)
+  await rm(join(root, '工程'), { recursive: true })
+  const bundle = await next.load(root, item.id)
+  assert.doesNotMatch(
+    JSON.stringify(bundle),
+    /node_modules|dependency|\.env|sensitive|secret\.ts|unsupported contents/
+  )
+  const start = new ReplayTimeline(bundle).atSequence(0)
+  const versions = Object.values(start.versions)
+  assert.deepEqual(versions.map((v) => v.path).sort(), [
+    'design.psd',
+    'large.mp4',
+    '工程/main.rs',
+    '工程/scenes/clip.cjs',
+  ])
+  assert.ok(Object.values(start.nodes).some((n) => n.name === '空目录'))
+  const source = versions.find((v) => v.path.endsWith('.cjs'))!
+  assert.equal(bundle.resources[source.resourceId].data, 'const frames = 24')
+  const final = end(bundle)
+  assert.equal(final.tools[0].referenceVersions?.[source.nodeId], source.id)
+  assert.equal(final.nodes[source.nodeId].versionIds.length, 2)
+  assert.equal(
+    bundle.resources[final.versions[final.nodes[source.nodeId].versionIds[1]].resourceId].data,
+    'const frames = 480'
+  )
+  assert.equal(Object.values(final.nodes).filter((n) => !n.deleted && n.kind === 'file').length, 5)
+  const large = versions.find((v) => v.path.endsWith('mp4'))!
+  assert.deepEqual(large.unavailable, { reason: 'size', size: 13 * 1024 * 1024 })
+  const bad = structuredClone(bundle)
+  bad.initial.versions[large.id].resourceId = source.resourceId
+  assert.throws(() => parseReplay(bad))
+})
+
+test('source references come from project tool inputs and remain scoped to the work directory', async (t) => {
+  const { root, other } = await setup(t)
+  const { sourceReferences } = await import('../src/main/agents/toolFiles.ts')
+  const files = new Map(
+    [
+      ['工程/clip.cjs', 'a'],
+      ['scene 1.py', 'b'],
+    ].map(([n, v]) => [join(root, n), v])
+  )
+  const links = sourceReferences(
+    root,
+    {
+      command: `/bin/zsh -lc 'cat 工程/clip.cjs "scene 1.py" && node 工程/clip.cjs && cat missing.js'`,
+      paths: [join(other, 'outside.ts'), '工程/clip.cjs'],
+    },
+    files
+  )
+  assert.deepEqual(
+    links.map((ref) => ref.name),
+    ['clip.cjs', 'scene 1.py']
+  )
+  assert.deepEqual(sourceReferences(root, { cwd: other, paths: ['outside.js'] }, files), [])
+})
+
+test('a first direct overwrite or folder rename retains the opening version and descendants', async (t) => {
+  const { root, history } = await setup(t)
+  const old = join(root, '工程'),
+    target = join(root, '归档')
+  const script = join(old, '入口.ts')
+  await mkdir(old)
+  await writeFile(script, 'export const n = 1')
+  await history.beforeEdit(root, old)
+  const { rename } = await import('node:fs/promises')
+  await rename(old, target)
+  history.edit(root, [old, target])
+  await history.flush(root)
+  const path = join(target, '入口.ts')
+  await writeFile(path, 'export const n = 2')
+  history.edit(root, [path])
+  const [item] = (await history.list(root)).items
+  const bundle = await history.load(root, item.id)
+  const state = end(bundle)
+  const versions = Object.values(state.versions)
+  assert.deepEqual(
+    versions.map((v) => v.path),
+    ['工程/入口.ts', '归档/入口.ts']
+  )
+  assert.equal(versions[0].nodeId, versions[1].nodeId)
+  assert.equal(bundle.resources[versions[0].resourceId].data, 'export const n = 1')
+  assert.equal(bundle.resources[versions[1].resourceId].data, 'export const n = 2')
 })

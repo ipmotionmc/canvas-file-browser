@@ -75,7 +75,10 @@ export async function runClaude(executable: string, session: AgentSession, promp
             const input = JSON.stringify(block.input, null, 2)
             tools.set(block.id, { title, input })
             if (browser && title === 'mcp__canvas_browser__' + browserSpec.name) continue
-            sink.tool(block.id, title, input, 'running')
+            sink.tool(block.id, title, input, 'running', {
+              paths: block.input?.file_path ? [block.input.file_path] : [],
+              command: title === 'Bash' ? block.input?.command : undefined
+            })
             sink.activity(['Write', 'Edit'].includes(title) ? '正在写入文件' : `正在使用 ${title}`)
           }
         }

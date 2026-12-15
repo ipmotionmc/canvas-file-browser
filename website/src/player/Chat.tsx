@@ -165,12 +165,19 @@ export function Chat({
       </button>
     )
   }
-  const refs = (id: string) => {
+  const refs = (id: string, rendered?: Set<string>) => {
     const value = references.get(id)
     if (!value?.references.length) return null
+    const available = value.references.filter((ref) => {
+      const key = ref + ':' + (value.referenceVersions?.[ref] ?? '')
+      if (rendered?.has(key)) return false
+      rendered?.add(key)
+      return true
+    })
+    if (!available.length) return null
     return (
       <div className="chat-references">
-        {value.references.map((ref) => {
+        {available.map((ref) => {
           const n = state.nodes[ref],
             Mark = n?.kind === 'directory' ? Folder : File
           return (
@@ -239,15 +246,19 @@ export function Chat({
               </div>
             )}
             {rows.map((row) => {
-              if (row.kind === 'tools')
+              if (row.kind === 'tools') {
+                const shown = new Set<string>()
                 return (
                   <div key={row.id}>
                     <ToolSteps tools={row.tools} />
                     {row.tools.map((t) =>
-                      references.get(t.id)?.references.length ? <div key={t.id}>{refs(t.id)}</div> : null
+                      references.get(t.id)?.references.length ? (
+                        <div key={t.id}>{refs(t.id, shown)}</div>
+                      ) : null
                     )}
                   </div>
                 )
+              }
               if (row.kind === 'media')
                 return (
                   <section key={row.id} className="result-files">

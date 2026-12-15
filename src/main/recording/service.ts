@@ -2,22 +2,18 @@ import type { GenerationFact } from '@core/replay/generation'
 import type { JournalSink } from './journal'
 import { WorkingSet } from './workingSet'
 import { projectDir, atomicFile } from '../projectStorage'
-import { MAX_REPLAY_RESOURCE_BYTES, MAX_REPLAY_TOTAL_BYTES } from '@core/replay/limits'
+import { openingSnapshot } from './baseline'
+import { CaptureResources, stamp, captureMime, type FileState } from './observedFile'
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { basename, extname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import type { AgentSession } from '@core/agent'
 import type { CanvasScene, RecordingStatus } from '@core/canvasScene'
-import { createReplayState, OperationRecorder, recommendPresentation, parseReplay, verifyResources, nodePath, type FileChange, type ReplayResource, type ReplayBundle } from '@core/operations'
+import { createReplayState, OperationRecorder, recommendPresentation, parseReplay, verifyResources, nodePath, type FileChange, type ReplayBundle } from '@core/operations'
 import { parseDirectoryLayout } from '@core/directoryLayout'
 import { pathWithin } from '../pathWithin'
 
 const OMIT = new Set(['node_modules', '.git', '.cache', '.next', 'dist', 'build', 'coverage', '.DS_Store'])
-const TYPES: Record<string, string> = { '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.gif':'image/gif', '.mp4':'video/mp4', '.webm':'video/webm', '.mp3':'audio/mpeg', '.wav':'audio/wav' }
-const TEXT = new Set(['.md','.txt','.csv','.tsv','.json','.js','.mjs','.cjs','.jsx','.ts','.mts','.cts','.tsx','.css','.html','.py','.sh','.yaml','.yml','.toml','.srt','.svg'])
-
-interface FileState { stamp?: string; id: string; hash?: string; kind: 'file' | 'directory'; inode: string }
-
 /** Native capture boundary. It observes files and sessions; it never runs agent tools. */
 export class RecordingService {
   private recorder?: OperationRecorder
@@ -44,8 +40,8 @@ export class RecordingService {
     if(this.project && !pathWithin(this.project,root)) throw Error('录制路径不属于当前项目')
   }
   status() { return { ...this.state, warnings: [...this.state.warnings], operations: this.recorder?.sequence ?? this.state.operations, messages: this.previousMessages.size } }
-  start(root: string, sessionId?: string) {
-    return this.begin(() => this.startNew(root, sessionId))
+  start(root: string, sessionId?: string, edited: string[] = []) {
+    return this.begin(() => this.startNew(root, sessionId, edited))
   }
   resume(root: string, source: unknown, sessionId?: string) {
     return this.begin(() => this.restore(root, source, sessionId))
@@ -55,7 +51,8 @@ export class RecordingService {
     this.starting = open()
     try { return await this.starting } finally { this.starting = undefined }
   }
-  private async startNew(root: string, sessionId?: string) {
+  private async startNew(root: string, sessionId: string | undefined, edited:string[]) {
+    const started = Date.now()
     this.root = await fs.realpath(root); this.sessionId = sessionId
     if(this.journal) this.working = new WorkingSet(this.root)
     this.jobs.clear()
@@ -64,6 +61,14 @@ export class RecordingService {
     this.toolObservations.clear(); this.queue=Promise.resolve(); this.clockStarted=performance.now();this.clockOffset=0
     this.sceneSignature = ''; this.cameraSignature = ''; this.selection = undefined
     this.state = { active: true, root: this.root, sessionId, operations: 0, warnings: [] }
+    if (this.working && this.journal) {
+      const base = await openingSnapshot(this.root,basename(this.root),new Set(edited),started,(m)=>this.warn(m))
+      this.files=base.files
+      this.recorder=new OperationRecorder(base.initial,base.resources)
+      this.journal.baseline(base.initial,base.resources)
+      if(base.after.length)this.observeFiles(base.after)
+      return this.status()
+    }
     this.recorder = new OperationRecorder(createReplayState(basename(this.root)), {})
     this.files.set(this.root, { id: 'root', kind: 'directory', inode: '' })
     return this.startScanning()
@@ -91,7 +96,7 @@ export class RecordingService {
       if(node.deleted)continue
       const path=node.id===snapshot.rootId?canonical:join(canonical,nodePath(snapshot,node.id))
       const stat=await fs.lstat(path).catch(()=>null)
-      this.files.set(path,{id:node.id,kind:node.kind,inode:stat?`${stat.dev}:${stat.ino}`:'',hash:node.versionIds.length?bundle.resources[snapshot.versions[node.versionIds.at(-1)!].resourceId].sha256:undefined})
+      this.files.set(path,{id:node.id,kind:node.kind,inode:stat?`${stat.dev}:${stat.ino}`:'',hash:node.versionIds.length?bundle.resources[snapshot.versions[node.versionIds.at(-1)!].resourceId]?.sha256:undefined})
     }
     for(const message of snapshot.messages)this.previousMessages.set(message.id,{text:message.text,revision:message.revision,complete:message.complete})
     for(const id of Object.keys(snapshot.sessions))this.seenSessions.add(id)
@@ -130,6 +135,8 @@ export class RecordingService {
   private async scan(retries = 2, pending?: Set<string>): Promise<void> {
     pending?.clear()
     const recorder = this.recorder!, prior = this.files, next = new Map<string, FileState>([[this.root, prior.get(this.root)!]])
+    const store = new CaptureResources(recorder.resources)
+    const oldPaths = new Map([...prior].map(([path,item])=>[item.id,path]))
     const changes: FileChange[] = [], allInodes = new Map([...prior].map(([path, item]) => [item.inode, { path, item }]))
     const visit = async (dir: string) => {
       const entries = this.working?.entries(dir) ?? await fs.readdir(dir, { withFileTypes: true })
@@ -150,49 +157,34 @@ export class RecordingService {
         const kind = stat.isDirectory() ? 'directory' : 'file'
         if (old && old.kind !== kind) throw new Error('录制中文件类型发生变化，请重新录制')
         const item: FileState = { id, kind, inode, hash: old?.hash }; next.set(path, item)
-        const oldPath = [...prior].find(([, item]) => item.id === id)?.[0]
+        const oldPath = oldPaths.get(id)
         if (oldPath && oldPath !== path) changes.push({ type:'node.moved', id, parentId, name:entry.name, expectedParentId:prior.get(resolve(oldPath, '..'))!.id, expectedName:basename(oldPath) })
         if (stat.isDirectory()) {
           if (!old) changes.push({ type:'directory.created', id, parentId, name:entry.name, rect:{ x:40, y:80 + next.size * 8, width:600, height:380 } })
           await visit(path); continue
         }
-        const ext = extname(entry.name).toLowerCase(), mime = TYPES[ext] ?? (TEXT.has(ext) ? (ext === '.json' ? 'application/json' : 'text/plain') : null)
-        if (!mime || stat.size > MAX_REPLAY_RESOURCE_BYTES || (this.working && TEXT.has(ext) && stat.size > 1024*1024)) { next.delete(path); this.warn(`未打包：${relative(this.root, path)}（格式或大小不支持）`); continue }
-        if (!this.working && mime.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
+        if (!this.working && captureMime(entry.name)?.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
           pending?.add(path)
           if (old) next.set(path,old); else next.delete(path)
           continue
         }
-        item.stamp = [inode,stat.size,stat.mtimeMs,stat.ctimeMs].join(':')
+        item.stamp = stamp(stat)
         if (old?.stamp === item.stamp) continue
         if (this.working && await fs.realpath(path) !== path) {next.delete(path);continue}
-        const bytes = await fs.readFile(path), after = await fs.stat(path)
-        // Do not record a partially read render output. The next observation retries it.
-        if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs || after.ino !== stat.ino) {
+        const data = await store.capture(path,stat,this.working?'update':'manual')
+        if(!data){
           pending?.add(path)
-          if (old) next.set(path,old); else next.delete(path)
+          if(old)next.set(path,old); else next.delete(path)
           continue
         }
-        const hash = createHash('sha256').update(bytes).digest('hex'); item.hash = hash
-        if (old?.hash === hash) continue
-        const resourceId = 'sha256:' + hash
-        const resource: ReplayResource = { id:resourceId, sha256:hash, mime, size:bytes.length, encoding:mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') ? 'base64' : 'utf8', data:'' }
-        if (resource.encoding === 'utf8' && !Buffer.from(bytes.toString('utf8'),'utf8').equals(bytes)) resource.encoding = 'base64'
-        resource.data = bytes.toString(resource.encoding === 'base64' ? 'base64' : 'utf8')
-        // Skip incomplete binary output while a process still holds it open by checking
-        // at successive scan boundaries; textual writes are observed immediately.
-        if (!recorder.resources[resourceId]) {
-          const total = Object.values(recorder.resources).reduce((sum, r) => sum + r.size, 0)
-          if (this.working && (total+bytes.length>MAX_REPLAY_TOTAL_BYTES || Object.keys(recorder.resources).length>=490)) {
-            this.warn('素材容量达到上限')
-            if(old) next.set(path,old); else next.delete(path)
-            continue
-          }
-          if (total + bytes.length > MAX_REPLAY_TOTAL_BYTES) throw new Error('录制资源超过 64 MB，请停止后缩小录制范围')
-          recorder.resources[resourceId] = resource
+        if(data.unavailable) {
+          if(!this.working && data.unavailable.reason==='budget') throw new Error('录制素材超出容量限制')
+          this.warn('部分文件仅保存了名称和大小')
         }
+        item.hash=data.hash
+        if (data.hash && old?.hash === data.hash) continue
         const expectedVersionId = recorder.latestVersion(id)
-        changes.push({ type:'file.written', id, parentId, name:entry.name, ...(!old ? { initialRect:{ x:40 + next.size % 4 * 220, y:90 + Math.floor(next.size / 4) * 150, width:200, height:130 } } : {}), expectedVersionId, versionId:'version-' + randomUUID(), resourceId })
+        changes.push({ type:'file.written', id, parentId, name:entry.name, ...(!old ? { initialRect:{ x:40 + next.size % 4 * 220, y:90 + Math.floor(next.size / 4) * 150, width:200, height:130 } } : {}), expectedVersionId, versionId:'version-' + randomUUID(), resourceId:data.resourceId,...(data.unavailable && {unavailable:data.unavailable}) })
       }
     }
     try { await visit(this.root) }
@@ -202,9 +194,25 @@ export class RecordingService {
       if (retries > 0 && (error as NodeJS.ErrnoException).code === 'ENOENT') return this.scan(retries - 1, pending)
       throw error
     }
+    if (this.working) {
+      // Only the working set was stat'ed. Preserve other starting files under
+      // the same parent identity, including descendants of a renamed folder.
+      const paths = new Map([...next].map(([p,n])=>[n.id,p]))
+      const frozen = [...prior].filter(([p,n])=>!paths.has(n.id) && !this.working!.has(p))
+        .sort(([a],[b])=>a.length-b.length)
+      for (const [original,item] of frozen) {
+        const parent=prior.get(dirname(original))
+        const dir=parent && paths.get(parent.id)
+        if(!dir)continue
+        const path=join(dir,basename(original))
+        if(next.has(path))continue
+        paths.set(item.id,path)
+        next.set(path,item)
+      }
+    }
     const nextIds = new Set([...next.values()].map(f => f.id))
     for (const [path, item] of prior) if (path !== this.root && !nextIds.has(item.id) && ![...prior].some(([p, ancestor]) => p !== path && p !== this.root && pathWithin(p,path) && !nextIds.has(ancestor.id))) changes.push({ type:'node.removed', id:item.id })
-    if (changes.length) this.append('fs.committed', { transactionId:randomUUID(), changes }, { kind:'external', id:'filesystem' })
+    if (changes.length) this.append('fs.committed', { transactionId:randomUUID(), changes }, { kind:'external', id:this.working?'project-changes':'filesystem' })
     this.files = next
   }
   observeFiles(paths:string[]) {
@@ -256,7 +264,7 @@ export class RecordingService {
       const statusKey = 'session:' + snapshot.id
       if (this.signatures.get(statusKey) !== statusSig) { this.append('session.status.changed', { sessionId:snapshot.id, status, activity:snapshot.activity }, actor); this.signatures.set(statusKey,statusSig) }
       for (const m of snapshot.messages) {
-        const references = (m.references ?? []).map(r => this.files.get(r.path)?.id).filter((id): id is string => !!id)
+        const references = (m.references ?? []).slice(0,100).map(r => this.files.get(r.path)?.id).filter((id): id is string => !!id)
         const text = m.text.replaceAll(this.root + '/', '').replaceAll(this.root, '.')
         if (m.role === 'tool') {
           const sig = JSON.stringify([m.state,text])

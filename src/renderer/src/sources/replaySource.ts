@@ -42,8 +42,8 @@ export class ReplaySource implements FileSource {
     const n = this.state.nodes[id]
     if (!n || n.deleted) throw new Error('回放中的文件不存在')
     const version = this.state.versions[n.versionIds.at(-1)!], resource = version && this.resources[version.resourceId]
-    return { id, path: id, name: n.name, kind: n.kind === 'directory' ? 'dir' : 'file', size: resource?.size ?? 0, mtime: version?.sequence ?? 0,
-      childCount: this.index.children.get(id)?.length ?? 0, fileType: fileTypeOf(n.name) }
+    return { id, path: id, name: n.name, kind: n.kind === 'directory' ? 'dir' : 'file', size: version?.unavailable?.size ?? resource?.size ?? 0, mtime: version?.sequence ?? 0,
+      childCount: this.index.children.get(id)?.length ?? 0, fileType: version?.unavailable ? 'doc' : fileTypeOf(n.name) }
   }
   async root() { return this.entry(this.state.rootId) }
   async list(path: string) { return (this.index.children.get(path) ?? []).map(id => this.entry(id)).sort(compareEntries) }
@@ -56,7 +56,7 @@ export class ReplaySource implements FileSource {
     const v = this.version(entry.id), r = v && this.resources[v.resourceId]
     return r?.mime.startsWith('image/') ? new Blob([resourceBytes(r) as Uint8Array<ArrayBuffer>], { type: r.mime }) : null
   }
-  contentUrl(entry: Entry) { const v = this.version(entry.id); return v ? this.url(v.resourceId) : '' }
+  contentUrl(entry: Entry) { const v = this.version(entry.id); return v?.resourceId ? this.url(v.resourceId) : '' }
   async readLayout(path: string): Promise<LayoutSnapshot> {
     const captured = this.state.canvasLayouts?.[path]
     if (captured) return { document: captured, revision: String(this.state.sequence) }

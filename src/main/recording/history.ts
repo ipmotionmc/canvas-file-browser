@@ -35,7 +35,7 @@ export class ProjectHistoryService {
   observing(root: string) {
     return this.active.has(root)
   }
-  private start(root: string, title: string) {
+  private start(root: string, title: string, edited: string[] = []) {
     if (this.closed) return
     const open = this.active.get(root)
     if (open) return open
@@ -46,7 +46,7 @@ export class ProjectHistoryService {
       return
     }
     const capture = new RecordingService('', undefined, this.journal.open(root, title))
-    const ready = capture.start(root).then(() => capture)
+    const ready = capture.start(root, undefined, edited).then(() => capture)
     const item: Take = {
       ready,
       sessions: new Set(),
@@ -193,11 +193,21 @@ export class ProjectHistoryService {
       }
     if (take.files.size) this.batch(event.root, take)
   }
+  /** The first overwrite or rename must retain the old bytes and old path.
+   * New files use edit() after creation and are excluded from sequence zero. */
+  async beforeEdit(root: string | null, path: string) {
+    if (!root || !WorkingSet.eligible(root, path)) return
+    const existing = this.active.get(root)
+    const take = existing ?? this.start(root, '编辑 · ' + basename(path))
+    if (!take) return
+    if (!existing) take.idle = setTimeout(() => void this.flush(root, true), 45000)
+    await take.ready.catch(() => undefined)
+  }
   edit(root: string | null, paths: string[]) {
     if (!root || !paths.length) return
     const eligible = paths.filter((path) => WorkingSet.eligible(root, path))
     if (!eligible.length) return
-    const take = this.start(root, '编辑 · ' + basename(eligible[0]))
+    const take = this.start(root, '编辑 · ' + basename(eligible[0]), eligible)
     if (!take) return
     for (const path of eligible.slice(0, 300)) take.files.add(path)
     this.batch(root, take)

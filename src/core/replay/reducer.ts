@@ -1,7 +1,7 @@
 import { generationSchema } from './generation'
 import type { ReplayState, ReplayNode, Operation, FileChange, ReplayBundle } from './types'
 import { parseDirectoryLayout } from '../directoryLayout'
-import { clone, fail, object, string, id, name, finite, validRect, validCamera } from './validation'
+import { clone, fail, object, string, id, name, finite, validContent, validRect, validCamera } from './validation'
 import { node, directory, uniqueName, references, referenceVersions, nodePath } from './state'
 function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, resources: ReplayBundle['resources']) {
   if (!Array.isArray(changes) || !changes.length || changes.length > 1000) fail('文件事务无效')
@@ -16,7 +16,7 @@ function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, 
         if (s.nodes[c.id]) fail('节点身份不可复用')
         s.nodes[c.id] = { id: c.id, parentId: c.parentId, name: c.name, rect: clone(c.rect), kind: 'directory', versionIds: [] }
       } else {
-        if (!id(c.versionId) || s.versions[c.versionId] || !Object.hasOwn(resources, c.resourceId)) fail('文件版本或资源无效')
+        if (!id(c.versionId) || s.versions[c.versionId] || !validContent(c, resources)) fail('文件版本或资源无效')
         let n = s.nodes[c.id]
         if (n) {
           if (n.deleted || n.kind !== 'file' || n.versionIds.at(-1) !== c.expectedVersionId || n.parentId !== c.parentId || n.name !== c.name) fail('文件前置版本或路径不匹配')
@@ -27,7 +27,7 @@ function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, 
           n = { id: c.id, parentId: c.parentId, name: c.name, rect: clone(c.initialRect), kind: 'file', versionIds: [] }; s.nodes[c.id] = n
         }
         n.versionIds.push(c.versionId)
-        s.versions[c.versionId] = { id: c.versionId, nodeId: c.id, resourceId: c.resourceId, sequence: op.sequence, at: op.at, path: nodePath(s, c.id) }
+        s.versions[c.versionId] = { id: c.versionId, nodeId: c.id, resourceId: c.resourceId, ...(c.unavailable && { unavailable: clone(c.unavailable) }), sequence: op.sequence, at: op.at, path: nodePath(s, c.id) }
       }
     } else if (c.type === 'node.moved') {
       const n = node(s, c.id); directory(s, c.parentId)
@@ -46,9 +46,17 @@ function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, 
 }
 /** An atomic pure reducer: a rejected OP leaves the input state untouched. */
 export function reduceOperation(previous: ReplayState, op: Operation, resources: ReplayBundle['resources']): ReplayState {
-  if (!object(op) || !id(op.id) || op.sequence !== previous.sequence + 1 || !finite(op.at) || op.at < previous.at || !object(op.actor) || !['user', 'agent', 'system', 'external'].includes(op.actor.kind) || !id(op.actor.id) || !object(op.data)) fail('OP 的身份、顺序或时间无效')
+  if (!object(op) || typeof op.type !== 'string' || !id(op.id) || op.sequence !== previous.sequence + 1 || !finite(op.at) || op.at < previous.at || !object(op.actor) || !['user', 'agent', 'system', 'external'].includes(op.actor.kind) || !id(op.actor.id) || !object(op.data)) fail('OP 的身份、顺序或时间无效')
   if (op.context && (!object(op.context) || Object.values(op.context).some(v => !id(v)))) fail('OP 因果上下文无效')
-  const s = clone(previous)
+  // A token or camera update must not copy every starting file and every
+  // layout. Only detach the branches that the transaction can mutate.
+  const s = { ...previous }
+  if (op.type === 'fs.committed' || op.type === 'layout.changed') s.nodes = clone(previous.nodes)
+  if (op.type === 'fs.committed') s.versions = { ...previous.versions }
+  if (op.type.startsWith('session.')) s.sessions = clone(previous.sessions)
+  if (op.type.startsWith('message.')) s.messages = clone(previous.messages)
+  if (op.type === 'tool.updated') s.tools = clone(previous.tools)
+  if (op.type === 'generation.updated') s.generations = { ...previous.generations }
   switch (op.type) {
     case 'session.started': {
       const v = op.data.session
@@ -103,7 +111,7 @@ export function reduceOperation(previous: ReplayState, op: Operation, resources:
       break
     case 'canvas.layouts.changed':
       if (!object(op.data.layouts) || Object.keys(op.data.layouts).length > 10000) fail('画布布局快照无效')
-      s.canvasLayouts ??= {}
+      s.canvasLayouts = { ...previous.canvasLayouts }
       for (const [nodeId, layout] of Object.entries(op.data.layouts)) {
         directory(s, nodeId)
         s.canvasLayouts[nodeId] = clone(parseDirectoryLayout(layout))

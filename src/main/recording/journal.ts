@@ -9,6 +9,7 @@ import {
   verifyResources,
   type Operation,
   type ReplayResource,
+  type ReplayState,
 } from '@core/operations'
 import type { HistoryItem, ProjectHistory } from '@core/replay/history'
 
@@ -16,6 +17,7 @@ import type { HistoryItem, ProjectHistory } from '@core/replay/history'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const key = (path: string) => hash(resolve(path))
 export interface JournalSink {
+  baseline(state: ReplayState, resources: Record<string, ReplayResource>): void
   append(op: Operation, resources: Record<string, ReplayResource>): void
   flush(incomplete: boolean): void
 }
@@ -119,6 +121,7 @@ export class ReplayJournal {
       last = 0,
       first = true,
       flagged = false
+    let baseline: string | undefined
     const jobs = new Set<string>()
     const assets = new Map<string, ReplayResource>()
     const flush = (incomplete: boolean) => {
@@ -129,6 +132,10 @@ export class ReplayJournal {
           this.db
             .prepare('INSERT INTO takes(id,project,title,started) VALUES (?,?,?,?)')
             .run(id, project, title.slice(0, 160), started)
+        if (baseline)
+          this.db
+            .prepare('INSERT INTO chunks VALUES (?,?,?,?)')
+            .run(id, 0, baseline, Buffer.byteLength(baseline))
         if (pending.length) {
           const end = pending.at(-1)!
           if (pending[0].sequence !== last + 1) throw Error('创作记录序号不连续')
@@ -170,6 +177,7 @@ export class ReplayJournal {
           }
         }
       })
+      baseline = undefined
       first = false
       flagged ||= incomplete
       last = pending.at(-1)?.sequence ?? last
@@ -178,10 +186,17 @@ export class ReplayJournal {
       assets.clear()
     }
     return {
+      // Sequence zero belongs to the project as it was opened, not to the
+      // creative actions. Commit its manifest and bytes with the first event.
+      baseline: (state, resources) => {
+        if (!first || pending.length || baseline) throw Error('重复的初始快照')
+        baseline = JSON.stringify(state)
+        for (const resource of Object.values(resources)) assets.set(resource.id, resource)
+      },
       append: (op, resources) => {
         if (op.type === 'fs.committed')
           for (const c of op.data.changes)
-            if (c.type === 'file.written') assets.set(c.resourceId, resources[c.resourceId])
+            if (c.type === 'file.written' && !c.unavailable) assets.set(c.resourceId, resources[c.resourceId])
         if (op.type === 'generation.updated') jobs.add(op.data.jobId)
         pending.push(op)
         bytes += JSON.stringify(op).length
@@ -208,8 +223,9 @@ export class ReplayJournal {
     const project = key(root)
     const meta = this.db.prepare('SELECT * FROM takes WHERE id=? AND project=?').get(id, project)
     if (!meta) throw Error('当前项目没有这段历史')
+    const start = this.db.prepare('SELECT data FROM chunks WHERE take=? AND seq=0').get(id)
     const operations: Operation[] = this.db
-      .prepare('SELECT data FROM chunks WHERE take=? ORDER BY seq')
+      .prepare('SELECT data FROM chunks WHERE take=? AND seq>0 ORDER BY seq')
       .all(id)
       .flatMap((row) => JSON.parse(String(row.data)))
     const resources: Record<string, ReplayResource> = {}
@@ -238,7 +254,7 @@ export class ReplayJournal {
       sourceDuration,
       operations,
       resources,
-      initial: createReplayState(basename(root)),
+      initial: start ? JSON.parse(String(start.data)) : createReplayState(basename(root)),
       presentation: { segments: recommendPresentation(operations, sourceDuration) },
     })
     await verifyResources(result.resources)

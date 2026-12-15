@@ -1,3 +1,6 @@
+import { fileTypeOf } from '@core/types'
+import { lazy, Suspense } from 'react'
+const SourcePreview = lazy(() => import('./SourcePreview'))
 import { AgentMarkdown } from '../../../src/renderer/src/agent/AgentMarkdown'
 import { Select } from '../../../src/renderer/src/ui/Select'
 import { memo, useEffect, useRef, useState } from 'react'
@@ -21,6 +24,7 @@ export function FileViewer({
   snapshot,
   urls,
   onClose,
+  onPick,
   onVersion,
   onInteract,
   playing,
@@ -32,6 +36,7 @@ export function FileViewer({
   snapshot: ReplayState
   urls: ResourceUrls
   onClose: () => void
+  onPick: (id: string) => void
   onVersion: (versionId: string) => void
   onInteract: () => void
   playing: boolean
@@ -47,10 +52,11 @@ export function FileViewer({
     setRaw(false)
     setZoomImage(null)
   }, [viewer.nodeId, viewer.versionId])
-  const image = resource.mime.startsWith('image/'),
-    video = resource.mime.startsWith('video/'),
-    audio = resource.mime.startsWith('audio/'),
-    readable = resource.mime.startsWith('text/') || resource.mime === 'application/json',
+  const code = fileTypeOf(file.name) === 'code',
+    image = resource?.mime.startsWith('image/'),
+    video = resource?.mime.startsWith('video/'),
+    audio = resource?.mime.startsWith('audio/'),
+    readable = resource?.mime.startsWith('text/') || resource?.mime === 'application/json',
     csv = /\.(csv|tsv)$/i.test(file.name)
   useEffect(() => {
     if (zoomImage) {
@@ -81,7 +87,7 @@ export function FileViewer({
     >
       <header>
         <div>
-          <Icon name={csv ? 'table' : image ? 'image' : video ? 'film' : 'file'} size={17} />
+          <Icon name={code ? 'code' : csv ? 'table' : image ? 'image' : video ? 'film' : 'file'} size={17} />
           <strong>{file.name}</strong>
           <div className="version-strip">
             {file.versionIds.length > 1 && (
@@ -105,9 +111,11 @@ export function FileViewer({
           {(csv || /\.md$/i.test(file.name)) && readable && (
             <button onClick={() => setRaw((v) => !v)}>{raw ? '阅读视图' : '原文'}</button>
           )}
-          <button className="icon-button" aria-label="下载当前文件版本" onClick={download}>
-            <Icon name="download" size={15} />
-          </button>
+          {resource && (
+            <button className="icon-button" aria-label="下载当前文件版本" onClick={download}>
+              <Icon name="download" size={15} />
+            </button>
+          )}
           <button className="icon-button" aria-label="关闭文件预览" onClick={onClose}>
             <Icon name="close" size={17} />
           </button>
@@ -118,7 +126,32 @@ export function FileViewer({
           'viewer-content ' + (image || video || audio ? 'media-content' : csv && !raw ? 'table-content' : '')
         }
       >
-        {image ? (
+        {version.unavailable ? (
+          <div className="unsupported-file">
+            <Icon name="file" size={32} />
+            <strong>已保留文件位置，未收录原文</strong>
+            <p>
+              {
+                {
+                  size: '文件超过单个文件的记录上限',
+                  format: '暂不支持这种文件格式',
+                  budget: '这段记录的素材容量已满',
+                  unreadable: '记录时文件不可读',
+                }[version.unavailable.reason]
+              }
+            </p>
+          </div>
+        ) : code && readable ? (
+          <Suspense fallback={<pre className="raw-document">{textOf(resource)}</pre>}>
+            <SourcePreview
+              state={state}
+              id={file.id}
+              text={textOf(resource)}
+              onPick={onPick}
+              onClose={onClose}
+            />
+          </Suspense>
+        ) : image ? (
           <img className="full-image" src={urls.get(version.resourceId)} alt={file.name} />
         ) : video ? (
           <PreviewMedia
@@ -165,7 +198,8 @@ export function FileViewer({
       <footer>
         <span title={`版本捕获时路径：${version.path}`}>{nodePath(state, file.id)}</span>
         <small>
-          {resource.mime} · {(resource.size / 1024).toFixed(1)} KB
+          {version.sequence === 0 ? '起始文件' : 'v' + (file.versionIds.indexOf(version.id) + 1)} ·{' '}
+          {((version.unavailable?.size ?? resource.size) / 1024).toFixed(1)} KB
         </small>
       </footer>
       {zoomImage && (

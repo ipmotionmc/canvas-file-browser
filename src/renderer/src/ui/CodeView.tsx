@@ -2,12 +2,9 @@ import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { host } from '../sources/runtime'
 import { useEffect, useRef, useState } from 'react'
-import { EditorView, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view'
-import { EditorState, Compartment } from '@codemirror/state'
-import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, LanguageDescription } from '@codemirror/language'
-import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search'
-import { defaultKeymap } from '@codemirror/commands'
-import { languages } from '@codemirror/language-data'
+import { EditorView } from '@codemirror/view'
+import { Compartment } from '@codemirror/state'
+import { readOnlyEditor, tabTheme } from './readOnlyEditor'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { entryRevision, type Entry } from '@core/types'
 import { engine, source } from '../App'
@@ -68,35 +65,15 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
   // 读全文、建编辑器
   useEffect(() => {
     let alive = true
-    const lang = new Compartment()
     loadFullText(source.contentUrl(entry), entry.size).then(res => {
       if (!alive || !hostRef.current) return
       if (!res) { setNote(tr('二进制文件，无法按文本阅读')); return }
       if (res.truncated) setNote(tr('文件超过 8 MB，只载入了开头部分'))
-      const view = new EditorView({
-        parent: hostRef.current,
-        state: EditorState.create({
-          doc: res.text,
-          extensions: [
-            lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), bracketMatching(),
-            highlightSelectionMatches(), search({ top: true }),
-            keymap.of([...searchKeymap, { key: 'Escape', run: () => { tab ? useUi.getState().set({preview:null}) : engine?.closeReader(); return true } }, ...defaultKeymap]),
-            EditorState.readOnly.of(true),
-            ...(tab ? [colors.of(usePreferences.getState().dark ? oneDark : []), EditorView.theme({
-              '&': {height:'100%', color:'var(--night-body,#273549)', backgroundColor:'var(--night-panel,#fff)'},
-              '.cm-content': {paddingTop:'12px'},
-              '.cm-gutters': {backgroundColor:'var(--night-surface,#f8f9fa)', color:'var(--night-muted,#8a95a7)',borderRight:'1px solid var(--edge)'},
-              '.cm-scroller': {fontFamily:'var(--font-mono)',lineHeight:'1.65'}
-            })] : [oneDark, theme]), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-            lang.of([]),
-          ],
-        }),
-      })
+      const view = readOnlyEditor(hostRef.current, entry.name, res.text,
+        () => { tab ? useUi.getState().set({preview:null}) : engine?.closeReader() },
+        tab ? [colors.of(usePreferences.getState().dark ? oneDark : []), tabTheme] : [oneDark, theme])
       viewRef.current = view
       align.current?.()
-      LanguageDescription.matchFilename(languages, entry.name)?.load().then(sup => {
-        if (alive) view.dispatch({ effects: lang.reconfigure(sup) })
-      }).catch(() => {})
       if (!document.activeElement?.closest('input,textarea')) view.focus()
     }).catch(() => setNote(tr('读取失败')))
     return () => { alive = false; viewRef.current?.destroy(); viewRef.current = null }

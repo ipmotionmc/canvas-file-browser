@@ -1,3 +1,4 @@
+import { fileTypeOf } from '@core/types'
 import { GenerationHistory } from './GenerationHistory'
 import { usePreferences } from '../../../src/renderer/src/preferences/store'
 import { useEffect, useMemo, useState } from 'react'
@@ -43,7 +44,10 @@ export function Experience({ initialBundle, start, item, filename, onExit, local
     usePreferences.setState({ locale: 'zh-CN' })
   }, [])
   const c = useReplayController(initialBundle, start)
-  const title = item?.name || c.bundle.title || c.state.nodes[c.state.rootId].name
+  const projectName = c.state.nodes[c.state.rootId].name
+  const title =
+    item?.name ||
+    (c.bundle.id.startsWith('auto-') ? projectName + ' · 创作过程' : c.bundle.title || projectName)
   if (!c.entered) {
     return item ? (
       <Cover item={item} play={c.play} />
@@ -123,6 +127,17 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     [c.timeline, version?.id]
   )
   const root = state.nodes[state.rootId]
+  const sources = useMemo(
+    () =>
+      Object.values(state.nodes).filter(
+        (n) =>
+          n.kind === 'file' &&
+          !n.deleted &&
+          fileTypeOf(n.name) === 'code' &&
+          !state.versions[n.versionIds.at(-1)!].unavailable
+      ),
+    [state]
+  )
   useEffect(() => {
     if (viewer) setChat(false)
   }, [viewer?.nodeId, viewer?.versionId])
@@ -203,9 +218,24 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               <span>{root.name}</span>
             </span>
             <GenerationHistory c={c} />
-            <span className="canvas-count">
+            {!!sources.length && (
+              <button
+                className="open-code"
+                aria-label="查看项目代码"
+                title="查看当前时刻的代码"
+                onClick={() => onOpen(sources[0].id)}
+              >
+                <CodeXml size={16} />
+                代码 <span>{sources.length}</span>
+              </button>
+            )}
+            <button
+              className="canvas-count"
+              title="浏览当前文件和起始目录"
+              onClick={() => c.openPanel('current-files')}
+            >
               {Object.values(state.nodes).filter((n) => n.kind === 'file' && !n.deleted).length} 个文件
-            </span>
+            </button>
           </div>
         )}
         <div className="scene">
@@ -242,6 +272,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               }
               autoPlay={start === 'film' && !!c.manualViewer && c.time === c.duration}
               onClose={() => inspect(null)}
+              onPick={onOpen}
               onVersion={(versionId) => inspect({ nodeId: viewer.nodeId, versionId })}
               onInteract={() => {
                 if (c.playing) inspect(viewer)

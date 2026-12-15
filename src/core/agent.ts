@@ -76,11 +76,12 @@ export function retryableModelMessage(session: AgentSession) {
 export interface AgentSnapshot { sessions: AgentSession[]; installations: AgentInstallation[]; warning?: string }
 export type AgentEvent = { type: 'session'; session: AgentSession }
 
+export interface ToolFiles { cwd?: string; paths?: string[]; command?: string }
 /** Runtime events are provider-independent; only adapters understand CLI protocols. */
 export interface AgentSink {
   sessionId(id: string): void
   message(id: string, text: string, delta?: boolean): void
-  tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed'): void
+  tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles): void
   activity(text: string): void
   request(request: Omit<AgentRequest, 'id'>): Promise<AgentAnswer>
 }

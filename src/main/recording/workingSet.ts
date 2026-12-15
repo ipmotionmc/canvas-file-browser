@@ -1,7 +1,22 @@
-import { join, relative, sep } from 'node:path'
+import { basename, dirname, join, relative, sep } from 'node:path'
+import { IGNORED_DIRS } from '@core/types'
 import { pathWithin } from '../pathWithin'
 
-/** Only observed work enters automatic history. Never crawl a project on each token. */
+const excluded = new Set([...IGNORED_DIRS, 'vendor', 'env', '__MACOSX'].map((n) => n.toLowerCase()))
+const sensitive =
+  /credential|password|secret|token|private[-_]?key|^auth\.json$|^config\.json$|^id_(rsa|ed25519|dsa|ecdsa)|(?:^|\.)env(?:\.|$)|\.(?:key|pem|p12|pfx|keystore|seed\.json)$/i
+export function visibleName(name: string) {
+  return (
+    !!name &&
+    name.length <= 240 &&
+    !name.startsWith('.') &&
+    !excluded.has(name.toLowerCase()) &&
+    !sensitive.test(name) &&
+    !/[\\\x00-\x1f]/.test(name)
+  )
+}
+
+/** Initial files stay in the baseline. Only paths being worked on enter subsequent scans. */
 export class WorkingSet {
   private paths = new Map<string, Set<string>>()
   private size = 0
@@ -9,25 +24,12 @@ export class WorkingSet {
   constructor(private root: string) {}
   static eligible(root: string, path: string) {
     if (!pathWithin(root, path)) return false
-    const parts = relative(root, path).split(sep)
-    if (
-      parts.length > 32 ||
-      parts.some(
-        (p) =>
-          !p || p.startsWith('.') || /^(node_modules|dist|build|coverage|__pycache__|target|vendor)$/i.test(p)
-      )
-    )
-      return false
-    const file = parts.at(-1)!
-    if (
-      /credential|password|secret|token|private[-_]?key|^auth\.json$|^config\.json$/i.test(file) ||
-      !/\.(md|txt|csv|tsv|json|jsx?|tsx?|[mc]js|html|css|py|srt|svg|png|jpe?g|webp|gif|mp4|webm|mp3|wav)$/i.test(
-        file
-      ) ||
-      /\.seed\.json$/i.test(file)
-    )
-      return false
-    return true
+    const rel = relative(root, path)
+    const parts = rel.split(sep)
+    return rel.length <= 2000 && parts.length <= 32 && parts.every(visibleName)
+  }
+  has(path: string) {
+    return !!this.paths.get(dirname(path))?.has(basename(path))
   }
   include(path: string) {
     if (!WorkingSet.eligible(this.root, path)) return false

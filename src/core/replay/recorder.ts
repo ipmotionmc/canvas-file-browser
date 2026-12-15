@@ -32,6 +32,7 @@ export class OperationRecorder {
     const sourceDuration = Math.max(this.lastAt, duration ?? this.now() - this.startedAt, 1)
     const needed = new Set(Object.values(this.initial.versions).map(v => v.resourceId))
     for (const op of this.operations) if (op.type === 'fs.committed') for (const change of op.data.changes) if (change.type === 'file.written') needed.add(change.resourceId)
+    needed.delete('')
     const resources = Object.fromEntries([...needed].map(id => [id, this.resources[id]]))
     return parseReplay({ ...meta, format: 'canvas-replay', version: 1, initial: this.initial, resources, operations: this.operations, sourceDuration, presentation: { segments: segments ?? [{ id: 'full', from: 0, to: sourceDuration, duration: sourceDuration, label: '完整过程', kind: 'action' }] } })
   }

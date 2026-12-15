@@ -124,6 +124,7 @@ function registerIpc(media:MediaService) {
   ipcMain.handle('csv:read', (_event, path: string) => csvFiles.read(path))
   ipcMain.handle('csv:edit', async (_event, path: string, edit: import('@core/csvEdit').CsvEdit, revision: string) => {
     const root = rootPath
+    await automatic?.beforeEdit(root, path)
     const result = await csvFiles.edit(path,edit,revision)
     automatic?.edit(root,[path])
     return result
@@ -177,15 +178,17 @@ function registerIpc(media:MediaService) {
   })
   ipcMain.handle('fs:move', async (e, src: string, destDir: string, exactName?: string) => {
     const root = rootPath
+    await automatic?.beforeEdit(root, src)
     const result = await fileOps.move(src,destDir,exactName,progressFor(e.sender))
-    if(result.ok) automatic?.edit(root,[result.path])
+    if(result.ok) automatic?.edit(root,[src,result.path])
     return result
   })
   ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) => fileOps.createFolder(dir, name))
   ipcMain.handle('fs:rename', async (_e, src: string, name: string) => {
     const root = rootPath
+    await automatic?.beforeEdit(root, src)
     const result = await fileOps.rename(src,name)
-    if(result.ok) automatic?.edit(root,[result.path])
+    if(result.ok) automatic?.edit(root,[src,result.path])
     return result
   })
   ipcMain.handle('fs:rmdirEmpty', (_e, p: string) => fileOps.removeEmptyFolder(p))

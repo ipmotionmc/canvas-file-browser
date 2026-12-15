@@ -1,8 +1,8 @@
 import { MAX_REPLAY_RESOURCE_BYTES, MAX_REPLAY_TOTAL_BYTES } from './limits'
 import type { ReplayResource, ReplayBundle, ReplayState } from './types'
 import { parseDirectoryLayout } from '../directoryLayout'
-import { clone, fail, object, id, finite, string, name, validRect, validCamera } from './validation'
-import { directory, nodePath, uniqueName } from './state'
+import { clone, fail, object, id, finite, string, name, validContent, validRect, validCamera } from './validation'
+import { directory, nodePath } from './state'
 import { reduceOperation } from './reducer'
 import { validateSegments } from './timing'
 export function resourceBytes(resource: ReplayResource): Uint8Array {
@@ -59,13 +59,16 @@ function validateInitial(s: ReplayState, resources: ReplayBundle['resources']) {
     for (const [nodeId, layout] of Object.entries(s.canvasLayouts)) { directory(s, nodeId); parseDirectoryLayout(layout) }
   }
   if (!root || root.parentId !== null || root.kind !== 'directory' || root.deleted || root.rect?.x !== 0 || root.rect?.y !== 0) fail('项目根目录无效')
+  const names = new Set<string>()
   for (const [key, n] of Object.entries(s.nodes)) {
     if (!object(n) || !id(key) || n.id !== key || !name(n.name) || !validRect(n.rect) || !['directory', 'file'].includes(n.kind) || !Array.isArray(n.versionIds) || n.deleted) fail('起始节点无效')
     if (n.id !== s.rootId) { if (!id(n.parentId)) fail('节点父目录无效'); directory(s, n.parentId); nodePath(s, n.id) }
     if (n.kind === 'directory' && n.versionIds.length) fail('目录不能有文件版本')
     if (n.kind === 'file' && !n.versionIds.length) fail('起始文件缺少版本')
-    uniqueName(s, n.parentId ?? '', n.name, n.id)
+    const sibling = n.parentId + '\0' + n.name
+    if (names.has(sibling)) fail('目录中存在同名节点')
+    names.add(sibling)
     for (const versionId of n.versionIds) { const v = s.versions[versionId]; if (!id(versionId) || !v || v.nodeId !== n.id) fail('起始版本绑定无效') }
   }
-  for (const [key, v] of Object.entries(s.versions)) if (!object(v) || !id(key) || key !== v.id || !id(v.nodeId) || !s.nodes[v.nodeId]?.versionIds.includes(v.id) || !Object.hasOwn(resources, v.resourceId) || v.sequence !== 0 || v.at !== 0 || !string(v.path, 2000) || v.path !== nodePath(s, v.nodeId)) fail('起始文件版本无效')
+  for (const [key, v] of Object.entries(s.versions)) if (!object(v) || !id(key) || key !== v.id || !id(v.nodeId) || !s.nodes[v.nodeId]?.versionIds.includes(v.id) || !validContent(v, resources) || v.sequence !== 0 || v.at !== 0 || !string(v.path, 2000) || v.path !== nodePath(s, v.nodeId)) fail('起始文件版本无效')
 }

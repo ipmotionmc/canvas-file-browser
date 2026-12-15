@@ -18,7 +18,7 @@ import { fileArrivals, openingSequence } from './arrivals'
 import { markers, originalTiming, sequenceAt } from './playback'
 
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
-export type Panel = 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
+export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
 export type Controller = ReturnType<typeof useReplayController>
 
 export function useReplayController(bundle: ReplayBundle, start: StartMode) {
@@ -32,7 +32,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
   const film =
     start === 'film' &&
     finalFiles.find((n) =>
-      bundle.resources[finalState.versions[n.versionIds.at(-1)!].resourceId].mime.startsWith('video/')
+      bundle.resources[finalState.versions[n.versionIds.at(-1)!].resourceId]?.mime.startsWith('video/')
     )
   const urls = useMemo(() => new ResourceUrls(bundle.resources), [bundle])
   useEffect(() => () => urls.dispose(), [urls])
@@ -197,7 +197,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
         e.ctrlKey ||
         e.altKey ||
         panel ||
-        target.closest('input,textarea,select,summary,video,audio,dialog,.ui-select[aria-expanded=true]')
+        target.closest('input,textarea,select,summary,video,audio,dialog,.cm-editor,.ui-select[aria-expanded=true]')
       )
         return
       if (e.key === 'Escape' && viewer) {

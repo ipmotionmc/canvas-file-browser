@@ -2,7 +2,9 @@ import type { DirectoryLayout } from '../directoryLayout'
 /** Canvas OP v1: observations and presentation state. There is deliberately no executor. */
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface ReplayNode { id: string; parentId: string | null; name: string; kind: 'directory' | 'file'; rect: Rect; versionIds: string[]; deleted?: boolean }
-export interface FileVersion { id: string; nodeId: string; resourceId: string; sequence: number; at: number; path: string }
+// An indexed file with unavailable bytes is never a downloadable empty file.
+export interface UnavailableFile { size: number; reason: 'size' | 'format' | 'budget' | 'unreadable' }
+export interface FileVersion { unavailable?: UnavailableFile; id: string; nodeId: string; resourceId: string; sequence: number; at: number; path: string }
 export interface ReplayMessage { id: string; sessionId: string; role: 'user' | 'assistant'; text: string; revision: number; complete: boolean; references: string[]; referenceVersions?: Record<string, string>; createdSequence?: number }
 export interface ReplayTool { id: string; sessionId: string; title: string; detail: string; status: 'running' | 'completed' | 'failed'; references: string[]; referenceVersions?: Record<string, string>; createdSequence?: number }
 export interface ReplaySession { id: string; provider: string; title: string; status: 'idle' | 'running' | 'completed' | 'failed'; activity: string }
@@ -17,7 +19,7 @@ export interface ReplayState {
 }
 export type FileChange =
   | { type: 'directory.created'; id: string; parentId: string; name: string; rect: Rect }
-  | { type: 'file.written'; id: string; parentId: string; name: string; initialRect?: Rect; expectedVersionId: string | null; versionId: string; resourceId: string }
+  | { type: 'file.written'; id: string; parentId: string; name: string; initialRect?: Rect; expectedVersionId: string | null; versionId: string; resourceId: string; unavailable?: UnavailableFile }
   | { type: 'node.moved'; id: string; parentId: string; name: string; expectedParentId: string; expectedName: string }
   | { type: 'node.removed'; id: string }
 export interface OperationData {
