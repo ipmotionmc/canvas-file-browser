@@ -1,3 +1,4 @@
+import { generationSchema } from './generation'
 import type { ReplayState, ReplayNode, Operation, FileChange, ReplayBundle } from './types'
 import { parseDirectoryLayout } from '../directoryLayout'
 import { clone, fail, object, string, id, name, finite, validRect, validCamera } from './validation'
@@ -82,6 +83,17 @@ export function reduceOperation(previous: ReplayState, op: Operation, resources:
       const refs = references(s, v.references)
       const next = { ...clone(v), references: refs, referenceVersions: referenceVersions(s, refs, v.referenceVersions) }
       if (old) Object.assign(old, next, { createdSequence: old.createdSequence }); else s.tools.push({ ...next, createdSequence: op.sequence })
+      break
+    }
+    case 'generation.updated': {
+      const fact = generationSchema.parse(op.data)
+      const jobs = s.generations ??= {}
+      const prior = jobs[fact.jobId]
+      if (prior && (prior.kind !== fact.kind || prior.state === 'succeeded' && fact.state !== 'succeeded'))
+        fail('生成记录状态冲突')
+      if (prior?.recipe && fact.recipe && JSON.stringify(prior.recipe) !== JSON.stringify(fact.recipe))
+        fail('生成配方不能改变')
+      jobs[fact.jobId] = { ...prior, ...fact, recipe: prior?.recipe ?? fact.recipe }
       break
     }
     case 'fs.committed': if (!id(op.data.transactionId)) fail('事务身份无效'); applyFileChanges(s, op.data.changes, op, resources); break

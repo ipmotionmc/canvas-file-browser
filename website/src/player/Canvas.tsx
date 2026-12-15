@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FileCanvas } from '../../../src/renderer/src/components/FileCanvas'
 import { ReplaySource } from '../../../src/renderer/src/sources/replaySource'
-import type { CanvasEngine } from '../../../src/renderer/src/canvas/engine'
+import type { CanvasEngine, FileAccent } from '../../../src/renderer/src/canvas/engine'
 import { CameraBinding } from './cameraBinding'
 import { Maximize, Plus, Minus } from 'lucide-react'
 import { ResourceUrls } from '../resources'
@@ -14,6 +14,7 @@ type Props = {
   onCamera: (camera: ReplayCamera) => void
   onOpen: (nodeId: string) => void
   animate: boolean
+  accents?: ReadonlyMap<string, FileAccent>
   frame: Pick<Rect, 'width' | 'height'>
 }
 
@@ -32,6 +33,9 @@ export function Canvas(props: Props) {
     return () => clearTimeout(timer)
   }, [notice])
   const [zoomLabel, setZoomLabel] = useState('100%')
+  useLayoutEffect(() => {
+    engine.current?.setFileAccents(props.accents)
+  }, [props.accents])
   useLayoutEffect(() => {
     source.update(state)
   }, [source, state])

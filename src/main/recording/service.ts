@@ -1,3 +1,6 @@
+import type { GenerationFact } from '@core/replay/generation'
+import type { JournalSink } from './journal'
+import { WorkingSet } from './workingSet'
 import { projectDir, atomicFile } from '../projectStorage'
 import { MAX_REPLAY_RESOURCE_BYTES, MAX_REPLAY_TOTAL_BYTES } from '@core/replay/limits'
 import { createHash, randomUUID } from 'node:crypto'
@@ -32,7 +35,9 @@ export class RecordingService {
   private clockStarted = 0; private clockOffset = 0
   private toolObservations = new Map<string,{id:string;revision:number;status:string}>()
   private project?:string
-  constructor(private outputDirectory: string,private currentRoot?:()=>string|null) {}
+  private working?: WorkingSet
+  private jobs = new Map<string,string>()
+  constructor(private outputDirectory: string,private currentRoot?:()=>string|null, private journal?:JournalSink) {}
   private async captureProject(root:string) {
     const selected=this.currentRoot?.()
     this.project=selected ? await fs.realpath(selected) : undefined
@@ -52,6 +57,8 @@ export class RecordingService {
   }
   private async startNew(root: string, sessionId?: string) {
     this.root = await fs.realpath(root); this.sessionId = sessionId
+    if(this.journal) this.working = new WorkingSet(this.root)
+    this.jobs.clear()
     await this.captureProject(this.root)
     this.signatures.clear(); this.files.clear(); this.previousMessages.clear(); this.seenSessions.clear()
     this.toolObservations.clear(); this.queue=Promise.resolve(); this.clockStarted=performance.now();this.clockOffset=0
@@ -73,6 +80,7 @@ export class RecordingService {
     }
     await this.captureProject(canonical)
     if(this.timer)clearInterval(this.timer)
+    this.jobs.clear()
     this.root=canonical;this.sessionId=sessionId;this.queue=Promise.resolve()
     this.signatures.clear();this.files.clear();this.previousMessages.clear();this.seenSessions.clear();this.toolObservations.clear()
     this.sceneSignature='';this.cameraSignature='';this.selection=undefined
@@ -98,7 +106,7 @@ export class RecordingService {
     this.queue = this.scan()
     try {
       await this.queue
-      this.timer = setInterval(() => this.enqueue(() => this.scan()), 600)
+      if(!this.journal) this.timer = setInterval(() => this.enqueue(() => this.scan()), 600)
       return this.status()
     } catch (error) {
       this.state.active = false
@@ -113,7 +121,10 @@ export class RecordingService {
   }
   private append(...args: Parameters<OperationRecorder['append']>) {
     const [type,data,actor,options]=args
-    this.recorder!.append(type,data,actor,{...options,at:options?.at??this.clockOffset+performance.now()-this.clockStarted})
+    const at = options?.at ?? this.clockOffset + performance.now() - this.clockStarted
+    if (this.journal && (this.recorder!.sequence >= 48000 || at > 86400000)) throw Error('本段创作记录已满')
+    const op = this.recorder!.append(type,data,actor,{...options,at})
+    this.journal?.append(op,this.recorder!.resources)
   }
   private warn(text: string) { if (!this.state.warnings.includes(text)) this.state.warnings.push(text) }
   private async scan(retries = 2, pending?: Set<string>): Promise<void> {
@@ -121,10 +132,16 @@ export class RecordingService {
     const recorder = this.recorder!, prior = this.files, next = new Map<string, FileState>([[this.root, prior.get(this.root)!]])
     const changes: FileChange[] = [], allInodes = new Map([...prior].map(([path, item]) => [item.inode, { path, item }]))
     const visit = async (dir: string) => {
-      const entries = await fs.readdir(dir, { withFileTypes: true })
+      const entries = this.working?.entries(dir) ?? await fs.readdir(dir, { withFileTypes: true })
       for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name))) {
-        if (entry.name.startsWith('.') || entry.name.toLowerCase().endsWith('.seed.json') || OMIT.has(entry.name) || entry.isSymbolicLink()) continue
-        const path = join(dir, entry.name), stat = await fs.lstat(path)
+        if (entry.name.startsWith('.') || entry.name.toLowerCase().endsWith('.seed.json') || OMIT.has(entry.name)) continue
+        const path = join(dir, entry.name)
+        const stat = await fs.lstat(path).catch(error => {
+          if (!this.working) throw error
+          if (error.code !== 'ENOENT') this.warn('部分文件不可读')
+          return null
+        })
+        if (!stat || stat.isSymbolicLink()) continue
         if (!stat.isDirectory() && !stat.isFile()) continue
         if (next.size >= 2000) throw new Error('录制目录超过 2000 项，请选择更小的创作目录')
         const inode = `${stat.dev}:${stat.ino}`
@@ -140,14 +157,15 @@ export class RecordingService {
           await visit(path); continue
         }
         const ext = extname(entry.name).toLowerCase(), mime = TYPES[ext] ?? (TEXT.has(ext) ? (ext === '.json' ? 'application/json' : 'text/plain') : null)
-        if (!mime || stat.size > MAX_REPLAY_RESOURCE_BYTES) { next.delete(path); this.warn(`未打包：${relative(this.root, path)}（格式或大小不支持）`); continue }
-        if (mime.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
+        if (!mime || stat.size > MAX_REPLAY_RESOURCE_BYTES || (this.working && TEXT.has(ext) && stat.size > 1024*1024)) { next.delete(path); this.warn(`未打包：${relative(this.root, path)}（格式或大小不支持）`); continue }
+        if (!this.working && mime.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
           pending?.add(path)
           if (old) next.set(path,old); else next.delete(path)
           continue
         }
         item.stamp = [inode,stat.size,stat.mtimeMs,stat.ctimeMs].join(':')
         if (old?.stamp === item.stamp) continue
+        if (this.working && await fs.realpath(path) !== path) {next.delete(path);continue}
         const bytes = await fs.readFile(path), after = await fs.stat(path)
         // Do not record a partially read render output. The next observation retries it.
         if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs || after.ino !== stat.ino) {
@@ -165,6 +183,11 @@ export class RecordingService {
         // at successive scan boundaries; textual writes are observed immediately.
         if (!recorder.resources[resourceId]) {
           const total = Object.values(recorder.resources).reduce((sum, r) => sum + r.size, 0)
+          if (this.working && (total+bytes.length>MAX_REPLAY_TOTAL_BYTES || Object.keys(recorder.resources).length>=490)) {
+            this.warn('素材容量达到上限')
+            if(old) next.set(path,old); else next.delete(path)
+            continue
+          }
           if (total + bytes.length > MAX_REPLAY_TOTAL_BYTES) throw new Error('录制资源超过 64 MB，请停止后缩小录制范围')
           recorder.resources[resourceId] = resource
         }
@@ -184,11 +207,45 @@ export class RecordingService {
     if (changes.length) this.append('fs.committed', { transactionId:randomUUID(), changes }, { kind:'external', id:'filesystem' })
     this.files = next
   }
+  observeFiles(paths:string[]) {
+    if(!this.working || !paths.length)return
+    this.enqueue(async()=>{
+      let accepted=false
+      for(const path of paths)if(this.working!.include(path))accepted=true
+      if(accepted)await this.scan()
+    })
+  }
+  observeGeneration(cwd:string, fact:GenerationFact, sessionId?:string){
+    if(!this.state.active || !pathWithin(this.root,cwd) || (this.sessionId && this.sessionId!==sessionId))return
+    const path=(value:string)=>relative(this.root,resolve(cwd,value)).replaceAll('\\','/')
+    const observation:GenerationFact={...fact,outputPath:path(fact.outputPath)}
+    if(observation.recipe)observation.recipe={...observation.recipe,references:observation.recipe.references.map(ref=>({...ref,path:path(ref.path)}))}
+    this.enqueue(async()=>{
+      const prior=this.jobs.get(fact.jobId)
+      const signature=JSON.stringify([fact.state,fact.phase,fact.outputPath,fact.outputHash])
+      if(prior===signature)return
+      if(prior)delete observation.recipe
+      if(this.working){
+        if(!prior)for(const ref of observation.recipe?.references??[])this.working.include(resolve(this.root,ref.path))
+        if(fact.state==='succeeded')this.working.include(resolve(this.root,observation.outputPath))
+        if(!prior || fact.state==='succeeded')await this.scan()
+      }
+      this.append('generation.updated',observation,{kind:'system',id:'generation'})
+      this.jobs.set(fact.jobId,signature)
+    })
+  }
+  /** Drain the ordered queue into one transaction, including all referenced bytes. */
+  async checkpoint() {
+    await this.queue
+    if (this.working?.overflow) this.warn('本段记录已达到 300 项上限')
+    this.journal?.flush(!!this.state.error || !!this.state.warnings.length)
+    if (this.state.error) throw Error(this.state.error)
+  }
   observeSession(session: AgentSession) {
-    if (!this.state.active || (this.sessionId && this.sessionId !== session.id) || session.cwd !== this.root) return
+    if (!this.state.active || (this.sessionId && this.sessionId !== session.id) || (this.working ? !pathWithin(this.root,session.cwd) : session.cwd !== this.root)) return
     const snapshot = structuredClone(session)
     this.enqueue(async () => {
-      await this.scan()
+      if(!this.working)await this.scan()
       const actor = { kind:'agent' as const, id:snapshot.id }
       if (!this.seenSessions.has(snapshot.id)) {
         this.append('session.started', { session:{ id:snapshot.id, provider:snapshot.provider, title:snapshot.title, status:'idle', activity:snapshot.activity } }, actor)
@@ -238,7 +295,13 @@ export class RecordingService {
       const layouts: Record<string, ReturnType<typeof parseDirectoryLayout>> = {}
       for (const { entry, layout } of scene.directories) {
         const id = this.files.get(entry.path)?.id
-        if (id) layouts[id] = parseDirectoryLayout(layout)
+        if (id) {
+          if(!this.working) layouts[id] = parseDirectoryLayout(layout)
+          else {
+            const items=Object.fromEntries(Object.entries(layout.items).filter(([name])=>this.files.has(join(entry.path,name))))
+            layouts[id] = parseDirectoryLayout({ format:layout.format, version:layout.version, canvas:layout.canvas, items })
+          }
+        }
       }
       const signature = JSON.stringify(layouts)
       if (signature !== this.sceneSignature && Object.keys(layouts).length) { this.append('canvas.layouts.changed', { layouts }, {kind:'user',id:'canvas'}); this.sceneSignature = signature }

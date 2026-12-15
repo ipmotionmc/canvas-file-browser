@@ -86,6 +86,8 @@ export interface MapOverview {
 export interface Stats { generation?: GenerationGroup; contentDirection?: number; stackedOverview?: boolean; emptyProject?: boolean; fps: number; drawn: number; loaded: number; unloaded: number; depth: number; zoom: string; thumbs: number; count: number; map: MapOverview }
 export interface NavigationState { canReturnToOrigin: boolean; canBack: boolean; canForward: boolean; moving: boolean; dir: Entry | null }
 
+export type FileAccent = { kind: 'added' | 'modified'; amount: number; glow: number }
+
 export interface Callbacks {
   /** Only direct input and user navigation animation; never loading, resize or host playback. */
   onCameraInput?(): void
@@ -495,6 +497,15 @@ export class CanvasEngine {
     this.folderTextures.clear()
     this.thumbs.dispose()
     this.hires.dispose()
+  }
+
+  // Optional host-driven effects use the existing canvas and its demand frames.
+  // They never change layout documents, selection or the camera.
+  private fileAccents?: ReadonlyMap<string, FileAccent>
+  setFileAccents(next?: ReadonlyMap<string, FileAccent>) {
+    if (this.fileAccents === next) return
+    this.fileAccents = next
+    this.frames.request()
   }
 
   markTaskChanges(project: string, changes: AgentFileChange[]) {
@@ -1333,7 +1344,19 @@ export class CanvasEngine {
     const sx = (node.originX - ox) * z + VW / 2, sy = (node.originY - oy) * z + VH / 2
     if (sx > VW || sy > VH || sx + sw < 0 || sy + sh + (node.kind === 'file' ? 22 : 0) < 0) return
     this.drawnCount++
-    if (node.kind === 'file') { this.drawFile(node, sx, sy, sw, sh, alpha); return }
+    if (node.kind === 'file') {
+      const effect = this.fileAccents?.size && node.entry ? this.fileAccents.get(node.entry.path) : undefined
+      const enter = effect && !this.motionReduced ? effect.amount : 0
+      if (enter && sw > 32 && sh > 24) {
+        ctx.save()
+        const k = 1 - .035 * enter
+        ctx.translate((sx + sw / 2) * (1 - k), (sy + sh / 2) * (1 - k) + 6 * enter)
+        ctx.scale(k, k)
+        this.drawFile(node, sx, sy, sw, sh, alpha * (1 - enter))
+        ctx.restore()
+      } else this.drawFile(node, sx, sy, sw, sh, alpha)
+      return
+    }
     this.drawnStack.push({ node, sx, sy, sw, sh })
     const gesture = this.layoutEditor.gesture
     if (this.drag?.nodes.has(node) || ((gesture?.exit?.preview || gesture?.drop?.progress === 1) && gesture.drop?.moving.has(node))) alpha *= 0.3
@@ -2208,6 +2231,19 @@ export class CanvasEngine {
   private drawSelection(node: Node, sx: number, sy: number, sw: number, sh: number) {
     const { ctx } = this
     if (this.workbench && !node.parent) return
+    if (this.fileAccents?.size && node.entry && sw > 32 && sh > 24 && !this.motionReduced) {
+      const mark = this.fileAccents.get(node.entry.path)
+      if (mark?.glow && this.selected !== node) {
+        ctx.save()
+        ctx.globalAlpha = mark.glow * .72
+        ctx.strokeStyle = mark.kind === 'added' ? '#2b9c82' : '#648ec3'
+        ctx.lineWidth = 1.6
+        ctx.beginPath()
+        ctx.roundRect(sx - 2, sy - 2, sw + 4, sh + 4, Math.min(9, sh * .13))
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
     this.drawFlash(node, sx, sy, sw, sh)
     if (this.workbench && node.entry && !node.entry.seed && !node.entry.seedSlot && !this.layoutEditor.interacting && !this.drag) {
       const mark = this.taskChanges.get(node.entry.path, node.expanded, this.lastT)

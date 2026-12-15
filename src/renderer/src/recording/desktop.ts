@@ -33,3 +33,48 @@ export function desktopRecording(canvas: () => CanvasEngine | null) {
     },
   })
 }
+
+// Sample paint and tab changes only during a live project episode. No idle IPC loop.
+export function observeWork(engine: CanvasEngine) {
+  const host = window.desktop.history
+  let pending: ReturnType<typeof setTimeout> | undefined
+  let connected = true,
+    active = false,
+    generation = 0
+  const sample = () => {
+    if (!active || pending) return
+    pending = setTimeout(() => {
+      pending = undefined
+      if (!active || !connected) return
+      const scene = engine.captureScene()
+      if (!scene?.viewport.width || !scene.viewport.height) return
+      const ui = useUi.getState()
+      void host
+        .scene(scene, ui.preview?.files[ui.preview.index]?.path ?? ui.codeFocus?.path ?? null)
+        .catch(() => {})
+    }, 185)
+  }
+  const update = (value: boolean) => {
+    ++generation
+    active = value
+    if (active) sample()
+  }
+  const off = host.subscribe(update)
+  void host
+    .active()
+    .then((on) => {
+      if (connected && !generation) update(on)
+    })
+    .catch(() => {})
+  const remove = engine.subscribePaint(sample)
+  const changes = useUi.subscribe((ui, prev) => {
+    if (ui.preview !== prev.preview || ui.codeFocus !== prev.codeFocus) sample()
+  })
+  return () => {
+    connected = false
+    off()
+    remove()
+    changes()
+    clearTimeout(pending)
+  }
+}

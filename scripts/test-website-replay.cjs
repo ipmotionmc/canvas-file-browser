@@ -64,6 +64,12 @@ async function test() {
   await click('[aria-label="关闭录制指南"]')
   await click('.cover-play')
   await until(find('[data-typed-text="user"]') + '?.innerText.includes("灯塔以北")')
+  // A sent message has full text and stable width on the first visible frame.
+  const prompt = find('[data-typed-text="user"]')
+  assert.match(await read(prompt + '.textContent'), /只用现有工程。$/)
+  const initialWidth = await read(prompt + '.closest("article").offsetWidth')
+  await wait(330)
+  assert.equal(await read(prompt + '.closest("article").offsetWidth'), initialWidth)
   await click('.play-button')
   assert.equal(await read('document.querySelectorAll(".chat-message").length'), 0)
   assert.equal(await read('document.querySelectorAll("video").length'), 0)

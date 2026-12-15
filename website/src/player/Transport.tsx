@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { Select } from '../../../src/renderer/src/ui/Select'
 import { formatTime } from './format'
-import type { Controller } from './useReplayController'
+import { playbackRates, type Controller } from './useReplayController'
 
 export function Transport({ c }: { c: Controller }) {
   const { time, duration, chapters, chapter, playing, seek } = c
@@ -140,7 +140,7 @@ export function Transport({ c }: { c: Controller }) {
             label="回放速度"
             value={c.speed}
             onChange={c.setSpeed}
-            options={[0.5, 1, 1.5, 2, 4].map((value) => ({ value, label: value + '×' }))}
+            options={playbackRates.map((value) => ({ value, label: value + '×' }))}
           />
           <button className="icon-button" title="全屏回放" aria-label="全屏回放" onClick={fullscreen}>
             <Maximize size={16} />

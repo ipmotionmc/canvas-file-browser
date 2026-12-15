@@ -8,7 +8,7 @@ import { taskFinished } from '@core/fileTask'
 import { FileCanvas } from './components/FileCanvas'
 import { CanvasEngine } from './canvas/engine'
 import { directorySource as source, desktop, host, initialProject, assetRoot } from './sources/runtime'
-import { desktopRecording } from './recording/desktop'
+import { desktopRecording, observeWork } from './recording/desktop'
 import { RecordingControls } from './recording/RecordingControls'
 import { ProjectPicker } from './workbench/ProjectPicker'
 import { hoverConversation } from './workbench/agentReference'
@@ -87,6 +87,7 @@ export function App() {
     }
   const onCanvasReady = useCallback((e: CanvasEngine) => {
     engine = e
+    const disconnectHistory = desktop ? observeWork(e) : undefined
     const applyPreferences = ({ settings, dark, locale, palette }: ReturnType<typeof usePreferences.getState>) =>
       e.configureWorkbench(settings, dark, locale, palette.board)
     applyPreferences(usePreferences.getState())
@@ -106,6 +107,7 @@ export function App() {
       memory.current?.dispose()
       memory.current = null
       window.removeEventListener('focus', onFocus)
+      disconnectHistory?.()
       engine = null
     }
   }, [set])

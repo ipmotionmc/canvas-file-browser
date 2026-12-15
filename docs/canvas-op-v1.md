@@ -10,7 +10,7 @@
 
 - 桌面主进程在 `src/main/index.ts` 中连接会话订阅与采集服务。采集器可独立订阅、取消订阅，Agent 不需要调用回放接口。
 - 渲染进程在应用层连接 `src/renderer/src/recording/controller.ts`。宿主实现负责读取目录、会话和画布上下文。会话面板和工作区顶栏共享状态与命令，界面卸载不会结束采集。正常退出应用时，主进程尝试将已采集事件保存到本地。
-- 目前仅桌面端提供「录制创作」入口。需先开启采集，导出的文件可以在独立播放器中导入。文件和视角为采样观察，两次观察之间的变化可能合并。采集跳过隐藏项和 `*.seed.json`，分享前仍需检查对话、工具信息及打包的资源。
+- 桌面端默认启用[项目创作历史](project-history.md)，并保留「录制创作」用于指定起点和目录。两种方式均可导出到独立播放器。文件和视角为采样观察，两次观察之间的变化可能合并。采集跳过隐藏项和 `*.seed.json`，分享前仍需检查对话、工具输出、提示词及打包的资源。
 
 ## 1. 产品定义
 
@@ -88,6 +88,7 @@ schema 版本放在回放包头 `format: canvas-replay, version: 1`。未知 OP 
 | `message.completed` | id, expectedRevision | 关闭消息流，revision +1；之后禁止继续追加 |
 | `tool.updated` | tool.id, sessionId, title, detail, status, references | 新增或更新工具展示卡片；已完成/失败的调用不能退回 running，重试使用新 ID |
 | `fs.committed` | transactionId, changes | 一次原子的文件状态事务，全部成功或全部拒绝 |
+| `generation.updated` | jobId, kind, state, phase, outputPath, outputHash?, recipe? | 图片或视频生成进度。首次记录配方，后续更新保留配方，完成后按内容哈希定位结果 |
 | `layout.changed` | changes: nodeId + rect | 只改空间布局，不改路径、父目录或内容版本 |
 | `canvas.camera.changed` | x, y, zoom | 相机中心的世界坐标与相对起始展示框的缩放；不是屏幕像素 |
 | `canvas.selection.changed` | nodeId 或 null | 改变选中项，不能指向不存在或已删除的节点 |
@@ -244,12 +245,12 @@ core 不导入 React、Electron、供应商 SDK、DOM 或网络请求。网站�
 
 - `src/main/recording/service.ts`：选定项目目录内容观察、稳定节点身份、不可变内容版本、Agent 消息投影、录制结束导出。
 - `src/main/recording/ipc.ts`：可信主窗口 IPC；开始录制时约束到当前画布目录或子目录。
-- `src/renderer/src/agent/RecordingControls.tsx`：录制按钮、状态、最后一次画布采样、停止与导出。
+- `src/renderer/src/recording/RecordingControls.tsx` 提供项目创作历史及手动录制入口。
 - `src/renderer/src/components/FileCanvas.tsx`：客户端和官网共同拥有的引擎生命周期组件。
 - `src/renderer/src/sources/replaySource.ts`：历史文件源，支持目录、缩略图、原文、原生布局、CSV 字段与包内相对路径图片。没有写盘接口。
 - `CanvasEngine.captureScene()`：输出真实加载的目录布局、相机、选择项；虚拟分组通过原生 layout 文档保留，不创建假目录。
 
-录制使用内容观察：每 600ms 检查项目文件，消息更新也会触发检查。它保存实际观察到的版本，不承诺捕获两个采样之间的每一次磁盘写入。正在变化的大文件等待稳定后收录；单文件 12MB、总资源 64MB、项目 2000 项；隐藏文件、依赖与构建目录、符号链接跳过，其他不支持资源有显式提示。工具详情最多保留 10000 字符，仅作展示。桌面端结束录制后保存在启动录制时所属项目的 `.canvas/changesets/` 目录，可另存为自包含 JSON 包。当前不提供进程崩溃后的自动续录。
+手动录制每 600ms 检查项目文件，消息更新也会触发检查。它保存实际观察到的版本，不承诺捕获两个采样之间的每一次磁盘写入。正在变化的大文件等待稳定后收录；单文件 12MB、总资源 64MB、项目 2000 项；隐藏文件、依赖与构建目录、符号链接跳过，其他不支持资源有显式提示。工具详情最多保留 10000 字符，仅作展示。桌面端结束录制后保存在启动录制时所属项目的 `.canvas/changesets/` 目录，可另存为自包含 JSON 包。当前不提供进程崩溃后的自动续录。
 
 Agent 图片输入走供应商的多模态协议：Codex 使用 `localImage`，Claude 使用 image 内容块。图片通过用户选择器引用；项目外图片复制到项目 attachments 目录，原图不改动。
 

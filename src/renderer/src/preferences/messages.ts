@@ -818,6 +818,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "移除引用": ["Remove reference", "移除引用"],
   "选择文件夹": ["Select folder", "選擇資料夾"],
   "读取失败": ["Failed to load", "讀取失敗"],
+  "项目创作历史": ["Project history", "專案創作歷史"],
   "录制创作": ["Record work", "錄製創作"],
   "已记录事件": ["Events recorded", "已記錄事件"],
   "消息": ["Msgs", "訊息"],

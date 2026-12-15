@@ -411,3 +411,69 @@
 .csv-images video {
   max-height: 86px;
 }
+.work-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.work-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: #479f87;
+  border-radius: 50%;
+}
+.generation-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ui-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 46%;
+}
+.generation-log article {
+  border-top: 1px solid var(--edge);
+  padding: 17px 0;
+  overflow-wrap: anywhere;
+}
+.generation-log header,
+.generation-log article > div,
+.generation-asset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.generation-log article > div {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.generation-log header small {
+  margin-left: auto;
+  color: var(--ui-accent);
+}
+.generation-log p {
+  white-space: pre-wrap;
+  margin: 10px 0;
+}
+.generation-log article > small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.generation-asset {
+  color: var(--ui-accent);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--ui-wash);
+}
+.generation-asset img {
+  width: 40px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 4px;
+}

@@ -1,0 +1,123 @@
+.history-library {
+  max-width: 830px;
+  padding: 42px 42px 92px;
+  margin: auto;
+  color: var(--ui-ink);
+}
+.history-library :is(header, header span, section, button, .history-meta, .history-icon) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.history-library :is(header, section, .history-meta) {
+  justify-content: space-between;
+}
+.history-library header {
+  color: var(--ui-accent);
+  font-size: 15px;
+  font-weight: 550;
+}
+.history-library h1 {
+  font-size: 25px;
+  margin: 32px 0 22px;
+  overflow-wrap: anywhere;
+}
+.history-library section {
+  background: #eff6f3;
+  border-radius: 14px;
+  padding: 17px 22px;
+  gap: 40px;
+}
+.history-library p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 5px 0 0;
+  line-height: 1.7;
+}
+.history-library [role='switch'] {
+  width: 40px;
+  height: 24px;
+  border-radius: 15px;
+  padding: 3px;
+  background: #aab6b4;
+  flex: none;
+}
+.history-library [role='switch'][aria-checked='true'] {
+  background: var(--ui-accent);
+  justify-content: end;
+}
+.history-library [role='switch'] i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.history-meta {
+  margin: 28px 0 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.history-meta button,
+.history-library header button {
+  padding: 6px;
+  border-radius: 6px;
+}
+.history-meta button:enabled:hover,
+.history-library header button:hover,
+.history-row:enabled:hover {
+  background: var(--ui-hover);
+}
+.history-library .history-row {
+  width: 100%;
+  gap: 15px;
+  padding: 18px 10px;
+  text-align: left;
+  border-top: 1px solid var(--ui-line);
+}
+.history-row > span + span {
+  min-width: 0;
+  flex: 1;
+}
+.history-row strong,
+.history-row small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-row small,
+.history-row time {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.history-row small {
+  margin-top: 4px;
+}
+.history-icon {
+  justify-content: center;
+  background: var(--ui-wash);
+  color: var(--ui-accent);
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.history-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 60px 20px;
+}
+.history-library [role='alert'] {
+  color: #ad5629;
+}
+.history-busy {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 16px;
+  background: #204738;
+  color: white;
+  border-radius: 10px;
+}

@@ -1,0 +1,250 @@
+import { DatabaseSync } from 'node:sqlite'
+import { createHash, randomUUID } from 'node:crypto'
+import { basename, dirname, join, resolve } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import {
+  createReplayState,
+  parseReplay,
+  recommendPresentation,
+  verifyResources,
+  type Operation,
+  type ReplayResource,
+} from '@core/operations'
+import type { HistoryItem, ProjectHistory } from '@core/replay/history'
+
+/** Desktop-only repository. Never open a database supplied by an untrusted project. */
+const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+const key = (path: string) => hash(resolve(path))
+export interface JournalSink {
+  append(op: Operation, resources: Record<string, ReplayResource>): void
+  flush(incomplete: boolean): void
+}
+
+export class ReplayJournal {
+  private db: DatabaseSync
+  constructor(
+    directory: string,
+    private limit = 40,
+    private budget = 384 * 1024 * 1024
+  ) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    this.db = new DatabaseSync(join(directory, 'history.sqlite'))
+    this.db.exec(`
+      PRAGMA trusted_schema=OFF;
+      PRAGMA foreign_keys=ON;
+      PRAGMA journal_mode=WAL;
+      PRAGMA synchronous=NORMAL;
+      CREATE TABLE IF NOT EXISTS paused(project TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS pending_jobs(job TEXT PRIMARY KEY, project TEXT, started INTEGER);
+      CREATE TABLE IF NOT EXISTS takes(
+        id TEXT PRIMARY KEY, project TEXT, title TEXT, started INTEGER, duration REAL DEFAULT 0,
+        operations INTEGER DEFAULT 0, messages INTEGER DEFAULT 0, generations INTEGER DEFAULT 0, incomplete INTEGER DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS recent ON takes(project,started DESC);
+      CREATE TABLE IF NOT EXISTS chunks(
+        take TEXT REFERENCES takes(id) ON DELETE CASCADE, seq INTEGER, data TEXT, n INTEGER, PRIMARY KEY(take,seq));
+      CREATE TABLE IF NOT EXISTS blobs(
+        project TEXT, hash TEXT, mime TEXT, encoding TEXT, bytes BLOB, PRIMARY KEY(project,hash));
+      CREATE TABLE IF NOT EXISTS assets(
+        take TEXT REFERENCES takes(id) ON DELETE CASCADE, hash TEXT, PRIMARY KEY(take,hash));
+    `)
+    this.db.prepare('DELETE FROM pending_jobs WHERE started < ?').run(Date.now() - 30 * 86400000)
+  }
+  // Polling can resume before the originating tab opens. Keep only opaque local
+  // routing keys, never the provider's task handle or a user-supplied root path.
+  rememberJob(id: string, root: string) {
+    this.db.prepare('INSERT OR IGNORE INTO pending_jobs VALUES(?,?,?)').run(hash(id), key(root), Date.now())
+  }
+  forgetJob(id: string) {
+    this.db.prepare('DELETE FROM pending_jobs WHERE job=?').run(hash(id))
+  }
+  jobProject(id: string, cwd: string) {
+    const owner = this.db.prepare('SELECT project FROM pending_jobs WHERE job=?').get(hash(id))
+    for (let path = resolve(cwd); ; path = dirname(path)) {
+      if (owner ? owner.project === key(path) : !this.enabled(path)) return path
+      if (dirname(path) === path) return undefined
+    }
+  }
+  enabled(root: string) {
+    return !this.db.prepare('SELECT 1 FROM paused WHERE project=?').get(key(root))
+  }
+  setEnabled(root: string, value: boolean) {
+    this.db
+      .prepare(value ? 'DELETE FROM paused WHERE project=?' : 'INSERT OR IGNORE INTO paused VALUES(?)')
+      .run(key(root))
+  }
+  private size(project: string) {
+    return Number(
+      this.db
+        .prepare(
+          `SELECT
+      coalesce((SELECT sum(length(bytes)) FROM blobs WHERE project=?),0) +
+      coalesce((SELECT sum(n) FROM chunks JOIN takes ON takes.id=chunks.take WHERE project=?),0) AS size`
+        )
+        .get(project, project)!.size
+    )
+  }
+  private run<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const out = write()
+      this.db.exec('COMMIT')
+      return out
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  private collect(project: string) {
+    this.db
+      .prepare(
+        `DELETE FROM blobs WHERE project=? AND NOT EXISTS
+      (SELECT 1 FROM assets a JOIN takes t ON a.take=t.id WHERE t.project=? AND a.hash=blobs.hash)`
+      )
+      .run(project, project)
+  }
+  clear(root: string) {
+    const project = key(root)
+    this.run(() => {
+      this.db.prepare('DELETE FROM takes WHERE project=?').run(project)
+      this.db.prepare('DELETE FROM pending_jobs WHERE project=?').run(project)
+      this.collect(project)
+    })
+  }
+  open(root: string, title: string): JournalSink {
+    const project = key(root),
+      id = 'auto-' + randomUUID(),
+      started = Date.now()
+    let pending: Operation[] = [],
+      bytes = 0,
+      last = 0,
+      first = true,
+      flagged = false
+    const jobs = new Set<string>()
+    const assets = new Map<string, ReplayResource>()
+    const flush = (incomplete: boolean) => {
+      if (!pending.length && (!incomplete || flagged || first)) return
+      const data = JSON.stringify(pending)
+      this.run(() => {
+        if (first)
+          this.db
+            .prepare('INSERT INTO takes(id,project,title,started) VALUES (?,?,?,?)')
+            .run(id, project, title.slice(0, 160), started)
+        if (pending.length) {
+          const end = pending.at(-1)!
+          if (pending[0].sequence !== last + 1) throw Error('创作记录序号不连续')
+          this.db
+            .prepare('INSERT INTO chunks VALUES (?,?,?,?)')
+            .run(id, last + 1, data, Buffer.byteLength(data))
+          for (const r of assets.values()) {
+            this.db
+              .prepare('INSERT OR IGNORE INTO blobs VALUES(?,?,?,?,?)')
+              .run(project, r.id, r.mime, r.encoding, Buffer.from(r.data, r.encoding))
+            this.db.prepare('INSERT OR IGNORE INTO assets VALUES(?,?)').run(id, r.id)
+          }
+          this.db
+            .prepare('UPDATE takes SET duration=?,operations=?,messages=messages+?,generations=? WHERE id=?')
+            .run(
+              end.at,
+              end.sequence,
+              pending.filter((o) => o.type === 'message.created').length,
+              jobs.size,
+              id
+            )
+        }
+        if (incomplete) this.db.prepare('UPDATE takes SET incomplete=1 WHERE id=?').run(id)
+        if (first || assets.size || bytes > 0) {
+          const dropped = this.db
+            .prepare(
+              'DELETE FROM takes WHERE id IN (SELECT id FROM takes WHERE project=? ORDER BY started DESC,rowid DESC LIMIT -1 OFFSET ?)'
+            )
+            .run(project, this.limit)
+          if (dropped.changes) this.collect(project)
+          while (this.size(project) > this.budget) {
+            const result = this.db
+              .prepare(
+                'DELETE FROM takes WHERE id=(SELECT id FROM takes WHERE project=? AND id<>? ORDER BY started,rowid LIMIT 1)'
+              )
+              .run(project, id)
+            if (!result.changes) throw Error('单段创作记录超出存储限制')
+            this.collect(project)
+          }
+        }
+      })
+      first = false
+      flagged ||= incomplete
+      last = pending.at(-1)?.sequence ?? last
+      pending = []
+      bytes = 0
+      assets.clear()
+    }
+    return {
+      append: (op, resources) => {
+        if (op.type === 'fs.committed')
+          for (const c of op.data.changes)
+            if (c.type === 'file.written') assets.set(c.resourceId, resources[c.resourceId])
+        if (op.type === 'generation.updated') jobs.add(op.data.jobId)
+        pending.push(op)
+        bytes += JSON.stringify(op).length
+        if (pending.length >= 128 || bytes > 256 * 1024) flush(false)
+      },
+      flush,
+    }
+  }
+  list(root: string): ProjectHistory {
+    const project = key(root)
+    const rows = this.db
+      .prepare(
+        'SELECT id,title,started,duration,operations,messages,generations,incomplete FROM takes WHERE project=? ORDER BY started DESC,rowid DESC'
+      )
+      .all(project)
+    return {
+      project: basename(root),
+      enabled: this.enabled(root),
+      bytes: this.size(project),
+      items: rows.map((row) => ({ ...row, incomplete: !!row.incomplete })) as HistoryItem[],
+    }
+  }
+  async load(root: string, id: string) {
+    const project = key(root)
+    const meta = this.db.prepare('SELECT * FROM takes WHERE id=? AND project=?').get(id, project)
+    if (!meta) throw Error('当前项目没有这段历史')
+    const operations: Operation[] = this.db
+      .prepare('SELECT data FROM chunks WHERE take=? ORDER BY seq')
+      .all(id)
+      .flatMap((row) => JSON.parse(String(row.data)))
+    const resources: Record<string, ReplayResource> = {}
+    for (const r of this.db
+      .prepare('SELECT b.* FROM blobs b JOIN assets a ON a.hash=b.hash WHERE project=? AND take=?')
+      .all(project, id)) {
+      const hash = String(r.hash),
+        bytes = Buffer.from(r.bytes as Uint8Array),
+        encoding = r.encoding as ReplayResource['encoding']
+      resources[hash] = {
+        id: hash,
+        sha256: hash.slice(7),
+        mime: String(r.mime),
+        size: bytes.length,
+        encoding,
+        data: bytes.toString(encoding),
+      }
+    }
+    const sourceDuration = Math.max(1, Number(meta.duration))
+    const result = parseReplay({
+      format: 'canvas-replay',
+      version: 1,
+      id,
+      title: meta.title,
+      description: meta.incomplete ? '部分文件未保存，保留可回放的操作。' : '本机项目创作历史',
+      sourceDuration,
+      operations,
+      resources,
+      initial: createReplayState(basename(root)),
+      presentation: { segments: recommendPresentation(operations, sourceDuration) },
+    })
+    await verifyResources(result.resources)
+    return result
+  }
+  close() {
+    this.db.close()
+  }
+}

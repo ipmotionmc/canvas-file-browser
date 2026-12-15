@@ -1,3 +1,6 @@
+import { ProjectHistoryService } from './recording/history'
+import { ReplayJournal } from './recording/journal'
+import { registerHistoryIpc } from './recording/historyIpc'
 import { localSearch } from './projectSearch'
 import { SearchIndex } from '@core/searchIndex'
 import type { BrowserTask } from './douyin/agent'
@@ -34,6 +37,12 @@ const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
 let agents: AgentService | undefined
 let browserTask: BrowserTask | undefined
+let automatic: ProjectHistoryService | undefined
+function historyStatus() {
+  const active = !!rootPath && !!automatic?.observing(rootPath)
+  for (const win of BrowserWindow.getAllWindows())
+    if (!win.webContents.isDestroyed()) win.webContents.send('history:active',active)
+}
 let recording: RecordingService | undefined
 const watchers = new Map<number, DirectoryWatcher>()
 const fileOps = new FileOperations(() => rootPath, fileClipboard, path => shell.trashItem(path))
@@ -54,7 +63,7 @@ function resetWatchers() {
 
 async function loadConfig() {
   try { rootPath = JSON.parse(await fs.readFile(configFile(), 'utf8')).root ?? null } catch { rootPath = null }
-  if (rootPath) { try { if (!(await fs.stat(rootPath)).isDirectory()) rootPath = null } catch { rootPath = null } }
+  if (rootPath) { try { rootPath = await fs.realpath(rootPath); if (!(await fs.stat(rootPath)).isDirectory()) rootPath = null } catch { rootPath = null } }
 }
 async function saveConfig() {
   await fs.writeFile(configFile(), JSON.stringify({ root: rootPath }, null, 2))
@@ -113,7 +122,12 @@ import {createMediaService} from './media/bootstrap'
 import type {MediaService} from './media/service'
 function registerIpc(media:MediaService) {
   ipcMain.handle('csv:read', (_event, path: string) => csvFiles.read(path))
-  ipcMain.handle('csv:edit', (_event, path: string, edit: import('@core/csvEdit').CsvEdit, revision: string) => csvFiles.edit(path, edit, revision))
+  ipcMain.handle('csv:edit', async (_event, path: string, edit: import('@core/csvEdit').CsvEdit, revision: string) => {
+    const root = rootPath
+    const result = await csvFiles.edit(path,edit,revision)
+    automatic?.edit(root,[path])
+    return result
+  })
   ipcMain.handle('csv:schema', (_event, path: string, schema: CsvSchema, revision: string | null) => csvFiles.save(path, schema, revision))
   ipcMain.handle('csv:attachments', (_event, path: string, references: string[]) => csvFiles.attachments(path, references))
   ipcMain.handle('layout:read', async (_e, dir: string) => {
@@ -140,8 +154,10 @@ function registerIpc(media:MediaService) {
     const win = BrowserWindow.fromWebContents(e.sender)!
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: '选择项目文件夹', buttonLabel: '用作项目目录' })
     if (r.canceled || !r.filePaths[0]) return null
-    await agents?.openProject(r.filePaths[0])
-    rootPath = r.filePaths[0]
+    const selected = await fs.realpath(r.filePaths[0])
+    await agents?.openProject(selected)
+    rootPath = selected
+    historyStatus()
     resetWatchers()
     await saveConfig()
     return statEntry(rootPath, false)
@@ -149,23 +165,45 @@ function registerIpc(media:MediaService) {
   ipcMain.handle('fs:resolve', (_e, input: string) => resolveInput(input, rootPath))
   ipcMain.handle('fs:complete', (_e, input: string) => complete(input, rootPath))
   ipcMain.handle('fs:setRoot', async (_e, p: string) => {
+    p = await fs.realpath(p).catch(()=>p)
     const st = await statEntry(p, false)
     if (!st || st.kind !== 'dir') return null
     await agents?.openProject(p)
     rootPath = p
+    historyStatus()
     resetWatchers()
     await saveConfig()
     return st
   })
-  ipcMain.handle('fs:move', (e, src: string, destDir: string, exactName?: string) => fileOps.move(src, destDir, exactName, progressFor(e.sender)))
+  ipcMain.handle('fs:move', async (e, src: string, destDir: string, exactName?: string) => {
+    const root = rootPath
+    const result = await fileOps.move(src,destDir,exactName,progressFor(e.sender))
+    if(result.ok) automatic?.edit(root,[result.path])
+    return result
+  })
   ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) => fileOps.createFolder(dir, name))
-  ipcMain.handle('fs:rename', (_e, src: string, name: string) => fileOps.rename(src, name))
+  ipcMain.handle('fs:rename', async (_e, src: string, name: string) => {
+    const root = rootPath
+    const result = await fileOps.rename(src,name)
+    if(result.ok) automatic?.edit(root,[result.path])
+    return result
+  })
   ipcMain.handle('fs:rmdirEmpty', (_e, p: string) => fileOps.removeEmptyFolder(p))
-  ipcMain.handle('fs:createFile', (_e, dir: string, kind: NewFileKind) => fileOps.createFile(dir, kind))
+  ipcMain.handle('fs:createFile', async (_e, dir: string, kind: NewFileKind) => {
+    const root = rootPath
+    const result = await fileOps.createFile(dir,kind)
+    if (result.ok && result.path) automatic?.edit(root,[result.path])
+    return result
+  })
   ipcMain.handle('fs:trash', (e, path: string, expectedRevision?: string) => fileOps.trash(path, expectedRevision, progressFor(e.sender)))
   ipcMain.handle('clip:files', (_e, path: string, mode: 'copy' | 'cut') => fileOps.copy(path, mode))
   ipcMain.handle('clip:state', () => fileOps.clipboardState())
-  ipcMain.handle('clip:paste', (e, dir: string) => fileOps.paste(dir, progressFor(e.sender)))
+  ipcMain.handle('clip:paste', async (e, dir: string) => {
+    const root = rootPath
+    const result = await fileOps.paste(dir,progressFor(e.sender))
+    automatic?.edit(root,result.completed.map(c=>c.path))
+    return result
+  })
   ipcMain.handle('fs:currentTask', e => {
     const task = fileTasks.get(e.sender)
     return task && !taskFinished(task) ? task : null
@@ -211,6 +249,7 @@ function registerIpc(media:MediaService) {
     if (!watcher) {
       watcher = new DirectoryWatcher(rootPath, event => {
         if (!e.sender.isDestroyed()) e.sender.send('fs:changed', event)
+        automatic?.changed(event)
       })
       const id = e.sender.id
       watchers.set(id, watcher)
@@ -265,14 +304,22 @@ if (!app.requestSingleInstanceLock()) {
 async function startWorkspace() {
   await loadConfig()
   protocol.handle(SCHEME, serveFile)
-  const media=await createMediaService(app.getPath('userData'))
+  const capture = recording = new RecordingService(join(app.getPath('userData'), 'recordings'), () => rootPath)
+  try {
+    automatic = new ProjectHistoryService(new ReplayJournal(join(app.getPath('userData'),'project-history')),historyStatus)
+  } catch (error) { console.warn('Automatic project history unavailable', error) }
+  registerHistoryIpc(automatic, () => rootPath)
+  const media = await createMediaService(app.getPath('userData'), (cwd, sessionId, fact) => {
+    capture.observeGeneration(cwd, fact, sessionId)
+    automatic?.generation(rootPath, cwd, fact)
+  })
   registerIpc(media)
   agents = await registerAgentIpc(() => rootPath,media, async (...args) => {
     if (!browserTask) throw Error('请打开客户端工作区')
     return browserTask(...args)
   })
-  const capture = recording = new RecordingService(join(app.getPath('userData'), 'recordings'), () => rootPath)
   agents.subscribe(session => capture.observeSession(session))
+  agents.subscribe(session => automatic?.session(session))
   registerRecordingIpc(capture, () => rootPath, (id, cwd) =>
     !!agents?.snapshot().sessions.some(session => session.id === id && session.cwd === cwd))
   createWindow()
@@ -287,7 +334,7 @@ app.on('before-quit', event => {
     event.preventDefault(); shuttingDown = true
     void agents.dispose()
       .catch(error => console.error('Unable to save agent sessions', error))
-      .then(() => recording?.flush())
+      .then(() => Promise.all([recording?.flush(),automatic?.close()]))
       .catch(error => console.error('Unable to save replay', error))
       .finally(() => app.quit())
   }

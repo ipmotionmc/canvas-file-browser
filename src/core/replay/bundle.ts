@@ -50,6 +50,7 @@ export function parseReplay(value: unknown): ReplayBundle {
 }
 function validateInitial(s: ReplayState, resources: ReplayBundle['resources']) {
   if (s.sequence !== 0 || s.at !== 0 || !id(s.rootId) || !object(s.nodes) || !object(s.versions) || !object(s.sessions) || !Array.isArray(s.messages) || !Array.isArray(s.tools) || !validCamera(s.camera) || s.selectedId !== null || s.viewer !== null || Object.keys(s.nodes).length > 10000) fail('起始快照无效')
+  if (s.generations !== undefined) fail('生成记录应通过 OP 重建')
   // v1 starts before the first recorded turn; historical chat belongs in OPs.
   if (Object.keys(s.sessions).length || s.messages.length || s.tools.length) fail('起始会话应通过 OP 重建')
   const root = s.nodes[s.rootId]

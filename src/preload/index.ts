@@ -46,6 +46,16 @@ const api = {
       return () => { ipcRenderer.removeListener('browser:state', update) }
     }
   },
+  history: {
+    open: ():Promise<void>=>ipcRenderer.invoke('history:open'),
+    active: ():Promise<boolean>=>ipcRenderer.invoke('history:active'),
+    scene: (scene:import('@core/canvasScene').CanvasScene,viewer?:string|null):Promise<void>=>ipcRenderer.invoke('history:scene',scene,viewer),
+    subscribe:(listener:(on:boolean)=>void)=>{
+      const receive=(_event:Electron.IpcRendererEvent,on:boolean)=>listener(on)
+      ipcRenderer.on('history:active',receive)
+      return ()=>ipcRenderer.removeListener('history:active',receive)
+    }
+  },
   recording: {
     status: (): Promise<import('@core/canvasScene').RecordingStatus> => ipcRenderer.invoke('recording:status'),
     start: (path: string, sessionId?: string): Promise<import('@core/canvasScene').RecordingStatus> => ipcRenderer.invoke('recording:start', path, sessionId),

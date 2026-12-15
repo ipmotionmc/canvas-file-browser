@@ -8,6 +8,7 @@ export interface ReplayTool { id: string; sessionId: string; title: string; deta
 export interface ReplaySession { id: string; provider: string; title: string; status: 'idle' | 'running' | 'completed' | 'failed'; activity: string }
 export interface ReplayCamera { x: number; y: number; zoom: number }
 export interface ReplayState {
+  generations?: Record<string, import('./generation').GenerationFact>
   sequence: number; at: number; rootId: string; nodes: Record<string, ReplayNode>; versions: Record<string, FileVersion>
   sessions: Record<string, ReplaySession>; messages: ReplayMessage[]; tools: ReplayTool[]
   camera: ReplayCamera; selectedId: string | null; viewer: { nodeId: string; versionId: string } | null
@@ -20,6 +21,7 @@ export type FileChange =
   | { type: 'node.moved'; id: string; parentId: string; name: string; expectedParentId: string; expectedName: string }
   | { type: 'node.removed'; id: string }
 export interface OperationData {
+  'generation.updated': import('./generation').GenerationFact
   'session.started': { session: ReplaySession }
   'session.status.changed': { sessionId: string; status: ReplaySession['status']; activity: string }
   'message.created': { id: string; sessionId: string; role: ReplayMessage['role']; text: string; references: string[]; referenceVersions?: Record<string, string> }

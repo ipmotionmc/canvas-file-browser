@@ -11,5 +11,5 @@
     "baseUrl": ".",
     "paths": { "@core/*": ["src/core/*"] }
   },
-  "include": ["src/renderer/src/**/*", "src/core/**/*", "src/preload/*.d.ts"]
+  "include": ["src/renderer/src/**/*", "src/core/**/*", "src/preload/*.d.ts", "src/preload/history.ts", "website/src/**/*"]
 }

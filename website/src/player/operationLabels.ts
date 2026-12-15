@@ -3,6 +3,7 @@ import type { IconName } from '../icons'
 export function opIcon(op: Operation): IconName { return op.type.startsWith('message') ? 'spark' : op.type.startsWith('fs.') ? 'folder' : op.type.startsWith('viewer') ? 'file' : op.type.startsWith('canvas') ? 'map' : op.type.startsWith('tool') ? 'code' : 'clock' }
 export function opLabel(op: Operation) {
   switch (op.type) {
+    case 'generation.updated': return op.data.phase + ' · ' + op.data.outputPath
     case 'chapter.marked': return op.data.title
     case 'message.created': return op.data.role === 'user' ? '提出创作需求' : 'Agent 回复'
     case 'tool.updated': return op.data.tool.title + (op.data.tool.status === 'completed' ? ' · 完成' : '')

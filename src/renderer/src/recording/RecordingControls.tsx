@@ -3,41 +3,80 @@ import { History, Square, Save, FileOutput } from 'lucide-react'
 import { useStore } from 'zustand'
 import type { RecordingController } from './controller'
 
-export function RecordingControls({ controller, compact }: { controller: RecordingController; compact?: boolean }) {
+export function RecordingControls({
+  controller,
+  compact,
+}: {
+  controller: RecordingController
+  compact?: boolean
+}) {
   const tr = useT()
   const { status, busy } = useStore(controller.store)
   const count = status.messages ?? 0
   const summary = count ? tr('对话消息') + ' ' + count : tr('等待对话')
   const unsaved = !!status.error && !status.path
-  if (compact && !status.active && !unsaved && !status.path) return null
+
   const choose = async (event: React.MouseEvent<HTMLButtonElement>) => {
     const { left, top } = event.currentTarget.getBoundingClientRect()
-    const command = await window.desktop.popupMenu([
-      { id: 'toggle', label: tr('录制创作') },
-      { id: 'resume', label: tr('继续已有录制') },
-      ...(status.path ? [{ id: 'export', label: tr('导出回放') }] : []),
-    ], Math.round(left), Math.round(top))
+    const command = await window.desktop.popupMenu(
+      [
+        { id: 'history', label: tr('项目创作历史') },
+        { id: 'toggle', label: tr('录制创作') },
+        { id: 'resume', label: tr('继续已有录制') },
+        ...(status.path ? [{ id: 'export', label: tr('导出回放') }] : []),
+      ],
+      Math.round(left),
+      Math.round(top)
+    )
+    if (command === 'history') await window.desktop.history.open()
     if (command === 'toggle' || command === 'resume' || command === 'export') void controller.run(command)
   }
   return (
     <div className="recording-controls">
       {status.active || unsaved ? (
-        <button type="button" disabled={busy} className="is-recording" onClick={() => void controller.run('toggle')}
+        <button
+          type="button"
+          disabled={busy}
+          className="is-recording"
+          onClick={() => void controller.run('toggle')}
           aria-label={status.active ? tr('结束录制') : tr('保存已录内容')}
-          title={status.active ? [tr('结束录制'), summary, tr('已记录事件') + ' ' + status.operations].join(' · ') : tr('保存已录内容')}>
+          title={
+            status.active
+              ? [tr('结束录制'), summary, tr('已记录事件') + ' ' + status.operations].join(' · ')
+              : tr('保存已录内容')
+          }
+        >
           {status.active ? <Square fill="currentColor" /> : <Save />}
           {!compact && status.active && <span>{count ? tr('消息') + ' ' + count : summary}</span>}
           {compact && (status.active ? tr('结束录制') : tr('保存已录内容'))}
         </button>
-      ) : compact ? (
-        <button type="button" disabled={busy} onClick={() => void controller.run('export')}><FileOutput />{tr('导出回放')}</button>
+      ) : compact && status.path ? (
+        <button type="button" disabled={busy} onClick={() => void controller.run('export')}>
+          <FileOutput />
+          {tr('导出回放')}
+        </button>
       ) : (
-        <button type="button" disabled={busy} aria-haspopup="menu" aria-label={tr('创作录制与回放')} title={tr('录制创作、继续录制与导出回放')} onClick={choose}>
+        <button
+          type="button"
+          disabled={busy}
+          aria-haspopup="menu"
+          aria-label={tr('创作录制与回放')}
+          title={tr('项目创作历史')}
+          onClick={choose}
+        >
           <History />
         </button>
       )}
-      {!compact && status.error && <span role="alert" title={status.error}>{tr('录制异常')}</span>}
-      {!compact && !!status.warnings.length && <span title={status.warnings.join('\n')}>{status.warnings.length} {' ' + tr('项未打包')}</span>}
+      {!compact && status.error && (
+        <span role="alert" title={status.error}>
+          {tr('录制异常')}
+        </span>
+      )}
+      {!compact && !!status.warnings.length && (
+        <span title={status.warnings.join('\n')}>
+          {status.warnings.length} {' ' + tr('项未打包')}
+        </span>
+      )}
     </div>
   )
 }

@@ -126,13 +126,13 @@ function RecordingGuide({ close, open }: { close: () => void; open: () => void }
   const steps: [LucideIcon, string, string][] = [
     [
       History,
-      '在桌面端开始录制',
-      '进入项目，在 Agent 输入框下方点击历史图标，选择「录制创作」。在这个会话中发送任务，确认消息计数增加。',
+      '在桌面端打开项目创作历史',
+      '在项目里正常创作，桌面端默认自动记录。点击 Agent 输入框下方的历史图标，选择「项目创作历史」。',
     ],
     [
       FileOutput,
-      '结束录制并导出',
-      '点击停止按钮，再从同一菜单选择「导出回放」，保存 .canvas-replay.json 文件。',
+      '选择一段记录并导出',
+      '查看对话、工具输出和素材，确认适合分享后，点击「导出」保存 .canvas-replay.json 文件。',
     ],
     [
       CirclePlay,

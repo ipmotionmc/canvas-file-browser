@@ -57,6 +57,7 @@ export class MediaService {
   archive: SeedArchive
   sequences!: SequenceQueue
   onChange?: (cwd: string, path: string) => void
+  onObservation?: (cwd: string, session: string, event: import('@core/replay/generation').GenerationFact) => void
   onSessionJob?: (id: string, cwd: string, job: MediaJobView) => void
   private jobs = new Map<string, Job>()
   private submittedSeeds = new Map<string, Job>()
@@ -408,6 +409,20 @@ export class MediaService {
     } catch {
       /* Closing a window cannot interrupt the job. */
     }
+    try {
+      const seed = job.origin?.seed
+      const params = seed?.parameters
+      this.onObservation?.(job.cwd, job.linkedSessionId ?? job.sessionId, {
+        jobId: job.jobId, kind: job.kind, state: job.state, phase: job.phase, outputPath: job.outputPath,
+        ...(job.origin?.hash && { outputHash: job.origin.hash }),
+        ...(seed && seed.kind !== 'audio' && params && { recipe: {
+          model: seed.model, prompt: seed.prompt, ratio: seed.parameters.aspectRatio,
+          size: seed.kind === 'image' ? seed.parameters.imageSize : seed.parameters.resolution,
+          ...(seed.kind === 'video' && { seconds: seed.parameters.durationSeconds }),
+          references: job.references.map((path,i) => ({ path, hash: seed.references[i]?.expectedHash }))
+        } })
+      })
+    } catch { /* Observation must never gate a provider submission or download. */ }
     try {
       this.onSessionJob?.(job.linkedSessionId ?? job.sessionId, job.cwd, this.view(job))
     } catch {

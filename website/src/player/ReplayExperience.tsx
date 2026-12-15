@@ -1,3 +1,4 @@
+import { GenerationHistory } from './GenerationHistory'
 import { usePreferences } from '../../../src/renderer/src/preferences/store'
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -30,12 +31,13 @@ import '../styles/content.css'
 interface Props {
   initialBundle: ReplayBundle
   start: StartMode
+  local?: boolean
   item?: ReplayCase
   filename?: string
   onExit: () => void
 }
 
-export function Experience({ initialBundle, start, item, filename, onExit }: Props) {
+export function Experience({ initialBundle, start, item, filename, onExit, local }: Props) {
   // The public site is currently Chinese. Keep shared labels consistent without writing desktop preferences.
   useEffect(() => {
     usePreferences.setState({ locale: 'zh-CN' })
@@ -59,12 +61,14 @@ export function Experience({ initialBundle, start, item, filename, onExit }: Pro
     <main className="experience" ref={c.player} aria-label="创作回放">
       {!embedded && (
         <header className="player-topbar">
-          <button aria-label="返回创作案例" onClick={onExit} className="exit">
+          <button aria-label={local ? '返回创作历史' : '返回创作案例'} onClick={onExit} className="exit">
             <ArrowLeft size={18} />
-            <span>创作案例</span>
+            <span>{local ? '创作历史' : '创作案例'}</span>
           </button>
           <h1 title={title}>{title}</h1>
-          <span className="source-label">{!item ? '导入回放' : item.real ? '真实录制' : '示例回放'}</span>
+          <span className="source-label">
+            {local ? '本机记录' : !item ? '导入回放' : item.real ? '真实录制' : '示例回放'}
+          </span>
           <div className="player-actions">
             <button onClick={() => c.openPanel('files')} aria-label="成果文件" title="成果文件">
               <FolderOpen size={16} />
@@ -74,10 +78,12 @@ export function Experience({ initialBundle, start, item, filename, onExit }: Pro
               <Download size={16} />
               <span>导出</span>
             </button>
-            <button onClick={() => c.openPanel('embed')} aria-label="嵌入官网" title="嵌入官网">
-              <CodeXml size={17} />
-              <span>嵌入</span>
-            </button>
+            {!local && (
+              <button onClick={() => c.openPanel('embed')} aria-label="嵌入官网" title="嵌入官网">
+                <CodeXml size={17} />
+                <span>嵌入</span>
+              </button>
+            )}
           </div>
         </header>
       )}
@@ -196,6 +202,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               <Folder size={16} fill="#aacbff" stroke="#538df0" />
               <span>{root.name}</span>
             </span>
+            <GenerationHistory c={c} />
             <span className="canvas-count">
               {Object.values(state.nodes).filter((n) => n.kind === 'file' && !n.deleted).length} 个文件
             </span>
@@ -205,6 +212,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
           <Canvas
             frame={bundle.initial.nodes[bundle.initial.rootId].rect}
             animate={c.playing}
+            accents={c.accents}
             state={state}
             urls={urls}
             camera={c.camera}
@@ -214,7 +222,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
           {!viewer && Object.keys(state.nodes).length === 1 && (
             <div className="empty-board">
               <Folder size={30} />
-              项目中还没有文件
+              {firstFile === null ? '这段记录未收录文件' : '文件会随创作过程出现'}
               {firstFile !== null && firstFile - c.time > 2000 && (
                 <button onClick={() => c.seek(firstFile)}>跳到第一个文件</button>
               )}

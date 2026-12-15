@@ -99,6 +99,13 @@ export function Chat({
         .map((op) => ({ sequence: op.sequence, time: presentationAt(segments, op.at) })),
     [operations, segments]
   )
+  // Some encoders close the file after the first response token, while
+  // the host is still reconciling outputs for this turn.
+  const completions = useMemo(() => {
+    const result = new Map<string, number>()
+    for (const op of operations) if (op.type === 'message.completed') result.set(op.data.id, op.sequence)
+    return result
+  }, [operations])
   const current = turns.findLastIndex((turn) => turn.sequence <= state.sequence)
   const jump = (index: number) => {
     resume()
@@ -115,6 +122,9 @@ export function Chat({
         count = i
         break
       }
+      // A submitted prompt is one fact. Reserve its reading time, but do
+      // not simulate keystrokes inside an already sent, right-aligned bubble.
+      if (item.role === 'user') continue
       const last = tracks.get(m.id)?.at(-1)?.times.at(-1)
       if (last !== undefined && time >= last) continue
       const typed = typedMessage(m, tracks, time, typingFrom)
@@ -143,6 +153,9 @@ export function Chat({
       item.referenceVersions?.[id] ??
       state.nodes[id].versionIds.findLast(
         (key) => state.versions[key].sequence <= (item.createdSequence ?? state.sequence)
+      ) ??
+      state.nodes[id].versionIds.find(
+        (key) => state.versions[key].sequence <= (completions.get(messageId) ?? 0)
       )
     if (!version) return null
     return (
@@ -213,7 +226,7 @@ export function Chat({
           {...events}
         >
           <div className="chat-scroll-content" ref={content}>
-            {!rows.length && (
+            {!rows.length && (!playing || turns[0]?.time - time > 1500) && (
               <div className="chat-welcome">
                 <MessageSquare size={26} />
                 {turns[0]?.time > time && (!playing || turns[0].time - time > 1500) ? (
@@ -298,7 +311,9 @@ export function Chat({
                 </article>
               )
             })}
-            {waiting && <small>已缩短生成等待</small>}
+            {waiting && rows.length > 0 && session?.status === 'running' && (
+              <small className="work-status">{session.activity || '处理中'}</small>
+            )}
           </div>
         </div>
         {!following && (

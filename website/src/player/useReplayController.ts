@@ -14,8 +14,10 @@ import { viewerFile, type Viewer } from './format'
 import { embedded } from '../config'
 import { typingCheckpoint } from './typewriter'
 import { withConversationPacing } from './conversationPacing'
+import { fileArrivals, openingSequence } from './arrivals'
 import { markers, originalTiming, sequenceAt } from './playback'
 
+export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 export type Panel = 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
 export type Controller = ReturnType<typeof useReplayController>
 
@@ -47,7 +49,25 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
   const duration = presentationDuration(segments)
   const [time, setTime] = useState(film ? duration : 0)
   const [playing, setPlaying] = useState(start === 'play')
-  const [speed, setSpeed] = useState(1)
+  const [speed, updateSpeed] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('replay.speed'))
+      if (!embedded && playbackRates.includes(saved)) return saved
+    } catch {
+      /* Storage can be disabled in embedded contexts. */
+    }
+    return 1
+  })
+  function setSpeed(rate: number) {
+    if (!playbackRates.includes(rate)) return
+    updateSpeed(rate)
+    if (!embedded)
+      try {
+        localStorage.setItem('replay.speed', String(rate))
+      } catch {
+        /* Session only. */
+      }
+  }
   const [entered, setEntered] = useState(!embedded || start !== 'ready')
   const [manualViewer, setManualViewer] = useState<Viewer | undefined>(() =>
     film ? viewerFile(finalState, film.id) : undefined
@@ -62,7 +82,11 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
   const timeRef = useRef(time)
   timeRef.current = time
   const sourceTime = sourceAt(segments, time)
-  const sequence = sequenceAt(bundle.operations, sourceTime)
+  const base = useMemo(() => openingSequence(bundle), [bundle])
+  const sequence = Math.max(original ? 0 : base, sequenceAt(bundle.operations, sourceTime))
+  const arrivals = useMemo(() => fileArrivals(bundle, segments), [bundle, segments])
+  const accents =
+    playing && !original && manualViewer === undefined ? arrivals(time, sequence, typingFrom.time) : undefined
   const state = useMemo(() => timeline.atSequence(sequence), [timeline, sequence])
   const previewStart = useMemo(() => {
     if (!state.viewer) return 0
@@ -243,6 +267,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     previewStart,
     viewer,
     camera,
+    accents,
     manualCamera,
     manualViewer,
     notice,
