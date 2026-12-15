@@ -359,7 +359,7 @@ export class SeedArchive {
     if (digest(data) !== ref.expectedHash) throw new MediaError('快照校验失败')
     return data
   }
-  async cards(root: string, entries: Entry[], jobs: Job[]) {
+  async cards(root: string, entries: Entry[], jobs: Job[], metadata?: Map<string,import('@core/projectSearch').Recipe[]>) {
     // Local stat identity survives a rename or deletion of the paired seed.
     // No file reads or history scans on the directory-listing path.
     for (const entry of entries) {
@@ -367,6 +367,10 @@ export class SeedArchive {
       const key = [entry.id.replace('-', ':'), entry.size, entry.mtime].join(':')
       const origin = this.byStamp.get(key)
       if (origin && within(root, origin.cwd) && origin.seed.kind === entry.fileType) {
+        if (metadata) {
+          const records = origin.hash ? [...(this.byHash.get(origin.hash) ?? [])] : [origin]
+          metadata.set(entry.path, records.filter(r => within(root,r.cwd)).map(r=>r.seed))
+        }
         const refs = generationRefs(origin.seed.references, relative(root, origin.cwd).replaceAll('\\', '/'))
         if (refs) entry.generationRefs = refs
       }
@@ -404,6 +408,7 @@ export class SeedArchive {
             (files.length === 1 && !byPath.has(origin.seedPath) &&
               (dirname(origin.seedPath) === dirname(file.path) || this.usage.matches(fileKey, origin.id))))
         const base = owns && job ? relative(root, job.cwd).replaceAll('\\', '/') : ''
+        metadata?.set(file.path,[seed])
         file.seed = seedCard(seed, base)
         if (this.used(root, seed.seedId, fileKey)) Object.assign(file.seed, { state: 'used', phase: '已使用' })
         if (!owns) continue

@@ -180,6 +180,7 @@ export function Settings({ close }: { close: () => void }) {
               {[
                 [t('设置'), mod + ','],
                 [t('搜索会话'), mod + 'K'],
+                [t('搜索项目'), mod + 'Shift + F'],
                 [t('适合画布'), mod + '0'],
                 [t('放大'), mod + '+'],
                 [t('缩小'), mod + '−'],

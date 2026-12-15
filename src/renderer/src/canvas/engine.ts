@@ -1401,7 +1401,7 @@ export class CanvasEngine {
     }
     this.drawnDirs.push({ node, sx, sy, sw, sh })
 
-    const title = this.workbench && node.parent ? groupTitle(node, surface, VW, this.fitZ(node.parent), sw, gesture?.before) : null
+    const title = this.workbench && node.parent ? groupTitle(node, surface, VW, this.fitZ(node.parent), sw) : null
     const fade = this.workbench && this.motionReduced ? 1 : Math.min(1, (now() - node.loadedAt) / 220)
     if (node.state === 'loaded' && fade < 1) this.frames.request()
     if (this.workbench && node.region && node.state !== 'error' && (node.state !== 'loaded' || fade < 1)) {
@@ -3751,7 +3751,8 @@ export class CanvasEngine {
     this.cam = this.camInFrame(this.cam, n.parent ?? n)
     // Reserve a readable toolbar at the current zoom without resizing any child.
     const scale = this.screenRect(n).w / n.width
-    await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale), Math.max(GAP, 26 / scale))
+    const gap = n.children?.some(child => child.kind === 'dir') ? folderGutter(scale).y : Math.max(GAP, 26 / scale)
+    await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale), gap)
   }
 
   async galleryFolder(path: string) {

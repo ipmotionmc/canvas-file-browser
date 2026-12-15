@@ -198,8 +198,8 @@ export class MediaService {
   capabilities() {
     return this.provider.capabilities()
   }
-  cards(root: string, items: import('@core/types').Entry[]) {
-    return this.archive.cards(root, items, [...this.jobs.values()])
+  cards(root: string, items: import('@core/types').Entry[], recipes?: Map<string,import('@core/projectSearch').Recipe[]>) {
+    return this.archive.cards(root, items, [...this.jobs.values()], recipes)
   }
   updateSeed(root: string, path: string, expected: Seed, next: Seed) {
     return this.archive.withSeed(expected.seedId, async () => {

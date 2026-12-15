@@ -103,6 +103,8 @@ const api = {
   },
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clip:write', text),
   popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipcRenderer.invoke('menu:popup', items, x, y),
+  searchProject: (request: import('@core/projectSearch').SearchRequest): Promise<import('@core/projectSearch').SearchPage> =>
+    ipcRenderer.invoke('fs:search', request),
   list: (path: string): Promise<Entry[]> => ipcRenderer.invoke('fs:list', path),
   listUpdates: (path: string, names: string[]): Promise<import('@core/types').DirectoryUpdate | null> =>
     ipcRenderer.invoke('fs:listUpdates', path, names),

@@ -1,3 +1,5 @@
+import { localSearch } from './projectSearch'
+import { SearchIndex } from '@core/searchIndex'
 import type { BrowserTask } from './douyin/agent'
 import { attachBrowser } from './browser'
 import { readProjectLayout, saveProjectLayouts } from './projectLayout'
@@ -182,6 +184,14 @@ function registerIpc(media:MediaService) {
     // 菜单关闭的回调可能先于 click 触发，稍等再按"没选"处理
     menu.popup({ window: win, x: Math.round(x), y: Math.round(y), callback: () => setTimeout(() => finish(null), 80) })
   }))
+  const searches = new SearchIndex()
+  ipcMain.handle('fs:search', async (event, request: import('@core/projectSearch').SearchRequest) => {
+    const root = rootPath
+    if (!root) throw Error('请先打开项目')
+    const result = await searches.page(JSON.stringify([event.sender.id,root]), request, localSearch(root,media))
+    if (root !== rootPath) throw Error('项目已切换')
+    return result
+  })
   ipcMain.handle('fs:list', async (_e, p: string) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
     const root=rootPath!

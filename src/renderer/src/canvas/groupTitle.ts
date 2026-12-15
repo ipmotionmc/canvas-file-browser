@@ -1,57 +1,31 @@
 import { defaultBoard } from '@core/skins'
 import type { Locale } from '@core/preferences'
 import type { Node } from './engine'
-import { folderHeader, FOLDER_HEADER_HEIGHT, type HeaderRect } from './folderHeader'
+import { folderHeader, type HeaderRect } from './folderHeader'
 import { detailOpacity } from './folderOverview'
-import { frameBox, type Geometry, type SpatialNode } from './spatialLayout'
 
 type Header = NonNullable<ReturnType<typeof folderHeader>>
 export type GroupTitle = Header & { outside: boolean; opacity: number; scale: number }
 
-// Test the title strip in the parent's coordinate space. Keep large directories
-// linear by falling back to the reserved inner margin in dense layouts.
-function hasRoomAbove(group: Node, fit: number, before?: Map<SpatialNode, Geometry>) {
-  const parent = group.parent
-  if (!parent || !parent.children || parent.children.length > 96) return false
-  // A peer passing over a title must not flip it inside the frame mid-drag.
-  const priorBox = (n: Node) => {
-    const r = before?.get(n)
-    return r ? { x: r.x + (r.originX ?? 0) * r.scale, y: r.y + (r.originY ?? 0) * r.scale,
-      width: r.width, height: r.height } : frameBox(n)
-  }
-  const box = priorBox(group)
-  const top = box.y - 32 / fit
-  const origin = before?.get(parent)?.originY ?? parent.originY
-  if (parent.parent && (top - origin) * fit < FOLDER_HEADER_HEIGHT) return false
-  return !parent.children.some((peer) => {
-    if (peer === group) return false
-    const b = priorBox(peer)
-    return b.x < box.x + box.width && b.x + b.width > box.x && b.y < box.y && b.y + b.height > top
-  })
-}
-
-// Use the same zoom reference as the parent canvas. Clearance is evaluated
-// at fit scale, so panning or crossing the menu threshold cannot flip a title.
-export function groupTitle(group: Node, frame: HeaderRect, viewport: number, fit: number, width = frame.w,
-  before?: Map<SpatialNode, Geometry>): GroupTitle | null {
+// Keep every title in the strip above its frame, including nested and manually
+// positioned folders. Never scan siblings or move a saved frame to fit a label.
+export function groupTitle(group: Node, frame: HeaderRect, viewport: number, fit: number,
+  width = frame.w): GroupTitle | null {
   const x = Math.max(0, frame.x)
   const w = Math.min(viewport, frame.x + frame.w) - x
   if (w < 30) return null
   const zoom = width / (group.width * group.s * fit)
-  const outside = hasRoomAbove(group, fit, before)
-  // Ease the type scale between overview and full size for spacious outer titles.
-  // Narrow, nested titles must still fit the folder's reserved top margin.
-  const spacious = outside ? detailOpacity(frame.w, 120, 240) : 0
+  const spacious = detailOpacity(frame.w, 120, 240)
   const scale = Math.min(1.5, frame.w / 60, zoom + spacious * Math.max(0, Math.sqrt(zoom) - zoom))
   const opacity = detailOpacity(zoom, .52 - .15 * spacious, .74 - .12 * spacious) * detailOpacity(frame.w, 35, 65)
   if (!opacity) return null
   const header = folderHeader(frame, viewport)
-  const center = frame.y + (outside ? -15 * scale : Math.min(10 * scale, frame.w * 0.073))
-  // Only the text scales. Keep controls at least 24 CSS pixels high.
-  const height = Math.max(header ? 24 : 0, (outside ? 30 : 18) * scale)
+  // The entire pointer target (including hover actions) stays outside too.
+  const height = Math.max(header ? 24 : 0, 26 * scale)
+  const center = frame.y - height / 2
   const actions = header?.actions ?? []
   for (const a of actions) a.y = center - a.h / 2
-  return { x, y: center - height / 2, w, h: height, actions, outside, opacity, scale }
+  return { x, y: center - height / 2, w, h: height, actions, outside: true, opacity, scale }
 }
 
 function paintLabel(
@@ -65,12 +39,12 @@ function paintLabel(
   colors = defaultBoard,
   locale: Locale = 'zh-CN'
 ) {
-  const { outside, scale } = h
+  const { scale } = h
   const w = h.w / scale
-  const size = outside ? 12 + 2 * detailOpacity(w, 100, 220) : 10 + 2 * detailOpacity(w, 100, 180)
-  const left = outside ? 3 : 5
+  const size = 12 + 2 * detailOpacity(w, 100, 220)
+  const left = 3
   const right = active && !node.virtual ? Math.min(w, ...h.actions.map((a) => (a.x - h.x - 6) / scale)) : w
-  const room = right - left - (outside ? 1 : 5)
+  const room = right - left - 1
   if (room < 16) return
   ctx.globalAlpha *= h.opacity
   // Only a separate leading sequence number is secondary. Dates, product
@@ -79,7 +53,7 @@ function paintLabel(
   const label = parts?.[2] ?? node.name
   let x = left
   if (room >= 80) {
-    const length = outside ? 13 : 9
+    const length = 13
     ctx.beginPath()
     ctx.roundRect(x, -length / 2, 3.5, length, 1.75)
     ctx.fillStyle = active ? colors.focus : tint
@@ -96,7 +70,7 @@ function paintLabel(
   const en = locale === 'en', tw = locale === 'zh-TW'
   const progress = group?.active ? group.active + (en ? ' running' : tw ? ' 項生成中' : ' 项生成中')
     : group?.issues ? group.issues + (en ? ' need attention' : tw ? ' 項需處理' : ' 项需处理') : ''
-  const secondaryFont = (outside ? '12px ' : '11px ') + font
+  const secondaryFont = '12px ' + font
   ctx.font = secondaryFont
   const reserve = progress ? ctx.measureText(progress).width + 13 : 0
   const showProgress = !!progress && right - x - reserve >= 48 && scale >= .68

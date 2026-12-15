@@ -21,6 +21,7 @@ import { CanvasSurface } from './CanvasSurface'
 import { undoLatest } from '../ui/ops'
 import { BrowserTab } from './BrowserTab'
 import { CloudConversation, useCloudThreads } from './CloudConversation'
+import { ProjectSearch } from './ProjectSearch'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import { WorkspaceTabs } from './WorkspaceTabs'
 import { Directory } from './Directory'
@@ -30,7 +31,7 @@ import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
 
-function Tabs({ root, onPick, onRoot, tools }: { tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
+function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
@@ -41,7 +42,7 @@ function Tabs({ root, onPick, onRoot, tools }: { tools?: ReactNode; root: Entry;
       </TopBar>
       {tools}
       {view !== 'conversation' && <ProjectTasks />}
-      <WorkspaceMenu root={root} onPick={onPick} onRoot={onRoot} />
+      <WorkspaceMenu onSearch={onSearch} key={root.path} root={root} onPick={onPick} onRoot={onRoot} />
       <button className="wb-return-chat" title={tr('返回 Agent 对话')} onClick={() => setView('conversation')}>
         <MessageSquare />
       </button>
@@ -98,6 +99,18 @@ export function Workbench({
   const side = query !== null || (compact ? narrowSide : wideSide)
   const [settings, showSettings] = useState(false)
   const [skills,showSkills]=useState(false)
+  const [searchDir, setSearchDir] = useState<Entry | null>(null)
+  const openSearch = () => {
+    if (!dir || browsing || skills || settings) return
+    if (view === 'conversation') setView('split')
+    setSearchDir(searchDir ?? dir)
+    if (searchDir) {
+      const input = document.querySelector<HTMLInputElement>('.ps-input input')
+      input?.click()
+      input?.select()
+    }
+  }
+  useEffect(() => { setSearchDir(null) }, [root?.path, browsing])
   const openSkills=()=>{showSkills(true);if(window.innerWidth<=850)hide()}
   useEffect(()=> {
     if(!desktop)return
@@ -115,6 +128,13 @@ export function Workbench({
   }
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='f' &&
+          (event.shiftKey || (!preview && !(event.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable=true]'))) &&
+          !event.defaultPrevented && !event.isComposing && !document.querySelector('dialog[open]') && !browsing && !skills && dir) {
+        event.preventDefault()
+        openSearch()
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault()
         showSettings(true)
@@ -128,7 +148,7 @@ export function Workbench({
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [skills])
+  }, [skills, browsing, settings, dir, searchDir, view, preview])
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 850px)')
     const resize = () => setCompact(narrow.matches)
@@ -162,7 +182,7 @@ export function Workbench({
       {skills&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
-        {root && <Tabs root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
+        {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {desktop && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
@@ -189,6 +209,8 @@ export function Workbench({
               )}
             </div>
           )}
+          {root && searchDir && !browsing && view !== 'conversation' && !skills &&
+            <ProjectSearch key={root.path} root={root} dir={searchDir} close={()=>setSearchDir(null)} />}
           {view !== 'conversation' && <Toast onUndo={() => void undoLatest()} />}
         </div>
       </section>

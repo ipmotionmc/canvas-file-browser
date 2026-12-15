@@ -107,7 +107,7 @@ export function planWorkbench(count: number, folders: boolean, shape: 'map' | 'p
     [],
     [[55,56,875,613]],
     [[28,56,510,357], [574,365,398,279]],
-    [[28,56,545,382], [624,186,348,244], [188,459,303,213]],
+    [[28,56,500,350], [624,186,348,244], [188,470,288,202]],
   ] : [
     [],
     [[46,106,908,510]],
@@ -119,7 +119,7 @@ export function planWorkbench(count: number, folders: boolean, shape: 'map' | 'p
   ]
   // The top-level map can grow beyond H0. Portrait columns fit the two-item case.
   if (shape === 'map' && folders && count === 3)
-    presets[count] = [[28,56,600,432], [695,191,277,486], [132,530,448,314]]
+    presets[count] = [[28,56,600,432], [695,191,277,486], [132,552,448,314]]
   if (shape === 'portrait' && !folders && count === 2)
     presets[count] = [[65,214,870,655],[65,976,870,655]]
   const preset = presets[count]

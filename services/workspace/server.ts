@@ -1,3 +1,4 @@
+import { SearchIndex } from '@core/searchIndex'
 import { WorkspaceThumbnails } from './thumbnails'
 import { thumbnailEdges, type ThumbnailEdge } from '@core/thumbnail'
 import type { MediaObjects } from './objects'
@@ -163,6 +164,7 @@ export function workspaceService({
     new Set(Object.values(accounts)).size !== users.length
   )
     throw Error('需配置 WORKSPACE_ACCOUNTS，每个账号应使用独立的至少 16 位访问密钥')
+  const searches = new SearchIndex()
   const db = openStore(file)
   const thumbnails = new WorkspaceThumbnails(file)
   const generation = media && new WorkspaceMedia(db, media, objects)
@@ -262,6 +264,10 @@ export function workspaceService({
       if (!session || session.expires <= Date.now()) return json({ error: '请登录工作区' }, 401)
       if (op === 'session') return json({ id: session.id, local })
       const store = new Storage(db, session.id, objects)
+      if (op === 'searchProject') {
+        const request = JSON.parse((await read(req, 128 * 1024)).toString())
+        return json(await searches.page(session.id, request, store.searchSource()))
+      }
       if (op === 'snapshot') {
         const data = store.snapshot(searchParams.get('id') ?? '', Number(searchParams.get('index')))
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")

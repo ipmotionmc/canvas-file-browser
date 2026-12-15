@@ -120,6 +120,7 @@ export const cloud: DirectoryHost = {
   platform: 'linux',
   popupMenu,
   root: () => rpc('root'),
+  searchProject: query => request<import('@core/projectSearch').SearchPage>('searchProject',JSON.stringify(query)),
   list: listCloud,
   pickRoot: () => rpc('root'),
   setRoot: async (path) => (await rpc('resolve', path)).entry ?? null,

@@ -1322,7 +1322,7 @@ test('compact folder artwork receives the click, shaky tap, multi-select and dou
   assert.equal(f.engine.navigation.moving, false)
 })
 
-test('workbench title scales with its group, stays above across the menu threshold and avoids peers', async () => {
+test('workbench title scales with its group, stays above across the menu threshold and crowded layouts', async () => {
   const { Node } = await import('../src/renderer/src/canvas/engine.ts')
   const { groupTitle } = await import('../src/renderer/src/canvas/groupTitle.ts')
   const parent = new Node('root', 'dir', null, root)
@@ -1343,7 +1343,13 @@ test('workbench title scales with its group, stays above across the menu thresho
   const peer = new Node(file.name, 'file', parent, file)
   peer.height = 88
   parent.children.push(peer)
-  assert.equal(title(1)?.outside, false)
+  for (const z of [.9, 1, 1.52, 2]) {
+    const h = title(z)!
+    assert.ok(h.outside && h.y + h.h <= 100*z + .001)
+  }
+  parent.children.push(...Array.from({ length: 110 }, () => peer))
+  assert.ok(title(1)?.outside)
+  assert.equal(group.pos.y, 100)
 })
 
 test('one click opens audio or video from the play target while a draft stays a seed', async t => {

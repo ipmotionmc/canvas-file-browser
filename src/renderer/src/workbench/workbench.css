@@ -261,9 +261,6 @@
 .wb-dialog .notes-empty { margin-top:44px; }
 .wb-dialog .note-form button { background:#232629; color:white; }
 .wb-dialog .note-form button:not(:disabled):hover { background:var(--blue); color:white; }
-.wb-search-dialog input { margin:16px; flex:none; background:var(--soft); border:0; border-radius:8px; padding:10px; color:var(--ink); font:inherit; }
-.wb-results { overflow:auto; padding:0 16px 16px; }
-.wb .wb-results button { justify-content:flex-start; width:100%; }
 .cloud-menu { max-width:min(340px,90vw); }
 .cloud-menu button { overflow-wrap:anywhere; text-align:left; }
 .wb .wb-tab-row .recording-controls { flex:none; white-space:nowrap; }

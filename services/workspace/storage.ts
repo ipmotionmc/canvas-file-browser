@@ -1,3 +1,5 @@
+import { searchDocuments, type Recipe } from '@core/projectSearch'
+import type { SearchSource } from '@core/searchIndex'
 import { objectKey, type MediaObjects } from './objects'
 import { buffer } from 'node:stream/consumers'
 import { bucketSize, keepDirsMax, overviewThreshold } from '@core/canvasDirectory'
@@ -721,7 +723,47 @@ export class Storage implements CloudApi {
     }
     return result
   }
-  private hydrate(dir: Entry, rows: ListingRow[]) {
+  // Read only tenant-local rows. The search route never fetches a remote media object.
+  private *searchBatches(path:string) {
+    const dir = this.get(path,'dir')
+    // Keep seed pairs on one page; use the directory's keyset index otherwise.
+    const pairs = this.query(`SELECT 1 FROM entries INDEXED BY canvas_seeds WHERE tenant=? AND parentId=?
+      AND kind='file' AND substr(sortName,-10)='.seed.json' LIMIT 1`).get(this.tenant,dir.id)
+    const limit=pairs?undefined:512
+    let cursor: DirectoryCursor | null=null
+    do {
+      const recipes=new Map<string,Recipe[]>()
+      const entries=this.hydrate(dir,this.listRows(dir.id,limit,cursor),recipes)
+      const media = new Map(entries.filter(e=>['image','video','audio'].includes(e.fileType??'')).map(e=>[e.id,e.path]))
+      if (media.size) {
+        const ids=JSON.stringify([...media.keys()])
+        const records=this.query(`SELECT outputEntry,record FROM seed_records
+          WHERE tenant=? AND outputEntry IN (SELECT value FROM json_each(?)) ORDER BY rowid DESC`)
+        for(const row of records.iterate(this.tenant,ids)){
+          const output=media.get(String(row.outputEntry))!
+          const history=recipes.get(output)??[]
+          history.push((JSON.parse(String(row.record)) as Provenance).seed)
+          recipes.set(output,history)
+        }
+      }
+      yield searchDocuments(entries,recipes)
+      const last=entries.at(-1)
+      if(!limit||entries.length<limit||!last)break
+      cursor={directory:dir.id,version:this.version(),kind:last.kind,name:last.name}
+    }while(cursor)
+  }
+  searchSource(): SearchSource {
+    return {
+      batches: path => this.searchBatches(path),
+      read: (file,bytes) => {
+        const row = this.query('SELECT substr(content,1,?) AS data FROM entries WHERE tenant=? AND id=? AND mtime=?')
+          .get(bytes,this.tenant,file.id,file.mtime)
+        if (!row?.data) throw Error('文件已更改')
+        return Buffer.from(row.data as Uint8Array).toString('utf8')
+      }
+    }
+  }
+  private hydrate(dir: Entry, rows: ListingRow[], recipes?:Map<string,Recipe[]>) {
     const items = rows.map(([id, name, kind, mtime, size, children, csvRev, refs]) => {
       const file: Entry = {
         id, name, kind, path: dir.path + '/' + name, mtime, size,
@@ -735,6 +777,7 @@ export class Storage implements CloudApi {
     for (const file of items.filter(isSeed)) {
       try {
         const seed = this.seedOf(file)
+        recipes?.set(file.path,[seed])
         file.seed = seedCard(seed)
         const row = this.priorSeed(file.id, seed.seedId)
         if (row) Object.assign(file.seed, { state: 'used', phase: '已使用' })
