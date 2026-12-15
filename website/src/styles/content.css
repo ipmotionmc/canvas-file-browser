@@ -118,6 +118,37 @@
 [data-typed-text='user'] {
   white-space: pre-wrap;
 }
+.chat-panel.wb .agent-message.user:has(.is-drafting) {
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px #bbd6ce,
+    0 3px 12px #234d400a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-panel.wb .agent-message.user {
+    transition:
+      background-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+}
+.is-drafting {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 6lh;
+  overflow: hidden;
+}
+/* Reserve only the sent bubble's width. The last line stays in view while
+   composing, then UserMessage takes over folding long prompts on send. */
+.is-drafting::before {
+  content: attr(data-prompt-width);
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+}
+.is-drafting > span {
+  flex: none;
+}
 .chat-message {
   margin-bottom: 16px;
   color: #27343d;
@@ -172,7 +203,7 @@
 .agent-md table {
   border-collapse: collapse;
 }
-.is-typing:is([data-typed-text='user'])::after,
+.is-drafting > span::after,
 .is-typing .agent-md > p:last-child::after {
   content: '';
   display: inline-block;
@@ -181,6 +212,10 @@
   background: var(--ui-accent);
   vertical-align: text-bottom;
   margin-left: 2px;
+}
+.is-drafting > span::after {
+  margin-right: -4px;
+  border-radius: 1px;
 }
 .wb .result-row button.result-main {
   justify-content: flex-start;

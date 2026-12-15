@@ -15,7 +15,6 @@ import {
   type Operation,
   type TimeSegment,
   type ReplayState,
-  type ReplayMessage,
 } from '@core/operations'
 import { jobActive } from '@core/media'
 import type { AgentMessage } from '@core/agent'
@@ -26,7 +25,7 @@ import { timeline } from '../../../src/renderer/src/agent/timeline'
 import '../../../src/renderer/src/agent/conversation.css'
 import '../../../src/renderer/src/agent/timeline.css'
 import { useChatScrollFollow } from './useChatScrollFollow'
-import { buildTypingTracks, typedMessage, messageIsVisible, type TypingCheckpoint } from './typewriter'
+import { buildTypingTracks, presentedText, typingAt, type TypingCheckpoint } from './typewriter'
 
 type Props = {
   state: ReplayState
@@ -94,10 +93,13 @@ export function Chat({
   const { scroll, content, following, resume, events } = useChatScrollFollow()
   const turns = useMemo(
     () =>
-      operations
-        .filter((op) => op.type === 'message.created' && op.data.role === 'user')
-        .map((op) => ({ sequence: op.sequence, time: presentationAt(segments, op.at) })),
-    [operations, segments]
+      operations.flatMap((op) => {
+        if (op.type !== 'message.created' || op.data.role !== 'user') return []
+        const time = presentationAt(segments, op.at)
+        const sent = tracks?.get(op.data.id)?.at(-1)?.times.at(-1) ?? time
+        return [{ sequence: op.sequence, time, sent }]
+      }),
+    [operations, segments, tracks]
   )
   // Some encoders close the file after the first response token, while
   // the host is still reconciling outputs for this turn.
@@ -109,32 +111,15 @@ export function Chat({
   const current = turns.findLastIndex((turn) => turn.sequence <= state.sequence)
   const jump = (index: number) => {
     resume()
-    onSeek(turns[index].time)
+    // Turn navigation lands on a readable request. Scrubbing can still
+    // stop anywhere inside its typing interval.
+    onSeek(turns[index].sent)
   }
-  let typing: { id: string; text: string } | undefined
-  let count = messages.length
-  if (tracks) {
-    for (let i = 0; i < messages.length; i++) {
-      const item = messages[i]
-      if (item.role === 'tool') continue
-      const m = references.get(item.id) as ReplayMessage
-      if (!messageIsVisible(m, tracks, time, typingFrom)) {
-        count = i
-        break
-      }
-      // A submitted prompt is one fact. Reserve its reading time, but do
-      // not simulate keystrokes inside an already sent, right-aligned bubble.
-      if (item.role === 'user') continue
-      const last = tracks.get(m.id)?.at(-1)?.times.at(-1)
-      if (last !== undefined && time >= last) continue
-      const typed = typedMessage(m, tracks, time, typingFrom)
-      if (typed.typing) {
-        typing = { id: m.id, text: typed.text }
-        count = i + 1
-        break
-      }
-    }
-  }
+  const pending = tracks ? typingAt(state.messages, tracks, time, typingFrom) : undefined
+  const drafting = pending?.message.role === 'user'
+  const count = pending
+    ? messages.findIndex((m) => m.id === pending.message.id) + (pending.hidden ? 0 : 1)
+    : messages.length
   const rows = useMemo(() => timeline(messages.slice(0, count), '').displayRows, [messages, count])
   const session =
     state.sessions[references.get(messages[count - 1]?.id)?.sessionId ?? ''] ??
@@ -216,11 +201,15 @@ export function Chat({
             </button>
           </div>
         )}
-        {session && (
-          <small data-status={session.status}>
-            {session.provider} ·{' '}
-            {{ idle: '待命', completed: '已完成', failed: '未完成', running: '进行中' }[session.status]}
-          </small>
+        {drafting ? (
+          <small data-status="drafting">正在输入</small>
+        ) : (
+          session && (
+            <small data-status={session.status}>
+              {session.provider} ·{' '}
+              {{ idle: '待命', completed: '已完成', failed: '未完成', running: '进行中' }[session.status]}
+            </small>
+          )
         )}
       </header>
       <div className="chat-scroll-region">
@@ -233,7 +222,7 @@ export function Chat({
           {...events}
         >
           <div className="chat-scroll-content" ref={content}>
-            {!rows.length && (!playing || turns[0]?.time - time > 1500) && (
+            {!rows.length && !pending && (!playing || turns[0]?.time - time > 1500) && (
               <div className="chat-welcome">
                 <MessageSquare size={26} />
                 {turns[0]?.time > time && (!playing || turns[0].time - time > 1500) ? (
@@ -292,16 +281,18 @@ export function Chat({
                   </section>
                 )
               const message = row.message
-              const active = typing?.id === message.id
-              const text = active ? typing!.text : message.text
+              const active = pending?.message.id === message.id
+              const draft = active && drafting
+              const text = active ? pending.text : message.text
               const body = (
                 <div
                   data-message-id={message.id}
                   data-typed-text={message.role}
-                  className={active && playing ? 'is-typing' : ''}
+                  data-prompt-width={draft ? presentedText(pending.message) : undefined}
+                  className={draft ? 'is-drafting' : active && playing ? 'is-typing' : ''}
                 >
                   {message.role === 'user' ? (
-                    text
+                    <span>{text}</span>
                   ) : (
                     <AgentMarkdown
                       text={text}
@@ -322,7 +313,7 @@ export function Chat({
                 </article>
               )
             })}
-            {waiting && rows.length > 0 && session?.status === 'running' && (
+            {waiting && !drafting && rows.length > 0 && session?.status === 'running' && (
               <small className="work-status">{session.activity || '处理中'}</small>
             )}
           </div>

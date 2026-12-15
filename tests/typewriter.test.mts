@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { OperationRecorder, createReplayState, ReplayTimeline, sourceAt, type ReplayMessage, type TimeSegment } from '../src/core/operations.ts'
 import { withConversationPacing } from '../website/src/player/conversationPacing.ts'
-import { buildTypingTracks, typedMessage, typingCheckpoint, presentedText, messageIsVisible } from '../website/src/player/typewriter.ts'
+import { buildTypingTracks, typedMessage, typingAt, typingCheckpoint, presentedText, messageIsVisible } from '../website/src/player/typewriter.ts'
 
 const segments: TimeSegment[] = [{ id:'compressed', from:0, to:10000, duration:1000, label:'压缩等待', kind:'action' }]
 const actor = { kind:'agent' as const, id:'agent' }
@@ -103,6 +103,30 @@ test('opening user requests type their visible excerpt and preserve full source 
   assert.equal(typedMessage(request,tracks,4600,empty).typing,false)
   assert.equal(new ReplayTimeline(pack).atSource(10000).messages[0].text,text)
   assert.equal(typedMessage(request,tracks,100,typingCheckpoint(100,[request])).text,text.slice(0,150))
+  assert.equal(typingAt([request],tracks,300,typingCheckpoint(300,[request]))?.text,partial.text)
+  assert.equal(typingAt([request],tracks,4500,empty),undefined)
+})
+
+test('a submitted prompt can be scrubbed by grapheme with pauses inside its existing time budget',()=>{
+  const text='👩🏽‍🚀出发，去海边。天亮了'
+  const recorder=new OperationRecorder(createReplayState(),{},()=>0)
+  recorder.append('session.started',{session:{id:'s',title:'test',provider:'codex',status:'idle',activity:''}},actor,{at:0})
+  recorder.append('message.created',{id:'request',sessionId:'s',role:'user',text,references:[]},{kind:'user',id:'user'},{at:1000})
+  const pack=recorder.finish({id:'request-test',title:'test',description:''},segments,10000)
+  const tracks=buildTypingTracks(pack.operations,segments)
+  const messages=new ReplayTimeline(pack).atSource(1000).messages
+  const at=(time:number)=>typingAt(messages,tracks,time,typingCheckpoint(time,messages))
+  const {times}=tracks.get('request')![0]
+  assert.ok(Math.abs(times.at(-1)!-800)<1e-6)
+  assert.ok(times[4]-times[3]>times[2]-times[1])
+  assert.ok(times[8]-times[7]>times[4]-times[3])
+  assert.equal(at(times[0]-1)?.hidden,true)
+  assert.equal(at(times[0])?.text,'👩🏽‍🚀')
+  assert.equal(at(times[7])?.text,'👩🏽‍🚀出发，去海边。')
+  assert.equal(at(times.at(-1)!),undefined)
+  assert.deepEqual(at(times[2]),typingAt(messages,tracks,times[2],empty))
+  assert.equal(at(times[2])?.text,'👩🏽‍🚀出发')
+  assert.equal(messages[0].text,text)
 })
 
 test('a response waits for user input and the next turn waits for the response',()=>{
