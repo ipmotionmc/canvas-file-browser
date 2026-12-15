@@ -47,7 +47,7 @@ export type Operation<K extends OperationType = OperationType> = K extends Opera
   context?: { sessionId?: string; turnId?: string; commandId?: string; causedBy?: string }
   data: OperationData[K]
 } : never
-export interface ReplayResource { id: string; sha256: string; mime: string; size: number; encoding: 'utf8' | 'base64'; data: string }
+export interface ReplayResource { id: string; sha256: string; mime: string; size: number; encoding: 'utf8' | 'base64' | 'external'; data: string }
 /** Source milliseconds and presentation milliseconds are separate timelines. */
 export interface TimeSegment {
   id: string

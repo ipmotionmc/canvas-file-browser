@@ -45,6 +45,11 @@ function HistoryScreen() {
           initialBundle={item}
           start="play"
           local
+          media={{
+            url: (r) => 'cfb://history/' + item.id + '/' + r.sha256,
+            save: (bundle) =>
+              api.exportFolder(bundle.id, bundle.operations.length, bundle.presentation.segments),
+          }}
           onExit={() => {
             setItem(undefined)
             void request(api.list)
@@ -68,7 +73,8 @@ function HistoryScreen() {
                   <strong>自动保存到本机</strong>
                   <p>
                     保存起始目录、源码、素材、对话、工具输出和生成提示词。包括未被 Agent 修改的文件。
-                    每个项目最多保留 40 段，合计 384 MB。导出前请检查隐私内容。
+                    每个项目最多保留 40 段，合计 8 GiB。大素材按需读取，单文件最多 2 GiB，每段最多 4
+                    GiB。导出前请检查隐私内容。
                   </p>
                 </div>
                 <button
@@ -83,7 +89,10 @@ function HistoryScreen() {
               </section>
               <div className="history-meta">
                 <span>
-                  {info.items.length} 段 · {(info.bytes / 1048576).toFixed(1)} MB
+                  {info.items.length} 段 ·{' '}
+                  {info.bytes >= 1024 ** 3
+                    ? (info.bytes / 1024 ** 3).toFixed(2) + ' GiB'
+                    : (info.bytes / 1048576).toFixed(1) + ' MiB'}
                 </span>
                 <button disabled={busy || !info.items.length} onClick={() => void request(api.clear)}>
                   <Trash2 size={14} />

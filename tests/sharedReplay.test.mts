@@ -84,3 +84,29 @@ test('message corrections are revisioned, reject stale replacement, and keep inp
   assert.throws(()=>recorder.append('message.text.replaced',{id:'m',expectedRevision:0,text:'stale'},actor))
   assert.equal(recorder.snapshot().messages[0].text,'final')
 })
+
+test('only observed pending generations appear as read-only canvas seed cards, including on rewind',async()=>{
+  const empty=createReplayState()
+  const job={jobId:'image-01',kind:'image',state:'running',outputPath:'灯.png',phase:'正在生成图片',recipe:{prompt:'铜灯',ratio:'16:9',model:'demo',size:'2K',references:[]}} as const
+  const rec=new OperationRecorder(empty,{},()=>0)
+  const actor={kind:'system' as const,id:'generation'}
+  rec.append('generation.updated',job,actor)
+  const active=rec.snapshot()
+  const source=new ReplaySource(empty,{},()=>{throw Error('no network')})
+  assert.deepEqual(await source.list('root'),[])
+  const updates=[]
+  source.onDirectoryChange(change=>updates.push(change.paths))
+  source.update(active)
+  const seed=(await source.list('root'))[0]
+  assert.equal(seed.seed?.state,'running')
+  assert.equal(seed.seed?.aspectRatio,'16:9')
+  assert.equal(seed.name,'灯.seed.json')
+  assert.equal(source.contentUrl(seed),'')
+  assert.equal(Object.keys(active.nodes).length,1)
+  rec.append('generation.updated',{...job,state:'succeeded',phase:'生成成功'},actor)
+  source.update(rec.snapshot())
+  assert.deepEqual(await source.list('root'),[])
+  source.update(active)
+  assert.equal((await source.list('root'))[0].seed?.promptPreview,'铜灯')
+  assert.deepEqual(updates,[['root'],['root'],['root']])
+})

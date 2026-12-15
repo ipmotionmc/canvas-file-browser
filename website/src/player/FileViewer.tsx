@@ -246,6 +246,9 @@ export function PreviewMedia({
   autoPlay,
   sound = false,
   presentation = false,
+  presentationRef,
+  onPlaybackError,
+  onMuted,
 }: {
   src: string
   video: boolean
@@ -254,6 +257,9 @@ export function PreviewMedia({
   autoPlay?: boolean
   sound?: boolean
   presentation?: boolean
+  presentationRef?: React.RefObject<HTMLMediaElement | null>
+  onPlaybackError?: () => void
+  onMuted?: () => void
 }) {
   const ref = useRef<HTMLMediaElement | null>(null)
   useEffect(() => {
@@ -262,8 +268,26 @@ export function PreviewMedia({
     if (!playing) media.pause()
     media.playbackRate = clock.speed
     media.muted = !sound
-    if (playing) void media.play().catch(() => {})
-  }, [playing, clock?.speed, sound])
+    let active = true
+    if (playing)
+      void media.play().catch(async (error) => {
+        if (!active || !presentation || error?.name === 'AbortError') return
+        if (error?.name === 'NotAllowedError' && !media.muted) {
+          media.muted = true
+          onMuted?.()
+          try {
+            await media.play()
+            return
+          } catch {
+            /* Offer the skip action. */
+          }
+        }
+        if (active) onPlaybackError?.()
+      })
+    return () => {
+      active = false
+    }
+  }, [playing, clock?.speed, sound, src])
   useEffect(() => {
     const media = ref.current
     if (!media || !clock || !Number.isFinite(media.duration)) return
@@ -277,7 +301,9 @@ export function PreviewMedia({
     preload: 'auto',
     ref: (el: HTMLMediaElement | null) => {
       ref.current = el
+      if (presentationRef) presentationRef.current = el
     },
+    onError: onPlaybackError,
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       if (clock) e.currentTarget.currentTime = Math.min(clock.time, e.currentTarget.duration)
     },

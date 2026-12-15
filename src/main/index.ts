@@ -9,9 +9,9 @@ import { readProjectLayout, saveProjectLayouts } from './projectLayout'
 import { layoutDirectoryInRoot } from './layoutRepository'
 import type { LayoutWrite } from '@core/directoryLayout'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
-import { createReadStream, promises as fs } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
-import { Readable } from 'node:stream'
+import { streamFile } from './streamFile'
 import { listDir, listUpdates, statEntry, resolveInput, complete } from './localSource'
 import type { MenuItem } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
@@ -101,21 +101,7 @@ async function serveFileInner(req: Request): Promise<Response> {
   try { st = await fs.stat(p) } catch { return new Response('not found', { status: 404 }) }
   if (!st.isFile()) return new Response('not a file', { status: 400 })
   const type = MIME[p.slice(p.lastIndexOf('.') + 1).toLowerCase()] ?? 'application/octet-stream'
-  const range = req.headers.get('range')
-  const m = range && /bytes=(\d*)-(\d*)/.exec(range)
-  if (m && st.size > 0) {
-    let start = m[1] ? +m[1] : st.size - +m[2]
-    let end = m[1] && m[2] ? +m[2] : st.size - 1
-    start = Math.max(0, start); end = Math.min(end, st.size - 1)
-    if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } })
-    const body = Readable.toWeb(createReadStream(p, { start, end })) as ReadableStream
-    return new Response(body, {
-      status: 206,
-      headers: { 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes' },
-    })
-  }
-  const body = Readable.toWeb(createReadStream(p)) as ReadableStream
-  return new Response(body, { headers: { 'Content-Type': type, 'Content-Length': String(st.size), 'Accept-Ranges': 'bytes' } })
+  return streamFile(req, p, type, st.size)
 }
 
 import {createMediaService} from './media/bootstrap'

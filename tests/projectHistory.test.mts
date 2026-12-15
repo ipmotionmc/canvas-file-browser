@@ -53,7 +53,14 @@ test('back-to-back tool updates survive automatic session batching and a restart
   }
   history.session(session)
   session.activity = '正在运行命令'
-  session.messages.push({ role: 'tool', id: 'cmd', title: '运行命令', text: 'input', state: 'running', at: 2 })
+  session.messages.push({
+    role: 'tool',
+    id: 'cmd',
+    title: '运行命令',
+    text: 'input',
+    state: 'running',
+    at: 2,
+  })
   history.session(session)
   session.activity = '正在处理结果'
   Object.assign(session.messages.at(-1)!, { state: 'completed', text: 'output' })
@@ -61,10 +68,12 @@ test('back-to-back tool updates survive automatic session batching and a restart
   const next = await restart()
   const bundle = await next.load(root, (await next.list(root)).items[0].id)
   const timeline = new ReplayTimeline(bundle)
-  const states = bundle.operations.filter((op) => op.type === 'tool.updated').map((op) => {
-    const state = timeline.atSequence(op.sequence)
-    return [state.tools[0].status, state.tools[0].detail, state.sessions.s.activity]
-  })
+  const states = bundle.operations
+    .filter((op) => op.type === 'tool.updated')
+    .map((op) => {
+      const state = timeline.atSequence(op.sequence)
+      return [state.tools[0].status, state.tools[0].detail, state.sessions.s.activity]
+    })
   assert.deepEqual(states, [
     ['running', 'input', '正在运行命令'],
     ['completed', 'output', '正在处理结果'],
@@ -345,10 +354,13 @@ test('sequence zero keeps the original directory tree, code and separate unavail
   )
   assert.equal(Object.values(final.nodes).filter((n) => !n.deleted && n.kind === 'file').length, 5)
   const large = versions.find((v) => v.path.endsWith('mp4'))!
-  assert.deepEqual(large.unavailable, { reason: 'size', size: 13 * 1024 * 1024 })
+  assert.equal(bundle.resources[large.resourceId].encoding, 'external')
+  assert.equal(bundle.resources[large.resourceId].size, 13 * 1024 * 1024)
+  assert.equal(bundle.resources[large.resourceId].data, '')
+  assert.throws(() => parseReplay(bundle), /文件夹/)
   const bad = structuredClone(bundle)
-  bad.initial.versions[large.id].resourceId = source.resourceId
-  assert.throws(() => parseReplay(bad))
+  bad.initial.versions[large.id].resourceId = 'missing'
+  assert.throws(() => parseReplay(bad, { allowExternal: true }))
 })
 
 test('source references come from project tool inputs and remain scoped to the work directory', async (t) => {

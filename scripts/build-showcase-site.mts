@@ -1,6 +1,8 @@
 // Prepare a separate local gallery. Only files listed in the reviewed manifest
 // go into this build. The desktop profile and project directories stay private.
-import { readFile, copyFile, writeFile } from 'node:fs/promises'
+import { copyMedia, verifyMedia } from '../src/main/recording/mediaStore.ts'
+import { mediaPath, canDetach } from '../src/core/replay/limits.ts'
+import { mkdir, readFile, copyFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { build } from 'vite'
 import { z } from 'zod'
@@ -35,11 +37,10 @@ const cases: ReplayCase[] = []
 const assets: Array<() => Promise<void>> = []
 for (const item of entries) {
   const src = resolve(root, item.replay)
-  const bundle = parseReplay(JSON.parse(await readFile(src, 'utf8')))
-  await verifyResources(bundle.resources)
+  const bundle = parseReplay(JSON.parse(await readFile(src, 'utf8')), { allowExternal: true })
+  await verifyResources(bundle.resources, (r) => verifyMedia(dirname(src), r))
   const cover = `film-${item.slug}` as const
   const file = cover + '.canvas-replay.json'
-  const filmFile = cover + '.mp4'
   if ([...CASES, ...cases].some((c) => c.id === bundle.id || c.file === file))
     throw new Error('案例重复 ' + item.name)
   const state = new ReplayTimeline(bundle).atSequence(bundle.operations.length)
@@ -58,14 +59,25 @@ for (const item of entries) {
     file,
     real: true,
     film: true,
-    filmFile,
+    filmFile: mediaPath(media),
     duration,
   })
-  const film = resourceBytes(media)
+  // Store each media hash once for the film player, timeline and canvas.
+  // Re-read during emission so the build retains no large bundles across cases.
+  const id = bundle.id
   assets.push(async () => {
-    await copyFile(src, resolve(outDir, file))
+    const data = parseReplay(JSON.parse(await readFile(src, 'utf8')), { allowExternal: true })
+    if (data.id !== id) throw Error('构建期间案例已更改')
+    await verifyResources(data.resources, (r) => copyMedia(dirname(src), outDir, r))
+    for (const r of Object.values(data.resources)) {
+      if (!canDetach(r.mime) || !r.size || r.encoding === 'external') continue
+      await writeFile(resolve(outDir, mediaPath(r)), resourceBytes(r))
+      r.encoding = 'external'
+      r.data = ''
+    }
+    parseReplay(data, { allowExternal: true })
+    await writeFile(resolve(outDir, file), JSON.stringify(data))
     await copyFile(resolve(root, item.poster), resolve(outDir, 'covers', cover + '.webp'))
-    await writeFile(resolve(outDir, filmFile), film)
   })
 }
 await build({
@@ -73,5 +85,6 @@ await build({
   define: { __SHOWCASE_CASES__: JSON.stringify(cases) },
   build: { outDir },
 })
+await mkdir(resolve(outDir, 'replay-media'), { recursive: true })
 for (const write of assets) await write()
 console.table(cases.map(({ name, duration, id }) => ({ name, duration, id })))

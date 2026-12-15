@@ -1,6 +1,8 @@
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { join } from 'node:path'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { streamFile } from '../streamFile'
+import type { TimeSegment } from '@core/operations'
 import type { ProjectHistoryService } from './history'
 import type { CanvasScene } from '@core/canvasScene'
 
@@ -52,6 +54,7 @@ export function registerHistoryIpc(
       title: basename(root) + ' · 项目回放',
       backgroundColor: '#f8fafa',
       webPreferences: {
+        partition: 'history-' + randomUUID(),
         preload: join(__dirname, '../preload/history.js'),
         sandbox: true,
         contextIsolation: true,
@@ -59,7 +62,20 @@ export function registerHistoryIpc(
       },
     })
     viewers.set(win, root)
-    win.once('closed', () => viewers.delete(win))
+    // Never mount project or machine paths in this isolated session.
+    const protocol = win.webContents.session.protocol
+    protocol.handle('cfb', (request) => {
+      const url = new URL(request.url)
+      const match = /^\/(auto-[a-f0-9-]{36})\/([a-f0-9]{64})$/.exec(url.pathname)
+      if (url.host !== 'history' || !match || !viewers.has(win)) return new Response(null, { status: 403 })
+      const asset = history.asset(root, match[1], match[2])
+      if (!asset) return new Response(null, { status: 404 })
+      return streamFile(request, asset.path, asset.mime, asset.size)
+    })
+    win.once('closed', () => {
+      viewers.delete(win)
+      protocol.unhandle('cfb')
+    })
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     try {
@@ -74,6 +90,16 @@ export function registerHistoryIpc(
   })
   ipcMain.handle('history:list', (e) => history!.list(project(e)))
   ipcMain.handle('history:read', (e, id: string) => history!.load(project(e), id))
+  ipcMain.handle('history:export', async (e, id: string, count: number, segments: TimeSegment[]) => {
+    const root = project(e)
+    const selected = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, {
+      title: '选择回放文件夹的存放位置',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (selected.canceled) return false
+    await history!.export(root, id, count, segments, join(selected.filePaths[0], '创作回放-' + Date.now()))
+    return true
+  })
   ipcMain.handle('history:configure', (e, on: boolean) => history!.configure(project(e), on === true))
   ipcMain.handle('history:clear', async (e) => {
     const root = project(e)

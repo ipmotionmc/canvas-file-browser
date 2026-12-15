@@ -95,3 +95,34 @@
     animation: fade-in 0.2s ease-out;
   }
 }
+
+/* Keep the canvas mounted and the playback scrubber reachable throughout the final film. */
+.workspace[data-screening='true'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.workspace[data-screening='true'] :is(.mobile-tabs, .chat-panel, .split, .workspace-tabs) {
+  display: none;
+}
+.workspace[data-screening='true'] .canvas-column {
+  display: flex;
+}
+.workspace[data-screening='true'] :is(.scene, .asset-preview, .asset-stage) {
+  background: #08090a;
+}
+.asset-error {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  flex-wrap: wrap;
+}
+.workspace[data-screening='true'] .asset-preview :is(header, footer) {
+  transition: opacity 180ms;
+}
+@media (hover: hover) {
+  .workspace[data-screening='true'] .asset-preview:not(:hover):not(:focus-within) header {
+    opacity: 0;
+  }
+}

@@ -1,3 +1,4 @@
+import { replaySeeds } from './replaySeeds'
 import { fileTypeOf, type DirectoryChange, type Entry, type FileSource } from '@core/types'
 import { compareEntries } from '@core/directoryUpdates'
 import { emptyLayout, parseDirectoryLayout, type LayoutSnapshot } from '@core/directoryLayout'
@@ -12,13 +13,15 @@ function indexDirectory(state: ReplayState) {
     if (list) list.push(node.id)
     else children.set(node.parentId, [node.id])
   }
+  const seeds=replaySeeds(state)
+  const count=(id:string)=>(children.get(id)?.length??0)+(seeds.get(id)?.length??0)
   const signatures = new Map<string, string>()
   for (const node of Object.values(state.nodes)) {
     if (node.deleted || node.kind !== 'directory') continue
-    const listing = children.get(node.id)?.map(id => [state.nodes[id], children.get(id)?.length])
-    signatures.set(node.id, JSON.stringify([node, state.canvasLayouts?.[node.id], listing]))
+    const listing = children.get(node.id)?.map(id => [state.nodes[id], count(id)])
+    signatures.set(node.id, JSON.stringify([node, state.canvasLayouts?.[node.id], listing, seeds.get(node.id)]))
   }
-  return { children, signatures }
+  return { children, signatures, seeds, count }
 }
 
 /** Read-only filesystem at one recorded sequence. No IPC, local disk, agent or network. */
@@ -43,17 +46,21 @@ export class ReplaySource implements FileSource {
     if (!n || n.deleted) throw new Error('回放中的文件不存在')
     const version = this.state.versions[n.versionIds.at(-1)!], resource = version && this.resources[version.resourceId]
     return { id, path: id, name: n.name, kind: n.kind === 'directory' ? 'dir' : 'file', size: version?.unavailable?.size ?? resource?.size ?? 0, mtime: version?.sequence ?? 0,
-      childCount: this.index.children.get(id)?.length ?? 0, fileType: version?.unavailable ? 'doc' : fileTypeOf(n.name) }
+      childCount: this.index.count(id), fileType: version?.unavailable ? 'doc' : fileTypeOf(n.name) }
   }
   async root() { return this.entry(this.state.rootId) }
-  async list(path: string) { return (this.index.children.get(path) ?? []).map(id => this.entry(id)).sort(compareEntries) }
+  async list(path: string) { return (this.index.children.get(path) ?? []).map(id => this.entry(id)).concat(this.index.seeds.get(path) ?? []).sort(compareEntries) }
   private version(id: string) { return this.state.versions[this.state.nodes[id]?.versionIds.at(-1)!] }
   private text(id: string) {
     const v = this.version(id), r = v && this.resources[v.resourceId]
-    return r ? new TextDecoder().decode(resourceBytes(r)) : ''
+    return r && r.encoding !== 'external' ? new TextDecoder().decode(resourceBytes(r)) : ''
   }
   async thumbnail(entry: Entry) {
     const v = this.version(entry.id), r = v && this.resources[v.resourceId]
+    if (r?.encoding === 'external' && r.mime.startsWith('image/')) {
+      const response = await fetch(this.url(r.id))
+      return response.ok ? response.blob() : null
+    }
     return r?.mime.startsWith('image/') ? new Blob([resourceBytes(r) as Uint8Array<ArrayBuffer>], { type: r.mime }) : null
   }
   contentUrl(entry: Entry) { const v = this.version(entry.id); return v?.resourceId ? this.url(v.resourceId) : '' }

@@ -1,4 +1,6 @@
 // node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-showcase-replay.mts source.json edit.json output.json
+import { dirname } from 'node:path'
+import { copyMedia } from '../src/main/recording/mediaStore.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { parseReplay, presentationDuration, verifyResources } from '../src/core/operations.ts'
 import { withConversationPacing } from '../website/src/player/conversationPacing.ts'
@@ -9,8 +11,8 @@ import { formatTime } from '../website/src/player/format.ts'
 const [source, editorial, output] = process.argv.slice(2)
 if (!source || !editorial || !output) throw new Error('请指定原始回放、剪辑方案和新文件路径')
 const read = async (path: string) => JSON.parse(await readFile(path, 'utf8'))
-const bundle = parseReplay(await read(source))
-await verifyResources(bundle.resources)
+const bundle = parseReplay(await read(source), { allowExternal: true })
+await verifyResources(bundle.resources, (r) => copyMedia(dirname(source), dirname(output), r))
 const edit: Showcase & { omitOutput?: number[] } = await read(editorial)
 // Explicitly reviewed command outputs only. Keep commands, statuses, time, file versions and the original archive.
 for (const sequence of edit.omitOutput ?? []) {
@@ -26,7 +28,7 @@ for (const sequence of edit.omitOutput ?? []) {
 if (edit.omitOutput?.length) bundle.description += ' 展示版省略部分本机命令输出。'
 bundle.presentation = showcasePresentation(bundle, edit)
 const segments = withConversationPacing(bundle.operations, bundle.presentation.segments)
-parseReplay(bundle)
+parseReplay(bundle, { allowExternal: true })
 await writeFile(output, JSON.stringify(bundle), { flag: 'wx', mode: 0o600 })
 console.log(
   bundle.id,

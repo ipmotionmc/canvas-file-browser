@@ -1,3 +1,5 @@
+import { jobActive } from '@core/media'
+import type { ReplayMedia } from '../replayMedia'
 import { fileTypeOf } from '@core/types'
 import { GenerationHistory } from './GenerationHistory'
 import { usePreferences } from '../../../src/renderer/src/preferences/store'
@@ -34,17 +36,19 @@ interface Props {
   initialBundle: ReplayBundle
   start: StartMode
   local?: boolean
+  offline?: boolean
+  media?: ReplayMedia
   item?: ReplayCase
   filename?: string
   onExit: () => void
 }
 
-export function Experience({ initialBundle, start, item, filename, onExit, local }: Props) {
+export function Experience({ initialBundle, start, item, filename, onExit, local, media, offline }: Props) {
   // The public site is currently Chinese. Keep shared labels consistent without writing desktop preferences.
   useEffect(() => {
     usePreferences.setState({ locale: 'zh-CN' })
   }, [])
-  const c = useReplayController(initialBundle, start)
+  const c = useReplayController(initialBundle, start, media)
   const projectName = c.state.nodes[c.state.rootId].name
   const title =
     item?.name ||
@@ -66,24 +70,36 @@ export function Experience({ initialBundle, start, item, filename, onExit, local
     <main className="experience" ref={c.player} aria-label="创作回放">
       {!embedded && (
         <header className="player-topbar">
-          <button aria-label={local ? '返回创作历史' : '返回创作案例'} onClick={onExit} className="exit">
-            <ArrowLeft size={18} />
-            <span>{local ? '创作历史' : '创作案例'}</span>
-          </button>
+          {!offline && (
+            <button aria-label={local ? '返回创作历史' : '返回创作案例'} onClick={onExit} className="exit">
+              <ArrowLeft size={18} />
+              <span>{local ? '创作历史' : '创作案例'}</span>
+            </button>
+          )}
           <h1 title={title}>{title}</h1>
           <span className="source-label">
-            {local ? '本机记录' : !item ? '导入回放' : item.real ? '真实录制' : '示例回放'}
+            {offline
+              ? '离线回放'
+              : local
+                ? '本机记录'
+                : !item
+                  ? '导入回放'
+                  : item.real
+                    ? '真实录制'
+                    : '示例回放'}
           </span>
           <div className="player-actions">
             <button onClick={() => c.openPanel('files')} aria-label="成果文件" title="成果文件">
               <FolderOpen size={16} />
               <span>成果文件</span>
             </button>
-            <button onClick={c.download} aria-label="导出回放" title="导出回放">
-              <Download size={16} />
-              <span>导出</span>
-            </button>
-            {!local && (
+            {!offline && (
+              <button onClick={c.download} aria-label="导出回放" title="导出回放">
+                <Download size={16} />
+                <span>导出</span>
+              </button>
+            )}
+            {!local && !offline && (
               <button onClick={() => c.openPanel('embed')} aria-label="嵌入官网" title="嵌入官网">
                 <CodeXml size={17} />
                 <span>嵌入</span>
@@ -122,6 +138,17 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
   }, [bundle, c.segments])
   const [chat, setChat] = useState(hasChat && start !== 'film')
   const [split, setSplit] = useState(32)
+  const [compactFilm, setCompactFilm] = useState(false)
+  const excerpt = c.preview && state.versions[c.preview.versionId]
+  const finale = !!(
+    excerpt &&
+    c.preview?.end === c.duration &&
+    c.preview.offset === 0 &&
+    excerpt.nodeId === bundle.presentation.featuredNodeIds?.[0] &&
+    bundle.resources[excerpt.resourceId]?.mime === 'video/mp4' &&
+    c.preview.end - c.preview.start >= 12000
+  )
+  const screening = finale && !compactFilm && !viewer && c.manualViewer === undefined && !c.manualCamera
   const version = viewer && state.versions[viewer.versionId]
   const snapshot = useMemo(
     () => version && c.timeline.atSequence(version.sequence),
@@ -158,6 +185,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     <div
       className="workspace"
       data-chat={chat}
+      data-screening={screening}
       data-canvas-only={!hasChat}
       style={{ '--split': split + '%' } as React.CSSProperties}
     >
@@ -249,16 +277,24 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             onCamera={cameraAction}
             onOpen={onOpen}
           />
-          {!viewer && c.manualViewer === undefined && !c.manualCamera && <AssetPreview c={c} />}
-          {!viewer && Object.keys(state.nodes).length === 1 && (
-            <div className="empty-board">
-              <Folder size={30} />
-              {firstFile === null ? '这段记录未收录文件' : '文件会随创作过程出现'}
-              {firstFile !== null && firstFile - c.time > 2000 && (
-                <button onClick={() => c.seek(firstFile)}>跳到第一个文件</button>
-              )}
-            </div>
+          {!viewer && c.manualViewer === undefined && !c.manualCamera && (
+            <AssetPreview
+              c={c}
+              screening={screening}
+              toggle={finale ? () => setCompactFilm(!compactFilm) : undefined}
+            />
           )}
+          {!viewer &&
+            Object.keys(state.nodes).length === 1 &&
+            !Object.values(state.generations ?? {}).some(jobActive) && (
+              <div className="empty-board">
+                <Folder size={30} />
+                {firstFile === null ? '这段记录未收录文件' : '文件会随创作过程出现'}
+                {firstFile !== null && firstFile - c.time > 2000 && (
+                  <button onClick={() => c.seek(firstFile)}>跳到第一个文件</button>
+                )}
+              </div>
+            )}
           {viewer && version && snapshot && (
             <FileViewer
               key={viewer.nodeId}

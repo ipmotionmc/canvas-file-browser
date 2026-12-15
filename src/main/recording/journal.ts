@@ -1,7 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, promises as fs } from 'node:fs'
+import { MediaStore } from './mediaStore'
+import { MAX_HISTORY_BYTES, mediaPath } from '@core/replay/limits'
 import {
   createReplayState,
   parseReplay,
@@ -17,6 +19,7 @@ import type { HistoryItem, ProjectHistory } from '@core/replay/history'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const key = (path: string) => hash(resolve(path))
 export interface JournalSink {
+  media?: MediaStore
   baseline(state: ReplayState, resources: Record<string, ReplayResource>): void
   append(op: Operation, resources: Record<string, ReplayResource>): void
   flush(incomplete: boolean): void
@@ -24,10 +27,11 @@ export interface JournalSink {
 
 export class ReplayJournal {
   private db: DatabaseSync
+  private stores = new Map<string, MediaStore>()
   constructor(
-    directory: string,
+    private directory: string,
     private limit = 40,
-    private budget = 384 * 1024 * 1024
+    private budget = MAX_HISTORY_BYTES
   ) {
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(join(directory, 'history.sqlite'))
@@ -79,7 +83,7 @@ export class ReplayJournal {
       this.db
         .prepare(
           `SELECT
-      coalesce((SELECT sum(length(bytes)) FROM blobs WHERE project=?),0) +
+      coalesce((SELECT sum(CASE WHEN encoding='external' THEN CAST(bytes AS INTEGER) ELSE length(bytes) END) FROM blobs WHERE project=?),0) +
       coalesce((SELECT sum(n) FROM chunks JOIN takes ON takes.id=chunks.take WHERE project=?),0) AS size`
         )
         .get(project, project)!.size
@@ -103,6 +107,51 @@ export class ReplayJournal {
       (SELECT 1 FROM assets a JOIN takes t ON a.take=t.id WHERE t.project=? AND a.hash=blobs.hash)`
       )
       .run(project, project)
+  }
+  private store(project: string) {
+    let store = this.stores.get(project)
+    if (!store) {
+      store = new MediaStore(join(this.directory, 'media', project))
+      this.stores.set(project, store)
+    }
+    return store
+  }
+  // A session can only ask for media already indexed in this project's take.
+  asset(root: string, take: string, sha256: string) {
+    if (!/^[0-9a-f]{64}$/.test(sha256)) return
+    const project = key(root)
+    const row = this.db
+      .prepare(
+        `SELECT b.mime,b.bytes FROM blobs b JOIN assets a ON b.hash=a.hash
+          JOIN takes t ON t.id=a.take AND t.project=b.project
+          WHERE b.project=? AND a.take=? AND b.hash=? AND b.encoding='external'`
+      )
+      .get(project, take, 'sha256:' + sha256)
+    if (!row) return
+    const mime = String(row.mime)
+    return {
+      path: join(this.store(project).directory, mediaPath({ sha256, mime })),
+      mime,
+      size: Number(row.bytes),
+    }
+  }
+  // Only after commit, and while the project is idle. Includes abandoned
+  // snapshots where no event was ever written, and files left by a crash.
+  async sweep(root: string, busy: () => boolean) {
+    const project = key(root)
+    const dir = join(this.store(project).directory, 'replay-media')
+    const entries = await fs.readdir(dir).catch(() => [])
+    if (!entries.length || busy()) return
+    const keep = new Set(
+      this.db
+        .prepare("SELECT hash,mime FROM blobs WHERE project=? AND encoding='external'")
+        .all(project)
+        .map((row) => basename(mediaPath({ sha256: String(row.hash).slice(7), mime: String(row.mime) })))
+    )
+    for (const name of entries) {
+      if (busy()) break
+      if (!keep.has(name)) await fs.unlink(join(dir, name)).catch(() => {})
+    }
   }
   clear(root: string) {
     const project = key(root)
@@ -144,8 +193,18 @@ export class ReplayJournal {
             .run(id, last + 1, data, Buffer.byteLength(data))
           for (const r of assets.values()) {
             this.db
-              .prepare('INSERT OR IGNORE INTO blobs VALUES(?,?,?,?,?)')
-              .run(project, r.id, r.mime, r.encoding, Buffer.from(r.data, r.encoding))
+              .prepare(
+                `INSERT INTO blobs VALUES(?,?,?,?,?)
+                ON CONFLICT(project,hash) DO UPDATE SET mime=excluded.mime,encoding=excluded.encoding,bytes=excluded.bytes
+                WHERE blobs.encoding!='external' AND excluded.encoding='external'`
+              )
+              .run(
+                project,
+                r.id,
+                r.mime,
+                r.encoding,
+                r.encoding === 'external' ? r.size : Buffer.from(r.data, r.encoding)
+              )
             this.db.prepare('INSERT OR IGNORE INTO assets VALUES(?,?)').run(id, r.id)
           }
           this.db
@@ -186,6 +245,7 @@ export class ReplayJournal {
       assets.clear()
     }
     return {
+      media: this.store(project),
       // Sequence zero belongs to the project as it was opened, not to the
       // creative actions. Commit its manifest and bytes with the first event.
       baseline: (state, resources) => {
@@ -219,7 +279,10 @@ export class ReplayJournal {
       items: rows.map((row) => ({ ...row, incomplete: !!row.incomplete })) as HistoryItem[],
     }
   }
-  async load(root: string, id: string) {
+  mediaDirectory(root: string) {
+    return this.store(key(root)).directory
+  }
+  async load(root: string, id: string, count?: number) {
     const project = key(root)
     const meta = this.db.prepare('SELECT * FROM takes WHERE id=? AND project=?').get(id, project)
     if (!meta) throw Error('当前项目没有这段历史')
@@ -228,36 +291,56 @@ export class ReplayJournal {
       .prepare('SELECT data FROM chunks WHERE take=? AND seq>0 ORDER BY seq')
       .all(id)
       .flatMap((row) => JSON.parse(String(row.data)))
+    const initial: ReplayState = start ? JSON.parse(String(start.data)) : createReplayState(basename(root))
+    // Export the prefix visible when the viewer opened. A live session may
+    // have appended private files or messages during playback.
+    if (count !== undefined) {
+      if (!Number.isSafeInteger(count) || count <= 0 || count > operations.length)
+        throw Error('无效的回放范围')
+      operations.length = count
+    }
+    const needed = new Set(Object.values(initial.versions).map((v) => v.resourceId))
+    for (const op of operations)
+      if (op.type === 'fs.committed')
+        for (const c of op.data.changes) if (c.type === 'file.written') needed.add(c.resourceId)
     const resources: Record<string, ReplayResource> = {}
     for (const r of this.db
       .prepare('SELECT b.* FROM blobs b JOIN assets a ON a.hash=b.hash WHERE project=? AND take=?')
       .all(project, id)) {
-      const hash = String(r.hash),
-        bytes = Buffer.from(r.bytes as Uint8Array),
-        encoding = r.encoding as ReplayResource['encoding']
+      const hash = String(r.hash)
+      if (!needed.has(hash)) continue
+      const encoding = r.encoding as ReplayResource['encoding']
+      const bytes = encoding === 'external' ? undefined : Buffer.from(r.bytes as Uint8Array)
       resources[hash] = {
         id: hash,
         sha256: hash.slice(7),
         mime: String(r.mime),
-        size: bytes.length,
+        size: bytes?.length ?? Number(r.bytes),
         encoding,
-        data: bytes.toString(encoding),
+        data: encoding === 'external' ? '' : bytes!.toString(encoding),
       }
     }
-    const sourceDuration = Math.max(1, Number(meta.duration))
-    const result = parseReplay({
-      format: 'canvas-replay',
-      version: 1,
-      id,
-      title: meta.title,
-      description: meta.incomplete ? '部分文件未保存，保留可回放的操作。' : '本机项目创作历史',
-      sourceDuration,
-      operations,
-      resources,
-      initial: start ? JSON.parse(String(start.data)) : createReplayState(basename(root)),
-      presentation: { segments: recommendPresentation(operations, sourceDuration) },
+    const sourceDuration = Math.max(1, operations.at(-1)?.at ?? Number(meta.duration))
+    const result = parseReplay(
+      {
+        format: 'canvas-replay',
+        version: 1,
+        id,
+        title: meta.title,
+        description: meta.incomplete ? '部分文件未保存，保留可回放的操作。' : '本机项目创作历史',
+        sourceDuration,
+        operations,
+        resources,
+        initial,
+        presentation: { segments: recommendPresentation(operations, sourceDuration) },
+      },
+      { allowExternal: true }
+    )
+    await verifyResources(result.resources, async (resource) => {
+      const asset = this.asset(root, id, resource.sha256)
+      const stat = asset && (await fs.lstat(asset.path).catch(() => null))
+      if (!stat?.isFile() || stat.size !== resource.size) throw Error('本机回放素材缺失 ' + resource.sha256)
     })
-    await verifyResources(result.resources)
     return result
   }
   close() {

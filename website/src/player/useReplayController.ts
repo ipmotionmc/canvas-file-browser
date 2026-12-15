@@ -1,3 +1,4 @@
+import type { ReplayMedia } from '../replayMedia'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ReplayTimeline,
@@ -21,7 +22,7 @@ export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
 export type Controller = ReturnType<typeof useReplayController>
 
-export function useReplayController(bundle: ReplayBundle, start: StartMode) {
+export function useReplayController(bundle: ReplayBundle, start: StartMode, media?: ReplayMedia) {
   const timeline = useMemo(() => new ReplayTimeline(bundle), [bundle])
   const finalState = useMemo(() => timeline.atSequence(bundle.operations.length), [timeline, bundle])
   const finalFiles = useMemo(() => {
@@ -34,7 +35,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     finalFiles.find((n) =>
       bundle.resources[finalState.versions[n.versionIds.at(-1)!].resourceId]?.mime.startsWith('video/')
     )
-  const urls = useMemo(() => new ResourceUrls(bundle.resources), [bundle])
+  const urls = useMemo(() => new ResourceUrls(bundle.resources, media), [bundle, media])
   useEffect(() => () => urls.dispose(), [urls])
   // Only authored segments belong in the editor and the exported bundle.
   // Short tool holds and typing intervals are derived from these on load.
@@ -83,6 +84,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     typingCheckpoint(time, film ? finalState.messages : bundle.initial.messages)
   )
   const player = useRef<HTMLElement>(null)
+  const previewMedia = useRef<HTMLMediaElement | null>(null)
   const timeRef = useRef(time)
   timeRef.current = time
   const sourceTime = sourceAt(segments, time)
@@ -106,7 +108,24 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     if (!playing) return
     let last = performance.now()
     const tick = (now: number) => {
-      const next = Math.min(duration, timeRef.current + Math.max(0, now - last) * speed)
+      // With streamed media the decoder, not the network wait, determines how
+      // much of a shot the viewer has seen. Never skip a cut on a slow seek.
+      const media = previewMedia.current
+      let next = Math.min(duration, timeRef.current + Math.max(0, now - last) * speed)
+      if (
+        preview &&
+        media &&
+        !media.error &&
+        timeRef.current >= preview.start &&
+        timeRef.current < preview.end
+      ) {
+        if (media.ended) next = preview.end
+        else if (media.seeking || media.readyState < 2) next = timeRef.current
+        else if (!media.paused) {
+          const decoded = preview.start + media.currentTime * 1000 - preview.offset
+          next = Math.min(preview.end, Math.max(timeRef.current, decoded))
+        }
+      }
       last = now
       timeRef.current = next
       setTime(next)
@@ -115,7 +134,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     }
     let frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, duration, speed])
+  }, [playing, duration, speed, preview])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 4200)
@@ -172,8 +191,24 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     inspect(viewerFile(finalState, nodeId))
     setPanel(null)
   }
-  function download() {
+  const exporting = useRef(false)
+  async function download() {
     setPlaying(false)
+    if (exporting.current) return
+    if (Object.values(bundle.resources).some((r) => r.encoding === 'external')) {
+      exporting.current = true
+      try {
+        if (!media) throw Error('未连接回放素材库')
+        setNotice('正在导出回放清单与素材…')
+        const done = await media.save({ ...bundle, presentation: { ...bundle.presentation, segments: edit } })
+        setNotice(done ? '已导出完整回放文件夹' : '')
+      } catch (error) {
+        setNotice(error instanceof DOMException && error.name === 'AbortError' ? '' : String(error))
+      } finally {
+        exporting.current = false
+      }
+      return
+    }
     const url = URL.createObjectURL(
       new Blob([JSON.stringify({ ...bundle, presentation: { ...bundle.presentation, segments: edit } })], {
         type: 'application/json',
@@ -265,6 +300,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     player,
     state,
     preview,
+    previewMedia,
     previewStart,
     viewer,
     camera,

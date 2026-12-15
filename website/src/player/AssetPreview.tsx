@@ -1,12 +1,21 @@
 import { useState } from 'react'
-import { ArrowUpRight, Clapperboard, Volume2, VolumeX, X } from 'lucide-react'
+import { ArrowUpRight, Clapperboard, PanelLeftOpen, PanelLeftClose, Volume2, VolumeX, X } from 'lucide-react'
 import { basename } from './format'
 import { PreviewMedia } from './FileViewer'
 import type { Controller } from './useReplayController'
 import '../styles/asset-preview.css'
 
 /** Presentation only. A manual file view or a recorded interaction always takes priority. */
-export function AssetPreview({ c }: { c: Controller }) {
+export function AssetPreview({
+  c,
+  screening,
+  toggle,
+}: {
+  c: Controller
+  screening: boolean
+  toggle?: () => void
+}) {
+  const [failed, setFailed] = useState<string>()
   const [sound, setSound] = useState(false)
   const current = c.preview
   if (!current) return null
@@ -17,16 +26,26 @@ export function AssetPreview({ c }: { c: Controller }) {
   const src = c.urls.get(resource.id)
   const elapsed = c.time - current.start
   const duration = current.end - current.start
+  const broken = failed === current.id
   const skip = () => c.seek(current.end, c.playing)
   return (
     <section className="asset-preview" aria-label={'作品特写 · ' + current.label} key={current.id}>
       <div className="asset-stage">
-        {video ? (
+        {broken ? (
+          <div className="asset-error" role="alert">
+            这段素材暂时无法播放
+            <button onClick={() => setFailed(undefined)}>重新加载</button>
+            <button onClick={skip}>跳过</button>
+          </div>
+        ) : video ? (
           <PreviewMedia
             video
             playing={c.playing}
             sound={sound}
             presentation
+            presentationRef={c.previewMedia}
+            onPlaybackError={() => setFailed(current.id)}
+            onMuted={() => setSound(false)}
             src={src}
             clock={{ time: (current.offset + elapsed) / 1000, speed: c.speed }}
           />
@@ -36,8 +55,18 @@ export function AssetPreview({ c }: { c: Controller }) {
       </div>
       <header>
         <Clapperboard size={15} aria-hidden />
-        <span>作品特写</span>
+        <span>{toggle ? '成片' : '作品特写'}</span>
         <strong>{current.label}</strong>
+        {toggle && (
+          <button
+            type="button"
+            aria-label={screening ? '显示对话' : '展开成片'}
+            title={screening ? '显示对话' : '展开成片'}
+            onClick={toggle}
+          >
+            {screening ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+        )}
         <button type="button" aria-label="跳过特写" title="跳过特写" onClick={skip}>
           <X size={17} />
         </button>
@@ -60,6 +89,7 @@ export function AssetPreview({ c }: { c: Controller }) {
             onClick={() => setSound(!sound)}
           >
             {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}
+            {toggle && (sound ? '原声已开' : '开启原声')}
           </button>
         )}
       </footer>

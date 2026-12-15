@@ -7,6 +7,8 @@ import type { GenerationFact } from '@core/replay/generation'
 import type { DirectoryChange } from '@core/types'
 import { pathWithin } from '../pathWithin'
 import { RecordingService } from './service'
+import { parseReplay, type TimeSegment } from '@core/operations'
+import { exportFolder } from './export'
 import { ReplayJournal } from './journal'
 
 interface Take {
@@ -28,6 +30,7 @@ export class ProjectHistoryService {
   private errors = new Map<string, string>()
   private owners = new Map<string, string>()
   private closed = false
+  private sealing = new Map<string, number>()
   constructor(
     private journal: ReplayJournal,
     private activeChanged: () => void = () => {}
@@ -231,14 +234,32 @@ export class ProjectHistoryService {
     this.drain(root, take)
     clearTimeout(take.save)
     take.save = undefined
-    if (seal) this.remove(root, take)
+    if (seal) {
+      this.sealing.set(root, (this.sealing.get(root) ?? 0) + 1)
+      this.remove(root, take)
+    }
     try {
       const capture = await take.ready
       await capture.checkpoint()
     } catch (e) {
       if (seal) this.errors.set(root, String(e))
       else this.failure(root, take, e)
+    } finally {
+      if (seal) {
+        const remaining = this.sealing.get(root)! - 1
+        if (remaining) this.sealing.set(root, remaining)
+        else {
+          this.sealing.delete(root)
+          await this.sweep(root)
+        }
+      }
     }
+  }
+  private sweep(root: string) {
+    return this.journal.sweep(root, () => this.active.has(root) || this.sealing.has(root))
+  }
+  asset(root: string, id: string, hash: string) {
+    return this.journal.asset(root, id, hash)
   }
   async list(root: string) {
     await this.flush(root)
@@ -247,6 +268,12 @@ export class ProjectHistoryService {
   async load(root: string, id: string) {
     await this.flush(root)
     return this.journal.load(root, id)
+  }
+  async export(root: string, id: string, count: number, segments: TimeSegment[], destination: string) {
+    const bundle = await this.journal.load(root, id, count)
+    bundle.presentation.segments = segments
+    parseReplay(bundle, { allowExternal: true })
+    return exportFolder(bundle, this.journal.mediaDirectory(root), destination)
   }
   async configure(root: string, enabled: boolean) {
     this.journal.setEnabled(root, enabled)
@@ -257,6 +284,7 @@ export class ProjectHistoryService {
     const paused = !this.journal.enabled(root)
     if (!paused) await this.configure(root, false)
     this.journal.clear(root)
+    await this.sweep(root)
     this.errors.delete(root)
     if (!paused) this.journal.setEnabled(root, true)
     return this.list(root)

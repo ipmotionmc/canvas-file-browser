@@ -1,3 +1,4 @@
+import { MediaStore, copyMedia } from './mediaStore'
 import type { GenerationFact } from '@core/replay/generation'
 import type { JournalSink } from './journal'
 import { WorkingSet } from './workingSet'
@@ -32,7 +33,14 @@ export class RecordingService {
   private toolObservations = new Map<string,{id:string;revision:number;status:string}>()
   private project?:string
   private working?: WorkingSet
+  private media?: MediaStore
+  private async mediaStore() {
+    if (this.journal) return this.journal.media
+    const dir = this.project ? await projectDir(this.project,'changesets',true) : this.outputDirectory
+    return new MediaStore(dir)
+  }
   private jobs = new Map<string,string>()
+  private seedPaths = new Map<string,string>()
   constructor(private outputDirectory: string,private currentRoot?:()=>string|null, private journal?:JournalSink) {}
   private async captureProject(root:string) {
     const selected=this.currentRoot?.()
@@ -43,8 +51,8 @@ export class RecordingService {
   start(root: string, sessionId?: string, edited: string[] = []) {
     return this.begin(() => this.startNew(root, sessionId, edited))
   }
-  resume(root: string, source: unknown, sessionId?: string) {
-    return this.begin(() => this.restore(root, source, sessionId))
+  resume(root: string, source: unknown, sessionId?: string, sourceDirectory?:string) {
+    return this.begin(() => this.restore(root, source, sessionId, sourceDirectory))
   }
   private async begin(open: () => Promise<RecordingStatus>) {
     if (this.state.active || this.starting || this.stopping) throw new Error('已有录制进行中')
@@ -55,14 +63,15 @@ export class RecordingService {
     const started = Date.now()
     this.root = await fs.realpath(root); this.sessionId = sessionId
     if(this.journal) this.working = new WorkingSet(this.root)
-    this.jobs.clear()
+    this.jobs.clear();this.seedPaths.clear()
     await this.captureProject(this.root)
+    this.media=await this.mediaStore()
     this.signatures.clear(); this.files.clear(); this.previousMessages.clear(); this.seenSessions.clear()
     this.toolObservations.clear(); this.queue=Promise.resolve(); this.clockStarted=performance.now();this.clockOffset=0
     this.sceneSignature = ''; this.cameraSignature = ''; this.selection = undefined
     this.state = { active: true, root: this.root, sessionId, operations: 0, warnings: [] }
     if (this.working && this.journal) {
-      const base = await openingSnapshot(this.root,basename(this.root),new Set(edited),started,(m)=>this.warn(m))
+      const base = await openingSnapshot(this.root,basename(this.root),new Set(edited),started,(m)=>this.warn(m),this.media)
       this.files=base.files
       this.recorder=new OperationRecorder(base.initial,base.resources)
       this.journal.baseline(base.initial,base.resources)
@@ -74,9 +83,9 @@ export class RecordingService {
     return this.startScanning()
   }
   /** Continue a saved observation log. Source OPs and resources remain unchanged. */
-  private async restore(root:string, source:unknown, sessionId?:string) {
+  private async restore(root:string, source:unknown, sessionId?:string, sourceDirectory?:string) {
     if(this.state.active) throw new Error('请先结束当前录制')
-    const bundle=parseReplay(source);await verifyResources(bundle.resources)
+    const bundle=parseReplay(source,{allowExternal:!!sourceDirectory})
     const canonical=await fs.realpath(root)
     if(bundle.initial.nodes[bundle.initial.rootId].name!==basename(canonical)) {
       if (!this.currentRoot || await fs.realpath(this.currentRoot() ?? '.')!==canonical)
@@ -84,8 +93,10 @@ export class RecordingService {
       bundle.initial.nodes[bundle.initial.rootId].name=basename(canonical)
     }
     await this.captureProject(canonical)
+    this.media=await this.mediaStore()
+    await verifyResources(bundle.resources, r => copyMedia(sourceDirectory!, this.media!.directory, r))
     if(this.timer)clearInterval(this.timer)
-    this.jobs.clear()
+    this.jobs.clear();this.seedPaths.clear()
     this.root=canonical;this.sessionId=sessionId;this.queue=Promise.resolve()
     this.signatures.clear();this.files.clear();this.previousMessages.clear();this.seenSessions.clear();this.toolObservations.clear()
     this.sceneSignature='';this.cameraSignature='';this.selection=undefined
@@ -131,11 +142,11 @@ export class RecordingService {
     const op = this.recorder!.append(type,data,actor,{...options,at})
     this.journal?.append(op,this.recorder!.resources)
   }
-  private warn(text: string) { if (!this.state.warnings.includes(text)) this.state.warnings.push(text) }
-  private async scan(retries = 2, pending?: Set<string>): Promise<void> {
+  private warn(text: string) { if (this.state.warnings.length < 20 && !this.state.warnings.includes(text)) this.state.warnings.push(text) }
+  private async scan(retries = 2, pending?: Set<string>, published?: string): Promise<void> {
     pending?.clear()
     const recorder = this.recorder!, prior = this.files, next = new Map<string, FileState>([[this.root, prior.get(this.root)!]])
-    const store = new CaptureResources(recorder.resources)
+    const store = new CaptureResources(recorder.resources,this.media)
     const oldPaths = new Map([...prior].map(([path,item])=>[item.id,path]))
     const changes: FileChange[] = [], allInodes = new Map([...prior].map(([path, item]) => [item.inode, { path, item }]))
     const visit = async (dir: string) => {
@@ -163,7 +174,7 @@ export class RecordingService {
           if (!old) changes.push({ type:'directory.created', id, parentId, name:entry.name, rect:{ x:40, y:80 + next.size * 8, width:600, height:380 } })
           await visit(path); continue
         }
-        if (!this.working && captureMime(entry.name)?.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
+        if (!this.working && path !== published && captureMime(entry.name)?.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
           pending?.add(path)
           if (old) next.set(path,old); else next.delete(path)
           continue
@@ -178,8 +189,7 @@ export class RecordingService {
           continue
         }
         if(data.unavailable) {
-          if(!this.working && data.unavailable.reason==='budget') throw new Error('录制素材超出容量限制')
-          this.warn('部分文件仅保存了名称和大小')
+          this.warn('仅保存文件名和大小：'+relative(this.root,path)+'（'+({size:'文件过大',budget:'本段容量已满',format:'不支持的格式',unreadable:'读取或存储失败'})[data.unavailable.reason]+'）')
         }
         item.hash=data.hash
         if (data.hash && old?.hash === data.hash) continue
@@ -191,7 +201,7 @@ export class RecordingService {
     catch (error) {
       // A rename can happen between readdir and lstat/readFile. Retry a whole
       // observation, rather than committing a partial tree or stopping capture.
-      if (retries > 0 && (error as NodeJS.ErrnoException).code === 'ENOENT') return this.scan(retries - 1, pending)
+      if (retries > 0 && (error as NodeJS.ErrnoException).code === 'ENOENT') return this.scan(retries - 1, pending, published)
       throw error
     }
     if (this.working) {
@@ -237,9 +247,19 @@ export class RecordingService {
         if(!prior)for(const ref of observation.recipe?.references??[])this.working.include(resolve(this.root,ref.path))
         if(fact.state==='succeeded')this.working.include(resolve(this.root,observation.outputPath))
         if(!prior || fact.state==='succeeded')await this.scan()
+      } else if(fact.state==='succeeded') {
+        // A provider result has already been atomically published. Commit it
+        // before removing its placeholder even during explicit recording.
+        await this.scan(2, undefined, resolve(this.root, observation.outputPath))
       }
       this.append('generation.updated',observation,{kind:'system',id:'generation'})
       this.jobs.set(fact.jobId,signature)
+      if (this.working) {
+        const path=resolve(this.root,observation.outputPath).replace(/\.[^.]+$/,'.seed.json')
+        if (['preparing','submitted','running'].includes(fact.state) && WorkingSet.eligible(this.root,resolve(this.root,observation.outputPath)))
+          this.seedPaths.set(fact.jobId,path)
+        else this.seedPaths.delete(fact.jobId)
+      }
     })
   }
   /** Drain the ordered queue into one transaction, including all referenced bytes. */
@@ -301,12 +321,17 @@ export class RecordingService {
     if (!this.state.active || scene.root.path !== this.root) return
     this.enqueue(() => {
       const layouts: Record<string, ReturnType<typeof parseDirectoryLayout>> = {}
+      const seeds=new Set(this.seedPaths.values())
       for (const { entry, layout } of scene.directories) {
         const id = this.files.get(entry.path)?.id
         if (id) {
           if(!this.working) layouts[id] = parseDirectoryLayout(layout)
           else {
-            const items=Object.fromEntries(Object.entries(layout.items).filter(([name])=>this.files.has(join(entry.path,name))))
+            // Keep placement for an observed job, but never read its live seed file.
+            const items=Object.fromEntries(Object.entries(layout.items).filter(([name])=>{
+              const path = join(entry.path,name)
+              return this.files.has(path) || seeds.has(path)
+            }))
             layouts[id] = parseDirectoryLayout({ format:layout.format, version:layout.version, canvas:layout.canvas, items })
           }
         }

@@ -1,3 +1,4 @@
+import type { MediaStore } from './mediaStore'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -18,11 +19,12 @@ export async function openingSnapshot(
   title: string,
   excluded: ReadonlySet<string>,
   started: number,
-  warn: (text: string) => void
+  warn: (text: string) => void,
+  media?: MediaStore
 ) {
   const initial = createReplayState(title)
   const resources: Record<string, ReplayResource> = {}
-  const store = new CaptureResources(resources)
+  const store = new CaptureResources(resources, media)
   const files = new Map<string, FileState>([[root, { id: 'root', kind: 'directory', inode: '' }]])
   const directories = [{ path: root, id: 'root' }]
   const contents: Entry[] = []

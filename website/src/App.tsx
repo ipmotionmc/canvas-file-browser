@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { CircleAlert } from 'lucide-react'
+import { browserMedia, type ReplayMedia } from './replayMedia'
+import { CircleAlert, FolderOpen, FileJson } from 'lucide-react'
 import { parseReplay, verifyResources, type ReplayBundle } from '@core/operations'
 import { MAX_REPLAY_FILE_BYTES } from '@core/replay/limits'
 import { CASES, type ReplayCase } from './cases'
@@ -14,9 +15,9 @@ const requested = query.get('replay')
 const initialCase = CASES.find((c) => c.id === query.get('case')) ?? CASES[0]
 export type StartMode = 'play' | 'film' | 'ready'
 type Source = ReplayCase | string | File
-type Loaded = { bundle: ReplayBundle; source: Source; start: StartMode }
+type Loaded = { bundle: ReplayBundle; media: ReplayMedia; source: Source; start: StartMode }
 
-async function readBundle(source: Source, signal: AbortSignal) {
+async function readBundle(source: Source, signal: AbortSignal, files?: Map<string, File>) {
   let blob: Blob
   if (source instanceof File) blob = source
   else {
@@ -26,12 +27,13 @@ async function readBundle(source: Source, signal: AbortSignal) {
     if (!response.ok) throw new Error('未找到回放包，请检查链接或重新导入。')
     blob = await response.blob()
   }
-  if (blob.size > MAX_REPLAY_FILE_BYTES) throw new Error('回放包不能超过 96 MB')
+  if (blob.size > MAX_REPLAY_FILE_BYTES) throw new Error('回放 JSON 清单不能超过 96 MiB')
   const text = await blob.text()
   signal.throwIfAborted()
-  const bundle = parseReplay(JSON.parse(text))
-  await verifyResources(bundle.resources)
-  return bundle
+  const media = browserMedia(files, signal)
+  const bundle = parseReplay(JSON.parse(text), { allowExternal: !!files || !(source instanceof File) })
+  await verifyResources(bundle.resources, media.verify)
+  return { bundle, media }
 }
 
 function updateCase(item: ReplayCase) {
@@ -46,6 +48,8 @@ export function App() {
   const [loaded, setLoaded] = useState<Loaded>()
   const [loading, setLoading] = useState(embedded || !!requested)
   const [error, setError] = useState('')
+  const [importing, setImporting] = useState(false)
+  const folderInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const request = useRef<AbortController | null>(null)
   const select = (next: ReplayCase) => {
@@ -56,16 +60,17 @@ export function App() {
     request.current?.abort()
     setLoading(false)
   }
-  async function open(source: Source, start: StartMode) {
+  async function open(source: Source, start: StartMode, files?: Map<string, File>) {
     request.current?.abort()
+    setImporting(false)
     const controller = new AbortController()
     request.current = controller
     setError('')
     setLoading(true)
     try {
-      const [bundle] = await Promise.all([readBundle(source, controller.signal), loadPlayer()])
+      const [data] = await Promise.all([readBundle(source, controller.signal, files), loadPlayer()])
       if (controller.signal.aborted) return
-      setLoaded({ bundle, source, start })
+      setLoaded({ ...data, source, start })
       window.scrollTo(0, 0)
     } catch (e) {
       if (!controller.signal.aborted)
@@ -92,7 +97,7 @@ export function App() {
     setError('')
     select(item)
   }
-  const pick = () => fileInput.current?.click()
+  const pick = () => setImporting(true)
   return (
     <div className={'site' + (embedded ? ' is-embedded' : '')}>
       <input
@@ -106,6 +111,47 @@ export function App() {
           e.target.value = ''
         }}
       />
+      <input
+        hidden
+        type="file"
+        multiple
+        ref={folderInput}
+        {...{ webkitdirectory: '' }}
+        onChange={(e) => {
+          const files = new Map(
+            Array.from(e.currentTarget.files ?? []).map((f) => [
+              f.webkitRelativePath.split('/').slice(1).join('/'),
+              f,
+            ])
+          )
+          e.currentTarget.value = ''
+          if (!files.size) return
+          const manifests = [...files].filter(
+            ([path]) => !path.includes('/') && path.endsWith('.canvas-replay.json')
+          )
+          if (manifests.length !== 1) {
+            setImporting(false)
+            setError('请选择只包含一份 .canvas-replay.json 清单和 replay-media 素材目录的回放文件夹')
+            return
+          }
+          void open(manifests[0][1], 'ready', files)
+        }}
+      />
+      {importing && (
+        <Dialog title="导入回放" onClose={() => setImporting(false)}>
+          <p>仅在本机读取，不会上传。含独立素材时，请选择整个回放文件夹。</p>
+          <div className="embed-actions">
+            <button className="primary" onClick={() => folderInput.current?.click()}>
+              <FolderOpen size={16} />
+              选择回放文件夹
+            </button>
+            <button onClick={() => fileInput.current?.click()}>
+              <FileJson size={16} />
+              单个 JSON 文件
+            </button>
+          </div>
+        </Dialog>
+      )}
       {loaded ? (
         <Suspense
           fallback={
@@ -116,6 +162,7 @@ export function App() {
         >
           <Experience
             initialBundle={loaded.bundle}
+            media={loaded.media}
             start={loaded.start}
             onExit={home}
             item={
