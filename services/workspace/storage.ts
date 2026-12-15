@@ -103,13 +103,13 @@ function validPath(value: string) {
 }
 const columns = 'SELECT id,name,kind,mtime,coalesce(objectSize,length(content),0) AS size,childCount'
 const byId = columns + `, ${pathSql('e')} AS path FROM entries e WHERE tenant=? AND id=?`
-const listing = columns + `,
+const listing = columns + `, csvRev,
   (SELECT json_extract(record,'$.seed.references') FROM seed_records
     WHERE tenant=e.tenant AND outputEntry=e.id ORDER BY rowid DESC LIMIT 1) AS refs
   FROM entries e WHERE tenant=? AND parentId=?`
 // Same order as the listing SELECT. Avoid allocating a dictionary per column
 // and repeating the parent path for each row returned by SQLite.
-type ListingRow = [id: string, name: string, kind: Entry['kind'], mtime: number, size: number, children: number, refs: string | null]
+type ListingRow = [id: string, name: string, kind: Entry['kind'], mtime: number, size: number, children: number, csvRev: string | null, refs: string | null]
 const order = ' ORDER BY kind,sortName,name'
 function entry(row: Record<string, unknown>): Entry {
   const path = String(row.path)
@@ -722,12 +722,13 @@ export class Storage implements CloudApi {
     return result
   }
   private hydrate(dir: Entry, rows: ListingRow[]) {
-    const items = rows.map(([id, name, kind, mtime, size, children, refs]) => {
+    const items = rows.map(([id, name, kind, mtime, size, children, csvRev, refs]) => {
       const file: Entry = {
         id, name, kind, path: dir.path + '/' + name, mtime, size,
         childCount: kind === 'dir' ? children : undefined,
         fileType: kind === 'file' ? fileTypeOf(name) : undefined,
       }
+      if (csvRev) file.csvRevision = csvRev
       if (refs) file.generationRefs = generationRefs(JSON.parse(refs))
       return file
     })

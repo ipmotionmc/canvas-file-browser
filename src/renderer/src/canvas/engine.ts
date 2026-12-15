@@ -211,7 +211,7 @@ interface Hit { play?: PlayButton; header?: ReturnType<typeof folderHeader>; sta
 // entry, including seed metadata that may change independently of media bytes.
 function sameEntry(a: Entry | null, b: Entry) {
   return !!a && a.id === b.id && a.path === b.path && a.name === b.name &&
-    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime &&
+    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision &&
     a.childCount === b.childCount && a.fileType === b.fileType && a.ignored === b.ignored &&
     (a.seed === b.seed || JSON.stringify(a.seed) === JSON.stringify(b.seed)) &&
     (a.seedSlot === b.seedSlot || JSON.stringify(a.seedSlot) === JSON.stringify(b.seedSlot)) &&
@@ -802,7 +802,9 @@ export class CanvasEngine {
     if (!root) return true
     await Promise.all([...this.observedDirs].map(d => d.pending))
     if (root !== this.root || this.disposed) return true
-    return this.refresh([...this.observedDirs].map(d => d.entry!.path))
+    const paths = [...this.observedDirs].map(d => d.entry!.path)
+    this.texts.refreshUnwatched(new Set(paths))
+    return this.refresh(paths)
   }
 
   /** 等目录加载完；加载中被释放会重试 */
@@ -854,6 +856,13 @@ export class CanvasEngine {
     const byPath = new Map<string, Node>()
     for (const c of node.children ?? []) old.set(c.entry ? 'e' + c.entry.id : 'b' + c.name, c)
     for (const c of node.children ?? []) if (c.entry) byPath.set(c.entry.path, c)
+    // A layout revision is not a file edit. Only actual sidecar/image changes
+    // can invalidate the previews of otherwise unchanged tables.
+    const dependencies = new Set<string>()
+    const trackDependency = (entry: Entry) => {
+      if (entry.fileType === 'image' || /\.(csv|tsv)\.schema\.json$/i.test(entry.name))
+        dependencies.add(entry.path)
+    }
     const kids: Node[] = []
     const project = this.root?.entry?.path, dir = (node.entry ?? node.realDir?.entry)?.path
     const tracking = this.workbench && node.state === 'loaded' && project && dir && this.cb.taskActive?.(project, dir)
@@ -875,6 +884,7 @@ export class CanvasEngine {
         const previous = r.entry!
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
         const revised = entryRevision(previous) !== entryRevision(e)
+        if (revised) { trackDependency(previous); trackDependency(e) }
         if (!e.seedSlot || previous.seedSlot?.id !== e.seedSlot.id || revised) {
           r.seedReveal = undefined
           r.resultAt = undefined
@@ -898,6 +908,9 @@ export class CanvasEngine {
         if (r.kind === 'dir') { r.childCount = r.state === 'loaded' ? r.childCount : e.childCount ?? 0; if (r.state !== 'loaded') r.placeholder() }
         kids.push(r)
       } else {
+        if (node.state === 'loaded') trackDependency(e)
+        // A cached table may have missed sidecar edits while its folder was unloaded.
+        if (isCsv(e.name)) this.texts.recheckTable(e)
         if (tracking && !previouslyHidden?.some(h => h.id === e.id)) this.taskChanges.record(project, e.path, 'added', now())
         kids.push(new Node(e.name, e.kind, node, e))
       }
@@ -920,12 +933,14 @@ export class CanvasEngine {
     }
     const present = tracking && old.size ? new Set(g.direct.map(e => e.path)) : undefined
     for (const r of old.values()) {
+      if (r.entry) trackDependency(r.entry)
       const hidden = !!node.hiddenFolders?.some(h => h.id === r.entry?.id)
       if (!hidden && tracking && r.entry && !present?.has(r.entry.path))
         this.taskChanges.record(project, r.entry.path, 'deleted', now())
       this.removed(r, hidden)
       if (r.kind === 'dir') this.unloadDir(r)
     }
+    if (dependencies.size) this.texts.dependenciesChanged(dependencies)
     if (!node.parent) kids.forEach((child, i) => { child.branchIndex = i })
     node.children = kids
     if (this.workbench) node.generation = generationGroup(node, kids, node.generation, now())
@@ -1020,7 +1035,6 @@ export class CanvasEngine {
 
   /** 重新读取这些目录。它们的上一级也刷新，因为条目数变了会影响在上一级里占几格 */
   async refresh(dirPaths: string[], hints?: Map<string, Set<string> | null>) {
-    const csvChanged = this.texts.invalidateCsv()
     const root = this.root
     if (!root || this.disposed) return true
     if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
@@ -1072,7 +1086,7 @@ export class CanvasEngine {
         if (Math.abs(view.z / fit.z - 1) > .001 || Math.hypot(view.ox - fit.ox, view.oy - fit.oy) * fit.z > 1)
           this.flyTo(root, fit)
       }
-      if (changed || csvChanged) {
+      if (changed) {
         this.lastCrumbKey = ''
         this.frames.request()
       }

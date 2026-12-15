@@ -199,6 +199,7 @@ export class TextDoc {
   tableSchema: CsvSchema = { version: 1, columns: [] }
   tableColumns: CsvColumn[] = []
   tableImages = new Map<string, ImageBitmap>()
+  tablePaths?: Set<string>
   lines: string[]
   fam: Fam
   symbols: Sym[]
@@ -274,17 +275,27 @@ function layoutMini(L: number): Mini {
 // ---------- 加载 ----------
 
 const key = entryRevision
+type PendingText = { csv: boolean; changes?: ReadonlySet<string>[] }
+type CachedText = { entry: Entry; doc: TextDoc | 'binary'; dirty?: boolean }
+
+function affected(entry: Entry, doc: CachedText['doc'], paths: ReadonlySet<string>) {
+  if (!isCsv(entry.name)) return false
+  if (paths.has(entry.path + '.schema.json')) return true
+  if (doc !== 'binary' && doc.tablePaths) {
+    for (const path of doc.tablePaths) if (paths.has(path)) return true
+  }
+  return false
+}
 
 /** 画布用的文本缓存：和缩略图一样按"最近一次需要的帧"排优先级，看不见的请求直接丢 */
 export class TextStore {
-  private cache = new Map<string, TextDoc | 'binary'>()
+  private cache = new Map<string, CachedText>()
   private queue = new Map<string, { entry: Entry; frame: number }>()
-  private loading = new Set<string>()
+  private loading = new Map<string, PendingText>()
   private limited = new Set<string>()
   resetView() { this.limited.clear() }
   private disposed = false
   private running = 0
-  private csvGeneration = 0
   frame = 0
 
   constructor(private source: FileSource, private repaint?: () => void) {}
@@ -292,26 +303,55 @@ export class TextStore {
   dispose() {
     this.disposed = true
     this.queue.clear()
-    for (const doc of this.cache.values()) this.release(doc)
+    for (const hit of this.cache.values()) this.release(hit.doc)
     this.cache.clear()
   }
 
-  /** CSV sidecars and relative images can change without changing the CSV inode. */
-  invalidateCsv() {
-    this.csvGeneration++
-    let changed = false
-    for (const [key, doc] of this.cache) if (doc !== 'binary' && isCsv(doc.name)) { this.cache.delete(key); this.release(doc); changed = true }
-    return changed
+  // Keep each existing bitmap alive until its replacement is ready, including
+  // when the filesystem watcher delivers another batch during an async read.
+  dependenciesChanged(paths: ReadonlySet<string>) {
+    for (const hit of this.cache.values()) {
+      if (affected(hit.entry, hit.doc, paths)) hit.dirty = true
+    }
+    for (const task of this.loading.values()) {
+      if (task.csv) (task.changes ??= []).push(paths)
+    }
   }
+  // A relative image may live in a folder outside the loaded tree. On
+  // explicit refresh/focus, check those tables without dropping their pixels.
+  refreshUnwatched(dirs: Set<string>) {
+    for (const hit of this.cache.values()) {
+      if (hit.doc === 'binary' || !hit.doc.tablePaths) continue
+      for (const path of hit.doc.tablePaths) {
+        const parent = path.replace(/[/\\][^/\\]+$/, '') || '/'
+        if (dirs.has(parent)) continue
+        hit.dirty = true
+        this.repaint?.()
+        break
+      }
+    }
+  }
+
+  recheckTable(entry: Entry) {
+    const hit = this.cache.get(key(entry))
+    if (hit) hit.dirty = true
+  }
+
   private release(doc: TextDoc | 'binary') { if (doc !== 'binary') { doc.bitmap?.close(); for (const image of doc.tableImages.values()) image.close() } }
 
   get(entry: Entry): TextDoc | 'binary' | null {
     const k = key(entry)
     const hit = this.cache.get(k)
-    if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit }
-    if (this.disposed || this.loading.has(k) || this.limited.has(k)) return null
-    this.queue.set(k, { entry, frame: this.frame }); this.pump()
-    return null
+    if (hit) {
+      this.cache.delete(k)
+      this.cache.set(k, hit)
+      if (!hit.dirty && hit.entry.csvRevision === entry.csvRevision) return hit.doc
+    }
+    if (!this.disposed && !this.loading.has(k) && !this.limited.has(k)) {
+      this.queue.set(k, { entry, frame: this.frame })
+      this.pump()
+    }
+    return hit?.doc ?? null
   }
 
   private pump() {
@@ -324,16 +364,18 @@ export class TextStore {
       if (!best) return
       const { entry } = this.queue.get(best)!
       this.queue.delete(best)
-      this.loading.add(best)
+      const task: PendingText = { csv: isCsv(entry.name) }
+      this.loading.set(best, task)
       this.running++
-      const generation = this.csvGeneration
       this.load(entry).then(doc => {
-        if (this.disposed || (isCsv(entry.name) && generation !== this.csvGeneration)) { this.release(doc); return }
-        this.cache.set(key(entry), doc)
+        if (this.disposed || task.changes?.some(paths => affected(entry, doc, paths))) { this.release(doc); return }
+        const prior = this.cache.get(best)
+        if (prior) this.release(prior.doc)
+        this.cache.set(best, {entry, doc})
         while (this.cache.size > CAP) {
           const [k, old] = this.cache.entries().next().value!
           this.limited.add(k)
-          this.cache.delete(k); this.release(old)
+          this.cache.delete(k); this.release(old.doc)
         }
       }).finally(() => {
         this.loading.delete(best)
@@ -354,7 +396,11 @@ export class TextStore {
           if (doc.table && this.source.csvAttachments) {
             const fields = csvColumns(doc.table, doc.tableSchema).filter(field => field.type === 'attachment')
             const references = [...new Set(doc.table.rows.slice(0, 8).flatMap(row => fields.flatMap(field => csvValues(row[field.index] ?? '').slice(0, 2))))].slice(0, 24)
-            const attachments = await this.source.csvAttachments(entry.path, references)
+            const attachments = references.length ? await this.source.csvAttachments(entry.path, references) : []
+            if (attachments.length) {
+              const dir = entry.path.slice(0, -entry.name.length)
+              doc.tablePaths = new Set(attachments.map(a => a.path ?? dir + a.reference))
+            }
             await Promise.all(attachments.map(async attachment => {
               if (!attachment.url) return
               try { const response = await fetch(attachment.url); if (response.ok) doc.tableImages.set(attachment.reference, await createImageBitmap(await response.blob(), { resizeWidth: 160, resizeQuality: 'medium' })) } catch { /* Broken images remain visible as attachment labels. */ }

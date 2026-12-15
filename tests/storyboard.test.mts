@@ -68,6 +68,7 @@ test('cloud CSV write keeps metadata, account boundaries and revision conflict c
     const edit = { row: 0, column: 1, values: [['晨光']] }
     const meta = a.saveSchema(result.path, { version: 1, columns: [{ name: '画面', type: 'text', width: 300 }] }, null)
     assert.ok(meta.ok)
+    assert.equal(a.list(CLOUD_ROOT).find(f => f.id === id)?.csvRevision, meta.revision)
     assert.throws(() => b.editCsv(result.path, edit, before.contentRevision!))
     const revision = a.editCsv(result.path, edit, before.contentRevision!)
     assert.throws(() => a.editCsv(result.path, edit, before.contentRevision!), /修改/)

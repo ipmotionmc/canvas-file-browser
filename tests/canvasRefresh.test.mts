@@ -2763,3 +2763,114 @@ test('resizing a workbench pane keeps the previous pixels until the next paint a
     assert.equal(selected, file.path)
   }
 })
+
+test('moving a nested table retains sibling previews and pending reads, including the watcher echo and undo', async t => {
+  const { emptyLayout } = await import('../src/core/directoryLayout.ts')
+  const { TextDoc } = await import('../src/renderer/src/canvas/text.ts')
+  const { parseCsv } = await import('../src/core/csvTable.ts')
+  const oldRAF = globalThis.requestAnimationFrame, oldMini = TextDoc.prototype.renderMini
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  TextDoc.prototype.renderMini = async () => {}
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = oldRAF; TextDoc.prototype.renderMini = oldMini })
+  const folder = { ...root, id:'nested', name:'nested', path:'/project/nested', childCount:3 }
+  const tables = ['shots.csv','notes.tsv','cost.csv'].map(name => ({
+    ...file, name, id:name, fileType:'text' as const, path:folder.path+'/'+name,
+  }))
+  const snapshots = new Map([
+    [root.path, {revision:'root', document:{...emptyLayout(),items:{nested:{x:60,y:60,width:850,height:595,scale:.85}}}}],
+    [folder.path, {revision:'initial', document:{...emptyLayout(),items:Object.fromEntries(tables.map((e,i) =>
+      [e.name,{x:60+i*300,y:150,width:240,height:170,scale:.24}]))}}],
+  ])
+  const reads: string[] = []
+  const slow = Promise.withResolvers<void>()
+  let saves = 0
+  f.source.list = async path => path === root.path ? [folder] : tables
+  f.source.readLayout = async path => structuredClone(snapshots.get(path)!)
+  f.source.saveLayouts = async writes => {
+    saves++
+    const saved = writes.map(w => ({ path:w.path, snapshot:{document:structuredClone(w.document), revision:String(saves)} }))
+    for (const s of saved) snapshots.set(s.path, s.snapshot)
+    return {ok:true, snapshots:saved}
+  }
+  f.source.readCsv = async path => {
+    reads.push(path)
+    if (path === tables[2].path) await slow.promise
+    const text = '标题\n镜头'
+    return {text,data:parseCsv(text),schema:{version:1,columns:[]}, revision:null}
+  }
+  const texts = (f.engine as any).texts
+  const frame = async () => { await delay(4); render(performance.now()) }
+  const pointer = (type:string,x:number,y:number) => f.canvas.dispatchEvent(Object.assign(new Event(type),
+    {button:0,pointerId:1,clientX:x,clientY:y}))
+  f.engine.workbench = true
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded(); await frame()
+  await f.engine.reveal(folder.path); await frame(); await f.engine.refreshLoaded(); await frame()
+  const get = () => tables.map(e => texts.get(e))
+  await until(() => get().slice(0,2).every(doc => doc instanceof TextDoc))
+  const [first,second] = get()
+  const r = f.engine.rectOf(tables[0].path)!
+  const x = r.x + r.w/2, y = r.y + r.h/2
+  pointer('pointerdown', x, y)
+  pointer('pointermove', x+15, y+45)
+  pointer('pointerup', x+15, y+45)
+  await until(() => saves===1 && !f.engine.layoutEditor.interacting)
+  await f.engine.refresh([folder.path], new Map([[folder.path, new Set(['.canvas'])]]))
+  assert.equal(get()[0], first)
+  assert.equal(get()[1], second)
+  slow.resolve()
+  await until(() => get()[2] instanceof TextDoc)
+  const third = get()[2]
+  await f.engine.layoutEditor.undo()
+  await f.engine.refreshLoaded()
+  assert.equal(saves,2)
+  assert.equal(get()[0],first)
+  assert.equal(get()[1],second)
+  assert.equal(get()[2],third)
+  assert.equal(reads.length,3)
+})
+
+test('only tables depending on a changed schema or attachment refresh, keeping the last valid preview', async t => {
+  const { TextDoc } = await import('../src/renderer/src/canvas/text.ts')
+  const { parseCsv } = await import('../src/core/csvTable.ts')
+  const oldMini = TextDoc.prototype.renderMini
+  TextDoc.prototype.renderMini = async () => {}
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); TextDoc.prototype.renderMini = oldMini })
+  const a = {...file, id:'a', fileType:'text' as const, path:'/project/a.csv', name:'a.csv'}
+  const b = {...a, id:'b', path:'/project/b.tsv', name:'b.tsv'}
+  const schema = {...a, id:'schema', name:'a.csv.schema.json', path:a.path+'.schema.json', fileType:'code' as const}
+  const reads: string[] = []
+  f.source.readCsv = async path => {
+    reads.push(path)
+    const text = path===a.path ? '图片\nphoto.png' : '编号\n01'
+    return {text,data:parseCsv(text),schema:{version:1,columns:[]},revision:null}
+  }
+  f.source.csvAttachments = async () => [{reference:file.name,path:file.path}]
+  f.entries([a,b,file])
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  const get = (entry:Entry) => (f.engine as any).texts.get(entry)
+  await until(() => get(a) instanceof TextDoc && get(b) instanceof TextDoc)
+  const initial = get(a), sibling = get(b)
+  f.entries([a,b,file,schema])
+  await f.engine.refreshLoaded()
+  assert.equal(get(a),initial)
+  await until(() => get(a)!==initial)
+  const next = get(a)
+  const modified = {...file, mtime:2}
+  f.entries([a,b,modified,schema])
+  await f.engine.refreshLoaded()
+  assert.equal(get(a),next)
+  await until(() => get(a)!==next)
+  assert.equal(get(b),sibling)
+  assert.deepEqual(reads,[a.path,b.path,a.path,a.path])
+  const cloud = {...b,csvRevision:'new'}
+  f.entries([a,cloud,modified,schema])
+  await f.engine.refreshLoaded()
+  assert.equal(get(cloud),sibling)
+  await until(() => get(cloud)!==sibling)
+  assert.equal(reads.length,5)
+})
