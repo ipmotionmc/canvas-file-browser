@@ -2,6 +2,7 @@ import type { ReplayState, ReplayBundle, TimeSegment, OperationType, OperationDa
 import { clone, fail } from './validation'
 import { reduceOperation } from './reducer'
 import { parseReplay } from './bundle'
+import { originalTiming } from './timing'
 /** The recorder sequences facts; its output is the player's exact input format. */
 export class OperationRecorder {
   private startedAt: number; private lastAt = 0; private operations: Operation[] = []
@@ -34,6 +35,6 @@ export class OperationRecorder {
     for (const op of this.operations) if (op.type === 'fs.committed') for (const change of op.data.changes) if (change.type === 'file.written') needed.add(change.resourceId)
     needed.delete('')
     const resources = Object.fromEntries([...needed].map(id => [id, this.resources[id]]))
-    return parseReplay({ ...meta, format: 'canvas-replay', version: 1, initial: this.initial, resources, operations: this.operations, sourceDuration, presentation: { segments: segments ?? [{ id: 'full', from: 0, to: sourceDuration, duration: sourceDuration, label: '完整过程', kind: 'action' }] } }, { allowExternal: true })
+    return parseReplay({ ...meta, format: 'canvas-replay', version: 1, initial: this.initial, resources, operations: this.operations, sourceDuration, presentation: { segments: segments ?? originalTiming(sourceDuration) } }, { allowExternal: true })
   }
 }

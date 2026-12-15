@@ -174,7 +174,12 @@ export class RecordingService {
           if (!old) changes.push({ type:'directory.created', id, parentId, name:entry.name, rect:{ x:40, y:80 + next.size * 8, width:600, height:380 } })
           await visit(path); continue
         }
-        if (!this.working && path !== published && captureMime(entry.name)?.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
+        // A truncate-and-write save can briefly expose an empty file. Wait one
+        // scan for an existing file, but preserve an intentional empty save at stop.
+        const age = Date.now() - stat.mtimeMs
+        const truncating = old && !pending && stat.size === 0 && age < 600
+        const rendering = captureMime(entry.name)?.startsWith('video/') && age < 1500
+        if (!this.working && path !== published && (truncating || rendering)) {
           pending?.add(path)
           if (old) next.set(path,old); else next.delete(path)
           continue

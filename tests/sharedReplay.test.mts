@@ -110,3 +110,30 @@ test('only observed pending generations appear as read-only canvas seed cards, i
   assert.equal((await source.list('root'))[0].seed?.promptPreview,'铜灯')
   assert.deepEqual(updates,[['root'],['root'],['root']])
 })
+
+test('a transient truncation is skipped but a file left empty is captured when stopping', async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'capture-save-')))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, '分镜.csv')
+  await writeFile(file, '第一稿')
+  const recording = new RecordingService(join(dir, '.canvas'))
+  await recording.start(dir)
+  try {
+    const session: AgentSession = {
+      id: 'save', title: '保存', provider: 'codex', cwd: dir, createdAt: 1, updatedAt: 1,
+      status: 'running', activity: '创作中', messages: [], requests: [], changes: [],
+    }
+    for (const text of ['', '第二稿', '']) {
+      await writeFile(file, text)
+      recording.observeSession(session)
+      await recording.checkpoint()
+    }
+    const { path } = await recording.stop()
+    const b = parseReplay(JSON.parse(await readFile(path, 'utf8')))
+    const state = new ReplayTimeline(b).atSequence(b.operations.length)
+    const node = Object.values(state.nodes).find(n => n.name === '分镜.csv')!
+    assert.deepEqual(node.versionIds.map(id => b.resources[state.versions[id].resourceId].data), ['第一稿','第二稿',''])
+  } finally {
+    await recording.flush()
+  }
+})

@@ -4,6 +4,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  createReplayState,
+  OperationRecorder,
+  recommendPresentation,
   ReplayTimeline,
   parseReplay,
   presentationDuration,
@@ -118,6 +121,21 @@ test('original clock covers all 24 hours with valid segment lengths', () => {
     validateSegments(clock, duration)
     assert.equal(sourceAt(clock, duration), duration)
   }
+})
+
+test('finishing and recommending a long continuous take both honor the one-hour segment cap', () => {
+  const duration = 3600000.5
+  const recorder = new OperationRecorder(createReplayState('一个长项目'), {}, () => 0)
+  const actor = { kind: 'user', id: 'director' } as const
+  for (const at of [0, duration])
+    recorder.append('chapter.marked', { title: String(at) }, actor, { at })
+  const bundle = recorder.finish({ id: 'long-take', title: '长片', description: '' })
+  assert.equal(bundle.presentation.segments.length, 2)
+  assert.equal(presentationDuration(bundle.presentation.segments), duration)
+  const busy = Array.from({ length: 1301 }, (_, i) => ({ at: i * 3000, type: 'tool.updated' }))
+  validateSegments(recommendPresentation(busy, busy.at(-1)!.at), busy.at(-1)!.at)
+  const fullDay = recorder.finish({ id: 'day', title: '全天', description: '' }, undefined, 86400000)
+  assert.equal(fullDay.presentation.segments.length, 24)
 })
 
 test('stopping immediately after a render captures the actual MP4 even before the polling interval', async (t) => {

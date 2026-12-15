@@ -12,18 +12,7 @@ export function sequenceAt(operations: Operation[], source: number) {
   return lo
 }
 
-// A single segment in OP v1 is limited to an hour. Keep the unedited clock
-// available for long sessions, independent of the editable presentation.
-export function originalTiming(duration: number): TimeSegment[] {
-  const result: TimeSegment[] = []
-  for (let from = 0; from < duration; from += 3600000) {
-    const to = Math.min(from + 3600000, duration)
-    result.push({ id: 'original-' + from, label: '录制原速', from, to, duration: to - from, kind: 'action' })
-  }
-  return result.length
-    ? result
-    : [{ id: 'still', from: 0, to: 0, duration: 1, label: '静止画面', kind: 'hold' }]
-}
+export { originalTiming } from '@core/operations'
 
 /** Read the final paced clock, including any extra typing and tool holds.
  * Several holds may share a source timestamp but have distinct playheads. */
