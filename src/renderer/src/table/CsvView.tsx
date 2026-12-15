@@ -417,12 +417,12 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
                   <Icon name="close" size={14} />
                 </button>
               </header>
-              <label>
+              <div className="csv-field-type">
                 字段类型
                 <Select label="字段类型" value={draft.type} disabled={saving || !!snapshot?.schemaError}
                   options={Object.entries(CSV_FIELD_LABELS).map(([type,label])=>({value:type as CsvFieldType,label}))}
                   onChange={type=>setDraft({...draft,type})}/>
-              </label>
+              </div>
               <label>
                 列宽
                 <input

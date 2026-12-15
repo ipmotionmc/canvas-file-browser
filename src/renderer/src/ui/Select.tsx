@@ -21,6 +21,8 @@ export function inOpenSelect(event: globalThis.KeyboardEvent) {
   return (event.target as HTMLElement | null)?.closest?.('.ui-select[aria-expanded=true]')
 }
 
+// The trigger already has an accessible name. Use a non-label container for the row:
+// a wrapping label forwards clicks on empty space back to the button after outside dismissal.
 export function Select<T extends Value>({
   label,
   value,
@@ -58,7 +60,7 @@ export function Select<T extends Value>({
     }
     const anchor = button.current!,
       menu = list.current!
-    // The top layer escapes scroll clips while keeping the list inside its dialog/label.
+    // The top layer escapes scroll clips while keeping the list inside its dialog.
     menu.showPopover?.()
     const place = () => {
       const rect = anchor.getBoundingClientRect()

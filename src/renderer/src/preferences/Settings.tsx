@@ -76,7 +76,7 @@ export function Settings({ close }: { close: () => void }) {
           {section === 'general' && (
             <>
               <AppearanceSettings />
-              <label className="pref-row">
+              <div className="pref-row">
                 {t('界面语言')}
                 <Select
                   label={t('界面语言')}
@@ -84,8 +84,8 @@ export function Settings({ close }: { close: () => void }) {
                   options={[{ value: 'system' as const, label: t('跟随系统') }, ...languages]}
                   onChange={(language) => changePreferences({ language })}
                 />
-              </label>
-              <label className="pref-row">
+              </div>
+              <div className="pref-row">
                 {t('对话字号')}
                 <Select
                   label={t('对话字号')}
@@ -96,7 +96,7 @@ export function Settings({ close }: { close: () => void }) {
                   }))}
                   onChange={(textSize) => changePreferences({ textSize })}
                 />
-              </label>
+              </div>
               {toggle('reduceMotion', '减少动态效果')}
             </>
           )}
@@ -110,7 +110,7 @@ export function Settings({ close }: { close: () => void }) {
               {toggle('overviewStacks', '远景叠放')}
               <h3>{t('手势与操作')}</h3>
               {toggle('snapToNodes', '对齐吸附')}
-              <label className="pref-row">
+              <div className="pref-row">
                 {t('滚轮行为')}
                 <Select
                   label={t('滚轮行为')}
@@ -122,8 +122,8 @@ export function Settings({ close }: { close: () => void }) {
                   ]}
                   onChange={(wheelMode) => changePreferences({ wheelMode })}
                 />
-              </label>
-              <label className="pref-row">
+              </div>
+              <div className="pref-row">
                 {t('缩放灵敏度')}
                 <Select
                   label={t('缩放灵敏度')}
@@ -135,14 +135,14 @@ export function Settings({ close }: { close: () => void }) {
                   ]}
                   onChange={(zoomSpeed) => changePreferences({ zoomSpeed })}
                 />
-              </label>
+              </div>
             </>
           )}
           {section === 'folders' && <FolderSettings />}
           {section === 'agent' && (
             <>
               {desktop && (
-                <label className="pref-row">
+                <div className="pref-row">
                   {t('新会话默认 Agent')}
                   <Select
                     label={t('新会话默认 Agent')}
@@ -153,9 +153,9 @@ export function Settings({ close }: { close: () => void }) {
                     ]}
                     onChange={(value) => useAgent.getState().setProvider(value)}
                   />
-                </label>
+                </div>
               )}
-              <label className="pref-row">
+              <div className="pref-row">
                 {t('回复语言')}
                 <Select
                   label={t('回复语言')}
@@ -163,7 +163,7 @@ export function Settings({ close }: { close: () => void }) {
                   options={[{ value: 'auto' as const, label: t('自动') }, ...languages]}
                   onChange={(replyLanguage) => changePreferences({ replyLanguage })}
                 />
-              </label>
+              </div>
               <p>{t('仅影响下一次对话回复，作品语言由创作要求决定。')}</p>
             </>
           )}

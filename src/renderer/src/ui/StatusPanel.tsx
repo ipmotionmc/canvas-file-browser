@@ -111,11 +111,11 @@ export function StatusPanel() {
           {tr('回到内容')}</button>
       )}
       <nav className="canvas-dock hud" aria-label={tr('画布导航')}>
-        <label className="drag-mode">
+        <div className="drag-mode">
           <Select className="layout-mode" label={tr('拖动方式')} disabled={layoutEdit.busy || !!renaming || fileBusy}
             value={layoutEdit.active ? 'layout' : 'move'} onChange={value => void engine?.setLayoutMode(value === 'layout')}
             options={[{value:'layout',label:tr('自由摆放')},{value:'move',label:tr('移动文件')}]}/>
-        </label>
+        </div>
         <i/>
         <button disabled={fileBusy || !!renaming || layoutEdit.busy || (!canUndoFiles && !layoutEdit.canUndo)}
           title={layoutEdit.busy ? tr('正在保存布局') : tr('撤销上一步 ·') + ' ' + MOD + 'Z'} aria-label={tr('撤销上一步')} onClick={() => void undoLatest()}>
@@ -190,7 +190,7 @@ export function StatusPanel() {
               <span>{tr('对齐吸附')}<small>{tr('拖动中按住 Shift 暂停吸附')}</small></span>
               <input type="checkbox" checked={snap} onChange={e => changePreferences({ snapToNodes: e.target.checked })} />
             </label>
-            <label className="setting-label" htmlFor="c-wheel">{tr('鼠标与触控板')}</label>
+            <div className="setting-label">{tr('鼠标与触控板')}</div>
             <Select id="c-wheel" label={tr('鼠标与触控板')} value={wheel} onChange={wheelMode => changePreferences({ wheelMode })}
               options={[{value:'auto',label:tr('自动识别输入设备')},{value:'trackpad',label:tr('触控板：双指平移，捏合缩放')},{value:'mouse',label:tr('鼠标：滚轮缩放')}]}/>
             <details className="advanced-settings"><summary>{tr('高级设置与运行状态')}</summary>

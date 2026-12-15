@@ -881,16 +881,16 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
               <>
                 <div className="seed-options">
                   {kind !== 'audio' && (
-                    <label>
+                    <div className="seed-select-field">
                       {tr('画幅')}<Select label={tr('画幅')} value={ratio} onChange={setRatio}
                         options={ratios.map(value=>({value,label:value}))}/>
-                    </label>
+                    </div>
                   )}
                   {kind === 'image' ? (
-                    <label>
+                    <div className="seed-select-field">
                       {tr('尺寸')}<Select label={tr('尺寸')} value={size} onChange={setSize}
                         options={['1K','2K','4K'].map(value=>({value,label:value}))}/>
-                    </label>
+                    </div>
                   ) : (
                     <label>
                       {tr('时长（秒）')}<input
