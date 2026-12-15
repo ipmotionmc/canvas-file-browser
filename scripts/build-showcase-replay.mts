@@ -13,7 +13,7 @@ if (!source || !editorial || !output) throw new Error('请指定原始回放、�
 const read = async (path: string) => JSON.parse(await readFile(path, 'utf8'))
 const bundle = parseReplay(await read(source), { allowExternal: true })
 await verifyResources(bundle.resources, (r) => copyMedia(dirname(source), dirname(output), r))
-const edit: Showcase & { omitOutput?: number[] } = await read(editorial)
+const edit: Showcase & { omitOutput?: number[]; omitToolDetails?: number[] } = await read(editorial)
 // Explicitly reviewed command outputs only. Keep commands, statuses, time, file versions and the original archive.
 for (const sequence of edit.omitOutput ?? []) {
   const op = bundle.operations[sequence - 1]
@@ -26,6 +26,15 @@ for (const sequence of edit.omitOutput ?? []) {
   op.data.tool.detail = op.data.tool.detail.split('\n')[0] + '\n〔展示版省略本机命令输出〕'
 }
 if (edit.omitOutput?.length) bundle.description += ' 展示版省略部分本机命令输出。'
+// A local file path or a provider handle can occur inside an invocation too.
+// Redact only the reviewed event, preserving its title, references and status.
+for (const sequence of edit.omitToolDetails ?? []) {
+  const op = bundle.operations[sequence - 1]
+  if (op?.type !== 'tool.updated' || !op.data.tool.detail || edit.omitOutput?.includes(sequence))
+    throw new Error('请核对要隐藏详情的工具事件 ' + sequence)
+  op.data.tool.detail = '〔展示版省略工具详情〕'
+}
+if (edit.omitToolDetails?.length) bundle.description += ' 展示版省略部分工具详情。'
 bundle.presentation = showcasePresentation(bundle, edit)
 const segments = withConversationPacing(bundle.operations, bundle.presentation.segments)
 parseReplay(bundle, { allowExternal: true })
