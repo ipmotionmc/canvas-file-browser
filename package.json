@@ -13,6 +13,8 @@
     "website:dev": "vite --config vite.website.config.ts",
     "website:build": "npm run website:fixtures && vite build --config vite.website.config.ts",
     "website:preview": "vite preview --config vite.website.config.ts",
+    "website:showcase": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-showcase-site.mts",
+    "website:edit": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-showcase-replay.mts",
     "website:fixtures": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-replay-demo.mts",
     "saas:build": "vite build --config vite.workspace.config.ts && esbuild services/workspace/main.ts --bundle --platform=node --target=node22 --tsconfig=tsconfig.node.json --outfile=dist/workspace/server.cjs",
     "canvas:bench": "node scripts/benchmark-canvas.mjs",

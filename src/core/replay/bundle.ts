@@ -44,6 +44,15 @@ export function parseReplay(value: unknown): ReplayBundle {
     state = reduceOperation(state, op, bundle.resources)
   }
   if (state.at > bundle.sourceDuration) fail('录制时长小于最后一个 OP')
+  for (const segment of bundle.presentation.segments) {
+    if (!segment.previewVersionId) continue
+    const version = state.versions[segment.previewVersionId]
+    if (!version || version.at > segment.from || version.unavailable ||
+        !/^(image|video)\//.test(bundle.resources[version.resourceId]?.mime ?? ''))
+      fail('作品特写须使用该时刻已收录的图片或视频')
+    if (segment.previewOffset !== undefined && !bundle.resources[version.resourceId].mime.startsWith('video/'))
+      fail('只有视频特写支持指定起点')
+  }
   const featured = bundle.presentation.featuredNodeIds
   if (featured !== undefined && (!Array.isArray(featured) || featured.length > 12 || new Set(featured).size !== featured.length || featured.some(nodeId => !id(nodeId) || !state.nodes[nodeId] || state.nodes[nodeId].deleted || state.nodes[nodeId].kind !== 'file'))) fail('推荐交付文件无效')
   return clone(bundle)

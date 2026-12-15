@@ -11,7 +11,13 @@ export function GenerationHistory({ c }: { c: Controller }) {
   const { state } = c
   const jobs = Object.values(state.generations ?? {}).reverse()
   if (!jobs.length) return null
-  const latest = jobs[0]
+  const active = jobs.filter((j) => ['preparing', 'submitted', 'running'].includes(j.state))
+  const status =
+    active.length === 1
+      ? active[0].phase
+      : active.length > 1
+        ? `${active.length} 个任务生成中`
+        : `${jobs.length} 个生成任务`
   const files = new Map(
     Object.values(state.nodes)
       .filter((n) => !n.deleted && n.kind === 'file')
@@ -55,7 +61,7 @@ export function GenerationHistory({ c }: { c: Controller }) {
         title="查看生成记录"
       >
         <Sparkles size={14} />
-        {jobs.length === 1 ? latest.phase : jobs.length + ' 个生成任务'}
+        {status}
       </button>
       {visible && (
         <Dialog title="生成记录" onClose={() => setVisible(false)} className="generation-log">

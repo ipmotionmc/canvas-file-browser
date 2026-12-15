@@ -1,0 +1,97 @@
+.asset-preview {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  background: #101415;
+  color: #fff;
+  font-size: 12px;
+  overflow: hidden;
+}
+.asset-preview .asset-stage {
+  position: absolute;
+  inset: 0;
+  background: #101415;
+}
+.asset-stage :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.asset-preview :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 17px;
+  z-index: 1;
+  text-shadow: 0 1px 6px #0006;
+  min-width: 0;
+}
+.asset-preview header {
+  align-self: start;
+  background: linear-gradient(#0509079e, transparent);
+}
+.asset-preview footer {
+  grid-row: 3;
+  align-self: end;
+  background: linear-gradient(transparent, #050907a6);
+}
+.asset-preview header span {
+  flex-shrink: 0;
+  color: #ffffffba;
+}
+.asset-preview header strong {
+  margin-right: auto;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asset-preview button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 7px;
+  color: white;
+  background: #12181880;
+  border: 1px solid #ffffff30;
+  border-radius: 9px;
+  backdrop-filter: blur(14px);
+  flex-shrink: 0;
+}
+.asset-preview .asset-filename {
+  min-width: 0;
+  flex-shrink: 1;
+  padding-inline: 10px;
+  margin-right: auto;
+}
+.asset-filename span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asset-preview button:hover {
+  background: #111e;
+}
+.asset-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  z-index: 2;
+  background: #ffffff26;
+}
+.asset-progress div {
+  height: 100%;
+  background: #8ce6d5;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .asset-preview {
+    animation: fade-in 0.2s ease-out;
+  }
+}

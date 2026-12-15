@@ -162,7 +162,7 @@ export function Chat({
     return (
       <button className="file-link" title={path} onClick={() => onOpen(id, version)}>
         <File size={12} />
-        {label}
+        {label.replace(/^\*\*(.+)\*\*$/, '$1')}
       </button>
     )
   }

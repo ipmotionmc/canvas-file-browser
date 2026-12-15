@@ -7,12 +7,16 @@ import {
 } from '../../../src/core/operations'
 import { buildTypingTracks } from './typewriter'
 
-type ToolRun = { start: number; end?: number; title: string }
+type ToolRun = { start: number; end?: number; title: string; step: number }
 
 /** Match actual transitions. A receipt or a poll is already represented by its media card. */
 function toolRuns(operations: Operation[]) {
   const runs = new Map<string, ToolRun>()
+  let step = 0
+  let prior = ''
   for (const op of operations) {
+    if (op.type === 'message.created' || op.type === 'fs.committed' || op.type === 'generation.updated')
+      step++
     if (op.type !== 'tool.updated') continue
     const { id, title, status, detail } = op.data.tool
     const run = runs.get(id)
@@ -23,7 +27,9 @@ function toolRuns(operations: Operation[]) {
       !redundantMediaTool(title, status) &&
       !mediaReceipt({ id, role: 'tool', text: detail })
     ) {
-      runs.set(id, { start: op.at, title })
+      if (title !== prior) step++
+      prior = title
+      runs.set(id, { start: op.at, title, step })
     }
   }
   return [...runs.values()]
@@ -53,9 +59,14 @@ function paceTools(segments: TimeSegment[], runs: ToolRun[]) {
  * boundary: while text is typing, later transcript rows are still hidden. */
 export function withConversationPacing(operations: Operation[], input: TimeSegment[]): TimeSegment[] {
   const runs = toolRuns(operations)
+  // A film edit may contain dozens of consecutive render commands. Hold
+  // the first running state of each step, without multiplying the wait for
+  // every subprocess. All their OPs remain visible on the source timeline.
+  const showcase = input.some((s) => s.previewVersionId)
+  const visibleRuns = showcase ? runs.filter((run, i) => run.step !== runs[i - 1]?.step) : runs
   let segments = paceTools(
     input.map((segment) => ({ ...segment })),
-    runs
+    visibleRuns
   )
   const textEnds = new Map<string, number>()
   const starts = runs.map((run) => run.start)
@@ -70,13 +81,21 @@ export function withConversationPacing(operations: Operation[], input: TimeSegme
   const groups = new Map<number, string[]>()
   for (const [id, at] of textEnds) groups.set(at, [...(groups.get(at) ?? []), id])
   const sourceEnd = segments.at(-1)!.to
+  // Reading must finish before the next close-up. Its hold is for watching media.
+  const previews = segments.filter((s) => s.previewVersionId)
   for (const [at, ids] of [...groups].sort((a, b) => a[0] - b[0])) {
     const tracks = buildTypingTracks(operations, segments)
     const finish = Math.max(
       ...ids.flatMap((id) => (tracks.get(id) ?? []).map((version) => version.times.at(-1) ?? version.at))
     )
     const next = starts.find((start) => start > at)
-    const available = next === undefined ? presentationDuration(segments) : presentationAt(segments, next)
+    const preview = previews.find((s) => s.from >= at)
+    const available =
+      preview && (next === undefined || preview.from < next)
+        ? presentationDuration(segments.slice(0, segments.indexOf(preview)))
+        : next === undefined
+          ? presentationDuration(segments)
+          : presentationAt(segments, next)
     const extra = finish + (next === undefined ? 0 : 180) - available
     if (extra <= 0.01) continue
     // A tiny positive anchor lets a message observed at source zero appear

@@ -15,7 +15,7 @@ import { embedded } from '../config'
 import { typingCheckpoint } from './typewriter'
 import { withConversationPacing } from './conversationPacing'
 import { fileArrivals, openingSequence } from './arrivals'
-import { markers, originalTiming, sequenceAt } from './playback'
+import { markers, originalTiming, sequenceAt, previewWindows } from './playback'
 
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
@@ -49,7 +49,9 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     [original, paced, bundle]
   )
   const duration = presentationDuration(segments)
+  const previews = useMemo(() => previewWindows(segments), [segments])
   const [time, setTime] = useState(film ? duration : 0)
+  const preview = previews.find((w) => w.start <= time && time < w.end)
   const [playing, setPlaying] = useState(start === 'play')
   const [speed, updateSpeed] = useState(() => {
     try {
@@ -97,10 +99,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
   }, [bundle, segments, sequence, state.viewer])
   const viewer = manualViewer === undefined ? state.viewer : manualViewer
   const camera = manualCamera ?? state.camera
-  const chapters = useMemo(
-    () => markers(bundle.operations, segments, bundle.presentation.segments),
-    [bundle, segments]
-  )
+  const chapters = useMemo(() => markers(bundle.operations, segments, edit), [bundle, segments, edit])
   const chapter = chapters.findLast((c) => c.time <= time)
 
   useEffect(() => {
@@ -126,9 +125,9 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     setManualViewer(undefined)
     setManualCamera(null)
   }
-  function seek(next: number) {
+  function seek(next: number, continuePlaying = false) {
     const at = Math.max(0, Math.min(duration, next))
-    setPlaying(false)
+    setPlaying(continuePlaying && at < duration)
     setEntered(true)
     follow()
     const sequence = sequenceAt(bundle.operations, sourceAt(segments, at))
@@ -265,6 +264,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode) {
     entered,
     player,
     state,
+    preview,
     previewStart,
     viewer,
     camera,

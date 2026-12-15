@@ -49,7 +49,18 @@ export type Operation<K extends OperationType = OperationType> = K extends Opera
 } : never
 export interface ReplayResource { id: string; sha256: string; mime: string; size: number; encoding: 'utf8' | 'base64'; data: string }
 /** Source milliseconds and presentation milliseconds are separate timelines. */
-export interface TimeSegment { id: string; from: number; to: number; duration: number; label: string; kind: 'action' | 'wait' | 'hold' }
+export interface TimeSegment {
+  id: string
+  from: number
+  to: number
+  duration: number
+  label: string
+  kind: 'action' | 'wait' | 'hold'
+  /** Editorial close-up of an already observed asset. Never a viewer.opened OP. */
+  previewVersionId?: string
+  /** In point in the source video, in milliseconds. */
+  previewOffset?: number
+}
 export interface ReplayBundle {
   format: 'canvas-replay'; version: 1; id: string; title: string; description: string
   sourceDuration: number; initial: ReplayState; operations: Operation[]; resources: Record<string, ReplayResource>

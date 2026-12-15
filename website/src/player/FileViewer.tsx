@@ -20,6 +20,7 @@ import {
 
 export function FileViewer({
   viewer,
+  featuredId,
   state,
   snapshot,
   urls,
@@ -32,6 +33,7 @@ export function FileViewer({
   clock,
 }: {
   viewer: NonNullable<Viewer>
+  featuredId?: string
   state: ReplayState
   snapshot: ReplayState
   urls: ResourceUrls
@@ -52,6 +54,15 @@ export function FileViewer({
     setRaw(false)
     setZoomImage(null)
   }, [viewer.nodeId, viewer.versionId])
+  const featured = featuredId && state.nodes[featuredId]
+  const alternative =
+    version.unavailable &&
+    featured &&
+    !featured.deleted &&
+    featured.id !== file.id &&
+    urls.resources[state.versions[featured.versionIds.at(-1)!]?.resourceId]?.mime.startsWith('video/')
+      ? featured
+      : null
   const code = fileTypeOf(file.name) === 'code',
     image = resource?.mime.startsWith('image/'),
     video = resource?.mime.startsWith('video/'),
@@ -129,7 +140,7 @@ export function FileViewer({
         {version.unavailable ? (
           <div className="unsupported-file">
             <Icon name="file" size={32} />
-            <strong>已保留文件位置，未收录原文</strong>
+            <strong>已保留文件位置，未收录文件内容</strong>
             <p>
               {
                 {
@@ -140,6 +151,11 @@ export function FileViewer({
                 }[version.unavailable.reason]
               }
             </p>
+            {alternative && (
+              <button className="primary" onClick={() => onPick(alternative.id)}>
+                观看推荐成片 · {alternative.name}
+              </button>
+            )}
           </div>
         ) : code && readable ? (
           <Suspense fallback={<pre className="raw-document">{textOf(resource)}</pre>}>
@@ -222,18 +238,22 @@ type MediaClock = { time: number; speed: number }
 
 // OP v1 records the opening of a file, not its native media controls. The
 // preview follows elapsed playback time until the viewer takes control.
-function PreviewMedia({
+export function PreviewMedia({
   src,
   video,
   clock,
   playing,
   autoPlay,
+  sound = false,
+  presentation = false,
 }: {
   src: string
   video: boolean
   clock?: MediaClock
   playing: boolean
   autoPlay?: boolean
+  sound?: boolean
+  presentation?: boolean
 }) {
   const ref = useRef<HTMLMediaElement | null>(null)
   useEffect(() => {
@@ -241,9 +261,9 @@ function PreviewMedia({
     if (!media || !clock) return
     if (!playing) media.pause()
     media.playbackRate = clock.speed
-    media.muted = true
+    media.muted = !sound
     if (playing) void media.play().catch(() => {})
-  }, [playing, clock?.speed])
+  }, [playing, clock?.speed, sound])
   useEffect(() => {
     const media = ref.current
     if (!media || !clock || !Number.isFinite(media.duration)) return
@@ -252,7 +272,7 @@ function PreviewMedia({
   }, [clock, playing])
   const props = {
     src,
-    controls: !video || !playing || !clock,
+    controls: !presentation && (!video || !playing || !clock),
     autoPlay,
     preload: 'auto',
     ref: (el: HTMLMediaElement | null) => {

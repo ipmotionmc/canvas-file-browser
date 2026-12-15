@@ -99,6 +99,7 @@ export function Cover({
           <span>{item.category}</span>
           <span>
             <Clock3 size={15} />
+            {item.filmFile && '回放 '}
             {item.duration}
           </span>
         </div>
@@ -174,6 +175,7 @@ type Props = {
 }
 export function Gallery({ item, select, play, watch, open }: Props) {
   const [guide, setGuide] = useState(false)
+  const [film, setFilm] = useState(false)
   const [filter, setFilter] = useState('全部')
   const choices = CASES.filter((c) => filter === '全部' || c.real === (filter === '真实录制'))
   const index = choices.indexOf(item)
@@ -192,8 +194,28 @@ export function Gallery({ item, select, play, watch, open }: Props) {
           导入回放
         </button>
       </header>
+      {film && item.filmFile && (
+        <Dialog className="screening" title={item.name} onClose={() => setFilm(false)}>
+          <video
+            src={import.meta.env.BASE_URL + item.filmFile}
+            aria-label={item.name}
+            controls
+            autoPlay
+            playsInline
+          />
+          <button
+            className="cover-playback"
+            onClick={() => {
+              setFilm(false)
+              play()
+            }}
+          >
+            <History size={16} /> 回看创作过程
+          </button>
+        </Dialog>
+      )}
       <main>
-        <Cover item={item} play={play} watch={watch}>
+        <Cover item={item} play={play} watch={item.filmFile ? () => setFilm(true) : watch}>
           <div className="cover-nav">
             <span>
               {String(index + 1).padStart(2, '0')} <i /> {String(choices.length).padStart(2, '0')}

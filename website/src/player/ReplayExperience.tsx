@@ -24,6 +24,7 @@ import { Canvas } from './Canvas'
 import { worldRect } from './geometry'
 import { Chat } from './Chat'
 import { FileViewer } from './FileViewer'
+import { AssetPreview } from './AssetPreview'
 import { Transport } from './Transport'
 import { PlayerPanels } from './PlayerPanels'
 import '../styles/player.css'
@@ -139,8 +140,8 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     [state]
   )
   useEffect(() => {
-    if (viewer) setChat(false)
-  }, [viewer?.nodeId, viewer?.versionId])
+    if (viewer || c.preview) setChat(false)
+  }, [viewer?.nodeId, viewer?.versionId, c.preview?.id])
   function onOpen(id: string, versionId?: string) {
     const node = state.nodes[id]
     if (!node || node.deleted) return
@@ -248,6 +249,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             onCamera={cameraAction}
             onOpen={onOpen}
           />
+          {!viewer && c.manualViewer === undefined && !c.manualCamera && <AssetPreview c={c} />}
           {!viewer && Object.keys(state.nodes).length === 1 && (
             <div className="empty-board">
               <Folder size={30} />
@@ -261,6 +263,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             <FileViewer
               key={viewer.nodeId}
               viewer={viewer}
+              featuredId={bundle.presentation.featuredNodeIds?.[0]}
               state={state}
               snapshot={snapshot}
               urls={urls}

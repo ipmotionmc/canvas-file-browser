@@ -36,3 +36,48 @@ npm run website:preview
 npm test
 node_modules/.bin/electron scripts/test-website-replay.cjs
 ```
+
+## 制作电影案例
+
+在桌面端导出创作历史，保留原始回放包。用单独的剪辑方案指定要放大的素材和成片，单位为毫秒。特写只改变演示节奏，不会向源记录添加聊天、文件操作或预览事件。切到原始时间可以按真实顺序回看等待过程。
+
+```json
+{
+  "opening": "从故事到分镜",
+  "shots": [
+    { "path": "定妆/角色.png", "label": "锁定角色", "duration": 2800 },
+    { "path": "镜头/回灯.mp4", "label": "查看灯光的变化", "offset": 5200, "duration": 3000 }
+  ],
+  "film": { "path": "成片/归灯.mp4", "label": "完整成片", "duration": 30000 }
+}
+```
+
+默认在素材最后一次写入后安排特写。可用 `afterSequence` 指定更晚的操作序号，将片段放在 Agent 解释修改原因之后。播放器保留当时的文件版本，打开文件、暂停和拖动进度条都无需重新调用模型。
+
+```sh
+npm run website:edit -- 原始.canvas-replay.json edit.json lantern.canvas-replay.json
+```
+
+逐项检查展示包，包括初始目录、历次文件内容、提示词、对话和命令输出。可在剪辑方案中用 `omitOutput` 列出需要省略输出的 shell 工具事件序号。剪辑器将保留命令和状态，明确标记省略的位置。这个选项不能代替人工审核。新文件不会覆盖已存在的包。
+
+准备 WebP 海报和独立清单。以下路径相对于清单所在目录。
+
+```json
+[
+  {
+    "slug": "lantern",
+    "name": "归灯",
+    "category": "剧情短片",
+    "description": "雪港的两盏灯。",
+    "poster": "lantern.webp",
+    "replay": "lantern.canvas-replay.json"
+  }
+]
+```
+
+```sh
+npm run website:showcase -- showcase.json
+npx vite preview --config vite.website.config.ts --outDir "$PWD/dist/website-showcase"
+```
+
+案例预览构建写入 `dist/website-showcase`，不改变正式站点的默认内容。清单中的影片从已校验的首个推荐文件提取，观看成片时单独加载 MP4。完整回放只在进入创作过程时读取。构建不会上传或发布文件。

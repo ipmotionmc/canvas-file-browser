@@ -4,15 +4,20 @@ export interface ReplayCase {
   category: string
   description: string
   file: string
-  cover: 'lighthouse' | 'drama' | 'remotion' | 'coast' | 'meadow' | 'code'
+  cover: 'lighthouse' | 'drama' | 'remotion' | 'coast' | 'meadow' | 'code' | `film-${string}`
   real: boolean
   duration: string
   film?: boolean
+  filmFile?: string
 }
+
+// Only the explicit showcase build includes reviewed, local recordings.
+declare const __SHOWCASE_CASES__: ReplayCase[] | undefined
 
 // Static poster metadata keeps the gallery independent of the large replay bundles.
 // The fixture test checks durations against the actual presentation timeline.
 export const CASES: ReplayCase[] = [
+  ...(typeof __SHOWCASE_CASES__ === 'undefined' ? [] : __SHOWCASE_CASES__),
   {
     id: 'recording-46a82084-0a84-4742-9eef-8aaafa575c77',
     name: '灯塔以北',

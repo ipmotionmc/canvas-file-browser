@@ -565,3 +565,63 @@ button.case {
     margin-right: 9px;
   }
 }
+
+/* Keep faces and the horizon clear of the copy on wide, shallow covers. */
+.cover .art[class*='art-film-'] {
+  background: #09191f;
+}
+.cover .art[class*='art-film-'] .still {
+  left: auto;
+  width: 77%;
+  object-position: 50% 40%;
+  mask-image: linear-gradient(90deg, transparent, #000 34%);
+}
+.cover .art[class*='art-film-']::after {
+  background:
+    radial-gradient(ellipse 45% 32% at 100% 100%, #04141bc2, transparent),
+    linear-gradient(90deg, #08151dce, #08151db5 29%, transparent 65%);
+}
+.modal.screening {
+  width: min(92vw, 1140px, calc((90dvh - 106px) * 16 / 9));
+  background: #101616;
+  color: white;
+}
+.screening .modal-body {
+  padding: 0;
+}
+.screening .modal-body > header {
+  padding: 9px 14px 9px 20px;
+  margin: 0;
+}
+.screening h2 {
+  font-size: 15px;
+}
+.screening video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  background: black;
+}
+.screening button {
+  color: white;
+}
+.screening .cover-playback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px;
+  margin: auto;
+}
+.screening button:hover {
+  background: #ffffff18;
+}
+@media (max-width: 640px) {
+  .cover .art[class*='art-film-'] .still {
+    width: 100%;
+    height: 72%;
+    mask-image: linear-gradient(0deg, transparent, #000 40%);
+  }
+  .cover .art[class*='art-film-']::after {
+    background: linear-gradient(0deg, #06171e 4%, #06171e8a 48%, transparent 80%);
+  }
+}

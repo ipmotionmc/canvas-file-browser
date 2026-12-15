@@ -46,6 +46,9 @@ export function Pacing({
         <span>
           演示时长 <b>{formatTime(presentationDuration(prepared ?? draft))}</b>
         </span>
+        {draft.some((s) => s.previewVersionId) && (
+          <button onClick={() => setDraft(draft.filter((s) => !s.previewVersionId))}>移除特写</button>
+        )}
         <button onClick={() => setDraft(recommended)}>推荐节奏</button>
         <button onClick={onOriginal} disabled={original}>
           {original ? '已用原始时间' : '按原始时间播放'}
@@ -57,7 +60,13 @@ export function Pacing({
             <span>
               <i className={s.kind} />
               <b>{s.label}</b>
-              <small>录制 {((s.to - s.from) / 1000).toFixed(1)} 秒</small>
+              <small>
+                {s.previewVersionId
+                  ? '作品特写'
+                  : s.kind === 'hold'
+                    ? '阅读停留'
+                    : `录制 ${((s.to - s.from) / 1000).toFixed(1)} 秒`}
+              </small>
             </span>
             <input
               aria-label={`${s.label}演示秒数`}

@@ -24,6 +24,10 @@ export function validateSegments(segments: TimeSegment[], sourceDuration: number
     if (!object(s) || !id(s.id) || ids.has(s.id) || ![s.from, s.to, s.duration].every(finite) || s.from !== end || s.to < s.from || s.duration < 0 || s.duration > 3600000 || !string(s.label, 200) || !['action', 'wait', 'hold'].includes(s.kind)) fail('演示片段必须连续、有序且时间有效')
     if (s.from === s.to && (s.duration === 0 || s.kind !== 'hold')) fail('静止片段需要明确的阅读时长')
     if (s.kind === 'hold' && s.from !== s.to) fail('阅读停留不应推进录制时间')
+    if (s.previewVersionId !== undefined && (s.kind !== 'hold' || !id(s.previewVersionId)))
+      fail('作品特写只能绑定到停留片段')
+    if (s.previewOffset !== undefined && (!s.previewVersionId || !finite(s.previewOffset) || s.previewOffset < 0 || s.previewOffset > 3600000))
+      fail('视频特写起点无效')
     ids.add(s.id); end = s.to
   }
   if (end !== sourceDuration || presentationDuration(segments) <= 0) fail('演示时间线未覆盖全部录制')

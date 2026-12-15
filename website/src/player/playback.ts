@@ -25,13 +25,37 @@ export function originalTiming(duration: number): TimeSegment[] {
     : [{ id: 'still', from: 0, to: 0, duration: 1, label: '静止画面', kind: 'hold' }]
 }
 
+/** Read the final paced clock, including any extra typing and tool holds.
+ * Several holds may share a source timestamp but have distinct playheads. */
+export function previewWindows(segments: TimeSegment[]) {
+  let elapsed = 0
+  return segments.flatMap((s) => {
+    const start = elapsed
+    elapsed += s.duration
+    return s.previewVersionId
+      ? [
+          {
+            id: s.id,
+            label: s.label,
+            start,
+            end: elapsed,
+            versionId: s.previewVersionId,
+            offset: s.previewOffset ?? 0,
+          },
+        ]
+      : []
+  })
+}
+
 export function markers(ops: Operation[], segments: TimeSegment[], presentation: TimeSegment[] = segments) {
   const chapters = ops.filter((op) => op.type === 'chapter.marked')
   // Editor chapters are presentation annotations. Native OPs are never renumbered.
-  if (!chapters.length)
+  if (!chapters.length) {
+    const starts = new Map(previewWindows(segments).map((w) => [w.id, w.start]))
     return presentation
       .filter((s) => s.id.startsWith('chapter-'))
-      .map((s) => ({ id: s.id, title: s.label, time: presentationAt(segments, s.from) }))
+      .map((s) => ({ id: s.id, title: s.label, time: starts.get(s.id) ?? presentationAt(segments, s.from) }))
+  }
   const edited = chapters.filter((op) =>
     presentation.some((s) => s.from === op.at && s.label === op.data.title)
   )
