@@ -3,6 +3,7 @@ import { assemblySchema, type AssemblyPlan } from './assemblyPlan'
 import type { AssemblyResult } from './assembly'
 import { z } from 'zod'
 import { MediaError } from './files'
+import { referenceImageLimits } from './providers/referenceImage'
 import {
   jobLimits,
   descriptions,
@@ -60,6 +61,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
               resolution: '720p',
               modes: ['text', 'reference'],
               maxImages: 9,
+              referenceImage: referenceImageLimits,
               maxVideos: 3,
               maxAudio: 3,
             },

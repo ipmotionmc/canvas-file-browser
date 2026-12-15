@@ -6,9 +6,11 @@ import { Gateway, downloadVideo } from './providers/transport'
 import { routes } from './providers/routes'
 import { generateImage } from './providers/gemini'
 import { Seedance } from './providers/seedance'
+import { checkReferenceImages } from './providers/referenceImage'
 
 export type { VideoPoll, GenerationProvider } from './providers/contracts'
 export class CloudMediaProvider implements GenerationProvider {
+  readonly checkVideoReferences = checkReferenceImages
   private readonly store?: ReferenceStore
   private readonly imageChannel: Channel
   readonly videoChannel: Channel

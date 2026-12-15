@@ -5,7 +5,7 @@ The Electron host exposes the same media tools to Codex (app-server dynamic tool
 ## Supported generation
 
 - `media_generate_image`: Nano Banana 2, Gemini native `gemini-3.1-flash-image` via Novita or PPIO, one image per job, 1K/2K/4K. Up to four local reference images, total 30 MB.
-- `media_generate_video`: Seedance 2.0 via PPIO or Novita, 720p, integer duration 5–15 seconds. `text` and `reference` modes only. No first/last-frame strategy.
+- `media_generate_video`: Seedance 2.0 via PPIO or Novita, 720p, integer duration 5–15 seconds. `text` and `reference` modes only. No first/last-frame strategy. Before reserving a job or uploading references, the host reads image headers and checks [Seedance reference dimensions](https://docs.volcengine.com/docs/ark/video-generation-tutorial?lang=zh). Each side must be 300–6000 px and width divided by height must be 0.4–2.5. The original image and its hash stay unchanged.
 - Reference mode supports up to nine images, three videos, and three audio files. A video or image is required; audio alone is not sufficient. Video references are 2–15 seconds each and at most 15 seconds combined. Audio references are approximately 2–15 seconds.
 - `media_capabilities`: configuration availability and validated limits, no credentials.
 - `media_job_status`: session-scoped status; optional wait up to 30 seconds. Only `succeeded` promises a local output file.

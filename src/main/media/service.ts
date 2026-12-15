@@ -495,6 +495,7 @@ export class MediaService {
     const refs = await referencesFor(cwd, draft ? '' : input.prompt, input.references)
     validateReferences(kind, refs, 'mode' in input ? input.mode : undefined)
     if (kind === 'video' && refs.length && !caps.references) throw new MediaError('参考视频的素材上传服务尚未配置')
+    if (kind === 'video' && refs.length) await this.provider.checkVideoReferences?.(refs)
     const target = await outputTarget(cwd, input.outputPath, kind)
     const targetRelative = relative(cwd, target)
     sequence?.signal.throwIfAborted()
