@@ -175,3 +175,56 @@ test('large decoded previews are evicted by byte budget before reaching the item
   store.dispose()
   assert.equal(released, 50)
 })
+
+test('slow reads cannot accumulate thousands of viewport requests and explicit work survives hiding', async () => {
+  const { source, requests } = pendingSource()
+  const started: string[] = []
+  const read = source.thumbnail
+  source.thumbnail = (entry, size) => { started.push(entry.id); return read(entry, size) }
+  const store = new ThumbStore(source)
+  const queue = (store as unknown as { queue: Map<string, unknown> }).queue
+  for (let frame = 1; frame <= 50; frame++) {
+    store.frame = frame
+    for (let i = 0; i < 200; i++) store.get({ ...entries[0], id: String(frame * 200 + i) })
+    store.endFrame()
+    assert.ok(queue.size <= 96)
+  }
+  assert.equal(requests.length, 6)
+  const explicit = store.prepare([entries[0], entries[0], entries[1]])
+  store.frame++
+  store.get(entries[3])
+  store.endFrame()
+  requests[0](null)
+  await tick()
+  assert.equal(started.at(-1), '3')
+  store.endFrame(true)
+  assert.equal(queue.size, 0)
+  for (let i = 1; i < requests.length; i++) { requests[i](null); await tick() }
+  assert.deepEqual(await explicit, [null, null, null])
+  assert.deepEqual(started.slice(6), ['3', '0', '1'])
+  store.dispose()
+})
+
+test('trimming after a pan keeps visible bitmaps, hiding the canvas releases more memory', async t => {
+  const original = globalThis.createImageBitmap
+  let closed = 0
+  globalThis.createImageBitmap = (async () => ({ width: 768, height: 768, close() { closed++ } })) as typeof createImageBitmap
+  const store = new ThumbStore({
+    root: async () => null, list: async () => [], contentUrl: () => '',
+    thumbnail: async () => new Blob(['thumbnail']),
+  })
+  t.after(() => { store.dispose(); globalThis.createImageBitmap = original })
+  const images = Array.from({ length: 24 }, (_, i) => ({ ...entries[0], id: String(i) }))
+  for (const item of images) { store.get(item, 600); await tick() }
+  store.frame = 30
+  for (const item of images.slice(0, 5)) store.peek(item)
+  store.trim()
+  assert.equal(store.size, 14)
+  assert.ok(images.slice(0, 5).every(item => store.peek(item)))
+  assert.equal(closed, 10)
+  store.trim(true)
+  assert.equal(store.size, 5)
+  assert.equal(closed, 19)
+  store.dispose()
+  assert.equal(closed, 24)
+})

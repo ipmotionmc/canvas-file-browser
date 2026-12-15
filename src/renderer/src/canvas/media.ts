@@ -11,7 +11,7 @@ const THUMB_CAP = 1500
 const HIRES_CAP = 12
 const CONCURRENCY = 6
 const PREFETCH_LIMIT = CONCURRENCY - 2
-const STALE_FRAMES = 45      // 请求后这么多帧没再被画到就放弃
+const VIEWPORT_QUEUE = CONCURRENCY * 16
 
 const key = entryRevision
 
@@ -26,10 +26,13 @@ class FailedPreviews {
 }
 
 export class ThumbStore {
-  private cache = new Map<string, { image: Img; edge: number }>()
+  private cache = new Map<string, { image: Img; edge: number; seen: number }>()
   private bytes = 0
   private failed = new FailedPreviews()
   private queue = new Map<string, { entry: Entry; edge: number; frame: number; background: boolean }>()
+  // Explicit layout requests can outlive the viewport. Keep them FIFO and
+  // separate so a large gallery does not turn each dequeue into a full scan.
+  private prepared = new Map<string, Entry>()
   private inFlight = new Set<string>()
   private waiters = new Map<string, ((image: Img | null) => void)[]>()
   private running = 0
@@ -41,22 +44,43 @@ export class ThumbStore {
 
   /** Opportunistic far-view reads must not flood or displace the foreground queue. */
   prefetch(entry: Entry) {
-    if (this.disposed || this.queue.size >= CONCURRENCY * 2) return false
+    if (this.disposed) return false
     const k = key(entry)
-    if (this.cache.has(k) || this.failed.has(k) || this.inFlight.has(k) || this.queue.has(k)) return false
+    const queued = this.queue.get(k)
+    if (queued) { if (queued.background) queued.frame = this.frame; return false }
+    if (this.queue.size >= CONCURRENCY * 2 || this.cache.has(k) || this.failed.has(k) ||
+        this.inFlight.has(k) || this.prepared.has(k)) return false
     this.queue.set(k, { entry, edge: 128, frame: this.frame, background: true })
     this.pump()
     return true
   }
 
   get size() { return this.cache.size }
-  peek(entry: Entry) { return this.cache.get(key(entry))?.image ?? null }
+  peek(entry: Entry, revision = key(entry)) {
+    const hit = this.cache.get(revision)
+    if (hit) hit.seen = this.frame
+    return hit?.image ?? null
+  }
+
+  // Drop obsolete work even when all decoders are blocked on slow I/O.
+  endFrame(hidden = false) {
+    for (const [k, request] of this.queue) {
+      if (hidden || this.frame - request.frame > (request.background ? 3 : 0)) this.queue.delete(k)
+    }
+  }
+
+  trim(hidden = false) {
+    for (const [k, item] of this.cache) {
+      if (this.bytes <= (hidden ? 12 : 32) * 1024 ** 2) break
+      if (hidden || this.frame - item.seen > 2) this.evict(k)
+    }
+  }
 
   clear() {
     this.generation++
     this.cache.forEach(({ image }) => { if ('close' in image) image.close() })
     this.bytes = 0
-    this.cache.clear(); this.failed.clear(); this.queue.clear(); this.inFlight.clear()
+    this.cache.clear(); this.failed.clear(); this.queue.clear(); this.prepared.clear(); this.inFlight.clear()
     this.waiters.forEach(waiting => waiting.forEach(resolve => resolve(null)))
     this.waiters.clear()
   }
@@ -72,7 +96,11 @@ export class ThumbStore {
       if (cached || this.failed.has(k)) { dimensions(cached); return }
       const waiting = this.waiters.get(k) ?? []
       waiting.push(dimensions); this.waiters.set(k, waiting)
-      this.get(entry)
+      if (!this.inFlight.has(k)) {
+        this.queue.delete(k)
+        this.prepared.set(k, entry)
+        this.pump()
+      }
     })))
   }
 
@@ -87,7 +115,8 @@ export class ThumbStore {
       this.cache.set(k, hit)
       if (hit.edge >= edge) return hit.image
     }
-    if (!this.failed.has(k) && !this.inFlight.has(k)) {
+    if (!this.failed.has(k) && !this.inFlight.has(k) &&
+        (this.queue.size < VIEWPORT_QUEUE || this.queue.has(k) || this.running < CONCURRENCY)) {
       this.queue.set(k, { entry, edge, frame: this.frame, background: false })
       this.pump()
     }
@@ -104,10 +133,9 @@ export class ThumbStore {
   }
 
   private pump() {
-    while (!this.disposed && this.running < CONCURRENCY && this.queue.size) {
+    while (!this.disposed && this.running < CONCURRENCY && (this.queue.size || this.prepared.size)) {
       let best: string | null = null, bestFrame = -1, background = true
       for (const [k, v] of this.queue) {
-        if (v.frame < this.frame - STALE_FRAMES && !this.waiters.has(k)) { this.queue.delete(k); continue }
         // Keep slots free for a zoom-in or hover. A real get() also upgrades
         // the matching queued preview without starting a duplicate decode.
         if (v.background && (!background || this.running >= PREFETCH_LIMIT)) continue
@@ -117,18 +145,21 @@ export class ThumbStore {
           background = v.background
         }
       }
-      if (!best) return
-      const { entry, edge } = this.queue.get(best)!
-      this.queue.delete(best)
-      this.inFlight.add(best)
+      const k = best && !background ? best : this.prepared.keys().next().value ?? best
+      if (!k) return
+      const queued = this.queue.get(k)
+      const entry = queued?.entry ?? this.prepared.get(k)!
+      const edge = queued?.edge ?? THUMB_SIZE
+      this.queue.delete(k)
+      this.prepared.delete(k)
+      this.inFlight.add(k)
       this.running++
       const generation = this.generation
       this.load(entry, edge).catch(() => null).then(img => {
         if (generation !== this.generation) { if (img && 'close' in img) img.close(); return }
-        const k = key(entry)
         if (img) {
           this.evict(k)
-          this.cache.set(k, { image: img, edge })
+          this.cache.set(k, { image: img, edge, seen: this.frame })
           this.bytes += img.width * img.height * 4
           while (this.cache.size > THUMB_CAP || (this.cache.size > 1 && this.bytes > THUMB_BYTES))
             this.evict(this.cache.keys().next().value!)
@@ -137,7 +168,7 @@ export class ThumbStore {
         this.waiters.get(k)?.forEach(resolve => resolve(img))
         this.waiters.delete(k)
       }).finally(() => {
-        if (generation === this.generation) this.inFlight.delete(key(entry))
+        if (generation === this.generation) this.inFlight.delete(k)
         this.running--; this.pump()
       })
     }
@@ -210,6 +241,7 @@ async function canvasImageUrl(source: FileSource, entry: Entry) {
 export class HiresStore {
   private cache = new Map<string, HTMLImageElement>()
   private decoding = new WeakSet<HTMLImageElement>()
+  private seen = new WeakMap<HTMLImageElement, number>()
   private failed = new FailedPreviews()
   private disposed = false
   constructor(private source: FileSource) {}
@@ -227,8 +259,18 @@ export class HiresStore {
 
   dispose() { this.disposed = true; this.clear() }
 
+  trim(time: number) {
+    for (const [k, image] of this.cache) {
+      if (time - (this.seen.get(image) ?? 0) < 2000) continue
+      this.cache.delete(k)
+      this.release(image)
+    }
+  }
+
   peek(entry: Entry) {
+    if (!this.cache.size) return null
     const image = this.cache.get(key(entry))
+    if (image) this.seen.set(image, performance.now())
     return image?.complete && image.naturalWidth && !this.decoding.has(image) ? image : null
   }
 
@@ -246,6 +288,7 @@ export class HiresStore {
     }
     img.onerror = fail
     this.cache.set(k, img)
+    this.seen.set(img, performance.now())
     canvasImageUrl(this.source, entry).then(url => {
       // An evicted/replaced request may still finish. It no longer owns a cache slot.
       if (this.cache.get(k) !== img) { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); return }

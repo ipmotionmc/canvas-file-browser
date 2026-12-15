@@ -2622,3 +2622,50 @@ test('cloud overview navigates directly into one unseen group and preserves its 
   assert.deepEqual(f.engine.rectOf(target.path),before)
   assert.equal(reads,2)
 })
+
+test('large free layouts keep layer hits in sync during drag, cancellation and external layout replacement', async t => {
+  const { emptyLayout } = await import('../src/core/directoryLayout.ts')
+  const original = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = callback => { render = callback; return 1 }
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = original })
+  const layout = emptyLayout()
+  const files = Array.from({ length: 1600 }, (_, i) => {
+    const name = i + '.png'
+    layout.items[name] = { x: i % 40 * 250, y: Math.floor(i / 40) * 160, width: 200, height: 120, scale: 1 }
+    return { ...file, id: String(i), path: root.path + '/' + name, name }
+  })
+  let revision = 'first'
+  f.entries(files)
+  f.source.readLayout = async () => ({ document: structuredClone(layout), revision })
+  f.source.saveLayouts = async () => ({ ok: false, error: 'read only' })
+  f.engine.workbench = true
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  f.engine.applyCamera({ x: 5100, y: 3260, zoom: 1 }, { width: 1400, height: 900 })
+  const internals = f.engine as unknown as {
+    root: import('../src/renderer/src/canvas/engine.ts').Node
+    drawnFiles: { node: import('../src/renderer/src/canvas/engine.ts').Node }[]
+    childAt(dir: unknown, x: number, y: number): { name: string } | undefined
+  }
+  const hit = () => {
+    render(performance.now())
+    return internals.childAt(internals.root, 5100, 3260)?.name
+  }
+  assert.equal(hit(), '820.png')
+  const moving = internals.root.children![0]
+  const editor = f.engine.layoutEditor
+  assert.ok(editor.begin(moving, false, 0, 0, 1, [moving]))
+  editor.move(5000, 3200, true)
+  assert.equal(hit(), '0.png')
+  assert.ok(internals.drawnFiles.some(h => h.node === moving))
+  editor.cancel()
+  assert.equal(hit(), '820.png')
+  assert.ok(!internals.drawnFiles.some(h => h.node === moving))
+  layout.items['0.png'] = { ...layout.items['820.png'], z: 2 }
+  revision = 'second'
+  await f.engine.refreshLoaded()
+  assert.equal(hit(), '0.png')
+  assert.equal(internals.drawnFiles.at(-1)?.node.name, '0.png')
+})

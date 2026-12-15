@@ -17,8 +17,13 @@ export function paintOverviewTile(ctx: CanvasRenderingContext2D, type: FileType,
   const [paper, ink] = palette[type]
   const media = type === 'image' || type === 'video'
   ctx.fillStyle = dark ? '#303740' : paper
+  const radius = assetRadius(w, h)
+  if (media && radius <= .6 && Math.max(w, h) < 22) {
+    ctx.fillRect(x, y, w, h)
+    return
+  }
   ctx.beginPath()
-  ctx.roundRect(x, y, w, h, assetRadius(w, h))
+  ctx.roundRect(x, y, w, h, radius)
   ctx.fill()
   const unit = Math.min(w, h, media ? 35 : 48) / 20
   if (unit < .5 || (media && Math.max(w,h) < 44)) return

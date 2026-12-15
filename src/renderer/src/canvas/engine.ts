@@ -1,3 +1,4 @@
+import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
 import { containsRank, readRegions, type CanvasRead } from './regions'
 import { changeLimit, indexFiles, mergeListing } from '@core/directoryUpdates'
@@ -50,6 +51,7 @@ import { drawCsvPreview } from './csvPreview'
 
 const COLLAPSE_RATIO = 0.75       // 折叠阈值 = 展开阈值 × 0.75（滞回）
 const PREFETCH_RATIO = 0.75       // 预取阈值
+const OVERVIEW_PX = 22
 const HIRES_PX = 850              // 以物理像素判断是否需要高清预览
 const HOVER_PLAY_PX = 160         // 视频屏幕宽度超过它，悬停时播放
 const FOCUS_PX = 320              // 路径跳转到文件时，可见内容长边的目标尺寸
@@ -128,6 +130,7 @@ export class Node {
   originX = 0; originY = 0; z = 0
   hiddenFolders?: Entry[]
   layoutSnapshot: LayoutSnapshot = missingLayout()
+  mediaRevision?: string
   mediaReveal?: MediaReveal
   seedReveal?: SeedReveal
   generation?: GenerationGroup
@@ -273,6 +276,7 @@ export class CanvasEngine {
   snapToNodes = true
   overviewStacks = false
   private folderTextures = new FolderTextures()
+  private viewportIndexes = new WeakMap<Node, ViewportIndex<Node>>()
   private stackPlans = new WeakMap<Node, OverviewStack<Node>[]>()
   private stackTransitions = new WeakMap<OverviewStack<Node>, StackTransition>()
   private stackedFiles = new Set<Node>()
@@ -306,6 +310,8 @@ export class CanvasEngine {
   private readonly generationLinks = new GenerationLinks()
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
+  private suspendedAt?: number
+  private lastTrim = 0
   private drawnStack: Hit[] = []
   private captions: { node: Node; image: MediaRect; alpha: number; emphasized: boolean }[] = []
   private drawnDirs: Hit[] = []; private drawnFiles: Hit[] = []
@@ -396,6 +402,7 @@ export class CanvasEngine {
       layoutChanged: dir => {
         this.folderTextures.invalidate(dir)
         this.stackPlans.delete(dir)
+        this.viewportIndexes.delete(dir)
       },
       publish: state => cb.onLayoutEdit?.(state),
       notice: text => cb.onNotice(text),
@@ -820,7 +827,7 @@ export class CanvasEngine {
             r.seedReveal.frame = r.lastSeen
           } else if (e.fileType === 'audio') r.resultAt = now()
         }
-        r.entry = e; r.name = e.name
+        r.entry = e; r.name = e.name; r.mediaRevision = undefined
         if (revised || JSON.stringify(previous.seedSlot) !== JSON.stringify(e.seedSlot) ||
           JSON.stringify(previous.seed) !== JSON.stringify(e.seed)) {
           if (tracking && e.kind === 'file') this.taskChanges.record(project, e.path, 'modified', now())
@@ -929,11 +936,15 @@ export class CanvasEngine {
     const visit = (node: Node) => {
       if (!node.children || !node.layout) return
       this.stackPlans.delete(node)
+      this.viewportIndexes.delete(node)
       const groupItems = node.virtual ? node.parent?.layoutSnapshot.document?.grouping?.groups[node.name]?.items : undefined
       const document = node.virtual ? (groupItems ? { ...emptyLayout(), items: groupItems } : null) : node.layoutSnapshot.document
       applyDirectoryLayout(node.children, node.layout, document)
       node.children.forEach(visit)
-      if (expandFrame(node)) bubbleLayout(node)
+      if (expandFrame(node)) {
+        bubbleLayout(node)
+        for (let parent = node.parent; parent; parent = parent.parent) this.viewportIndexes.delete(parent)
+      }
     }
     visit(start)
   }
@@ -1053,6 +1064,7 @@ export class CanvasEngine {
     this.appliedLayouts.delete(node)
     this.fileIndexes.delete(node)
     this.stackPlans.delete(node)
+    this.viewportIndexes.delete(node)
     if (this.loadedImages) this.folderTextures.coversChanged()
     this.loadedImages = undefined
     node.children?.forEach(c => { if (c.kind === 'dir') this.unloadDir(c) })
@@ -1110,6 +1122,23 @@ export class CanvasEngine {
     return cur
   }
 
+  private viewportIndex(dir: Node) {
+    // During a live drag the geometry and z order are provisional. Commit
+    // invalidates the changed directories, cancellation restores the old index.
+    if (!dir.children || dir.children.length < 256 || this.layoutEditor.gesture?.moved) return
+    let index = this.viewportIndexes.get(dir)
+    if (index?.children !== dir.children) {
+      index = new ViewportIndex(dir.children)
+      this.viewportIndexes.set(dir, index)
+    }
+    return index
+  }
+
+  private childAt(dir: Node, x: number, y: number) {
+    const index = this.viewportIndex(dir)
+    return index ? index.topAt(x, y, inside) : paintOrder(dir.children!).findLast(child => inside(x, y, child))
+  }
+
   // Changing the floating origin must never change magnification during a pan.
   private reanchor() {
     const cam = this.cam, VW = this.VW
@@ -1122,7 +1151,7 @@ export class CanvasEngine {
     for (;;) {
       const a = cam.anchor
       if (a.state !== 'loaded') break
-      const c = paintOrder(a.children!).findLast(c => inside(cam.ox, cam.oy, c))
+      const c = this.childAt(a, cam.ox, cam.oy)
       if (!c || c.kind !== 'dir' || cam.z * c.s * c.width < VW) break
       Object.assign(cam, this.toChild(cam, c))
     }
@@ -1139,7 +1168,7 @@ export class CanvasEngine {
     }
     // 放大上限：中心落在文件上，文件最多放到 1.5 倍视口；落在空白处，anchor 最多 20 倍视口
     const a = cam.anchor
-    const under = a.state === 'loaded' ? paintOrder(a.children!).findLast(c => inside(cam.ox, cam.oy, c)) ?? null : null
+    const under = a.state === 'loaded' ? this.childAt(a, cam.ox, cam.oy) ?? null : null
     if (under && under.kind === 'file') cam.z = Math.min(cam.z, VW * 1.5 / (under.s * under.width))
     else if (!under) cam.z = Math.min(cam.z, VW * 20 / a.width)
     // A pan may put a larger file under the center. A pinch must never jump
@@ -1207,7 +1236,7 @@ export class CanvasEngine {
   }
 
   private requestOverview = (entry: Entry, edge: number) => {
-    if (edge < 22) return
+    if (edge < OVERVIEW_PX) return
     this.requestGroupPreview(entry, edge)
   }
   private requestGroupPreview = (entry: Entry, edge: number) => {
@@ -1354,7 +1383,10 @@ export class CanvasEngine {
     const filesBefore = this.drawnFiles.length, dirsBefore = this.drawnDirs.length
     const liveAlpha = alpha * fade * (1 - (1 - detail) ** 2)
     const stacked = this.drawStacks(node, ox, oy, z, liveAlpha)
-    for (const c of paintOrder(node.children!)) {
+    const visible = this.viewportIndex(node)?.candidates(
+      ox - (VW / 2 + 1) / z, oy - (VH / 2 + 23) / z, ox + (VW / 2 + 1) / z, oy + (VH / 2 + 1) / z
+    ) ?? paintOrder(node.children!)
+    for (const c of visible) {
       const opacity = stacked?.get(c) ?? 0
       if (opacity >= 1) continue
       const hits = this.drawnStack.length, files = this.drawnFiles.length, labels = this.captions.length
@@ -1706,8 +1738,8 @@ export class CanvasEngine {
     const color = TYPE_COLOR[type]
     const media = type === 'image' || type === 'video'
     const detailSize = media ? Math.max(sw, sh) : sw
-    const cachedPreview = media ? this.thumbs.peek(entry) : null
-    const revision = media ? entryRevision(entry) : ''
+    const revision = media ? (node.mediaRevision ??= entryRevision(entry)) : ''
+    const cachedPreview = media ? this.thumbs.peek(entry, revision) : null
     const knownMedia = media && node.mediaSize?.revision === revision
     const gesture = this.layoutEditor.gesture
     if (this.drag?.nodes.has(node) || ((gesture?.exit?.preview || gesture?.drop?.progress === 1) && gesture.drop?.moving.has(node))) alpha *= 0.3
@@ -1718,6 +1750,17 @@ export class CanvasEngine {
       return hit
     }
     const frame = { x: sx, y: sy, w: sw, h: sh }
+    // Below the preview request threshold there is nothing to crossfade.
+    // Keep real artwork, known aspect ratios, seed transitions and hit targets.
+    if (this.workbench && media && detailSize < OVERVIEW_PX && !cachedPreview &&
+        !entry.seed && !entry.seedSlot && !node.seedReveal && (!knownMedia || !this.hires.peek(entry))) {
+      node.mediaReveal = undefined
+      const tile = knownMedia ? mediaBounds(frame, node.mediaSize!.width, node.mediaSize!.height) : frame
+      paintOverviewTile(ctx, type, tile, this.dark)
+      register(tile)
+      this.drawSelection(node, tile.x, tile.y, tile.w, tile.h)
+      return
+    }
     if (this.workbench && (entry.seed || type === 'audio')) {
       const rect = this.visibleRect(node, frame)
       if (rect.x > this.VW || rect.y > this.VH || rect.x + rect.w < 0 || rect.y + rect.h < 0) return
@@ -1842,7 +1885,7 @@ export class CanvasEngine {
       if (img) { src = img; iw = img.naturalWidth; ih = img.naturalHeight }
     }
     if (!src && !deferred) {
-      const preview = highResolution && cachedPreview ? cachedPreview
+      const preview = (highResolution || detailSize < OVERVIEW_PX) && cachedPreview ? cachedPreview
         : this.thumbs.get(entry, settled && !highResolution ? pixels : Math.min(pixels, 320))
       if (preview) { src = preview; iw = preview.width; ih = preview.height }
     }
@@ -1918,9 +1961,11 @@ export class CanvasEngine {
     ctx.globalAlpha = alpha * reveal
     if (src && iw && ih) {
       ctx.save()
-      if (this.workbench && !node.seedReveal && w >= 100 && h >= 60) assetPaper(ctx, x, y, w, h, this.dpr, emphasized)
-      else this.roundRect(x, y, w, h, this.workbench ? assetRadius(w, h) : Math.min(3, w * .025))
-      ctx.clip()
+      if (!this.workbench || node.seedReveal || assetRadius(w, h) > .6 || detailSize >= OVERVIEW_PX) {
+        if (this.workbench && !node.seedReveal && w >= 100 && h >= 60) assetPaper(ctx, x, y, w, h, this.dpr, emphasized)
+        else this.roundRect(x, y, w, h, this.workbench ? assetRadius(w, h) : Math.min(3, w * .025))
+        ctx.clip()
+      }
       if (sharpness < 1 && cachedPreview) {
         ctx.globalAlpha = alpha * reveal * (1 - sharpness ** 4)
         ctx.drawImage(cachedPreview, x, y, w, h)
@@ -2305,7 +2350,7 @@ export class CanvasEngine {
     for (;;) {
       const a = c.anchor
       if (a.state !== 'loaded') break
-      const hit = paintOrder(a.children!).findLast(k => inside(c.ox, c.oy, k))
+      const hit = this.childAt(a, c.ox, c.oy)
       if (!hit || hit.kind !== 'dir') break
       // A tall folder can fill the usable height while occupying very little width.
       // Use the same fit as directory navigation, including the workspace toolbar.
@@ -4018,8 +4063,18 @@ export class CanvasEngine {
       this.motion.cancel()
       this.video.set(null)
       this.lastT = now()
+      if (this.suspendedAt === undefined) {
+        this.suspendedAt = this.lastT
+        this.thumbs.endFrame(true)
+      } else if (this.lastT - this.suspendedAt >= 2500) {
+        this.hires.clear()
+        this.thumbs.trim(true)
+        this.folderTextures.clear()
+        this.suspendedAt = Infinity
+      }
       return
     }
+    this.suspendedAt = undefined
     const t = now(), elapsed = t - this.lastT
     this.fpsAcc += t - this.lastT; this.fpsN++; this.lastT = t
     this.frameNo++
@@ -4139,6 +4194,12 @@ export class CanvasEngine {
     this.drawHoverPreview(this.beginReferenceDrag || overPlayer ? null : hv, t)
     this.video.set(hv && hv.node.fileType === 'video' && Math.max(hv.sw, hv.sh) >= HOVER_PLAY_PX ? hv.node.entry : null)
 
+    this.thumbs.endFrame()
+    if (t - this.lastTrim > 2000 && !this.fly && t - this.cameraChangedAt > 1000) {
+      this.lastTrim = t
+      this.hires.trim(t)
+      this.thumbs.trim()
+    }
     if (this.frameNo % 30 === 0) this.evictIfNeeded()
 
     const path = this.currentPath()
@@ -4159,7 +4220,7 @@ export class CanvasEngine {
         zoom: zr < 1e4 ? zr.toFixed(zr < 10 ? 2 : 0) + '×' : '10^' + Math.log10(zr).toFixed(1),
         map: {
           x: this.root.originX, y: this.root.originY, width: this.root.width, height: this.root.height,
-          nodes: this.stackedOverview ? [] : (this.root.children ?? []).filter(n => this.workbench || n.kind === 'dir').slice(0,250).map(n => ({ id: n.id, name: n.name, x: n.pos.x + n.originX * n.s, y: n.pos.y + n.originY * n.s, w: n.width * n.s, h: n.height * n.s, color: n.kind === 'dir' ? this.tint(n) : TYPE_COLOR[n.fileType] })),
+          nodes: this.stackedOverview ? [] : (this.workbench ? this.root.children ?? [] : this.root.children?.filter(n => n.kind === 'dir') ?? []).slice(0,250).map(n => ({ id: n.id, name: n.name, x: n.pos.x + n.originX * n.s, y: n.pos.y + n.originY * n.s, w: n.width * n.s, h: n.height * n.s, color: n.kind === 'dir' ? this.tint(n) : TYPE_COLOR[n.fileType] })),
           viewport: { x: c.ox - VW / (2 * c.z), y: c.oy - VH / (2 * c.z), w: VW / c.z, h: VH / c.z },
         },
       })
