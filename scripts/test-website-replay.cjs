@@ -166,6 +166,80 @@ async function test() {
   await click('.cover-film')
   await until(find('.file-viewer video') + '?.currentTime>0')
   await click('.exit')
+  // Present the fixture's real MP4 as a final cut, as in a published showcase.
+  // Import an in-memory copy to leave the public demo and build untouched.
+  await read(`(async () => {
+    const bundle = await (await fetch('lighthouse.canvas-replay.json')).json()
+    const film = bundle.operations.findLast(op => op.type === 'viewer.opened').data
+    bundle.presentation.segments.push({
+      id: 'chapter-screening', label: '成片', kind: 'hold', duration: 20000,
+      from: bundle.sourceDuration, to: bundle.sourceDuration, previewVersionId: film.versionId,
+    })
+    const files = new DataTransfer()
+    files.items.add(new File([JSON.stringify(bundle)], 'test.canvas-replay.json'))
+    const input = document.querySelector('input[type=file][accept=".json"]')
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  const slider = find('.timeline-line input')
+  const video = find('.asset-stage video')
+  const position = () => read(slider + '.valueAsNumber')
+  const advancing = async () => {
+    await until(find('[aria-label="暂停回放"]'))
+    await until(slider + '.valueAsNumber > ' + ((await position()) + 120))
+  }
+  await click('[aria-label="下一章节"]')
+  await until(find('[aria-label="播放回放"]'))
+  await click('.play-button')
+  await click('[aria-label="下一章节"]')
+  await advancing()
+  await click('.chapters')
+  await click('[aria-label="关闭章节目录"]')
+  await advancing()
+  await click('.chapters')
+  await click('.events button:nth-child(2)')
+  await advancing()
+  const max = await read('Number(' + slider + '.max)')
+  const box = await read(slider + '.getBoundingClientRect().toJSON()')
+  const point = (fraction) => ({
+    x: Math.round(box.x + fraction * box.width),
+    y: Math.round(box.y + box.height / 2),
+    button: 'left',
+    clickCount: 1,
+  })
+  async function scrub() {
+    web.sendInputEvent({ type: 'mouseDown', ...point(0.2) })
+    await until(find('[aria-label="播放回放"]'))
+    web.sendInputEvent({ type: 'mouseMove', ...point(0.93), modifiers: ['leftButtonDown'] })
+    await until(video + '?.readyState >= 2 && ' + video + '.paused')
+    const held = await position()
+    assert.ok(Math.abs(held / max - 0.93) < 0.02)
+    await wait(100)
+    assert.equal(await position(), held)
+    web.sendInputEvent({ type: 'mouseUp', ...point(0.93) })
+  }
+  await scrub()
+  await advancing()
+  await until('!' + video + '.paused')
+  await seek(max - 17000)
+  await until(video + '.currentTime >= 3 && ' + video + '.currentTime < 5')
+  await advancing()
+  await click('.asset-play-surface')
+  await until(video + '.paused')
+  await scrub()
+  await wait(180)
+  assert.equal(await read(video + '.paused'), true)
+  await click('.asset-play-surface')
+  await advancing()
+  await read(video + ".dispatchEvent(new Event('error'))")
+  await until(find('.asset-error'))
+  const interrupted = await position()
+  await wait(170)
+  assert.equal(await position(), interrupted)
+  await click('.asset-error button')
+  await until(video + '?.readyState >= 2 && !' + video + '.paused')
+  await advancing()
+  await click('.exit')
   await click('.case-grid button:nth-child(2)')
   await click('.cover-play')
   await until(find('.chat-panel'))

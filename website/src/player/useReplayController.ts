@@ -79,12 +79,14 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
   )
   const [manualCamera, setManualCamera] = useState<ReplayCamera | null>(null)
   const [panel, setPanel] = useState<Panel | null>(null)
+  const resumeChapter = useRef(false)
   const [notice, setNotice] = useState('')
   const [typingFrom, setTypingFrom] = useState(() =>
     typingCheckpoint(time, film ? finalState.messages : bundle.initial.messages)
   )
   const player = useRef<HTMLElement>(null)
   const previewMedia = useRef<HTMLMediaElement | null>(null)
+  const [seekId, setSeekId] = useState(0)
   const timeRef = useRef(time)
   timeRef.current = time
   const sourceTime = sourceAt(segments, time)
@@ -134,7 +136,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     }
     let frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, duration, speed, preview])
+  }, [playing, duration, speed, preview, seekId])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 4200)
@@ -144,8 +146,12 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     setManualViewer(undefined)
     setManualCamera(null)
   }
-  function seek(next: number, continuePlaying = false) {
+  function pause() {
+    setPlaying(false)
+  }
+  function seek(next: number, continuePlaying = playing) {
     const at = Math.max(0, Math.min(duration, next))
+    setSeekId((id) => id + 1)
     setPlaying(continuePlaying && at < duration)
     setEntered(true)
     follow()
@@ -183,8 +189,14 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     setManualCamera(next)
   }
   function openPanel(next: Panel) {
+    resumeChapter.current = next === 'chapters' && playing
     setPlaying(false)
     setPanel(next)
+  }
+  function closeChapters(at?: number) {
+    setPanel(null)
+    if (at !== undefined) seek(at, resumeChapter.current)
+    else if (resumeChapter.current) setPlaying(true)
   }
   function viewFinal(nodeId: string) {
     seek(duration)
@@ -265,7 +277,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
       return
     if (event.data.action === 'pause') setPlaying(false)
     if (event.data.action === 'play' && !playing && !panel) play()
-    if (event.data.action === 'seek' && Number.isFinite(event.data.time)) seek(event.data.time)
+    if (event.data.action === 'seek' && Number.isFinite(event.data.time)) seek(event.data.time, false)
   }
   useEffect(() => {
     if (!embedded) return
@@ -312,7 +324,10 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     panel,
     setPanel,
     openPanel,
+    closeChapters,
     seek,
+    seekId,
+    pause,
     play,
     inspect,
     cameraAction,

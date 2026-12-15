@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FileVersion } from '@core/operations'
-import { ArrowUpRight, Clapperboard, PanelLeftOpen, PanelLeftClose, Volume2, VolumeX, X } from 'lucide-react'
+import { ArrowUpRight, Clapperboard, PanelLeftOpen, PanelLeftClose, Play, Volume2, VolumeX, X } from 'lucide-react'
 import { basename } from './format'
 import { CsvTable, PreviewMedia } from './FileViewer'
 import { textOf } from '../resources'
@@ -36,9 +36,13 @@ export function AssetPreview({
   screening: boolean
   toggle?: () => void
 }) {
-  const [failed, setFailed] = useState<string>()
+  const [failed, setFailed] = useState<{ id: string; seekId: number; resume: boolean }>()
   const [sound, setSound] = useState(false)
   const current = c.preview
+  useEffect(() => {
+    // The transport's play action also retries a failed clip.
+    if (c.playing) setFailed(undefined)
+  }, [c.playing])
   if (!current) return null
   const version = c.state.versions[current.versionId]
   if (!version || version.unavailable || c.state.nodes[version.nodeId]?.deleted) return null
@@ -47,8 +51,8 @@ export function AssetPreview({
   const src = current.document ? '' : c.urls.get(resource.id)
   const elapsed = c.time - current.start
   const duration = current.end - current.start
-  const broken = failed === current.id
-  const skip = () => c.seek(current.end, c.playing)
+  const broken = failed?.id === current.id && failed.seekId === c.seekId
+  const skip = () => c.seek(current.end, broken ? failed.resume : c.playing)
   return (
     <section className="asset-preview" aria-label={'作品特写 · ' + current.label} key={current.id} data-document={current.document}>
       <div className="asset-stage">
@@ -57,21 +61,36 @@ export function AssetPreview({
         ) : broken ? (
           <div className="asset-error" role="alert">
             这段素材暂时无法播放
-            <button onClick={() => setFailed(undefined)}>重新加载</button>
+            <button onClick={() => c.seek(c.time, failed.resume)}>重新加载</button>
             <button onClick={skip}>跳过</button>
           </div>
         ) : video ? (
-          <PreviewMedia
-            video
-            playing={c.playing}
-            sound={sound}
-            presentation
-            presentationRef={c.previewMedia}
-            onPlaybackError={() => setFailed(current.id)}
-            onMuted={() => setSound(false)}
-            src={src}
-            clock={{ time: (current.offset + elapsed) / 1000, speed: c.speed }}
-          />
+          <button
+            type="button"
+            className="asset-play-surface"
+            aria-label={c.playing ? '暂停视频' : '播放视频'}
+            onClick={c.play}
+          >
+            <PreviewMedia
+              video
+              playing={c.playing}
+              sound={sound}
+              presentation
+              presentationRef={c.previewMedia}
+              onPlaybackError={() => {
+                c.pause()
+                setFailed({ id: current.id, seekId: c.seekId, resume: c.playing })
+              }}
+              onMuted={() => setSound(false)}
+              src={src}
+              clock={{ time: (current.offset + elapsed) / 1000, speed: c.speed, seekId: c.seekId }}
+            />
+            {!c.playing && (
+              <span aria-hidden>
+                <Play size={22} fill="currentColor" />
+              </span>
+            )}
+          </button>
         ) : (
           <img src={src} alt={basename(version.path)} />
         )}

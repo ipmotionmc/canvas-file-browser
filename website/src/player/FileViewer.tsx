@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 const SourcePreview = lazy(() => import('./SourcePreview'))
 import { AgentMarkdown } from '../../../src/renderer/src/agent/AgentMarkdown'
 import { Select } from '../../../src/renderer/src/ui/Select'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { ResourceUrls, attachmentInSnapshot, textOf } from '../resources'
 import { basename, type Viewer } from './format'
@@ -234,7 +234,7 @@ export function FileViewer({
     </section>
   )
 }
-type MediaClock = { time: number; speed: number }
+type MediaClock = { time: number; speed: number; seekId?: number }
 
 // OP v1 records the opening of a file, not its native media controls. The
 // preview follows elapsed playback time until the viewer takes control.
@@ -288,12 +288,18 @@ export function PreviewMedia({
       active = false
     }
   }, [playing, clock?.speed, sound, src])
-  useEffect(() => {
+  const lastSeek = useRef(clock?.seekId)
+  useLayoutEffect(() => {
     const media = ref.current
     if (!media || !clock || !Number.isFinite(media.duration)) return
+    // While a featured clip is playing, its decoder drives the timeline. Apply
+    // explicit seeks before the next frame can read the old playback position.
+    const jumped = lastSeek.current !== clock.seekId
+    lastSeek.current = clock.seekId
+    if (presentation && playing && !jumped) return
     const target = Math.min(clock.time, media.duration)
-    if (Math.abs(media.currentTime - target) > (playing ? 0.35 : 0.03)) media.currentTime = target
-  }, [clock, playing])
+    if (Math.abs(media.currentTime - target) > (playing && !jumped ? 0.35 : 0.03)) media.currentTime = target
+  }, [clock, playing, presentation])
   const props = {
     src,
     controls: !presentation && (!video || !playing || !clock),

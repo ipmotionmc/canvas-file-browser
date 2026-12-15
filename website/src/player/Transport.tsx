@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   History,
   ListVideo,
@@ -18,6 +18,7 @@ import { playbackRates, type Controller } from './useReplayController'
 export function Transport({ c }: { c: Controller }) {
   const { time, duration, chapters, chapter, playing, seek } = c
   const [hover, setHover] = useState<number | null>(null)
+  const scrub = useRef<{ pointer: number; resume: boolean } | null>(null)
   const previous = chapters.findLast((m) => m.time < time - 1500)
   const next = chapters.find((m) => m.time > time + 1)
   const end = time >= duration
@@ -53,13 +54,25 @@ export function Transport({ c }: { c: Controller }) {
           step="any"
           value={time}
           aria-valuetext={formatTime(time)}
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0 || scrub.current) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            scrub.current = { pointer: e.pointerId, resume: playing }
+            if (playing) c.pause()
+          }}
+          onLostPointerCapture={(e) => {
+            const drag = scrub.current
+            if (drag?.pointer !== e.pointerId) return
+            scrub.current = null
+            if (drag.resume) seek(Number(e.currentTarget.value), true)
+          }}
           onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             setHover(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)))
           }}
           onPointerLeave={() => setHover(null)}
           onBlur={() => setHover(null)}
-          onChange={(e) => seek(Number(e.target.value))}
+          onChange={(e) => seek(Number(e.target.value), !scrub.current && playing)}
           onKeyDown={(e) => {
             if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
               e.preventDefault()

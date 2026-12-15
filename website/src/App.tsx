@@ -8,7 +8,11 @@ import { embedded } from './config'
 import { Gallery } from './Gallery'
 import { Dialog } from './Dialog'
 
-const loadPlayer = () => import('./player/ReplayExperience')
+class PlayerLoadError extends Error {}
+const loadPlayer = () =>
+  import('./player/ReplayExperience').catch((cause) => {
+    throw new PlayerLoadError('播放器加载失败。请检查网络并刷新页面后重试。', { cause })
+  })
 const Experience = lazy(async () => ({ default: (await loadPlayer()).Experience }))
 const query = new URLSearchParams(location.search)
 const requested = query.get('replay')
@@ -47,7 +51,7 @@ export function App() {
   const [item, setItem] = useState(initialCase)
   const [loaded, setLoaded] = useState<Loaded>()
   const [loading, setLoading] = useState(embedded || !!requested)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | PlayerLoadError>('')
   const [importing, setImporting] = useState(false)
   const folderInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -73,14 +77,10 @@ export function App() {
       setLoaded({ ...data, source, start })
       window.scrollTo(0, 0)
     } catch (e) {
-      if (!controller.signal.aborted)
-        setError(
-          e instanceof SyntaxError
-            ? '请选择有效的 .canvas-replay.json 回放包。'
-            : e instanceof Error
-              ? e.message
-              : '无法打开回放包'
-        )
+      if (controller.signal.aborted) return
+      if (e instanceof PlayerLoadError) setError(e)
+      else if (e instanceof SyntaxError) setError('请选择有效的 .canvas-replay.json 回放包。')
+      else setError(e instanceof Error ? e.message : '无法打开回放包')
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }
@@ -194,16 +194,17 @@ export function App() {
         <Dialog title="无法打开回放" onClose={home}>
           <p className="setting-error" role="alert">
             <CircleAlert size={18} />
-            {error}
+            {error instanceof PlayerLoadError ? error.message : error}
           </p>
           <button
             className="primary"
             onClick={() => {
+              if (error instanceof PlayerLoadError) return location.reload()
               home()
               pick()
             }}
           >
-            重新导入
+            {error instanceof PlayerLoadError ? '刷新页面' : '重新导入'}
           </button>
         </Dialog>
       )}

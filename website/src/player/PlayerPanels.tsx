@@ -38,7 +38,7 @@ export function PlayerPanels({ c, item, filename }: { c: Controller; item?: Repl
 }
 
 function Outline({ c, chapters }: { c: Controller; chapters: boolean }) {
-  const close = () => c.setPanel(null)
+  const close = () => (chapters ? c.closeChapters() : c.setPanel(null))
   const focus = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     focus.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
@@ -70,8 +70,11 @@ function Outline({ c, chapters }: { c: Controller; chapters: boolean }) {
               ref={active ? focus : null}
               aria-current={active}
               onClick={() => {
-                c.seek(time)
-                close()
+                if (chapters) c.closeChapters(time)
+                else {
+                  c.seek(time, false)
+                  close()
+                }
               }}
             >
               {chapters ? <b>{String(i + 1).padStart(2, '0')}</b> : <Icon name={opIcon(ops[i])} size={15} />}
