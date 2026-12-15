@@ -1699,7 +1699,7 @@ test('a tiny generated result retains the seed until its preview arrives without
     drawFile(node: Node, x: number, y: number, w: number, h: number, alpha: number): void
   }
   const node = engine.root.children![0]
-  const start = performance.now()
+  const start = Math.round(performance.now())
   engine.cameraChangedAt = start - 200
   let backdrops = 0
   const alphas: number[] = []
@@ -1744,7 +1744,7 @@ test('a generated video is playable while waiting and its hit box follows the ch
     visibleRect(node: Node, box: Rect): Rect
   }
   const node = engine.root.children![0]
-  const start = performance.now(), labels: string[] = []
+  const start = Math.round(performance.now()), labels: string[] = []
   engine.ctx.fillText = text => { labels.push(text) }
   const frame = (elapsed: number) => {
     engine.lastT = start + elapsed
@@ -2722,4 +2722,44 @@ test('idle workbench wakes for a delayed thumbnail, selection, an external file 
   f.engine.setConfig('thumb', 48)
   f.engine.dispose()
   assert.equal(queue.size, 0)
+})
+
+test('resizing a workbench pane keeps the previous pixels until the next paint and coalesces bitmap writes', async t => {
+  const original = globalThis.ResizeObserver, originalFrame = globalThis.requestAnimationFrame
+  let resize = () => {}, render: FrameRequestCallback = () => {}
+  globalThis.ResizeObserver = class { constructor(cb: () => void) { resize = cb } observe() {} disconnect() {} } as unknown as typeof ResizeObserver
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  let selected: string | undefined
+  const f = fixture(entry => { selected = entry?.path })
+  t.after(() => { f.engine.dispose(); globalThis.ResizeObserver = original; globalThis.requestAnimationFrame = originalFrame })
+  f.engine.workbench = true
+  const writes: string[] = []
+  let blank = true
+  for (const dimension of ['width', 'height'] as const) {
+    let value = 0
+    Object.defineProperty(f.canvas, dimension, {
+      get: () => value,
+      set: (v: number) => { blank = true; value = v; writes.push(dimension) },
+    })
+  }
+  const ctx = (f.engine as unknown as { ctx: CanvasRenderingContext2D }).ctx
+  ctx.fillRect = () => { blank = false }
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  f.engine.selectEntry(file)
+  render(performance.now())
+  assert.equal(blank, false)
+  writes.length = 0
+  for (const width of [1350, 1200, 1100, 1180, 1310, 1400]) {
+    for (const clientWidth of [width - 10, width - 3, width]) {
+      Object.assign(f.canvas, { clientWidth })
+      resize()
+      assert.equal(blank, false, 'observer must not present an empty bitmap')
+    }
+    render(performance.now())
+    assert.equal(blank, false)
+    assert.equal(f.canvas.width, width)
+    assert.deepEqual(writes.splice(0), ['width'])
+    assert.equal(selected, file.path)
+  }
 })

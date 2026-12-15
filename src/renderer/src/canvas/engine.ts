@@ -1253,18 +1253,18 @@ export class CanvasEngine {
 
   // ---------- 渲染 ----------
   private resize() {
+    const { clientWidth, clientHeight } = this.canvas
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    if (!clientWidth || !clientHeight || (clientWidth === this.VW && clientHeight === this.VH && dpr === this.dpr)) return
     this.frames.request()
     this.lastView = undefined
     this.motion.cancel()
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2)
-    if (!this.canvas.clientWidth || !this.canvas.clientHeight) return
+    this.dpr = dpr
     const prevW = this.VW
     const visible = this.workbench && this.cam && this.root && !this.fly && prevW
       ? this.camInFrame(this.cam, this.currentPath().at(-1)!) : null
     const previousFit = this.fitZ(visible?.anchor)
-    this.VW = this.canvas.clientWidth; this.VH = this.canvas.clientHeight
-    this.canvas.width = Math.round(this.VW * this.dpr); this.canvas.height = Math.round(this.VH * this.dpr)
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
+    this.VW = clientWidth; this.VH = clientHeight
     if (this.deferredBookmark) {
       const view = this.deferredBookmark
       this.deferredBookmark = undefined
@@ -4188,7 +4188,13 @@ export class CanvasEngine {
     this.frameNo++
     this.thumbs.frame = this.frameNo
     this.texts.frame = this.frameNo
-    const { ctx, VW, VH } = this
+    // Changing either bitmap dimension clears all pixels. ResizeObserver runs
+    // after rAF, so keep the previous frame intact until we can replace it.
+    const { ctx, VW, VH, canvas, dpr } = this
+    const width = Math.round(VW * dpr), height = Math.round(VH * dpr)
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.globalAlpha = 1
     ctx.fillStyle = this.workbench ? this.dark ? '#16191d' : '#f5f7f9' : '#11181d'; ctx.fillRect(0, 0, VW, VH)
     if (!this.root) return
