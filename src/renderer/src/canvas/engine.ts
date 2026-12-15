@@ -502,10 +502,33 @@ export class CanvasEngine {
   // Optional host-driven effects use the existing canvas and its demand frames.
   // They never change layout documents, selection or the camera.
   private fileAccents?: ReadonlyMap<string, FileAccent>
-  setFileAccents(next?: ReadonlyMap<string, FileAccent>) {
-    if (this.fileAccents === next) return
+  private spotlight?: { path: string; strength: number }
+  setFileAccents(next?: ReadonlyMap<string, FileAccent>, spotlight?: { path: string; strength: number }) {
+    if (this.fileAccents === next && this.spotlight === spotlight) return
     this.fileAccents = next
+    this.spotlight = spotlight
     this.frames.request()
+  }
+
+  // Use the same painted hit as selection, including an in-flight thumbnail
+  // reveal. A cached layout box may still contain the placeholder's aspect.
+  private drawSpotlight(path: string, strength: number) {
+    const hit = this.drawnFiles.findLast(f => f.node.entry?.path === path)
+    if (!hit || this.motionReduced || Math.min(hit.sw, hit.sh) < 8) return
+    const { ctx, VW, VH } = this
+    ctx.save()
+    ctx.globalAlpha = strength
+    ctx.beginPath()
+    ctx.rect(0, 0, VW, VH)
+    ctx.roundRect(hit.sx - 2, hit.sy - 2, hit.sw + 4, hit.sh + 4, 7)
+    ctx.fillStyle = '#0e253124'
+    ctx.fill('evenodd')
+    ctx.beginPath()
+    ctx.roundRect(hit.sx - 2, hit.sy - 2, hit.sw + 4, hit.sh + 4, 7)
+    ctx.lineWidth = 1.6
+    ctx.strokeStyle = '#ffffffee'
+    ctx.stroke()
+    ctx.restore()
   }
 
   markTaskChanges(project: string, changes: AgentFileChange[]) {
@@ -4417,6 +4440,7 @@ export class CanvasEngine {
     this.drawHoverPreview(this.beginReferenceDrag || overPlayer ? null : hv, t)
     this.video.set(!this.suspended && !document.hidden && hv && hv.node.fileType === 'video' && Math.max(hv.sw, hv.sh) >= HOVER_PLAY_PX ? hv.node.entry : null)
 
+    if (this.spotlight) this.drawSpotlight(this.spotlight.path, this.spotlight.strength)
     for (const listener of this.paintListeners) listener()
     this.thumbs.endFrame()
     if (this.fly || this.drag || this.hold || gesture?.moved || this.motion.active ||

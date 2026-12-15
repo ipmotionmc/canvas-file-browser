@@ -28,7 +28,12 @@ function indexDirectory(state: ReplayState) {
 export class ReplaySource implements FileSource {
   private listeners = new Set<(event: DirectoryChange) => void>()
   private index: ReturnType<typeof indexDirectory>
-  constructor(private state: ReplayState, private resources: Record<string, ReplayResource>, private url: (resourceId: string) => string) {
+  constructor(
+    private state: ReplayState,
+    private resources: Record<string, ReplayResource>,
+    private url: (resourceId: string) => string,
+    private videoPoster?: (versionId: string) => Promise<Blob | null>,
+  ) {
     this.index = indexDirectory(state)
   }
   update(next: ReplayState) {
@@ -57,6 +62,7 @@ export class ReplaySource implements FileSource {
   }
   async thumbnail(entry: Entry) {
     const v = this.version(entry.id), r = v && this.resources[v.resourceId]
+    if (r?.mime.startsWith('video/') && !v.unavailable && this.videoPoster) return this.videoPoster(v.id)
     if (r?.encoding === 'external' && r.mime.startsWith('image/')) {
       const response = await fetch(this.url(r.id))
       return response.ok ? response.blob() : null

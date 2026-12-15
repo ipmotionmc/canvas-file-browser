@@ -3,6 +3,7 @@ import { FileCanvas } from '../../../src/renderer/src/components/FileCanvas'
 import { ReplaySource } from '../../../src/renderer/src/sources/replaySource'
 import type { CanvasEngine, FileAccent } from '../../../src/renderer/src/canvas/engine'
 import { CameraBinding } from './cameraBinding'
+import { canApproach, composeFrame, type FramingCue } from './cameraDirection'
 import { Maximize, Plus, Minus } from 'lucide-react'
 import { ResourceUrls } from '../resources'
 import type { ReplayState, ReplayCamera, Rect } from '../../../src/core/operations'
@@ -17,6 +18,8 @@ type Props = {
   state: ReplayState
   urls: ResourceUrls
   camera: ReplayCamera
+  cue?: FramingCue
+  videoPoster?: (versionId: string) => Promise<Blob | null>
   onCamera: (camera: ReplayCamera) => void
   onOpen: (nodeId: string) => void
   animate: boolean
@@ -26,8 +29,11 @@ type Props = {
 
 /** Website adapter only: all nodes, previews, input and zoom use the desktop engine. */
 export function Canvas(props: Props) {
-  const { state, urls, camera, frame, onOpen } = props
-  const source = useMemo(() => new ReplaySource(state, urls.resources, (id) => urls.get(id)), [urls])
+  const { state, urls, camera: recorded, frame, onOpen, cue } = props
+  const source = useMemo(
+    () => new ReplaySource(state, urls.resources, (id) => urls.get(id), props.videoPoster),
+    [urls, props.videoPoster]
+  )
   const engine = useRef<CanvasEngine | null>(null)
   const surface = useRef<HTMLDivElement>(null)
   useImperativeHandle(
@@ -55,15 +61,48 @@ export function Canvas(props: Props) {
     return () => clearTimeout(timer)
   }, [notice])
   const [zoomLabel, setZoomLabel] = useState('100%')
+  const [plan, setPlan] = useState<ReturnType<typeof composeFrame>>()
+  const measured = useRef<FramingCue>(undefined)
+  const [reduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)'))
+  const currentPlan = cue && plan?.shot === cue.shot && plan.seekId === cue.seekId ? plan : undefined
+  const pose = cue && currentPlan?.at(cue.time)
+  const camera = pose?.camera ?? recorded
   useLayoutEffect(() => {
-    engine.current?.setFileAccents(props.accents)
-  }, [props.accents])
+    engine.current?.setFileAccents(
+      props.accents,
+      pose?.strength && cue ? { path: cue.nodeId, strength: pose.strength } : undefined
+    )
+  }, [props.accents, pose?.strength, cue?.nodeId])
   useLayoutEffect(() => {
     source.update(state)
   }, [source, state])
   useLayoutEffect(() => {
     binding.current?.receive(camera, frame, props.animate)
   }, [camera.x, camera.y, camera.zoom, frame.width, frame.height, props.animate, source])
+  useLayoutEffect(() => {
+    if (
+      !cue ||
+      !props.animate ||
+      currentPlan ||
+      !canApproach(cue) ||
+      !engine.current ||
+      !surface.current ||
+      reduced.matches
+    )
+      return
+    if (measured.current?.shot === cue.shot && measured.current.seekId === cue.seekId) return
+    const r = engine.current.rectOf(cue.nodeId)
+    if (!r) return
+    // A resident node only needs one measurement, even if already large.
+    measured.current = cue
+    const next = composeFrame(cue, recorded, frame, surface.current.getBoundingClientRect(), {
+      x: r.x,
+      y: r.y,
+      width: r.w,
+      height: r.h,
+    })
+    if (next) setPlan(next)
+  }, [cue, currentPlan, recorded, frame, props.animate, reduced])
   // A seek can restore selection before the target directory has loaded.
   // Retry only on existing engine frames. Never poll or force a directory read.
   const pendingSelection = useRef<string | null>(null)
@@ -83,6 +122,7 @@ export function Canvas(props: Props) {
         pendingSelection.current = null
       }}
       className="canvas-surface shared-file-canvas"
+      data-framing={pose && props.animate ? 'approach' : undefined}
       aria-label="可探索的文件目录画布"
     >
       <FileCanvas

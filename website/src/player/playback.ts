@@ -18,14 +18,16 @@ export { originalTiming } from '@core/operations'
  * Several holds may share a source timestamp but have distinct playheads. */
 export function previewWindows(segments: TimeSegment[]) {
   let elapsed = 0
-  return segments.flatMap((s) => {
+  return segments.flatMap((s, index) => {
     const start = elapsed
     elapsed += s.duration
+    const previous = segments[index - 1]
     return s.previewVersionId
       ? [
           {
             id: s.id,
             label: s.label,
+            lead: previous?.kind === 'hold' && !previous.previewVersionId ? previous.duration : 0,
             start,
             end: elapsed,
             versionId: s.previewVersionId,

@@ -217,6 +217,9 @@ async function test() {
     const bundle = await (await fetch('lighthouse.canvas-replay.json')).json()
     const film = bundle.operations.findLast(op => op.type === 'viewer.opened').data
     bundle.presentation.segments.push({
+      id: 'lead-in', label: '交付成片', kind: 'hold', duration: 2200,
+      from: bundle.sourceDuration, to: bundle.sourceDuration,
+    }, {
       id: 'chapter-screening', label: '成片', kind: 'hold', duration: 20000,
       from: bundle.sourceDuration, to: bundle.sourceDuration, previewVersionId: film.versionId,
     })
@@ -322,16 +325,39 @@ async function test() {
   assert.equal(await read(find('.studio-closing')), null)
   // Chromium serializes range values at a lower precision than the max attribute.
   assert.ok(Math.abs((await position()) - max) < 0.001)
-  // Seeking just before the film prepares one muted, inert player. The cut
-  // should reveal that same decoder without a second fetch or restart.
+  // A pause holds the camera. A seek cancels the approach.
+  if (!(await read("matchMedia('(prefers-reduced-motion: reduce)').matches"))) {
+    await seek(max - 21900)
+    await click('.play-button')
+    await until(find('.canvas-surface[data-framing]'))
+    await until(slider + '.valueAsNumber > ' + (max - 21050))
+    await click('.play-button')
+    const paused = await position()
+    await wait(200)
+    assert.equal(await position(), paused)
+    assert.equal(await read(find('.canvas-surface[data-framing]')), null)
+    await seek(max - 19000)
+    assert.equal(await read(find('.canvas-surface[data-framing]')), null)
+  }
+  // A phone showing the chat tab must never flash the hidden canvas during
+  // the cut. Keep the same warmed decoder without a second fetch or restart.
+  win.setContentSize(390, 844)
   await seek(max - 20600)
+  await click('.mobile-tabs button')
+  await until(find('.workspace[data-chat=true]'))
   await until(find('.asset-preview.warming[inert] video') + '?.readyState >= 2')
   assert.ok(await read(video + '.paused && ' + video + '.muted'))
   await read('window.stagedFilm = ' + video + ', true')
   await click('.play-button')
   await until(find('.workspace[data-screening=true] video') + '?.currentTime > 0.25')
   assert.equal(await read('window.stagedFilm === ' + video), true)
+  assert.equal(await read("getComputedStyle(document.querySelector('.asset-frame')).transform"), 'none')
+  assert.equal(
+    await read("getComputedStyle(document.querySelector('.asset-preview'),'::before').opacity"),
+    '1'
+  )
   await click('.play-button')
+  win.setContentSize(1260, 820)
   await seek(max - 5500)
   await seek(max)
   assert.equal(await read(find('.studio-closing')), null)

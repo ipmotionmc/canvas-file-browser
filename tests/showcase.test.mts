@@ -1,3 +1,6 @@
+import { ReplaySource } from '../src/renderer/src/sources/replaySource.ts'
+import { framingCue, composeFrame } from '../website/src/player/cameraDirection.ts'
+import { videoPosterLoader } from '../website/src/player/videoPosters.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -149,4 +152,92 @@ test('an editorial cut can compare an exact moment later in the recording, witho
   assert.throws(() => validateSegments(segments, source.sourceDuration), /起点无效/)
   const invalid = showcasePresentation(source, { shots: [{ ...shots[0], offset: 100 }], film })
   assert.throws(() => parseReplay({ ...source, presentation: invalid }), /只有视频/)
+})
+
+test('the camera only approaches a current file during an authored lead-in', () => {
+  const windows = previewWindows(presentation.segments)
+  const first = windows[0]
+  const timeline = new ReplayTimeline(source)
+  const state = timeline.atSource(sourceAt(presentation.segments, first.start))
+  const version = state.versions[first.versionId]
+  const before = timeline.atSequence(version.sequence - 1)
+  const at = first.start - 540
+  const cue = framingCue(windows, windows.at(-1), state, at, 5, 1)!
+  assert.equal(cue.nodeId, version.nodeId)
+  assert.equal(cue.seekId, 5)
+  assert.equal(framingCue(windows, undefined, before, at, 5, 1), undefined)
+  assert.equal(framingCue(windows, undefined, state, first.start - first.lead, 5, 1), undefined)
+  assert.equal(framingCue([{ ...first, lead: 0 }], undefined, state, at, 5, 1), undefined)
+  assert.equal(framingCue(windows, undefined, state, first.start + 1300, 5, 1), undefined)
+  assert.equal(framingCue([], undefined, state, at, 5, 1), undefined)
+  const n = state.nodes[cue.nodeId]
+  const replaced = {
+    ...state,
+    nodes: { ...state.nodes, [n.id]: { ...n, versionIds: [...n.versionIds, 'newer'] } },
+  }
+  assert.equal(framingCue(windows, undefined, replaced, at, 5, 1), undefined)
+})
+
+test('a canvas approach follows the projected node, freezes, and skips late, oversized or rapid cuts', () => {
+  const shot = previewWindows(presentation.segments)[0]
+  const cue = { shot, time: shot.start - 600, nodeId: 'n', seekId: 1, speed: 1, finale: false }
+  const view = { x: -12, y: 450, zoom: 0.72 }
+  const frame = { width: 1200, height: 760 }
+  const viewport = { width: 940, height: 375 }
+  const file = { x: 90, y: 220, width: 98, height: 60 }
+  const create = (patch = {}, box = file) => composeFrame({ ...cue, ...patch }, view, frame, viewport, box)
+  const plan = create()!
+  const fit = Math.min(viewport.width / frame.width, viewport.height / frame.height)
+  const centre = view.x + (file.x + file.width / 2 - viewport.width / 2) / (view.zoom * fit)
+  const start = plan.at(cue.time)
+  assert.deepEqual(start.camera, view)
+  assert.equal(start.strength, 0)
+  let zoom = 0
+  let lastX = file.x + file.width / 2
+  for (let t = cue.time; t <= shot.start; t += 20) {
+    const pose = plan.at(t)
+    assert.deepEqual(pose, plan.at(t))
+    assert.ok(pose.camera.zoom >= zoom)
+    zoom = pose.camera.zoom
+    const projected = viewport.width / 2 + (centre - pose.camera.x) * fit * zoom
+    assert.ok(projected >= lastX - 1e-7 && projected < viewport.width / 2)
+    lastX = projected
+  }
+  assert.ok(zoom > view.zoom && zoom <= view.zoom * 1.66)
+  assert.ok(create({ finale: true })!.at(shot.start).camera.zoom > zoom)
+  assert.equal(plan.at(shot.start + 320).strength, 0)
+  assert.equal(create({}, { ...file, x: -300 }), undefined)
+  assert.equal(create({}, { ...file, width: 580 }), undefined)
+  assert.equal(create({ speed: 2 }), undefined)
+  assert.equal(create({ time: shot.start - 45 }), undefined)
+})
+
+test('video stills use the requested file version and support offline JPEGs without a network read', async () => {
+  const last = presentation.segments.at(-1)!
+  const first = { ...last, id: 'earlier' }
+  const poster = videoPosterLoader([first, last], {
+    earlier: 'data:image/jpeg;base64,YWJj',
+    [last.id]: 'data:image/jpeg;base64,ZA==',
+  })!
+  const state = new ReplayTimeline(source).atSequence(source.operations.length)
+  const files = new ReplaySource(
+    state,
+    source.resources,
+    () => {
+      throw Error('unexpected original media read')
+    },
+    poster
+  )
+  const entry = (await files.list(state.rootId)).find((e) => e.name === film.path)!
+  const blob = await files.thumbnail(entry)
+  assert.equal(blob?.type, 'image/jpeg')
+  assert.equal(await blob?.text(), 'abc')
+  assert.equal(await poster('other version'), null)
+  assert.equal(videoPosterLoader([last]), undefined)
+  assert.equal(
+    await videoPosterLoader([last], { [last.id]: 'https://example.org/untrusted.jpg' })!(
+      last.previewVersionId!
+    ),
+    null
+  )
 })

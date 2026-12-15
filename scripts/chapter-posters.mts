@@ -60,7 +60,7 @@ export async function chapterPosters(bundle: ReplayBundle, root: string, { offli
           '-vf',
           cover
             ? 'scale=1280:1280:force_original_aspect_ratio=decrease'
-            : 'scale=320:180:force_original_aspect_ratio=increase,crop=320:180',
+            : 'scale=320:320:force_original_aspect_ratio=decrease',
           '-c:v',
           'mjpeg',
           '-q:v',

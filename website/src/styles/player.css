@@ -180,7 +180,11 @@
 .canvas-surface canvas:is(.clickable, .file-hover) {
   cursor: pointer;
 }
+.canvas-surface[data-framing] .canvas-tools:not(:focus-within, :hover) {
+  opacity: 0;
+}
 .canvas-tools {
+  transition: opacity 180ms ease-out;
   position: absolute;
   bottom: 18px;
   left: 50%;

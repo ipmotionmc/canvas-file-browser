@@ -253,6 +253,15 @@
   background: #e1eee9;
   color: #345449;
 }
+/* On phones a cut from the conversation replaces a tab. The viewer has
+   never seen the canvas origin, so keep the hidden tab out of the cut. */
+@media (max-width: 760px) {
+  .workspace[data-from-chat='true'] .asset-preview::before,
+  .workspace[data-from-chat='true'] .asset-frame[data-ready='true'] {
+    opacity: 1;
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .asset-preview .asset-frame {
     transform: none;

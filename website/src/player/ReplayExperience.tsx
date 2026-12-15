@@ -29,6 +29,8 @@ import { Chat } from './Chat'
 import { FileViewer } from './FileViewer'
 import { FileInspection } from './FileInspection'
 import { AssetPreview } from './AssetPreview'
+import { framingCue } from './cameraDirection'
+import { videoPosterLoader } from './videoPosters'
 import { useWatchPosition } from './watchPosition'
 import { Transport } from './Transport'
 import { PlayerPanels } from './PlayerPanels'
@@ -162,6 +164,10 @@ export function Experience({
 
 function Workspace({ c, start }: { c: Controller; start: StartMode }) {
   const { state, viewer, urls, bundle, inspect, cameraAction } = c
+  const videoPoster = useMemo(
+    () => videoPosterLoader(bundle.presentation.segments, c.chapterImages),
+    [bundle, c.chapterImages]
+  )
   const hasChat = useMemo(
     () => bundle.operations.some((op) => op.type === 'message.created' || op.type === 'tool.updated'),
     [bundle]
@@ -233,6 +239,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     <div
       className="workspace"
       data-chat={showChat}
+      data-from-chat={hasChat && chat}
       data-screening={screening}
       data-cinema={cinema}
       data-canvas-only={!hasChat}
@@ -325,6 +332,8 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               state={state}
               urls={urls}
               camera={c.camera}
+              videoPoster={videoPoster}
+              cue={available ? framingCue(c.previews, c.finale, state, c.time, c.seekId, c.speed) : undefined}
               onCamera={cameraAction}
               onOpen={onOpen}
             />

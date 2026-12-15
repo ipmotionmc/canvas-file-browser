@@ -112,8 +112,9 @@ function Stage({
     } else if (c.playing) setFailure(undefined)
   }, [broken, active, c.playing])
 
-  // The transform belongs to the artwork only. Measure its untransformed
-  // parent once per cut, not on every presentation frame or pointer move.
+  // The camera can return to its recorded position under a fully opaque
+  // close-up. Measure the exit destination separately while it is covered.
+  const returning = !film && elapsed >= duration / 2
   useLayoutEffect(() => {
     if (!active || !ready || !stage.current || !frame.current) return
     const area = stage.current.getBoundingClientRect()
@@ -126,7 +127,7 @@ function Stage({
         height,
       })
     )
-  }, [active, ready, surface, version.nodeId, screening, ratio])
+  }, [active, ready, surface, version.nodeId, screening, ratio, returning])
 
   const motion = shotMotion(shot, c.time, c.typingFrom.time, c.speed, film, origin)
   const skip = () => c.seek(shot.end, broken ? failure.resume : c.playing)
