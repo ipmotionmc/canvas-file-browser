@@ -19,7 +19,7 @@ export function useCloudThreads(enabled: boolean) {
   const [sessions, setSessions] = useState<ConversationSummary[]>([])
   const root = useUi(s => s.root)
   const path = root?.path
-  const [recentProjects, setRecentProjects] = useState<string[]>([])
+  const [recentProjects, setRecentProjects] = useState<string[]>([CLOUD_ROOT])
   useEffect(() => {
     if (!enabled || !root) return
     let live = true

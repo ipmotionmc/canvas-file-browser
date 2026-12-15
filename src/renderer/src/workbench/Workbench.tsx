@@ -27,7 +27,7 @@ import { Directory } from './Directory'
 import { isSeed } from '@core/seed'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
-import { projectOrder, recentFolders } from './sessionProjects'
+import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
 
 function Tabs({ root, onPick, onRoot, tools }: { tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
@@ -82,10 +82,17 @@ export function Workbench({
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
   const wideSide = usePreferences(s => s.settings.showSessionList)
   const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
-  const [previousPaths, rememberPaths] = useState<string[]>([])
+  const [previousPaths, rememberPaths] = useState(() => readProjectOrder(desktop))
   const paths = projectOrder(previousPaths, root?.path, desktop ? recent : cloud.recentProjects,
     desktop ? agent.sessions : cloud.sessions)
-  if (paths !== previousPaths) rememberPaths(paths)
+  // Root and sessions hydrate separately. Saving either partial list would
+  // forget the positions of projects that have not arrived yet.
+  const hydrated = !!root && (desktop ? agent.loaded : cloud.loaded)
+  useEffect(() => {
+    if (!hydrated || paths === previousPaths) return
+    rememberPaths(paths)
+    saveProjectOrder(desktop, paths)
+  }, [hydrated, paths, previousPaths])
   const [narrowSide, setNarrowSide] = useState(false)
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)

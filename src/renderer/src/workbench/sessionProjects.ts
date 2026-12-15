@@ -2,6 +2,24 @@ import type { ConversationSummary } from '@core/cloud'
 import type { AgentSession } from '@core/agent'
 import { mediaReceipt } from '@core/media'
 
+// This is a ranking only. Never use it as a source of accessible projects.
+// Desktop keeps it across restarts, web keeps it in the current tab.
+const orderKey = 'workbench-project-order.v1'
+export function readProjectOrder(desktop: boolean): string[] {
+  try {
+    const paths: unknown = JSON.parse((desktop ? localStorage : sessionStorage).getItem(orderKey) ?? '[]')
+    return Array.isArray(paths) ? paths.filter(p => typeof p === 'string' && p.length) : []
+  } catch { return [] }
+}
+
+export function saveProjectOrder(desktop: boolean, paths: string[]) {
+  try {
+    const storage = desktop ? localStorage : sessionStorage
+    const value = JSON.stringify(paths)
+    if (storage.getItem(orderKey) !== value) storage.setItem(orderKey, value)
+  } catch { /* Keep the in-memory order when storage is unavailable. */ }
+}
+
 export function recentFolders(): string[] {
   try {
     const paths = JSON.parse(localStorage.getItem('workbench-projects') ?? '[]')
