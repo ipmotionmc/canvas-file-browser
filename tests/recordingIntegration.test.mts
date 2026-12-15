@@ -59,6 +59,7 @@ test('session subscribers are independent and replay reconstructs changes withou
   const bundle = parseReplay(JSON.parse(await readFile(recorder.status().path!, 'utf8')))
   const replay = new ReplayTimeline(bundle)
   const final = replay.atSource(bundle.sourceDuration)
+  assert.equal(recorder.status().messages, 2)
   assert.deepEqual(Object.keys(final.sessions), [session.id])
   assert.deepEqual(
     final.messages.map((m) => m.text),
@@ -71,7 +72,7 @@ test('session subscribers are independent and replay reconstructs changes withou
 })
 
 test('capture controller fences commands, samples only the recorded root and survives a lost final frame', async () => {
-  let status: RecordingStatus = { active: false, operations: 0, warnings: [] }
+  let status: RecordingStatus = { active: false, operations: 0, messages: 0, warnings: [] }
   let path = '/work',
     starts = 0,
     stops = 0,
@@ -111,6 +112,7 @@ test('capture controller fences commands, samples only the recorded root and sur
     path = '/elsewhere'
     await ctl.run('toggle')
     assert.equal(stops, 1)
+    assert.ok(notices.some((n) => n.includes('未录到对话消息')))
     assert.equal(frames.length, 1)
     await ctl.run('toggle')
     fail = true

@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, File, Folder, Images, MessageSquare, Video } from 'lucide-react'
+import {
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
+  File,
+  Folder,
+  Images,
+  MessageSquare,
+  Video,
+} from 'lucide-react'
 import {
   nodePath,
+  presentationAt,
   type Operation,
   type TimeSegment,
   type ReplayState,
@@ -21,6 +31,7 @@ import { buildTypingTracks, typedMessage, messageIsVisible, type TypingCheckpoin
 type Props = {
   state: ReplayState
   onOpen: (id: string, versionId?: string) => void
+  onSeek: (time: number) => void
   waiting: boolean
   original: boolean
   operations: Operation[]
@@ -59,6 +70,7 @@ function transcript(state: ReplayState) {
 export function Chat({
   state,
   onOpen,
+  onSeek,
   waiting,
   original,
   operations,
@@ -80,6 +92,18 @@ export function Chat({
   )
   const { messages, references, files } = useMemo(() => transcript(state), [state])
   const { scroll, content, following, resume, events } = useChatScrollFollow()
+  const turns = useMemo(
+    () =>
+      operations
+        .filter((op) => op.type === 'message.created' && op.data.role === 'user')
+        .map((op) => ({ sequence: op.sequence, time: presentationAt(segments, op.at) })),
+    [operations, segments]
+  )
+  const current = turns.findLastIndex((turn) => turn.sequence <= state.sequence)
+  const jump = (index: number) => {
+    resume()
+    onSeek(turns[index].time)
+  }
   let typing: { id: string; text: string } | undefined
   let count = messages.length
   if (tracks) {
@@ -105,6 +129,29 @@ export function Chat({
   const session =
     state.sessions[references.get(messages[count - 1]?.id)?.sessionId ?? ''] ??
     Object.values(state.sessions)[0]
+  // Bind Markdown to a recorded file version. No navigation to external URLs,
+  // filesystem access or substitution of a later edit of the same document.
+  function fileLink(messageId: string, label: string, target = label) {
+    const path = target
+      .replace(/^<|>$/g, '')
+      .replace(/^\.\//, '')
+      .replace(/:\d+(?::\d+)?$/, '')
+    const id = files.get(path)
+    const item = references.get(messageId)
+    if (!id || !item) return null
+    const version =
+      item.referenceVersions?.[id] ??
+      state.nodes[id].versionIds.findLast(
+        (key) => state.versions[key].sequence <= (item.createdSequence ?? state.sequence)
+      )
+    if (!version) return null
+    return (
+      <button className="file-link" title={path} onClick={() => onOpen(id, version)}>
+        <File size={12} />
+        {label}
+      </button>
+    )
+  }
   const refs = (id: string) => {
     const value = references.get(id)
     if (!value?.references.length) return null
@@ -132,6 +179,23 @@ export function Chat({
       <header>
         <MessageSquare size={16} />
         <strong>Agent 对话</strong>
+        {turns.length > 1 && (
+          <div className="chat-turns" aria-label="对话轮次" role="group">
+            <button aria-label="上一轮对话" disabled={current <= 0} onClick={() => jump(current - 1)}>
+              <ChevronLeft size={14} />
+            </button>
+            <span>
+              {current + 1} / {turns.length}
+            </span>
+            <button
+              aria-label="下一轮对话"
+              disabled={current + 1 >= turns.length}
+              onClick={() => jump(current + 1)}
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
         {session && (
           <small data-status={session.status}>
             {session.provider} ·{' '}
@@ -152,9 +216,13 @@ export function Chat({
             {!rows.length && (
               <div className="chat-welcome">
                 <MessageSquare size={26} />
-                {operations.some((op) => op.type === 'message.created' || op.type === 'tool.updated')
-                  ? '等待第一条消息'
-                  : '这段回放没有对话记录'}
+                {turns[0]?.time > time && (!playing || turns[0].time - time > 1500) ? (
+                  <button className="link" onClick={() => jump(0)}>
+                    跳到第一条消息
+                  </button>
+                ) : (
+                  '等待第一条消息'
+                )}
               </div>
             )}
             {rows.map((row) => {
@@ -213,14 +281,8 @@ export function Chat({
                   ) : (
                     <AgentMarkdown
                       text={text}
-                      inlineFile={(label) => {
-                        const id = files.get(label)
-                        return id ? (
-                          <button className="file-link" onClick={() => onOpen(id)}>
-                            {label}
-                          </button>
-                        ) : null
-                      }}
+                      inlineFile={(label) => fileLink(message.id, label)}
+                      fileLink={(label, url) => fileLink(message.id, label, url)}
                     />
                   )}
                 </div>

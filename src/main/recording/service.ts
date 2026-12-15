@@ -38,7 +38,7 @@ export class RecordingService {
     this.project=selected ? await fs.realpath(selected) : undefined
     if(this.project && !pathWithin(this.project,root)) throw Error('录制路径不属于当前项目')
   }
-  status() { return { ...this.state, warnings: [...this.state.warnings], operations: this.recorder?.sequence ?? this.state.operations } }
+  status() { return { ...this.state, warnings: [...this.state.warnings], operations: this.recorder?.sequence ?? this.state.operations, messages: this.previousMessages.size } }
   start(root: string, sessionId?: string) {
     return this.begin(() => this.startNew(root, sessionId))
   }
@@ -196,7 +196,8 @@ export class RecordingService {
       }
       const status = ['failed','stopped'].includes(snapshot.status) ? 'failed' : snapshot.status === 'completed' ? 'completed' : 'running'
       const statusSig = JSON.stringify([status,snapshot.activity])
-      if (this.signatures.get('session') !== statusSig) { this.append('session.status.changed', { sessionId:snapshot.id, status, activity:snapshot.activity }, actor); this.signatures.set('session',statusSig) }
+      const statusKey = 'session:' + snapshot.id
+      if (this.signatures.get(statusKey) !== statusSig) { this.append('session.status.changed', { sessionId:snapshot.id, status, activity:snapshot.activity }, actor); this.signatures.set(statusKey,statusSig) }
       for (const m of snapshot.messages) {
         const references = (m.references ?? []).map(r => this.files.get(r.path)?.id).filter((id): id is string => !!id)
         const text = m.text.replaceAll(this.root + '/', '').replaceAll(this.root, '.')
@@ -284,7 +285,10 @@ export class RecordingService {
       } catch(error) { this.state.error=String(error) }
     }
     this.state.active = false
-    const bundle = this.recorder.finish({ id:'recording-' + randomUUID(), title:basename(this.root), description:'本机 Agent 与真实文件画布的录制。工具仅回放记录，不会再次执行。' },undefined,this.clockOffset+performance.now()-this.clockStarted)
+    const description = this.previousMessages.size
+      ? '本机 Agent 对话与文件画布的录制。工具仅回放记录，不会再次执行。'
+      : '文件画布录制，未记录到对话消息。'
+    const bundle = this.recorder.finish({ id:'recording-' + randomUUID(), title:basename(this.root), description },undefined,this.clockOffset+performance.now()-this.clockStarted)
     bundle.presentation.segments = recommendPresentation(bundle.operations, bundle.sourceDuration)
     let path:string
     try {

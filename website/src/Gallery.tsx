@@ -124,7 +124,11 @@ export function Cover({
 
 function RecordingGuide({ close, open }: { close: () => void; open: () => void }) {
   const steps: [LucideIcon, string, string][] = [
-    [History, '在桌面端开始录制', '进入项目，在 Agent 输入框下方点击历史图标，选择「录制创作」。'],
+    [
+      History,
+      '在桌面端开始录制',
+      '进入项目，在 Agent 输入框下方点击历史图标，选择「录制创作」。在这个会话中发送任务，确认消息计数增加。',
+    ],
     [
       FileOutput,
       '结束录制并导出',

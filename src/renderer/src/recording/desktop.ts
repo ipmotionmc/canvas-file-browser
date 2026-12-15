@@ -2,6 +2,8 @@ import type { CanvasEngine } from '../canvas/engine'
 import { useAgent } from '../agent/store'
 import { useUi } from '../ui/store'
 import { toast } from '../ui/ops'
+import { translate } from '../preferences/translate'
+import { usePreferences } from '../preferences/store'
 import { createRecordingController } from './controller'
 
 export function desktopRecording(canvas: () => CanvasEngine | null) {
@@ -27,7 +29,7 @@ export function desktopRecording(canvas: () => CanvasEngine | null) {
       return { scene, viewer: ui.preview?.files[ui.preview.index]?.path ?? ui.codeFocus?.path ?? null }
     },
     notify(message, failed) {
-      toast(message, { kind: failed ? 'bad' : 'ok' })
+      toast(translate(usePreferences.getState().locale, message), { kind: failed ? 'bad' : 'ok' })
     },
   })
 }

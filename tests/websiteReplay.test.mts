@@ -45,10 +45,36 @@ for (const item of CASES) {
     await verifyResources(bundle.resources)
     const timeline = new ReplayTimeline(bundle)
     const end = timeline.atSequence(bundle.operations.length)
-    assert.equal(end.messages.length, 0)
+    const prompts = end.messages.filter((m) => m.role === 'user')
+    const answers = end.messages.filter((m) => m.role === 'assistant')
+    assert.equal(prompts.length, 2)
+    assert.equal(answers.length, 5)
+    assert.ok(end.messages.every((m) => m.complete && m.text.length > 0))
+    assert.ok(answers.every((m) => m.revision > 1))
+    assert.equal(end.tools.length, 13)
+    assert.ok(end.tools.every((t) => t.status === 'completed'))
+    assert.equal(Object.values(end.sessions)[0].status, 'completed')
+    const firstReply = timeline.atSequence(answers[0].createdSequence!)
+    assert.ok(firstReply.messages[1].text.length < answers[0].text.length)
+    assert.equal(firstReply.tools.length, 0)
+    const firstTurn = timeline.atSequence(prompts[1].createdSequence! - 1)
+    assert.deepEqual(
+      firstTurn.messages.map((m) => m.text),
+      end.messages.slice(0, 4).map((m) => m.text)
+    )
+    assert.equal(
+      Object.values(firstTurn.nodes).some((n) => n.name.endsWith('.mp4')),
+      false
+    )
+    assert.equal(
+      Object.keys(bundle.resources).filter((id) => bundle.resources[id].mime === 'video/mp4').length,
+      1
+    )
     const nodes = Object.values(end.nodes)
     const board = nodes.find((n) => n.name === '分镜.csv')!
-    assert.equal(board.versionIds.length, 2)
+    assert.equal(board.versionIds.length, 3)
+    assert.equal(firstTurn.nodes[board.id].versionIds.length, 2)
+    assert.equal(timeline.atSequence(0).messages.length, 0)
     assert.equal(nodes.filter((n) => n.kind === 'file' && !n.deleted).length, 12)
     const source = new ReplaySource(end, bundle.resources, (id) => 'blob:' + id)
     const files = await source.list(end.rootId)

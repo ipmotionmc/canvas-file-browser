@@ -6,6 +6,8 @@ import type { RecordingController } from './controller'
 export function RecordingControls({ controller, compact }: { controller: RecordingController; compact?: boolean }) {
   const tr = useT()
   const { status, busy } = useStore(controller.store)
+  const count = status.messages ?? 0
+  const summary = count ? tr('对话消息') + ' ' + count : tr('等待对话')
   const unsaved = !!status.error && !status.path
   if (compact && !status.active && !unsaved && !status.path) return null
   const choose = async (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -22,8 +24,9 @@ export function RecordingControls({ controller, compact }: { controller: Recordi
       {status.active || unsaved ? (
         <button type="button" disabled={busy} className="is-recording" onClick={() => void controller.run('toggle')}
           aria-label={status.active ? tr('结束录制') : tr('保存已录内容')}
-          title={status.active ? `结束录制 · 已记录 ${status.operations} 个事件` : tr('保存已录内容')}>
+          title={status.active ? [tr('结束录制'), summary, tr('已记录事件') + ' ' + status.operations].join(' · ') : tr('保存已录内容')}>
           {status.active ? <Square fill="currentColor" /> : <Save />}
+          {!compact && status.active && <span>{count ? tr('消息') + ' ' + count : summary}</span>}
           {compact && (status.active ? tr('结束录制') : tr('保存已录内容'))}
         </button>
       ) : compact ? (

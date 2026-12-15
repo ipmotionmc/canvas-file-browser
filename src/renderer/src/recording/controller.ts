@@ -73,7 +73,9 @@ export function createRecordingController(host: RecordingHost, context: Recordin
         }
         const saved = await host.stop()
         store.setState({ status: saved.status })
-        context.notify('录制已保存，可导出回放包')
+        context.notify(saved.status.messages === 0
+          ? '已保存画布回放，未录到对话消息'
+          : '录制已保存，可导出回放包')
       } else {
         const { path, sessionId } = await context.target()
         const next = await host[action === 'resume' ? 'resume' : 'start'](path, sessionId)

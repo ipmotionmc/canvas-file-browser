@@ -109,7 +109,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     )
     return op ? presentationAt(c.segments, op.at) : null
   }, [bundle, c.segments])
-  const [chat, setChat] = useState(false)
+  const [chat, setChat] = useState(hasChat && start !== 'film')
   const [split, setSplit] = useState(32)
   const version = viewer && state.versions[viewer.versionId]
   const snapshot = useMemo(
@@ -160,6 +160,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             original={c.original}
             typingFrom={c.typingFrom}
             onOpen={onOpen}
+            onSeek={c.seek}
             waiting={c.playing && c.activeSegment.kind === 'wait'}
           />
           <div

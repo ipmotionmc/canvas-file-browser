@@ -1,3 +1,41 @@
+.chat-turns,
+.chat-turns button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.chat-turns {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chat-turns button {
+  height: 25px;
+  width: 23px;
+  border-radius: 6px;
+}
+.chat-turns button:enabled:hover {
+  color: var(--ui-accent);
+  background: #edf5f2;
+}
+.chat-panel > header {
+  container-type: inline-size;
+}
+@container (max-width: 282px) {
+  .chat-panel > header > svg {
+    display: none;
+  }
+  .chat-panel > header small {
+    min-width: 0;
+    flex: 1;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .chat-scroll-region {
   position: relative;
   min-height: 0;
@@ -59,6 +97,23 @@
   text-align: left;
   overflow-wrap: anywhere;
   max-width: 100%;
+}
+.chat-message .file-link {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  background: #eaf4ef;
+  color: #236854;
+  line-height: 1.55;
+}
+.chat-message .file-link:hover {
+  background: #dbede5;
+}
+.chat-message .file-link svg {
+  flex: none;
 }
 [data-typed-text='user'] {
   white-space: pre-wrap;

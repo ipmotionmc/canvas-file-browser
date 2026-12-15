@@ -10,7 +10,17 @@ export interface CanvasScene {
   selected: Entry | null
 }
 
-export interface RecordingStatus { active: boolean; root?: string; sessionId?: string; operations: number; path?: string; error?: string; warnings: string[] }
+export interface RecordingStatus {
+  active: boolean
+  root?: string
+  sessionId?: string
+  operations: number
+  /** Distinct chat messages, independent of token and filesystem event counts. */
+  messages?: number
+  path?: string
+  error?: string
+  warnings: string[]
+}
 
 export interface RecordingHost {
   status(): Promise<RecordingStatus>

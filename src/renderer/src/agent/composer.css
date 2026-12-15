@@ -41,7 +41,7 @@
 .wb .agent-tools button.agent-add-selection { color:var(--night-green,#17785f); background:var(--night-surface,#eff7f4); }
 .wb .agent-tools .recording-controls { gap:3px; max-width:36%; color:var(--night-warm,#926339); }
 .wb .agent-tools .recording-controls span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.wb .agent-tools .recording-controls button.is-recording { color:var(--night-warm,#bd433a); background:var(--night-warm-wash,#fff1ef); }
+.wb .agent-tools .recording-controls button.is-recording { color:var(--night-warm,#bd433a); background:var(--night-warm-wash,#fff1ef); max-width:100%; gap:4px; font-size:11px; font-variant-numeric:tabular-nums; }
 .wb .agent-tools .is-recording svg { width:11px; height:11px; }
 .wb .agent-tools .agent-send { margin-left:4px; width:30px; height:30px; background:#202a32; cursor:pointer; }
 .wb .agent-tools .agent-send svg { width:18px; height:18px; stroke-width:2; }

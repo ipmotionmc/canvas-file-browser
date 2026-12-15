@@ -14,15 +14,15 @@ export interface ReplayCase {
 // The fixture test checks durations against the actual presentation timeline.
 export const CASES: ReplayCase[] = [
   {
-    id: 'recording-f5ff1226-8515-4ca2-b313-498f358cfe51',
+    id: 'recording-46a82084-0a84-4742-9eef-8aaafa575c77',
     name: '灯塔以北',
-    category: '原创动画',
+    category: 'Agent 动画创作',
     description:
-      '日落前，一艘小船驶向灯塔。走进这部 20 秒动画的创作现场，看分镜、画面和配乐如何合成一支短片。',
+      '从现有动画脚本出发，和 Codex 一起打磨四个镜头。回看两轮对话，点开分镜和关键帧，看小船如何用桅灯回应灯塔。',
     file: 'lighthouse.canvas-replay.json',
     cover: 'lighthouse',
     real: true,
-    duration: '00:57',
+    duration: '01:23',
     film: true,
   },
   {
