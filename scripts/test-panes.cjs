@@ -64,6 +64,11 @@ async function run() {
     const ready = "document.querySelectorAll('.wb-session').length === 16"
     await win.loadURL(url)
     await until(ready)
+    await evaluate("document.querySelector('.open-settings').click()")
+    await until("!!document.querySelector('[data-skin-id=midnight]')")
+    await evaluate("document.querySelector('[data-skin-id=midnight]').click()")
+    await evaluate("document.querySelector('[data-field=canvasColor] .skin-swatches button').click()")
+    await evaluate("document.querySelector('.preferences header button').click()")
     const rail = await width('.wb-sidebar')
     await drag('rail',90)
     assert.equal(await width('.wb-sidebar'),rail+90)
@@ -71,6 +76,8 @@ async function run() {
     assert.equal(await width('.wb-conversation'),525)
     await win.loadURL(url)
     await until(ready)
+    assert.equal(await evaluate('document.documentElement.dataset.skin'),'midnight')
+    assert.equal(await evaluate("document.documentElement.style.getPropertyValue('--board-background')"),'#ffffff')
     assert.equal(await width('.wb-sidebar'),rail+90)
     assert.equal(await width('.wb-conversation'),525)
     const snapshot = `[...document.querySelectorAll('.thread-project')].map(el => el.ariaLabel)`

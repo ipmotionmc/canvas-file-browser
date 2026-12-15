@@ -1,3 +1,4 @@
+import { resolveSkin } from '@core/skins'
 import { create } from 'zustand'
 import { parsePreferences, resolveLocale, type Preferences } from '@core/preferences'
 
@@ -24,7 +25,7 @@ function resolve(settings: Preferences) {
       ? typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
       : settings.theme === 'dark'
   const languages = typeof navigator !== 'undefined' ? (navigator.languages ?? [navigator.language]) : ['zh-CN']
-  return { settings, dark, locale: resolveLocale(settings.language, languages) }
+  return { settings, dark, palette: resolveSkin(settings,dark), locale: resolveLocale(settings.language, languages) }
 }
 
 export const usePreferences = create(() => ({ ...resolve(read()), temporary: false }))
@@ -42,8 +43,14 @@ export function changePreferences(update: Partial<Preferences>) {
 
 export function installPreferences() {
   const root = document.documentElement
-  function apply({ dark, locale, settings }: ReturnType<typeof resolve>) {
+  function apply({ dark, locale, settings, palette }: ReturnType<typeof resolve>) {
     root.lang = locale
+    root.dataset.skin = palette.id
+    for (const group of ['ui', 'board'] as const) {
+      for (const [key, value] of Object.entries(palette[group])) {
+        if (typeof value === 'string') root.style.setProperty('--' + group + '-' + key, value)
+      }
+    }
     document.title = locale === 'en' ? 'File Canvas' : locale === 'zh-TW' ? '素材畫布' : '素材画布'
     root.dataset.theme = dark ? 'dark' : 'light'
     root.dataset.motion = settings.reduceMotion ? 'reduce' : 'system'

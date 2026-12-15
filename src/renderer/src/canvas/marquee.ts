@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 type Point = { x: number; y: number }
 type Rect = { sx: number; sy: number; sw: number; sh: number }
 
@@ -33,13 +34,13 @@ export class Marquee<T> {
     }
     return result
   }
-  draw(ctx: CanvasRenderingContext2D, end: Point, hits: (Rect & { node: T })[], selected: Set<T>, viewport: Point) {
+  draw(ctx: CanvasRenderingContext2D, end: Point, hits: (Rect & { node: T })[], selected: Set<T>, viewport: Point, colors = defaultBoard) {
     if (!this.dragged(end)) return
     const { x, y, w, h } = this.bounds(end)
     ctx.save()
     ctx.globalAlpha = 1
-    ctx.fillStyle = '#19857412'
-    ctx.strokeStyle = '#258372'
+    ctx.fillStyle = colors.focus + '12'
+    ctx.strokeStyle = colors.focus
     ctx.lineWidth = 1
     ctx.fillRect(x, y, w, h)
     ctx.strokeRect(x + 0.5, y + 0.5, w, h)
@@ -58,9 +59,9 @@ export class Marquee<T> {
       const top = Math.max(4, Math.min(viewport.y - 28, end.y + 12))
       ctx.beginPath()
       ctx.roundRect(left, top, width, 23, 7)
-      ctx.fillStyle = '#146c60'
+      ctx.fillStyle = colors.focus
       ctx.fill()
-      ctx.fillStyle = '#fff'
+      ctx.fillStyle = colors.onFocus
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText(label, left + width / 2, top + 11.5)

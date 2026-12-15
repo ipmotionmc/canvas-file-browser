@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 import type { MediaRect } from './mediaGeometry'
 import type { Geometry, SpatialNode } from './spatialLayout'
 import { selectionBounds } from './dragAlignment'
@@ -56,9 +57,9 @@ export function projectSlot(r: Geometry, factor: number): MediaRect {
     w: r.width * factor, h: r.height * factor }
 }
 
-export function paintLanding(ctx: CanvasRenderingContext2D, tiles: MediaRect[], left: number, top: number, z: number) {
-  ctx.fillStyle = '#29997e22'
-  ctx.strokeStyle = '#208572aa'
+export function paintLanding(ctx: CanvasRenderingContext2D, tiles: MediaRect[], left: number, top: number, z: number, colors = defaultBoard) {
+  ctx.fillStyle = colors.focus + '22'
+  ctx.strokeStyle = colors.focus + 'aa'
   ctx.lineWidth = 1.25
   ctx.setLineDash([4, 3])
   for (const tile of tiles) {
@@ -73,7 +74,7 @@ export function paintLanding(ctx: CanvasRenderingContext2D, tiles: MediaRect[], 
 /** Keep the status ring and keyboard hint in the same positions as the dwell completes. */
 export function paintDropHint(ctx: CanvasRenderingContext2D, mouse: { x: number; y: number },
   width: number, height: number, text: string, progress: number, font: string,
-  fit: (text: string, width: number) => string) {
+  fit: (text: string, width: number) => string, colors = defaultBoard) {
   if (width < 84) return
   ctx.save()
   ctx.globalAlpha = 1
@@ -85,26 +86,26 @@ export function paintDropHint(ctx: CanvasRenderingContext2D, mouse: { x: number;
   const y = Math.max(8, mouse.y + 64 > height ? mouse.y - 50 : mouse.y + 16)
   const ready = progress === 1
   ctx.shadowColor = '#203e521f'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3
-  ctx.fillStyle = '#fffffffa'
+  ctx.fillStyle = colors.paper
   ctx.beginPath(); ctx.roundRect(x, y, w, 34, 11); ctx.fill()
   ctx.shadowColor = 'transparent'
-  ctx.strokeStyle = ready ? '#9ccfc1' : '#d9e0e7'
+  ctx.strokeStyle = ready ? colors.mark : colors.border
   ctx.lineWidth = 1; ctx.stroke()
   ctx.lineWidth = 2
   ctx.beginPath(); ctx.arc(x + 17, y + 17, 5, 0, 2 * Math.PI)
-  ctx.strokeStyle = '#e0ebe8'; ctx.stroke()
+  ctx.strokeStyle = colors.line; ctx.stroke()
   ctx.beginPath(); ctx.arc(x + 17, y + 17, 5, -Math.PI / 2, (2 * progress - .5) * Math.PI)
-  ctx.strokeStyle = '#17816e'; ctx.lineCap = 'round'; ctx.stroke()
+  ctx.strokeStyle = colors.focusInk; ctx.lineCap = 'round'; ctx.stroke()
   if (ready) {
-    ctx.fillStyle = '#17816e'
+    ctx.fillStyle = colors.focusInk
     ctx.beginPath(); ctx.arc(x + 17, y + 17, 2, 0, 2 * Math.PI); ctx.fill()
   }
-  ctx.fillStyle = ready ? '#156958' : '#344155'
+  ctx.fillStyle = ready ? colors.focusInk : colors.text
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
   ctx.fillText(label, x + 30, y + 17)
   if (shortcut) {
-    ctx.fillStyle = '#dfe6eb'; ctx.fillRect(x + w - shortcut, y + 10, 1, 14)
-    ctx.font = '11px ' + font; ctx.fillStyle = '#69778a'
+    ctx.fillStyle = colors.line; ctx.fillRect(x + w - shortcut, y + 10, 1, 14)
+    ctx.font = '11px ' + font; ctx.fillStyle = colors.body
     ctx.fillText('Shift 仅排版', x + w - shortcut + 11, y + 17)
   }
   ctx.restore()

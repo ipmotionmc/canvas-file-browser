@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, FolderClosed, Keyboard, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
+import { FolderClosed, Keyboard, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
 import { locales, type Preferences, type Locale } from '@core/preferences'
 import { useAgent } from '../agent/store'
 import { desktop, host } from '../sources/runtime'
 import { changePreferences, usePreferences } from './store'
 import { useT } from './i18n'
 import { FolderSettings } from './FolderSettings'
+import { AppearanceSettings, CanvasColor } from './AppearanceSettings'
 import './settings.css'
 
 const names: Record<Locale, string> = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English' }
@@ -77,30 +78,7 @@ export function Settings({ close }: { close: () => void }) {
         <section key={section}>
           {section === 'general' && (
             <>
-              <h3>{t('主题')}</h3>
-              <div className="pref-themes" role="group" aria-label={t('主题')}>
-                {(
-                  [
-                    ['system', '跟随系统'],
-                    ['light', '浅色'],
-                    ['dark', '深色'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    data-sample={id}
-                    key={id}
-                    aria-pressed={settings.theme === id}
-                    onClick={() => changePreferences({ theme: id })}
-                  >
-                    <span aria-hidden="true">
-                      <i />
-                      <i />
-                    </span>
-                    {t(label)}
-                    {settings.theme === id && <Check />}
-                  </button>
-                ))}
-              </div>
+              <AppearanceSettings />
               <label className="pref-row">
                 {t('界面语言')}
                 <select
@@ -132,6 +110,7 @@ export function Settings({ close }: { close: () => void }) {
           {section === 'canvas' && (
             <>
               <h3>{t('显示')}</h3>
+              <CanvasColor />
               {toggle('grid', '点阵背景')}
               {toggle('captions', '显示图片和视频文件名')}
               {toggle('showMinimap', '显示小地图')}

@@ -1,3 +1,4 @@
+import { parseAppearance, type Appearance } from './skins'
 import { parseHiddenFolders } from './folderVisibility'
 
 export const locales = ['zh-CN', 'zh-TW', 'en'] as const
@@ -18,7 +19,7 @@ export const preferenceOptions = {
   wheelMode: ['auto', 'mouse', 'trackpad'],
 } as const
 
-export type Preferences = { [K in keyof typeof preferenceOptions]: (typeof preferenceOptions)[K][number] } & { hiddenFolders: string[]; sessionListWidth: number | null; sessionDrawerWidth: number | null }
+export type Preferences = Appearance & { [K in keyof typeof preferenceOptions]: (typeof preferenceOptions)[K][number] } & { hiddenFolders: string[]; sessionListWidth: number | null; sessionDrawerWidth: number | null }
 
 export function parsePreferences(raw: unknown): Preferences {
   const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
@@ -31,7 +32,7 @@ export function parsePreferences(raw: unknown): Preferences {
   const parseWidth = (width: unknown) => typeof width === 'number' && Number.isFinite(width) && width >= 182 && width <= 380
     ? Math.round(width) : null
   return {
-    ...options, sessionListWidth: parseWidth(data.sessionListWidth), sessionDrawerWidth: parseWidth(data.sessionDrawerWidth),
+    ...options, ...parseAppearance(data), sessionListWidth: parseWidth(data.sessionListWidth), sessionDrawerWidth: parseWidth(data.sessionDrawerWidth),
     hiddenFolders: parseHiddenFolders(data.hiddenFolders),
   }
 }

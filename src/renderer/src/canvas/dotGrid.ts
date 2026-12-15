@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 /** Each level reuses every second point of the next. The pitch depends only on
  * the world transform, so growing a folder never shifts the grid under a drag. */
 export function gridLevel(zoom: number) {
@@ -8,12 +9,12 @@ export function gridLevel(zoom: number) {
   return { pitch, fade: t * t * (3 - 2 * t) }
 }
 
-export function paintDotGrid(ctx: CanvasRenderingContext2D, width: number, height: number, x: number, y: number, zoom: number, relativeZoom: number, dark = false) {
+export function paintDotGrid(ctx: CanvasRenderingContext2D, width: number, height: number, x: number, y: number, zoom: number, relativeZoom: number, colors = defaultBoard) {
   const { pitch, fade } = gridLevel(zoom)
   const startX = ((x % pitch) + pitch) % pitch - pitch
   const startY = ((y % pitch) + pitch) % pitch - pitch
   const strength = Math.min(.88, Math.max(.18, relativeZoom * .6))
-  ctx.fillStyle = dark ? '#59616b' : '#b7c5d7'
+  ctx.fillStyle = colors.dot
   ctx.globalAlpha = strength
   const dots = (dx: number, dy: number) => {
     for (let i = startX + dx; i < width; i += pitch) {

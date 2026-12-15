@@ -1,3 +1,4 @@
+import { defaultBoard, resolveSkin } from '@core/skins'
 import { DemandFrames } from './demandFrames'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
@@ -251,7 +252,7 @@ export class CanvasEngine {
   bottomInset = 0
   viewInsets = { horizontal: 112, vertical: 190 }
   workbench = false
-  private dark = false
+  private colors = defaultBoard
   private language: Locale = 'zh-CN'
   private grid = true
   private showCaptions = true
@@ -261,11 +262,12 @@ export class CanvasEngine {
 
   private hiddenNames = new Set<string>()
 
-  configureWorkbench(options: Preferences, dark: boolean, language: Locale) {
+  configureWorkbench(options: Preferences, dark: boolean, language: Locale, colors = resolveSkin(options, dark).board) {
     this.frames.request()
-    if (this.dark !== dark || this.language !== language || this.showCaptions !== options.captions)
+    const changed = (Object.keys(colors) as (keyof typeof colors)[]).some(key => this.colors[key] !== colors[key])
+    if (changed || this.language !== language || this.showCaptions !== options.captions)
       this.folderTextures.clear()
-    this.dark = dark
+    this.colors = this.folderTextures.colors = colors
     this.language = language
     this.grid = options.grid
     this.showCaptions = options.captions
@@ -1374,7 +1376,7 @@ export class CanvasEngine {
       ctx.fillStyle = this.workbench ? this.tint(node) + '28' : node.virtual ? '#34465c' : '#3b4250'
       this.roundRect(sx, sy, sw, sh, 2); ctx.fill()
       if (sw >= 26) {
-        ctx.fillStyle = this.workbench ? '#364558' : '#c8ced8'; ctx.font = `500 ${Math.max(8, sw * 0.3)}px ${FONT}`
+        ctx.fillStyle = this.workbench ? this.colors.title : '#c8ced8'; ctx.font = `500 ${Math.max(8, sw * 0.3)}px ${FONT}`
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
         ctx.fillText(String(node.childCount), sx + sw / 2, sy + sh / 2)
       }
@@ -1388,7 +1390,7 @@ export class CanvasEngine {
       if (node.parent) {
         const active = this.selected === node || this.multiple.has(node) || this.drag?.target === node
         const lifted = gesture?.moved && !gesture.resize && gesture.node === node && !gesture.exit?.preview
-        paintFolderSurface(ctx, { x: cx, y: cy, w: cw, h: ch }, node.parent === this.root, active, lifted, this.dark)
+        paintFolderSurface(ctx, { x: cx, y: cy, w: cw, h: ch }, node.parent === this.root, active, lifted, this.colors)
       }
     } else {
       ctx.fillStyle = node.parent ? DIR_FILL[node.depth % 3] : '#171c21'
@@ -1404,7 +1406,7 @@ export class CanvasEngine {
     if (node.state === 'loaded' && fade < 1) this.frames.request()
     if (this.workbench && node.region && node.state !== 'error' && (node.state !== 'loaded' || fade < 1)) {
       ctx.globalAlpha = alpha * (node.state === 'loaded' ? 1 - fade : 1)
-      paintRegionPreview(ctx, surface, node.childCount, this.dark)
+      paintRegionPreview(ctx, surface, node.childCount, this.colors.dark)
       ctx.globalAlpha = alpha
     }
     if (this.workbench && node.parent && (detail < 1 || node.state !== 'loaded')) {
@@ -1414,14 +1416,14 @@ export class CanvasEngine {
         const rect = { x:sx, y:sy, w:sw, h:sh }
         let editing = gesture?.moved ? gesture.node : null
         while (editing && editing.depth > node.depth) editing = editing.parent
-        if (editing === node) paintFolderOverview(ctx, node, rect, this.peekOverview, true, this.seedCover)
+        if (editing === node) paintFolderOverview(ctx, node, rect, this.peekOverview, true, this.seedCover, this.colors)
         else this.folderTextures.draw(ctx, node, rect, this.dpr, settled, this.peekOverview,
           node.childCount <= 12 ? this.requestGroupPreview : this.requestOverview, this.seedCover)
         ctx.globalAlpha = alpha
       }
       if (node.state !== 'loaded' || detail === 0 || !node.children?.length) {
         if (sw >= 68 && sh >= 48 && (node.state === 'error' || node.children?.length === 0)) {
-          ctx.fillStyle = node.state === 'error' ? '#a64e30' : '#778497'
+          ctx.fillStyle = node.state === 'error' ? this.colors.warning : this.colors.secondary
           ctx.font = '10px ' + FONT
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
           ctx.fillText(node.state === 'error' ? '读取失败' : '空', sx + sw / 2, sy + sh / 2 + 8)
@@ -1513,11 +1515,11 @@ export class CanvasEngine {
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.font = '600 12px ' + FONT
-    ctx.fillStyle = this.dark ? '#d5dfe8' : '#35445c'
+    ctx.fillStyle = this.colors.title
     ctx.fillText(label, x, y)
     const offset = ctx.measureText(label).width + 14
     ctx.font = '12px ' + FONT
-    ctx.fillStyle = this.dark ? '#a0aebc' : '#68788e'
+    ctx.fillStyle = this.colors.secondary
     ctx.fillText(count + suffix, x + offset, y)
     ctx.restore()
   }
@@ -1608,7 +1610,7 @@ export class CanvasEngine {
       const left = Math.max(label.x, 0), right = Math.min(label.x + label.w, this.VW)
       if (right <= left) continue
       ctx.globalAlpha = alpha
-      ctx.fillStyle = this.dark ? emphasized ? '#75d8c0' : '#c3cad3' : emphasized ? '#156c5c' : '#445368'
+      ctx.fillStyle = emphasized ? this.colors.focus : this.colors.title
       ctx.fillText(this.fitText(node.name, right - left), (left + right) / 2, label.y + label.h / 2)
       this.drawnStack.push({ node, sx: label.x, sy: label.y, sw: label.w, sh: label.h })
     }
@@ -1632,7 +1634,7 @@ export class CanvasEngine {
     const actions = node.virtual || !active || this.drag || this.layoutEditor.gesture?.moved ? [] : h.actions
     ctx.save(); ctx.globalAlpha = alpha
     if (title) {
-      paintGroupTitle(ctx, node, title, active, tint, FONT, (text, width) => this.fitText(text, width), this.dark, this.language)
+      paintGroupTitle(ctx, node, title, active, tint, FONT, (text, width) => this.fitText(text, width), this.colors, this.language)
     } else {
       ctx.fillStyle = this.selected === node ? '#283632' : '#20282d'
       this.roundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 1, 8); ctx.fill()
@@ -1660,9 +1662,9 @@ export class CanvasEngine {
     for (const a of actions) {
       const enabled = !this.layoutEditor.interacting && (a.action === 'menu' || this.layoutEditor.active)
       const hover = this.mouse && this.mouse.x >= a.x && this.mouse.x <= a.x + a.w && this.mouse.y >= a.y && this.mouse.y <= a.y + a.h
-      ctx.fillStyle = hover && enabled ? this.workbench ? this.dark ? '#414e5d' : '#dce9fb' : '#35483f' : '#ffffff06'
+      ctx.fillStyle = hover && enabled ? this.workbench ? this.colors.active : '#35483f' : '#ffffff06'
       this.roundRect(a.x, a.y, a.w, a.h, 5); ctx.fill()
-      ctx.fillStyle = enabled ? this.workbench ? this.dark ? '#dae0e9' : '#334155' : '#d0e6dc' : '#657a7d'; ctx.font = `${a.action === 'menu' ? 17 : 11}px ${FONT}`
+      ctx.fillStyle = enabled ? this.workbench ? this.colors.text : '#d0e6dc' : '#657a7d'; ctx.font = `${a.action === 'menu' ? 17 : 11}px ${FONT}`
       ctx.textAlign = 'center'; ctx.fillText(a.action === 'menu' ? '···' : '自动整理', a.x + a.w / 2, a.y + a.h / 2)
     }
     this.drawnStack.push({ node, sx: h.x, sy: h.y, sw: h.w, sh: h.h, header: h })
@@ -1685,7 +1687,7 @@ export class CanvasEngine {
         this.roundRect(x + pad, y + pad, 15, 11, 2); ctx.fill()
         ctx.fillRect(x + pad + 1, y + pad - 2, 6, 3)
       }
-      ctx.fillStyle = this.workbench ? '#374558' : '#e2e9e9'; ctx.font = `500 ${fs}px ${FONT}`
+      ctx.fillStyle = this.workbench ? this.colors.title : '#e2e9e9'; ctx.font = `500 ${fs}px ${FONT}`
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'
       ctx.fillText(this.fitText(node.name, w - pad * 2), x + pad, y + pad + 22)
     }
@@ -1733,11 +1735,11 @@ export class CanvasEngine {
     const table = doc?.table
     const mark = w >= 116 ? size + 2 : 0
     ctx.save()
-    assetPaper(ctx, x, y, w, h, this.dpr, false, this.dark)
-    ctx.strokeStyle = this.dark ? '#444d58' : '#dce3eb'; ctx.lineWidth = 1; ctx.stroke(); ctx.clip()
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillStyle = this.dark ? '#e0e6ee' : '#263b50'
+    assetPaper(ctx, x, y, w, h, this.dpr, false, this.colors)
+    ctx.strokeStyle = this.colors.border; ctx.lineWidth = 1; ctx.stroke(); ctx.clip()
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillStyle = this.colors.text
     ctx.font = '600 ' + (size + 2) + 'px ' + FONT
-    if (mark) pageMark(ctx, x + pad, y + pad, mark, isCsv(node.name))
+    if (mark) pageMark(ctx, x + pad, y + pad, mark, isCsv(node.name), this.colors)
     const offset = mark ? mark + 5 : 0
     ctx.fillText(this.fitText(node.name, w - pad * 2 - offset), x + pad + offset, y + pad)
     ctx.font = size + 'px ' + FONT
@@ -1751,21 +1753,21 @@ export class CanvasEngine {
       const top = y + pad + size * 2.45 + i * step
       if (prose) {
         if (i >= prose.length) break
-        ctx.fillStyle = this.dark ? '#c1cbd7' : '#526578'
+        ctx.fillStyle = this.colors.body
         ctx.fillText(prose[i], x + pad, top)
         continue
       }
       const row = table ? (i === 0 ? table.headers : table.rows[i - 1]) : [doc.lines[i]]
       if (!row || (!table && row[0] == null)) break
       if (table && !i) {
-        ctx.fillStyle = this.dark ? '#23473f' : '#e8f5f1'
+        ctx.fillStyle = this.colors.table
         this.roundRect(x + pad - 3, top - 3, w - 2 * pad + 6, step - 1, 3)
         ctx.fill()
       } else if (table) {
-        ctx.fillStyle = this.dark ? '#414952' : '#e9eef2'
+        ctx.fillStyle = this.colors.border
         ctx.fillRect(x + pad, top + step - 4, w - 2 * pad, .75)
       }
-      ctx.fillStyle = this.dark ? (table && !i ? '#86dec7' : '#c1cbd7') : table && !i ? '#197462' : '#526578'
+      ctx.fillStyle = table && !i ? this.colors.tableInk : this.colors.body
       for (let k = 0; k < columns; k++)
         ctx.fillText(this.fitText((row[k] ?? '').slice(0, 100), cell - 4), x + pad + cell * k, top)
     }
@@ -1846,7 +1848,7 @@ export class CanvasEngine {
         !entry.seed && !entry.seedSlot && !node.seedReveal && (!knownMedia || !this.hires.peek(entry))) {
       node.mediaReveal = undefined
       const tile = knownMedia ? mediaBounds(frame, node.mediaSize!.width, node.mediaSize!.height) : frame
-      paintOverviewTile(ctx, type, tile, this.dark)
+      paintOverviewTile(ctx, type, tile, this.colors.dark)
       register(tile)
       this.drawSelection(node, tile.x, tile.y, tile.w, tile.h)
       return
@@ -1855,7 +1857,7 @@ export class CanvasEngine {
       const rect = this.visibleRect(node, frame)
       if (rect.x > this.VW || rect.y > this.VH || rect.x + rect.w < 0 || rect.y + rect.h < 0) return
       const hit = register(rect)
-      if (rect.w >= 100 && rect.h >= 60) assetPaper(ctx, rect.x, rect.y, rect.w, rect.h, this.dpr, this.selected === node)
+      if (rect.w >= 100 && rect.h >= 60) assetPaper(ctx, rect.x, rect.y, rect.w, rect.h, this.dpr, this.selected === node, this.colors)
       if (entry.seed) {
         node.lastSeen = this.frameNo
         // Use the group's projected width so a wide draft and a narrow one
@@ -1876,7 +1878,7 @@ export class CanvasEngine {
       const detail = detailOpacity(Math.min(sw, sh * 2), 76, 104)
       if (detail < 1) {
         ctx.globalAlpha = alpha * (1 - detail * detail)
-        paintMiniPage(ctx, entry.name, frame)
+        paintMiniPage(ctx, entry.name, frame, this.colors)
       }
       if (detail > 0) {
         const doc = this.texts.get(entry)
@@ -1896,7 +1898,7 @@ export class CanvasEngine {
       this.requestOverview(entry, detailSize)
     if ((!media || !this.workbench && !cachedPreview && !knownMedia) && detailSize < compact) {
       const r = frame
-      if (this.workbench) paintOverviewTile(ctx, type, r, this.dark)
+      if (this.workbench) paintOverviewTile(ctx, type, r, this.colors.dark)
       else {
         ctx.fillStyle = '#2a303a'; ctx.fillRect(sx, sy, sw, sh)
         ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.7
@@ -1915,21 +1917,21 @@ export class CanvasEngine {
     }
     if (!media && this.workbench) {
       ctx.save()
-      assetPaper(ctx, sx, sy, sw, sh, this.dpr)
-      ctx.strokeStyle = this.dark ? '#444d58' : '#dce3eb'; ctx.lineWidth = 1; ctx.stroke(); ctx.clip()
+      assetPaper(ctx, sx, sy, sw, sh, this.dpr, false, this.colors)
+      ctx.strokeStyle = this.colors.border; ctx.lineWidth = 1; ctx.stroke(); ctx.clip()
       const size = Math.min(44, sw * .24, sh * .28)
       const label = sw >= 72 && sh >= 68
       const info = sw >= 152 && sh >= 124
       const top = sy + (sh - size - (label ? 24 : 0) - (info ? 17 : 0)) / 2
-      pageMark(ctx, sx + (sw - size) / 2, top, size, false)
+      pageMark(ctx, sx + (sw - size) / 2, top, size, false, this.colors)
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       if (label) {
-        ctx.fillStyle = '#34465a'
+        ctx.fillStyle = this.colors.text
         ctx.font = '500 ' + Math.min(14, Math.max(10, sw / 14)) + 'px ' + FONT
         ctx.fillText(this.fitText(node.name, sw - 16), sx + sw / 2, top + size + 17)
       }
       if (info) {
-        ctx.fillStyle = '#77869b'; ctx.font = '11px ' + FONT
+        ctx.fillStyle = this.colors.body; ctx.font = '11px ' + FONT
         ctx.fillText((ext(node.name) || TYPE_LABEL[type]) + ' · ' + fmtSize(entry.size), sx + sw / 2, top + size + 36)
       }
       ctx.restore()
@@ -2000,7 +2002,7 @@ export class CanvasEngine {
       if (reveal < 1) {
         image = revealBounds(frame, transition, image)
         if (image.w >= 100 && image.h >= 60)
-          assetPaper(ctx, image.x, image.y, image.w, image.h, this.dpr, this.selected === node)
+          assetPaper(ctx, image.x, image.y, image.w, image.h, this.dpr, this.selected === node, this.colors)
         ctx.globalAlpha = alpha * (1 - reveal ** 4)
         this.drawSeed(transition.card, entry.seedSlot.name, image, 'backdrop')
         ctx.globalAlpha = alpha
@@ -2057,7 +2059,7 @@ export class CanvasEngine {
     if (src && iw && ih) {
       ctx.save()
       if (!this.workbench || node.seedReveal || assetRadius(w, h) > .6 || detailSize >= OVERVIEW_PX) {
-        if (this.workbench && !node.seedReveal && w >= 100 && h >= 60) assetPaper(ctx, x, y, w, h, this.dpr, emphasized)
+        if (this.workbench && !node.seedReveal && w >= 100 && h >= 60) assetPaper(ctx, x, y, w, h, this.dpr, emphasized, this.colors)
         else this.roundRect(x, y, w, h, this.workbench ? assetRadius(w, h) : Math.min(3, w * .025))
         ctx.clip()
       }
@@ -2147,11 +2149,11 @@ export class CanvasEngine {
     const { x, y, w, h, imageW, imageH } = box
     const { ctx } = this
     ctx.save()
-    ctx.strokeStyle = '#4281d6'
+    ctx.strokeStyle = this.colors.focus
     ctx.lineWidth = 1.5
     this.roundRect(tile.x - 2, tile.y - 2, tile.w + 4, tile.h + 4, 4)
     ctx.stroke()
-    ctx.fillStyle = '#fff'
+    ctx.fillStyle = this.colors.paper
     ctx.shadowColor = '#142b4833'
     ctx.shadowBlur = 16
     ctx.shadowOffsetY = 4
@@ -2165,7 +2167,7 @@ export class CanvasEngine {
     if (seed) this.drawSeed(seed, hit.node.name, { x: left, y: y + 6, w: imageW, h: imageH }, 'preview')
     else if (thumb) ctx.drawImage(thumb, left, y + 6, imageW, imageH)
     ctx.restore()
-    ctx.fillStyle = '#30415b'
+    ctx.fillStyle = this.colors.text
     ctx.font = `500 12px ${FONT}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -2189,8 +2191,8 @@ export class CanvasEngine {
       ctx.save()
       ctx.globalAlpha = this.motionReduced ? .55 : (1 - progress) ** 2
       this.roundRect(x, y, w, h, Math.min(10, sw * .04) + pad)
-      ctx.fillStyle = '#1c927211'; ctx.fill()
-      ctx.strokeStyle = '#218776a6'; ctx.lineWidth = 1.5; ctx.stroke()
+      ctx.fillStyle = this.colors.focus + '11'; ctx.fill()
+      ctx.strokeStyle = this.colors.focus + 'a6'; ctx.lineWidth = 1.5; ctx.stroke()
       ctx.restore()
       return
     }
@@ -2224,7 +2226,7 @@ export class CanvasEngine {
     if (this.workbench && node.kind === 'file' && drag?.moved && drag.peers.length === 1 && !drag.resize && !drag.exit?.preview) {
       ctx.shadowColor = '#123b3952'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4
     }
-    ctx.strokeStyle = this.workbench ? this.dark ? '#6bd4ba' : '#167c70' : ACCENT
+    ctx.strokeStyle = this.workbench ? this.colors.focus : ACCENT
     ctx.lineWidth = this.workbench ? node.kind === 'file' ? 2 : 1.25 : 1.5
     const radius = this.workbench && node.kind === 'file' ? assetRadius(sw, sh) : Math.min(7, sw * .04)
     const gap = this.workbench && node.kind === 'file' ? (Math.min(sw, sh) >= 48 ? 2.5 : 1.5) : 1
@@ -2254,7 +2256,7 @@ export class CanvasEngine {
     ctx.save()
     ctx.globalAlpha = 1
     ctx.lineWidth = 1
-    ctx.strokeStyle = '#25837099'
+    ctx.strokeStyle = this.colors.focus + '99'
     this.roundRect(sx - 1.5, sy - 1.5, sw + 3, sh + 3, radius + 1.5)
     ctx.stroke()
     ctx.restore()
@@ -2298,10 +2300,10 @@ export class CanvasEngine {
     const ch = sh - barH
     ctx.save()
     const [kx, ky, kw, kh] = this.clampRect(sx, sy, sw, sh)
-    const light = this.workbench && !this.dark && !!doc.table
+    const sheet = this.workbench && doc.table ? this.colors : undefined
     this.roundRect(kx, ky, kw, kh, this.workbench ? assetRadius(sw, sh) : Math.min(6, sw * 0.04)); ctx.clip()
-    ctx.fillStyle = light ? '#fff' : '#1b1f26'; ctx.fillRect(kx, ky, kw, kh)
-    if (doc.table) drawCsvPreview(ctx, doc, sx, sy, sw, ch, light)
+    ctx.fillStyle = sheet ? sheet.paper : '#1b1f26'; ctx.fillRect(kx, ky, kw, kh)
+    if (doc.table) drawCsvPreview(ctx, doc, sx, sy, sw, ch, sheet)
     else if (code) this.drawCode(node, doc, sx, sy, sw, ch)
     else {
       const pad = Math.max(2, sw * 0.03)
@@ -2310,17 +2312,17 @@ export class CanvasEngine {
     }
     // 底部名字栏
     const by = sy + ch
-    ctx.fillStyle = light ? '#f3f7fa' : '#242a34'; ctx.fillRect(kx, by, kw, barH)
-    ctx.fillStyle = light ? '#419981' : TYPE_COLOR[node.fileType]; ctx.fillRect(sx, by, Math.max(3, sw * 0.012), barH)
+    ctx.fillStyle = sheet ? sheet.stripe : '#242a34'; ctx.fillRect(kx, by, kw, barH)
+    ctx.fillStyle = sheet ? sheet.mark : TYPE_COLOR[node.fileType]; ctx.fillRect(sx, by, Math.max(3, sw * 0.012), barH)
     const fs = Math.max(10, Math.min(14, barH * 0.5, sw * 0.075))
     const vx0 = Math.max(sx, 0), vx1 = Math.min(sx + sw, this.VW), vw = vx1 - vx0
     const meta = vw >= 220 ? doc.table ? `${doc.table.rows.length}${doc.truncated ? '+' : ''} 条 · ${doc.table.headers.length} 列` : `${doc.lines.length}${doc.truncated ? '+' : ''} 行` : ''
     ctx.textBaseline = 'middle'
     let metaW = 0
     if (meta) { ctx.font = `${fs * 0.85}px ${MONO}`; metaW = ctx.measureText(meta).width + 12 }
-    ctx.fillStyle = light ? '#30465a' : '#e6e9ee'; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'
+    ctx.fillStyle = sheet ? sheet.text : '#e6e9ee'; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'
     ctx.fillText(this.fitText(node.name, vw - 22 - metaW), vx0 + 12, by + barH / 2)
-    if (meta) { ctx.fillStyle = light ? '#607488' : '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'; ctx.fillText(meta, vx1 - 10, by + barH / 2) }
+    if (meta) { ctx.fillStyle = sheet ? sheet.body : '#8b94a3'; ctx.font = `${fs * 0.85}px ${MONO}`; ctx.textAlign = 'right'; ctx.fillText(meta, vx1 - 10, by + barH / 2) }
     ctx.restore()
     if (this.focus === node) {
       ctx.save(); ctx.globalAlpha = 1; ctx.strokeStyle = '#6c9ef8'; ctx.lineWidth = 2
@@ -3228,10 +3230,10 @@ export class CanvasEngine {
     ctx.globalAlpha = 1
     const lifting = this.layoutEditor.gesture?.moved && !this.layoutEditor.gesture.exit?.preview
     if (lifting) {
-      ctx.fillStyle = '#167c7009'
+      ctx.fillStyle = this.colors.focus + '09'
       this.roundRect(frame.x, frame.y, frame.w, frame.h, 10); ctx.fill()
     }
-    ctx.strokeStyle = lifting ? '#167c70ca' : '#167c7080'
+    ctx.strokeStyle = lifting ? this.colors.focus + 'ca' : this.colors.focus + '80'
     ctx.lineWidth = lifting ? 1.5 : 1
     ctx.setLineDash([4, 4])
     this.roundRect(frame.x, frame.y, frame.w, frame.h, 10)
@@ -3806,7 +3808,7 @@ export class CanvasEngine {
     const g = this.layoutEditor.gesture
     const active = g?.resize || (!g && mouse && !this.handTool && !this.spaceHeld
       ? this.resizeHandleAt(mouse.x, mouse.y, handles)?.edge : null)
-    const ink = this.workbench ? '#258370' : '#b9d1c6'
+    const ink = this.workbench ? this.colors.focus : '#b9d1c6'
     ctx.save(); ctx.globalAlpha = 1
     ctx.lineWidth = 1.3
     for (const h of handles) {
@@ -3814,8 +3816,8 @@ export class CanvasEngine {
       const w = cursor === 'height' ? 14 : cursor === 'width' ? 5 : 7
       const height = cursor === 'width' ? 14 : cursor === 'height' ? 5 : 7
       const hot = active === h.edge
-      ctx.fillStyle = hot ? ink : this.workbench ? '#fff' : '#19332e'
-      ctx.strokeStyle = hot ? '#fff' : ink
+      ctx.fillStyle = hot ? ink : this.workbench ? this.colors.paper : '#19332e'
+      ctx.strokeStyle = hot ? this.colors.onFocus : ink
       this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 2.5); ctx.fill(); ctx.stroke()
     }
     if (g?.resize && g.moved && mouse) {
@@ -3926,8 +3928,8 @@ export class CanvasEngine {
     const [x, y, w, height] = this.clampRect(h.sx, h.sy, h.sw, h.sh)
     ctx.save()
     ctx.globalAlpha = 1
-    ctx.strokeStyle = ready ? '#17816e' : '#17816e95'
-    ctx.fillStyle = ready ? '#198b751a' : '#198b750a'
+    ctx.strokeStyle = ready ? this.colors.focus : this.colors.focus + '95'
+    ctx.fillStyle = ready ? this.colors.focus + '1a' : this.colors.focus + '0a'
     ctx.lineWidth = ready ? 1.75 : 1.25
     if (!ready) ctx.setLineDash([5, 4])
     this.roundRect(x, y, w, height, 13); ctx.fill(); ctx.stroke()
@@ -3938,12 +3940,12 @@ export class CanvasEngine {
       const left = this.VW / 2 - ox * z, top = this.VH / 2 - oy * z
       const center = { x: (m.x - left) / z, y: (m.y - top) / z }
       const tiles = drop.preview(h.node, center, z, () => g.peers.map(n => projectSlot(g.before.get(n)!, g.zoom / z)))
-      paintLanding(ctx, tiles, left, top, z)
+      paintLanding(ctx, tiles, left, top, z, this.colors)
     }
     ctx.restore()
     const count = g.peers.length > 1 ? g.peers.length + ' 项 · ' : ''
     paintDropHint(ctx, m, this.VW, this.VH, count + (ready ? '松开移入' : '停留移入') + '「' + h.node.name + '」',
-      drop.progress, FONT, (text, width) => this.fitText(text, width))
+      drop.progress, FONT, (text, width) => this.fitText(text, width), this.colors)
     return true
   }
 
@@ -4082,9 +4084,9 @@ export class CanvasEngine {
     const th = d.target && this.drawnDirs.find(h => h.node === d.target)
     if (th && (!this.workbench || th.node.parent)) {
       const [x, y, w, h] = this.clampRect(th.sx, th.sy, th.sw, th.sh)
-      ctx.fillStyle = this.workbench ? '#23887512' : 'rgba(232,163,60,.08)'
+      ctx.fillStyle = this.workbench ? this.colors.focus + '12' : 'rgba(232,163,60,.08)'
       this.roundRect(x, y, w, h, 10); ctx.fill()
-      ctx.strokeStyle = this.workbench ? '#238875' : ACCENT; ctx.lineWidth = 2; ctx.stroke()
+      ctx.strokeStyle = this.workbench ? this.colors.focus : ACCENT; ctx.lineWidth = 2; ctx.stroke()
     }
     if (this.workbench) {
       const dest = d.target === this.root ? '项目根目录' : d.target && this.pathLabel(d.target)
@@ -4094,7 +4096,7 @@ export class CanvasEngine {
     if (d.hover && isFinite(d.hoverSince) && !this.fly) {
       const k = Math.min(1, (now() - d.hoverSince) / SPRING_MS)
       if (k > 0.15) {
-        ctx.strokeStyle = this.workbench ? '#238875' : ACCENT; ctx.lineWidth = 3; ctx.lineCap = 'round'
+        ctx.strokeStyle = this.workbench ? this.colors.focus : ACCENT; ctx.lineWidth = 3; ctx.lineCap = 'round'
         ctx.beginPath(); ctx.arc(m.x, m.y, 14, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke()
       }
     }
@@ -4210,7 +4212,7 @@ export class CanvasEngine {
     if (canvas.height !== height) canvas.height = height
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.globalAlpha = 1
-    ctx.fillStyle = this.workbench ? this.dark ? '#16191d' : '#f5f7f9' : '#11181d'; ctx.fillRect(0, 0, VW, VH)
+    ctx.fillStyle = this.workbench ? this.colors.background : '#11181d'; ctx.fillRect(0, 0, VW, VH)
     if (!this.root) return
     this.stepFly()
     this.stepMotion(t)
@@ -4247,7 +4249,7 @@ export class CanvasEngine {
       for (const listener of this.zoomListeners) listener()
     }
     // A world-aligned dot field makes panning and zooming legible outside the groups.
-    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - paint.ox * paint.z, VH / 2 - paint.oy * paint.z, paint.z, zr, this.dark)
+    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - paint.ox * paint.z, VH / 2 - paint.oy * paint.z, paint.z, zr, this.colors)
     else {
       const spacing = 36 * Math.pow(2, Math.log2(c.z / this.fitZ()) % 1)
       const dx = ((VW / 2 - c.ox * c.z) % spacing + spacing) % spacing
@@ -4281,18 +4283,18 @@ export class CanvasEngine {
       paintGuides(ctx, gesture.alignment.guides, VW / 2 - ox * z, VH / 2 - oy * z, z, this.dpr)
     }
     if (!hovering && gesture?.exit && !gesture.bypass && this.mouse) {
-      paintFolderExit(ctx, gesture.exit, FONT, (text, w) => this.fitText(text, w), gesture.peers.length)
+      paintFolderExit(ctx, gesture.exit, FONT, (text, w) => this.fitText(text, w), gesture.peers.length, this.colors)
       if (gesture.exit.preview && this.mouse.y > 54) {
         const count = gesture.peers.length > 1 ? gesture.peers.length + ' 项 · ' : ''
         paintDropHint(ctx, this.mouse, VW, VH, count + '松开移至「' + gesture.exit.destination + '」',
-          1, FONT, (text, width) => this.fitText(text, width))
+          1, FONT, (text, width) => this.fitText(text, width), this.colors)
       }
     }
     this.stepDrag()
     this.drawDrag()
     if (this.marquee && this.mouse && this.marquee.dragged(this.mouse)) {
       const { hits, selected } = this.marqueeSelection(this.marquee, this.mouse)
-      this.marquee.draw(ctx, this.mouse, hits, selected, { x: VW, y: VH })
+      this.marquee.draw(ctx, this.mouse, hits, selected, { x: VW, y: VH }, this.colors)
     }
 
     // 悬停播放：鼠标下足够大的视频（平移、拖文件时不播）

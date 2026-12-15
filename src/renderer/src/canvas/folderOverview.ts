@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 import { assetRadius } from './assetSurface'
 import { isCsv } from '@core/csvTable'
 import { entryRevision, isTextual, type Entry } from '@core/types'
@@ -69,12 +70,12 @@ function tile(ctx: Context, { x, y, w, h }: MediaRect, color: string) {
 }
 
 // At this scale only show the document type. No file reads or illegibly small text.
-export function paintMiniPage(ctx: Context, name: string, rect: MediaRect) {
+export function paintMiniPage(ctx: Context, name: string, rect: MediaRect, colors = defaultBoard) {
   const { x, y, w, h } = rect
   const table = isCsv(name)
-  tile(ctx, rect, table ? '#bedbd3' : '#d2dae5')
+  tile(ctx, rect, table ? colors.mark : colors.border)
   if (Math.min(w, h) < 6) return
-  tile(ctx, { x: x + 0.75, y: y + 0.75, w: w - 1.5, h: h - 1.5 }, '#ffffff')
+  tile(ctx, { x: x + 0.75, y: y + 0.75, w: w - 1.5, h: h - 1.5 }, colors.paper)
   const pad = Math.min(5, w * 0.1, h * 0.14)
   const left = x + pad,
     top = y + pad,
@@ -83,17 +84,17 @@ export function paintMiniPage(ctx: Context, name: string, rect: MediaRect) {
   if (table) {
     const rows = Math.max(2, Math.min(6, Math.floor(height / 5)))
     const row = height / rows
-    ctx.fillStyle = '#9acdbf'
+    ctx.fillStyle = colors.mark
     ctx.fillRect(left, top, width, row)
-    ctx.fillStyle = '#d6e6e3'
+    ctx.fillStyle = colors.border
     for (let i = 2; i <= rows; i++) ctx.fillRect(left, top + i * row - 0.8, width, 0.8)
     for (const col of [0.24, 0.63]) ctx.fillRect(left + col * width, top + row, 0.8, height - row)
   } else {
     const lines = Math.max(2, Math.min(7, Math.floor(height / 4)))
     const step = height / lines
-    ctx.fillStyle = '#798a9f'
+    ctx.fillStyle = colors.body
     ctx.fillRect(left, top, width * 0.54, Math.min(2, step * 0.6))
-    ctx.fillStyle = '#d0d8e1'
+    ctx.fillStyle = colors.line
     for (let i = 1; i < lines; i++)
       ctx.fillRect(
         left,
@@ -104,11 +105,11 @@ export function paintMiniPage(ctx: Context, name: string, rect: MediaRect) {
   }
 }
 
-function paintItem(ctx: Context, child: Node, rect: MediaRect, preview: Preview, direct: boolean, cover?: CoverLookup) {
+function paintItem(ctx: Context, child: Node, rect: MediaRect, preview: Preview, direct: boolean, cover?: CoverLookup, colors = defaultBoard) {
   if (child.kind === 'dir') {
-    paintFolderSurface(ctx, rect, false)
-    if (child.children) paintFolderOverview(ctx, child, rect, preview, false, cover)
-    else if (child.region) paintRegionPreview(ctx, rect, child.childCount, false)
+    paintFolderSurface(ctx, rect, false, false, false, colors)
+    if (child.children) paintFolderOverview(ctx, child, rect, preview, false, cover, colors)
+    else if (child.region) paintRegionPreview(ctx, rect, child.childCount, colors.dark)
     return
   }
   const entry = child.entry
@@ -134,7 +135,7 @@ function paintItem(ctx: Context, child: Node, rect: MediaRect, preview: Preview,
       () => ''
     )
   }
-  if (isTextual(type)) return paintMiniPage(ctx, entry.name, rect)
+  if (isTextual(type)) return paintMiniPage(ctx, entry.name, rect, colors)
   if (type === 'image' || type === 'video') {
     const seed = entry.seedSlot && child.seedReveal && child.seedReveal.expires > performance.now()
       ? child.seedReveal : undefined
@@ -160,13 +161,13 @@ function paintItem(ctx: Context, child: Node, rect: MediaRect, preview: Preview,
     if (size) rect = mediaBounds(rect, size.width, size.height)
     else if (child.seedRatio) rect = mediaBounds(rect, child.seedRatio, 1)
   }
-  paintOverviewTile(ctx, type, rect)
+  paintOverviewTile(ctx, type, rect, colors.dark)
 }
 
 // Project the same frame boxes as the interactive renderer, including negative
 // origins and z order. Headers never reserve space inside the projection.
 export function paintFolderOverview(
-  ctx: Context, node: Node, rect: MediaRect, preview: Preview, direct = true, cover?: CoverLookup
+  ctx: Context, node: Node, rect: MediaRect, preview: Preview, direct = true, cover?: CoverLookup, colors = defaultBoard
 ) {
   const { x, y, w, h } = rect
   if (Math.max(w,h) < 0.5) return
@@ -182,7 +183,7 @@ export function paintFolderOverview(
         x: x + (b.x - node.originX) * sx, y: y + (b.y - node.originY) * sy,
         w: b.width * sx, h: b.height * sy,
       }
-      if (Math.max(r.w, r.h) >= .5) paintItem(ctx, child, r, preview, direct, cover)
+      if (Math.max(r.w, r.h) >= .5) paintItem(ctx, child, r, preview, direct, cover, colors)
     }
   }
   ctx.restore()

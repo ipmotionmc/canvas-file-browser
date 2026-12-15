@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 import type { Entry } from '@core/types'
 import type { MediaRect } from './mediaGeometry'
 import { placeNear, type Geometry } from './spatialLayout'
@@ -53,27 +54,27 @@ export class FolderExit {
 }
 
 export function paintFolderExit(ctx: CanvasRenderingContext2D, exit: FolderExit, font: string,
-  fit: (label: string, width: number) => string, count = 1) {
+  fit: (label: string, width: number) => string, count = 1, colors = defaultBoard) {
   const { preview, shelf, boundary, destination } = exit
   ctx.save()
   ctx.globalAlpha = 1
-  ctx.strokeStyle = '#23887590'
+  ctx.strokeStyle = colors.focus + '90'
   ctx.lineWidth = 1.5
   ctx.setLineDash([5, 5])
   ctx.beginPath()
   ctx.roundRect(boundary.x, boundary.y, boundary.w, boundary.h, 12)
   ctx.stroke()
   if (preview) {
-    ctx.fillStyle = '#218a7617'
-    ctx.strokeStyle = '#167664'
+    ctx.fillStyle = colors.focus + '17'
+    ctx.strokeStyle = colors.focus
     ctx.beginPath()
     ctx.roundRect(preview.x, preview.y, preview.w, preview.h, 10)
     ctx.fill()
     ctx.stroke()
   }
   ctx.setLineDash([])
-  ctx.fillStyle = preview ? '#effaf6' : '#fffffffa'
-  ctx.strokeStyle = preview ? '#77b6a7' : '#c4dbd6'
+  ctx.fillStyle = preview ? colors.active : colors.paper
+  ctx.strokeStyle = preview ? colors.mark : colors.line
   ctx.lineWidth = 1
   ctx.shadowColor = '#203e5220'
   ctx.shadowBlur = 12
@@ -83,7 +84,7 @@ export function paintFolderExit(ctx: CanvasRenderingContext2D, exit: FolderExit,
   ctx.fill()
   ctx.shadowColor = 'transparent'
   ctx.stroke()
-  ctx.fillStyle = '#196e60'
+  ctx.fillStyle = colors.focusInk
   ctx.font = '500 12px ' + font
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

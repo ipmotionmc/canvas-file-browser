@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 import { entryRevision, type Entry } from '@core/types'
 import type { Node } from './engine'
 import { REVEAL_MS } from './mediaReveal'
@@ -26,6 +27,7 @@ type Request = (entry: Entry, edge: number) => void
 // The texture contains only the artwork. Selection, headers and hit testing
 // stay live. One resolution per directory, promoted only after a pinch ends.
 export class FolderTextures {
+  colors = defaultBoard
   private tiles = new Map<Node, Tile>()
   private fading = new Set<Tile>()
   private time?: number
@@ -136,7 +138,7 @@ export class FolderTextures {
       tile.covers ??= new Map()
       tile.covers.set(path, ref && entryRevision(ref))
       return ref
-    } : undefined)
+    } : undefined, this.colors)
     // Only blend an on-screen arrival. Never retain stale artwork across
     // invalidations, or evict a useful directory just to animate a replacement.
     const old = this.tiles.get(node)
@@ -203,7 +205,7 @@ export class FolderTextures {
         const bitmap = peek(entry, size, direct)
         if (!bitmap && direct && settled) request(entry, size)
         return bitmap
-      }, true, cover)
+      }, true, cover, this.colors)
       return
     }
     this.tiles.delete(node)

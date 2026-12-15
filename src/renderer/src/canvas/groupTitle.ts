@@ -1,3 +1,4 @@
+import { defaultBoard } from '@core/skins'
 import type { Locale } from '@core/preferences'
 import type { Node } from './engine'
 import { folderHeader, FOLDER_HEADER_HEIGHT, type HeaderRect } from './folderHeader'
@@ -61,7 +62,7 @@ function paintLabel(
   tint: string,
   font: string,
   fit: (text: string, width: number) => string,
-  dark = false,
+  colors = defaultBoard,
   locale: Locale = 'zh-CN'
 ) {
   const { outside, scale } = h
@@ -81,13 +82,13 @@ function paintLabel(
     const length = outside ? 13 : 9
     ctx.beginPath()
     ctx.roundRect(x, -length / 2, 3.5, length, 1.75)
-    ctx.fillStyle = active ? '#208572' : tint
+    ctx.fillStyle = active ? colors.focus : tint
     ctx.fill()
     x += 11
   }
   if (parts && room >= 62) {
     ctx.font = '600 12px ' + font
-    ctx.fillStyle = dark ? '#a5b2c1' : active ? '#258474' : '#718096'
+    ctx.fillStyle = active ? colors.focus : colors.secondary
     ctx.fillText(parts[1], x, 0.5)
     x += ctx.measureText(parts[1]).width + 6
   }
@@ -100,7 +101,7 @@ function paintLabel(
   const reserve = progress ? ctx.measureText(progress).width + 13 : 0
   const showProgress = !!progress && right - x - reserve >= 48 && scale >= .68
   ctx.font = '600 ' + size + 'px ' + font
-  ctx.fillStyle = dark ? active ? '#76ddc1' : '#dbe0e8' : active ? '#16695e' : '#344155'
+  ctx.fillStyle = active ? colors.focus : colors.title
   const available = room - (x - left)
   const text = parts && room < 62 ? node.name : label
   const title = fit(text, available - (showProgress ? reserve : 0))
@@ -113,7 +114,7 @@ function paintLabel(
   ctx.font = secondaryFont
   if (x + ctx.measureText(count).width > right - 4) return
   ctx.globalAlpha *= detailOpacity(scale, .68, .86)
-  ctx.fillStyle = dark ? (showProgress ? (group?.active ? '#75d8be' : '#ffa579') : '#a4afbc') : showProgress ? (group?.active ? '#137966' : '#ad5730') : '#727f91'
+  ctx.fillStyle = showProgress ? (group?.active ? colors.focus : colors.warning) : colors.secondary
   ctx.fillText(count, x, 0.5)
 }
 
@@ -125,7 +126,7 @@ export function paintGroupTitle(
   tint: string,
   font: string,
   fit: (text: string, width: number) => string,
-  dark = false,
+  colors = defaultBoard,
   locale: Locale = 'zh-CN'
 ) {
   ctx.textBaseline = 'middle'
@@ -133,6 +134,6 @@ export function paintGroupTitle(
   ctx.save()
   ctx.translate(h.x, h.y + h.h / 2)
   ctx.scale(h.scale, h.scale)
-  paintLabel(ctx, node, h, active, tint, font, fit, dark, locale)
+  paintLabel(ctx, node, h, active, tint, font, fit, colors, locale)
   ctx.restore()
 }

@@ -88,8 +88,8 @@ export function App() {
   const onCanvasReady = useCallback((e: CanvasEngine) => {
     engine = e
     e.workbench = true
-    const applyPreferences = ({ settings, dark, locale }: ReturnType<typeof usePreferences.getState>) =>
-      e.configureWorkbench(settings, dark, locale)
+    const applyPreferences = ({ settings, dark, locale, palette }: ReturnType<typeof usePreferences.getState>) =>
+      e.configureWorkbench(settings, dark, locale, palette.board)
     applyPreferences(usePreferences.getState())
     const unsubscribe = usePreferences.subscribe(applyPreferences)
     e.referenceRoot = assetRoot

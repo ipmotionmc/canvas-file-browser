@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
+import { defaultBoard } from '../src/core/skins.ts'
 import { paintSeed } from '../src/renderer/src/canvas/seedCard.ts'
 import { CanvasEngine, type Callbacks } from '../src/renderer/src/canvas/engine.ts'
 import type { Entry, FileSource, DirectoryChange } from '../src/core/types.ts'
@@ -2169,7 +2170,7 @@ test('multi-drag waits for a stable target, preserves spacing and moves one reve
   const outlines: number[][] = []
   let outline: number[] = []
   ctx.roundRect = (x, y, w, h) => { outline = [x, y, w, h] }
-  ctx.stroke = () => { if (ctx.strokeStyle === '#208572aa') outlines.push(outline) }
+  ctx.stroke = () => { if (ctx.strokeStyle === defaultBoard.focus + 'aa') outlines.push(outline) }
   frame(420)
   assert.equal(outlines.length, 2, 'ready state projects each slot before writing files')
   pointer('pointerup', end)
@@ -2873,4 +2874,29 @@ test('only tables depending on a changed schema or attachment refresh, keeping t
   assert.equal(get(cloud),sibling)
   await until(() => get(cloud)!==sibling)
   assert.equal(reads.length,5)
+})
+
+test('changing skin repaints without listing the project again, losing selection or moving the camera', async t => {
+  const original = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  let selection: Entry | null = null
+  const f = fixture(entry => { selection = entry })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = original })
+  const list = t.mock.method(f.source,'list')
+  f.engine.workbench = true
+  f.engine.configureWorkbench(parsePreferences(null),false,'zh-CN')
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  f.engine.selectEntry(file)
+  render(performance.now())
+  const before = f.engine.bookmark(), bounds = f.engine.rectOf(file.path), reads = list.mock.callCount()
+  assert.ok(before && bounds && reads > 0)
+  f.engine.configureWorkbench(parsePreferences({ darkSkin:'midnight', canvasColor:'#f1f2f3' }),true,'zh-CN')
+  render(performance.now())
+  await delay(150)
+  assert.equal(list.mock.callCount(),reads)
+  assert.deepEqual(f.engine.bookmark(),before)
+  assert.deepEqual(f.engine.rectOf(file.path),bounds)
+  assert.equal(selection?.path,file.path)
 })
