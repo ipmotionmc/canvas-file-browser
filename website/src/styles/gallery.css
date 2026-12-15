@@ -203,6 +203,20 @@
   background: white;
   color: #111d22;
 }
+.cover .cover-resume {
+  margin-top: 10px;
+  padding: 6px 3px;
+  font-size: 13px;
+  font-weight: 450;
+  color: #ffffffdf;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.cover .cover-resume:hover {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .cover .cover-play:hover {
   background: #f0faf7;
   color: #105b4d;

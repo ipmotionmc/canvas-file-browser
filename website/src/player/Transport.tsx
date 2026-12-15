@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { Select } from '../../../src/renderer/src/ui/Select'
 import { formatTime } from './format'
+import { TimelineHint } from './ChapterGuide'
 import { playbackRates, type Controller } from './useReplayController'
 
 export function Transport({ c }: { c: Controller }) {
@@ -41,11 +42,7 @@ export function Transport({ c }: { c: Controller }) {
             <i key={m.id} style={{ left: (m.time / duration) * 100 + '%' }} />
           ))}
         </div>
-        {hover !== null && (
-          <span className="time-preview" style={{ left: 'clamp(100px, ' + hover * 100 + '%, 100% - 100px)' }}>
-            {formatTime(hover * duration)} {chapters.findLast((m) => m.time <= hover * duration)?.title}
-          </span>
-        )}
+        {hover !== null && <TimelineHint c={c} fraction={hover} />}
         <input
           type="range"
           aria-label="回放时间轴"
@@ -64,6 +61,7 @@ export function Transport({ c }: { c: Controller }) {
             const drag = scrub.current
             if (drag?.pointer !== e.pointerId) return
             scrub.current = null
+            setHover(null)
             if (drag.resume) seek(Number(e.currentTarget.value), true)
           }}
           onPointerMove={(e) => {
@@ -74,6 +72,11 @@ export function Transport({ c }: { c: Controller }) {
           onBlur={() => setHover(null)}
           onChange={(e) => seek(Number(e.target.value), !scrub.current && playing)}
           onKeyDown={(e) => {
+            if (e.code === 'Space') {
+              e.preventDefault()
+              if (!e.repeat) c.play()
+              return
+            }
             if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
               e.preventDefault()
               seek(time + (e.key === 'ArrowRight' ? 2000 : -2000))

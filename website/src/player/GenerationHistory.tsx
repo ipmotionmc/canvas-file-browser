@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Images, Video, Sparkles } from 'lucide-react'
 import { nodePath } from '@core/operations'
 import type { Controller } from './useReplayController'
@@ -7,7 +6,6 @@ import { basename } from './format'
 
 /** Evidence at the playhead. No submission, retry, or provider adapter is imported. */
 export function GenerationHistory({ c }: { c: Controller }) {
-  const [visible, setVisible] = useState(false)
   const { state } = c
   const jobs = Object.values(state.generations ?? {}).reverse()
   if (!jobs.length) return null
@@ -40,10 +38,7 @@ export function GenerationHistory({ c }: { c: Controller }) {
     return (
       <button
         className="generation-asset"
-        onClick={() => {
-          setVisible(false)
-          c.inspect({ nodeId: n.id, versionId: version })
-        }}
+        onClick={() => c.browseFile({ state, viewer: { nodeId: n.id, versionId: version }, label: '生成记录' })}
       >
         {asset.mime.startsWith('image/') ? <img src={c.urls.get(asset.id)} alt="" /> : <Video size={16} />}
         {basename(path)}
@@ -54,17 +49,14 @@ export function GenerationHistory({ c }: { c: Controller }) {
     <>
       <button
         className="generation-summary"
-        onClick={() => {
-          if (c.playing) c.play()
-          setVisible(true)
-        }}
+        onClick={() => c.openPanel('generations')}
         title="查看生成记录"
       >
         <Sparkles size={14} />
         {status}
       </button>
-      {visible && (
-        <Dialog title="生成记录" onClose={() => setVisible(false)} className="generation-log">
+      {c.panel === 'generations' && (
+        <Dialog title="生成记录" onClose={c.closeFiles} className="generation-log">
           {jobs.map((j) => {
             const r = j.recipe,
               Mark = j.kind === 'image' ? Images : Video

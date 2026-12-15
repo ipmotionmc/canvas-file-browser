@@ -29,11 +29,11 @@ export function Opening({ c, until, firstFile }: { c: Controller; until: number;
 export function Closing({ c, explore }: { c: Controller; explore: () => void }) {
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !c.panel && !e.defaultPrevented) explore()
+      if (e.key === 'Escape' && !c.panel && !c.inspection && !e.defaultPrevented) explore()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [c.panel, explore])
+  }, [c.panel, c.inspection, explore])
   const film = c.finale!
   const shot = c.previews.findLast((p) => {
     const version = c.finalState.versions[p.versionId]

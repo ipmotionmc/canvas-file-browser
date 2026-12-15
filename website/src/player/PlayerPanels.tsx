@@ -10,10 +10,13 @@ import { formatTime } from './format'
 import { opIcon, opLabel } from './operationLabels'
 import { Icon } from '../icons'
 import { Pacing } from './Pacing'
+import { ChapterGuide } from './ChapterGuide'
 
 export function PlayerPanels({ c, item, filename }: { c: Controller; item?: ReplayCase; filename?: string }) {
   const close = () => c.setPanel(null)
   switch (c.panel) {
+    case 'generations':
+      return null // The generation summary owns this dialog and its job list.
     case 'embed':
       return <Embed c={c} item={item} filename={filename} />
     case 'pacing':
@@ -58,8 +61,13 @@ function Outline({ c, chapters }: { c: Controller; chapters: boolean }) {
   const entries = chapters
     ? c.chapters
     : ops.map((op) => ({ id: op.id, title: opLabel(op), time: presentationAt(c.segments, op.at) }))
+  const illustrated = chapters && c.previews.length > 0
   return (
-    <Dialog title={chapters ? '章节目录' : '过程记录'} onClose={close} className="outline">
+    <Dialog
+      title={chapters ? '章节目录' : '过程记录'}
+      onClose={close}
+      className={illustrated ? 'outline illustrated' : 'outline'}
+    >
       <div className="events">
         {!entries.length && <p>这段回放没有可跳转的记录。</p>}
         {entries.map(({ id, title, time }, i) => {
@@ -77,6 +85,7 @@ function Outline({ c, chapters }: { c: Controller; chapters: boolean }) {
                 }
               }}
             >
+              {illustrated && <ChapterGuide c={c} id={id} />}
               {chapters ? <b>{String(i + 1).padStart(2, '0')}</b> : <Icon name={opIcon(ops[i])} size={15} />}
               <span>{title}</span>
               <time>{formatTime(time)}</time>

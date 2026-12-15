@@ -30,7 +30,10 @@ async function test() {
   web.on('console-message', ({ level, message }) => {
     if (level === 'error') errors.push(message)
   })
-  const read = (script) => web.executeJavaScript(script)
+  const read = (script) =>
+    web.executeJavaScript(script).catch((cause) => {
+      throw new Error('Replay assertion failed in ' + script.slice(0, 140), { cause })
+    })
   const find = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ')'
   const seek = (time) =>
     read(`(() => {
@@ -157,15 +160,57 @@ async function test() {
   assert.equal(await read(find('.timeline-line input') + '.max'), duration)
   await click('.operation-toggle')
   await click('[aria-label="关闭过程记录"]')
+  const inspectionOrigin = () =>
+    read(`[
+    document.querySelector('.timeline-line input').value,
+    document.querySelector('.scene .file-viewer')?.ariaLabel,
+    document.querySelector('.canvas-count')?.innerText
+  ]`)
+  const originalView = await inspectionOrigin()
   await click('[aria-label="成果文件"]')
   await click('.deliverable-links button')
-  await until(find('.file-viewer video') + '?.duration===20')
-  await click('[aria-label="关闭文件预览"]')
-  await until(find('.canvas-count') + '.innerText.includes("12")')
+  await until(find('.replay-inspection video') + '?.duration===20')
+  await click('[aria-label="下一个文件"]')
+  await until(find('.replay-inspection nav div') + '.innerText.includes("2 / 12")')
+  await click('[aria-label="上一个文件"]')
+  await until(find('.replay-inspection video') + '?.duration===20')
+  await click('.replay-inspection [aria-label="关闭文件预览"]')
+  assert.deepEqual(await inspectionOrigin(), originalView)
+  await click('[aria-label="成果文件"]')
+  await click('.file-query input')
+  await web.insertText('.jpg')
+  await until('document.querySelectorAll(".deliverable-links button").length === 4')
+  await click('.deliverable-links button')
+  await until(find('.replay-inspection .full-image') + '?.alt.includes("01日落")')
+  web.sendInputEvent({ type: 'keyDown', keyCode: 'Right' })
+  web.sendInputEvent({ type: 'keyUp', keyCode: 'Right' })
+  await until(find('.replay-inspection .full-image') + '?.alt.includes("02红帆")')
+  assert.ok(await read(find('.replay-inspection nav div') + '.innerText.includes("2 / 4")'))
+  web.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  web.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  await until('!' + find('.replay-inspection'))
+  assert.deepEqual(await inspectionOrigin(), originalView)
+  await seek(duration)
+  await until(find('.canvas-count') + '?.innerText.includes("12")')
   await click('.exit')
   await click('.cover-film')
   await until(find('.file-viewer video') + '?.currentTime>0')
   await click('.exit')
+  await click('.cover-play')
+  await click('[aria-label="暂停回放"]')
+  await seek(21000)
+  await click('.exit')
+  await until(find('.cover-resume') + '?.innerText.includes("00:21")')
+  await win.loadURL(origin)
+  await until(find('.cover-resume'))
+  await click('.cover-resume')
+  await until(find('.timeline-line input') + '?.valueAsNumber > 21100')
+  assert.ok(await read(find('.timeline-line input') + '.valueAsNumber < 24500'))
+  await click('.exit')
+  await click('.cover-play')
+  await until(find('.timeline-line input') + '?.valueAsNumber < 4000')
+  await click('.exit')
+  assert.equal(await read(find('.cover-resume')), null)
   // Present the fixture's real MP4 as a final cut, as in a published showcase.
   // Import an in-memory copy to leave the public demo and build untouched.
   await read(`(async () => {
@@ -223,6 +268,26 @@ async function test() {
   await until('!' + video + '.paused')
   await seek(max - 17000)
   await until(video + '.currentTime >= 3 && ' + video + '.currentTime < 5')
+  await advancing()
+  web.sendInputEvent({ type: 'mouseMove', ...point(0.76) })
+  await until(find('.time-preview'))
+  // A full-width film must not paint over a tooltip from the transport.
+  assert.ok(
+    await read(`(() => {
+    const tip = document.querySelector('.time-preview')
+    const r = tip.getBoundingClientRect()
+    tip.style.pointerEvents = 'auto'
+    const visible = tip.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    tip.style.removeProperty('pointer-events')
+    return visible
+  })()`)
+  )
+  await click('.asset-filename')
+  await until(find('.replay-inspection video') + '?.readyState >= 2')
+  const inspectedTime = await read(find('.replay-inspection video') + '.currentTime')
+  assert.ok(Math.abs(inspectedTime - (await read(video + '.currentTime'))) < 0.12)
+  assert.equal(await read(video + '.paused'), true)
+  await click('.replay-inspection nav button')
   await advancing()
   await click('.asset-play-surface')
   await until(video + '.paused')

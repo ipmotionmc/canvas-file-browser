@@ -17,7 +17,7 @@ const Experience = lazy(async () => ({ default: (await loadPlayer()).Experience 
 const query = new URLSearchParams(location.search)
 const requested = query.get('replay')
 const initialCase = CASES.find((c) => c.id === query.get('case')) ?? CASES[0]
-export type StartMode = 'play' | 'film' | 'ready'
+export type StartMode = 'play' | 'film' | 'ready' | { resumeAt: number }
 type Source = ReplayCase | string | File
 type Loaded = { bundle: ReplayBundle; media: ReplayMedia; source: Source; start: StartMode }
 
@@ -177,6 +177,7 @@ export function App() {
             item={item}
             select={select}
             play={() => void open(item, 'play')}
+            resume={(resumeAt) => void open(item, { resumeAt })}
             watch={() => void open(item, 'film')}
             open={pick}
           />

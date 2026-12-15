@@ -19,12 +19,12 @@ import { shotMotion, shotOrigin, type ShotWindow } from './shotMotion'
 import '../styles/asset-preview.css'
 
 function DocumentStage({ c, version }: { c: Controller; version: FileVersion }) {
-  const { timeline, urls, inspect } = c
+  const { timeline, urls, browseFile, state } = c
   const snapshot = useMemo(() => timeline.atSequence(version.sequence), [timeline, version.sequence])
   const text = useMemo(() => textOf(urls.resources[version.resourceId]), [urls, version.resourceId])
   const open = useCallback(
-    () => inspect({ nodeId: version.nodeId, versionId: version.id }),
-    [inspect, version.nodeId, version.id]
+    () => browseFile({ state, viewer: { nodeId: version.nodeId, versionId: version.id } }),
+    [browseFile, state, version.nodeId, version.id]
   )
   return (
     <div className="asset-document" tabIndex={0} aria-label={basename(version.path)}>
@@ -232,7 +232,9 @@ function Stage({
           className="asset-filename"
           type="button"
           title={'打开 ' + version.path}
-          onClick={() => c.inspect({ nodeId: version.nodeId, versionId: version.id })}
+          onClick={() =>
+            c.browseFile({ state: c.state, viewer: { nodeId: version.nodeId, versionId: version.id } })
+          }
         >
           <span>{basename(version.path)}</span>
           <ArrowUpRight size={14} />

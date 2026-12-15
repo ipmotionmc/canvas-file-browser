@@ -9,6 +9,7 @@ export interface ReplayCase {
   duration: string
   film?: boolean
   filmFile?: string
+  chapterImages?: Record<string, string>
 }
 
 // Only the explicit showcase build includes reviewed, local recordings.

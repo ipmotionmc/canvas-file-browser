@@ -40,8 +40,7 @@
 }
 .player-topbar h1,
 .project-path span,
-.chapters span,
-.time-preview {
+.chapters span {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -83,6 +82,8 @@
 }
 .workspace {
   position: relative;
+  /* Keep the film and file layers below the timeline's hover preview. */
+  isolation: isolate;
   display: grid;
   grid-template-columns: clamp(282px, var(--split), 620px) 0 minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -289,16 +290,18 @@
   outline-offset: 4px;
 }
 .time-preview {
+  --tip-half: min(112px, 47%);
   position: absolute;
-  max-width: 220px;
+  width: calc(2 * var(--tip-half));
   bottom: 27px;
   transform: translateX(-50%);
-  background: #112322ed;
+  background: #10201ff5;
   color: white;
-  border-radius: 7px;
+  border-radius: 12px;
   font-size: 12px;
   pointer-events: none;
-  padding: 6px 10px;
+  padding: 5px;
+  box-shadow: 0 5px 22px #08151538;
   z-index: 3;
 }
 .transport-controls {

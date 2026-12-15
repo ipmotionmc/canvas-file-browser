@@ -15,6 +15,7 @@ createRoot(document.getElementById('root')!).render(
       initialBundle={bundle}
       start="play"
       offline
+      chapterImages={JSON.parse(document.getElementById('chapter-images')!.textContent!)}
       onExit={() => location.reload()}
       media={{ url: (r) => mediaPath(r), save: async () => false }}
     />

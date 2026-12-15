@@ -31,6 +31,9 @@ export function FileViewer({
   playing,
   autoPlay,
   clock,
+  initialTime,
+  poster,
+  embeddedDialog,
 }: {
   viewer: NonNullable<Viewer>
   featuredId?: string
@@ -40,10 +43,13 @@ export function FileViewer({
   onClose: () => void
   onPick: (id: string) => void
   onVersion: (versionId: string) => void
-  onInteract: () => void
+  onInteract?: () => void
   playing: boolean
   autoPlay?: boolean
   clock?: MediaClock
+  initialTime?: number
+  poster?: string
+  embeddedDialog?: boolean
 }) {
   const [raw, setRaw] = useState(false),
     [zoomImage, setZoomImage] = useState<string | null>(null)
@@ -90,7 +96,7 @@ export function FileViewer({
   return (
     <section
       className="file-viewer"
-      role="dialog"
+      role={embeddedDialog ? 'group' : 'dialog'}
       aria-label={`查看文件 ${file.name}`}
       onClick={onInteract}
       onPointerDown={onInteract}
@@ -177,6 +183,8 @@ export function FileViewer({
             clock={clock}
             playing={playing}
             autoPlay={autoPlay}
+            initialTime={initialTime}
+            poster={poster}
           />
         ) : audio ? (
           <PreviewMedia
@@ -244,6 +252,8 @@ export function PreviewMedia({
   clock,
   playing,
   autoPlay,
+  initialTime,
+  poster,
   sound = false,
   presentation = false,
   presentationRef,
@@ -255,6 +265,8 @@ export function PreviewMedia({
   clock?: MediaClock
   playing: boolean
   autoPlay?: boolean
+  initialTime?: number
+  poster?: string
   sound?: boolean
   presentation?: boolean
   presentationRef?: React.RefObject<HTMLMediaElement | null>
@@ -311,10 +323,11 @@ export function PreviewMedia({
     },
     onError: onPlaybackError,
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
-      if (clock) e.currentTarget.currentTime = Math.min(clock.time, e.currentTarget.duration)
+      const target = clock?.time ?? initialTime
+      if (target !== undefined) e.currentTarget.currentTime = Math.min(target, e.currentTarget.duration)
     },
   }
-  return video ? <video {...props} playsInline /> : <audio {...props} />
+  return video ? <video {...props} playsInline poster={poster} /> : <audio {...props} />
 }
 
 export const CsvTable = memo(function CsvTable({

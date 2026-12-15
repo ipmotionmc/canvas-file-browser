@@ -7,6 +7,7 @@ import { parseReplay, verifyResources } from '../src/core/operations.ts'
 import { MAX_REPLAY_FILE_BYTES } from '../src/core/replay/limits.ts'
 import { exportFolder } from '../src/main/recording/export.ts'
 import { verifyMedia } from '../src/main/recording/mediaStore.ts'
+import { chapterPosters } from './chapter-posters.mts'
 
 const [input, target] = process.argv.slice(2)
 if (!input || !target) throw Error('请传入一份回放清单和新的输出目录')
@@ -34,12 +35,17 @@ const style = result.output.find((c) => c.type === 'asset' && c.fileName.endsWit
 if (script?.type !== 'chunk' || style?.type !== 'asset') throw Error('离线播放器缺少资源')
 
 const escaped = JSON.stringify(bundle).replaceAll('<', '\\u003c')
+const posters = await chapterPosters(bundle, dirname(source), { offline: true })
+const images = Object.fromEntries(
+  [...posters].map(([id, bytes]) => [id, 'data:image/jpeg;base64,' + bytes.toString('base64')])
+)
 const html = `<!doctype html><html lang="zh-CN">
 <head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob: file: data:; media-src 'self' blob: file:; connect-src 'self' blob:; font-src 'self' data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>创作回放</title><style>${style.source}</style></head>
 <body><div id="root"></div><script id="recording" type="application/json">${escaped}</script>
+<script id="chapter-images" type="application/json">${JSON.stringify(images).replaceAll('<', '\\u003c')}</script>
 <script>${script.code.replace(/<\/script/gi, '<\\/script')}</script></body></html>`
 await exportFolder(bundle, dirname(source), target)
 await writeFile(join(target, 'index.html'), html, { mode: 0o600, flag: 'wx' })

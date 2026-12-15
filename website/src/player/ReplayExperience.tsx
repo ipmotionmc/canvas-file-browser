@@ -27,7 +27,9 @@ import { Closing, Opening } from './StudioTitles'
 import { worldRect } from './geometry'
 import { Chat } from './Chat'
 import { FileViewer } from './FileViewer'
+import { FileInspection } from './FileInspection'
 import { AssetPreview } from './AssetPreview'
+import { useWatchPosition } from './watchPosition'
 import { Transport } from './Transport'
 import { PlayerPanels } from './PlayerPanels'
 import '../styles/player.css'
@@ -41,15 +43,30 @@ interface Props {
   media?: ReplayMedia
   item?: ReplayCase
   filename?: string
+  chapterImages?: Record<string, string>
   onExit: () => void
 }
 
-export function Experience({ initialBundle, start, item, filename, onExit, local, media, offline }: Props) {
+export function Experience({
+  initialBundle,
+  start,
+  item,
+  filename,
+  onExit,
+  local,
+  media,
+  offline,
+  chapterImages,
+}: Props) {
   // The public site is currently Chinese. Keep shared labels consistent without writing desktop preferences.
   useEffect(() => {
     usePreferences.setState({ locale: 'zh-CN' })
   }, [])
-  const c = useReplayController(initialBundle, start, media)
+  const c = useReplayController(initialBundle, start, media, chapterImages ?? item?.chapterImages)
+  const savePosition = useWatchPosition(
+    embedded || local || offline || start === 'film' ? undefined : item,
+    c
+  )
   const projectName = c.state.nodes[c.state.rootId].name
   const title =
     item?.name ||
@@ -72,7 +89,14 @@ export function Experience({ initialBundle, start, item, filename, onExit, local
       {!embedded && (
         <header className="player-topbar">
           {!offline && (
-            <button aria-label={local ? '返回创作历史' : '返回创作案例'} onClick={onExit} className="exit">
+            <button
+              aria-label={local ? '返回创作历史' : '返回创作案例'}
+              onClick={() => {
+                savePosition()
+                onExit()
+              }}
+              className="exit"
+            >
               <ArrowLeft size={18} />
               <span>{local ? '创作历史' : '创作案例'}</span>
             </button>
@@ -108,6 +132,17 @@ export function Experience({ initialBundle, start, item, filename, onExit, local
             )}
           </div>
         </header>
+      )}
+      {c.inspection && (
+        <FileInspection
+          c={c}
+          inspection={c.inspection}
+          cover={
+            offline && c.finale
+              ? chapterImages?.[c.finale.id]
+              : item?.filmFile && import.meta.env.BASE_URL + 'covers/' + item.cover + '.webp'
+          }
+        />
       )}
       <Workspace c={c} start={start} />
       <Transport c={c} />
@@ -181,6 +216,10 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
   function onOpen(id: string, versionId?: string) {
     const node = state.nodes[id]
     if (!node || node.deleted) return
+    if (node.kind === 'file' && c.preview && available) {
+      c.browseFile({ state, viewer: versionId ? { nodeId: id, versionId } : viewerFile(state, id) })
+      return
+    }
     setChat(false)
     if (node.kind === 'file') inspect(versionId ? { nodeId: id, versionId } : viewerFile(state, id))
     else {

@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import { CASES, type ReplayCase } from './cases'
 import { Dialog } from './Dialog'
+import { watchPosition } from './player/watchPosition'
+import { formatTime } from './player/format'
 
 export function Brand() {
   return (
@@ -82,14 +84,17 @@ function RecordingMark({ real }: { real: boolean }) {
 export function Cover({
   item,
   play,
+  resume,
   watch,
   children,
 }: {
   item: ReplayCase
   play: () => void
+  resume?: (at: number) => void
   watch?: () => void
   children?: React.ReactNode
 }) {
+  const saved = resume && watchPosition(item)
   return (
     <section className="cover" id="experience" aria-label="项目封面">
       <CoverArt key={item.id} cover={item.cover} />
@@ -117,6 +122,11 @@ export function Cover({
             </button>
           )}
         </div>
+        {saved !== undefined && resume && (
+          <button className="cover-resume" onClick={() => resume(saved)}>
+            <History size={15} /> 从 <time>{formatTime(saved)}</time> 继续观看
+          </button>
+        )}
       </div>
       {children}
     </section>
@@ -168,12 +178,13 @@ function RecordingGuide({ close, open }: { close: () => void; open: () => void }
 
 type Props = {
   item: ReplayCase
+  resume: (at: number) => void
   select: (item: ReplayCase) => void
   play: () => void
   watch: () => void
   open: () => void
 }
-export function Gallery({ item, select, play, watch, open }: Props) {
+export function Gallery({ item, select, play, resume, watch, open }: Props) {
   const [guide, setGuide] = useState(false)
   const [film, setFilm] = useState(false)
   const [filter, setFilter] = useState('全部')
@@ -198,6 +209,7 @@ export function Gallery({ item, select, play, watch, open }: Props) {
         <Dialog className="screening" title={item.name} onClose={() => setFilm(false)}>
           <video
             src={import.meta.env.BASE_URL + item.filmFile}
+            poster={import.meta.env.BASE_URL + 'covers/' + item.cover + '.webp'}
             aria-label={item.name}
             controls
             autoPlay
@@ -215,7 +227,7 @@ export function Gallery({ item, select, play, watch, open }: Props) {
         </Dialog>
       )}
       <main>
-        <Cover item={item} play={play} watch={item.filmFile ? () => setFilm(true) : watch}>
+        <Cover item={item} play={play} resume={resume} watch={item.filmFile ? () => setFilm(true) : watch}>
           <div className="cover-nav">
             <span>
               {String(index + 1).padStart(2, '0')} <i /> {String(choices.length).padStart(2, '0')}

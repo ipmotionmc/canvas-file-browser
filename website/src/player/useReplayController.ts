@@ -7,6 +7,7 @@ import {
   presentationAt,
   type ReplayBundle,
   type ReplayCamera,
+  type ReplayState,
   type TimeSegment,
 } from '@core/operations'
 import { ResourceUrls, bundleFilename } from '../resources'
@@ -20,10 +21,21 @@ import { markers, originalTiming, sequenceAt, previewWindows } from './playback'
 import { finalScreening, warmShot } from './shotMotion'
 
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
-export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
+export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'generations' | 'embed' | 'pacing'
 export type Controller = ReturnType<typeof useReplayController>
+export type Inspection = {
+  state: ReplayState
+  viewer: NonNullable<Viewer>
+  nodeIds?: string[]
+  label?: string
+}
 
-export function useReplayController(bundle: ReplayBundle, start: StartMode, media?: ReplayMedia) {
+export function useReplayController(
+  bundle: ReplayBundle,
+  start: StartMode,
+  media?: ReplayMedia,
+  chapterImages?: Record<string, string>
+) {
   const timeline = useMemo(() => new ReplayTimeline(bundle), [bundle])
   const finalState = useMemo(() => timeline.atSequence(bundle.operations.length), [timeline, bundle])
   const finalFiles = useMemo(() => {
@@ -57,10 +69,14 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     [bundle, finalState, previews, duration]
   )
   const [finished, setFinished] = useState(false)
-  const [time, setTime] = useState(film ? duration : 0)
+  const [time, setTime] = useState(() => {
+    if (film) return duration
+    if (typeof start === 'object' && start.resumeAt > 0 && start.resumeAt < duration) return start.resumeAt
+    return 0
+  })
   const preview = previews.find((w) => w.start <= time && time < w.end)
   const upcoming = !preview ? warmShot(previews, time) : undefined
-  const [playing, setPlaying] = useState(start === 'play')
+  const [playing, setPlaying] = useState(start === 'play' || typeof start === 'object')
   const [speed, updateSpeed] = useState(() => {
     try {
       const saved = Number(localStorage.getItem('replay.speed'))
@@ -86,10 +102,16 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
   )
   const [manualCamera, setManualCamera] = useState<ReplayCamera | null>(null)
   const [panel, setPanel] = useState<Panel | null>(null)
-  const resumeChapter = useRef(false)
+  const resumeAfterPanel = useRef(false)
+  const [inspection, setInspection] = useState<Inspection>()
   const [notice, setNotice] = useState('')
   const [typingFrom, setTypingFrom] = useState(() =>
-    typingCheckpoint(time, film ? finalState.messages : bundle.initial.messages)
+    typingCheckpoint(
+      time,
+      time > 0
+        ? timeline.atSequence(sequenceAt(bundle.operations, sourceAt(segments, time))).messages
+        : bundle.initial.messages
+    )
   )
   const player = useRef<HTMLElement>(null)
   const previewMedia = useRef<HTMLMediaElement | null>(null)
@@ -155,6 +177,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     return () => clearTimeout(timer)
   }, [notice])
   function follow() {
+    setInspection(undefined)
     setManualViewer(undefined)
     setManualCamera(null)
   }
@@ -203,19 +226,30 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     setManualCamera(next)
   }
   function openPanel(next: Panel) {
-    resumeChapter.current = next === 'chapters' && playing
+    resumeAfterPanel.current = playing
     setPlaying(false)
     setPanel(next)
   }
   function closeChapters(at?: number) {
     setPanel(null)
-    if (at !== undefined) seek(at, resumeChapter.current)
-    else if (resumeChapter.current) setPlaying(true)
+    if (at !== undefined) seek(at, resumeAfterPanel.current)
+    else if (resumeAfterPanel.current) setPlaying(true)
   }
-  function viewFinal(nodeId: string) {
-    seek(duration)
-    inspect(viewerFile(finalState, nodeId))
+  // File inspection is a detour. Keep the timeline, chat, camera and decoder
+  // mounted at the original time even when browsing a different snapshot.
+  const browseFile = useCallback(
+    (view: Inspection) => {
+      if (!panel) resumeAfterPanel.current = playing
+      setPlaying(false)
+      setInspection(view)
+      setPanel(null)
+    },
+    [panel, playing]
+  )
+  function closeFiles() {
+    setInspection(undefined)
     setPanel(null)
+    if (resumeAfterPanel.current) setPlaying(true)
   }
   const exporting = useRef(false)
   async function download() {
@@ -257,6 +291,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
         e.ctrlKey ||
         e.altKey ||
         panel ||
+        inspection ||
         target.closest(
           'input,textarea,select,summary,video,audio,dialog,.cm-editor,.ui-select[aria-expanded=true]'
         )
@@ -289,8 +324,11 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
       event.data?.channel !== 'canvas-replay/v1'
     )
       return
-    if (event.data.action === 'pause') setPlaying(false)
-    if (event.data.action === 'play' && !playing && !panel) play()
+    if (event.data.action === 'pause') {
+      resumeAfterPanel.current = false
+      setPlaying(false)
+    }
+    if (event.data.action === 'play' && !playing && !panel && !inspection) play()
     if (event.data.action === 'seek' && Number.isFinite(event.data.time)) seek(event.data.time, false)
   }
   useEffect(() => {
@@ -321,6 +359,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     duration,
     chapter,
     chapters,
+    chapterImages,
     typingFrom,
     entered,
     player,
@@ -351,7 +390,9 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     play,
     inspect,
     cameraAction,
-    viewFinal,
+    inspection,
+    browseFile,
+    closeFiles,
     download,
   }
 }

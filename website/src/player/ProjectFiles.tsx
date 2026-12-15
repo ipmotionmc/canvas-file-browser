@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { FileAudio2, FileCode2, FileText, FileVideo, Image, Search, Table2 } from 'lucide-react'
-import { nodePath, presentationAt } from '@core/operations'
+import { nodePath } from '@core/operations'
 import { fileTypeOf } from '@core/types'
 import { Dialog } from '../Dialog'
 import { openingSequence } from './arrivals'
@@ -27,13 +27,15 @@ export function ProjectFiles({ c }: { c: Controller }) {
   }, [state, scope, c.finalFiles])
   const matches = files.filter(({ path }) => path.toLowerCase().includes(query.trim().toLowerCase()))
   function open(id: string) {
-    if (scope === 'final') return c.viewFinal(id)
-    if (scope === 'initial') c.seek(presentationAt(c.segments, base.at))
-    c.inspect(viewerFile(state, id))
-    c.setPanel(null)
+    c.browseFile({
+      state,
+      viewer: viewerFile(state, id),
+      nodeIds: matches.map(({ n }) => n.id),
+      label: scopes[scope],
+    })
   }
   return (
-    <Dialog title="项目文件" className="files-panel" onClose={() => c.setPanel(null)}>
+    <Dialog title="项目文件" className="files-panel" onClose={c.closeFiles}>
       <div className="file-scopes">
         {(Object.keys(scopes) as Scope[]).map((key) => (
           <button key={key} aria-pressed={scope === key} onClick={() => setScope(key)}>
@@ -86,13 +88,7 @@ export function ProjectFiles({ c }: { c: Controller }) {
           )
         })}
       </div>
-      <p>
-        {scope === 'current'
-          ? '预览不会改变播放位置。'
-          : scope === 'initial'
-            ? '打开文件将回到创作开始时。'
-            : '打开文件将跳到回放结尾。'}
-      </p>
+      <p>关闭预览后回到刚才的播放位置。</p>
     </Dialog>
   )
 }

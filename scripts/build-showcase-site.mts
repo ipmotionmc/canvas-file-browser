@@ -16,6 +16,8 @@ import {
 import { withConversationPacing } from '../website/src/player/conversationPacing.ts'
 import { formatTime } from '../website/src/player/format.ts'
 import { CASES, type ReplayCase } from '../website/src/cases.ts'
+import { chapterPosters } from './chapter-posters.mts'
+import { createHash } from 'node:crypto'
 
 const manifest = resolve(process.argv[2] ?? 'showcase.json')
 const root = dirname(manifest)
@@ -34,6 +36,7 @@ const entries = z
   .parse(JSON.parse(await readFile(manifest, 'utf8')))
 const outDir = resolve('dist/website-showcase')
 const cases: ReplayCase[] = []
+const stills = new Map<string, Buffer>()
 const assets: Array<() => Promise<void>> = []
 for (const item of entries) {
   const src = resolve(root, item.replay)
@@ -50,6 +53,14 @@ for (const item of entries) {
   if (!media || media.mime !== 'video/mp4') throw new Error('第一项交付须为完整 MP4 ' + item.name)
   const edit = withConversationPacing(bundle.operations, bundle.presentation.segments)
   const duration = formatTime(presentationDuration(edit))
+  const posters = await chapterPosters(bundle, dirname(src))
+  const chapterImages = Object.fromEntries(
+    [...posters].map(([id, bytes]) => {
+      const path = 'covers/shot-' + createHash('sha256').update(bytes).digest('hex').slice(0, 24) + '.jpg'
+      stills.set(path, bytes)
+      return [id, path]
+    })
+  )
   cases.push({
     id: bundle.id,
     name: item.name,
@@ -60,6 +71,7 @@ for (const item of entries) {
     real: true,
     film: true,
     filmFile: mediaPath(media),
+    chapterImages,
     duration,
   })
   // Store each media hash once for the film player, timeline and canvas.
@@ -86,5 +98,6 @@ await build({
   build: { outDir },
 })
 await mkdir(resolve(outDir, 'replay-media'), { recursive: true })
+for (const [path, bytes] of stills) await writeFile(resolve(outDir, path), bytes)
 for (const write of assets) await write()
 console.table(cases.map(({ name, duration, id }) => ({ name, duration, id })))
