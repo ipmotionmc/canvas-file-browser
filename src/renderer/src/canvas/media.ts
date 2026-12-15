@@ -28,6 +28,10 @@ class FailedPreviews {
 export class ThumbStore {
   private cache = new Map<string, { image: Img; edge: number; seen: number }>()
   private bytes = 0
+  // Capacity evictions can otherwise cause a decode → repaint → decode loop.
+  // Only reduce the tier of an entry that was actually used in this frame.
+  private limits = new Map<string, number>()
+  resetView() { this.limits.clear() }
   private failed = new FailedPreviews()
   private queue = new Map<string, { entry: Entry; edge: number; frame: number; background: boolean }>()
   // Explicit layout requests can outlive the viewport. Keep them FIFO and
@@ -40,7 +44,7 @@ export class ThumbStore {
   private disposed = false
   frame = 0
 
-  constructor(private source: FileSource, private onReady?: (entry: Entry) => void) {}
+  constructor(private source: FileSource, private onReady?: (entry: Entry) => void, private onMiss?: () => void) {}
 
   /** Opportunistic far-view reads must not flood or displace the foreground queue. */
   prefetch(entry: Entry) {
@@ -48,7 +52,7 @@ export class ThumbStore {
     const k = key(entry)
     const queued = this.queue.get(k)
     if (queued) { if (queued.background) queued.frame = this.frame; return false }
-    if (this.queue.size >= CONCURRENCY * 2 || this.cache.has(k) || this.failed.has(k) ||
+    if (this.limits.get(k) === 0 || this.queue.size >= CONCURRENCY * 2 || this.cache.has(k) || this.failed.has(k) ||
         this.inFlight.has(k) || this.prepared.has(k)) return false
     this.queue.set(k, { entry, edge: 128, frame: this.frame, background: true })
     this.pump()
@@ -69,15 +73,16 @@ export class ThumbStore {
     }
   }
 
-  trim(hidden = false) {
+  trim(hidden = false, graceFrames = 2) {
     for (const [k, item] of this.cache) {
       if (this.bytes <= (hidden ? 12 : 32) * 1024 ** 2) break
-      if (hidden || this.frame - item.seen > 2) this.evict(k)
+      if (hidden || this.frame - item.seen > graceFrames) this.evict(k)
     }
   }
 
   clear() {
     this.generation++
+    this.resetView()
     this.cache.forEach(({ image }) => { if ('close' in image) image.close() })
     this.bytes = 0
     this.cache.clear(); this.failed.clear(); this.queue.clear(); this.prepared.clear(); this.inFlight.clear()
@@ -109,8 +114,10 @@ export class ThumbStore {
     if (this.disposed) return null
     const k = key(entry)
     const hit = this.cache.get(k)
-    const edge = Math.min(768, thumbnailEdge(pixels))
+    const edge = Math.min(this.limits.get(k) ?? 768, thumbnailEdge(pixels))
+    if (!edge) return hit?.image ?? null
     if (hit) {
+      hit.seen = this.frame
       this.cache.delete(k)
       this.cache.set(k, hit)
       if (hit.edge >= edge) return hit.image
@@ -161,10 +168,14 @@ export class ThumbStore {
           this.evict(k)
           this.cache.set(k, { image: img, edge, seen: this.frame })
           this.bytes += img.width * img.height * 4
-          while (this.cache.size > THUMB_CAP || (this.cache.size > 1 && this.bytes > THUMB_BYTES))
-            this.evict(this.cache.keys().next().value!)
+          while (this.cache.size > THUMB_CAP || (this.cache.size > 1 && this.bytes > THUMB_BYTES)) {
+            const [oldKey, old] = this.cache.entries().next().value!
+            if (this.frame && old.seen === this.frame)
+              this.limits.set(oldKey, old.edge > 320 ? 320 : old.edge > 128 ? 128 : 0)
+            this.evict(oldKey)
+          }
           this.onReady?.(entry)
-        } else this.failed.add(k)
+        } else { this.failed.add(k); this.onMiss?.() }
         this.waiters.get(k)?.forEach(resolve => resolve(img))
         this.waiters.delete(k)
       }).finally(() => {
@@ -174,10 +185,23 @@ export class ThumbStore {
     }
   }
 
+  // Native and replay sources can return more pixels than requested.
+  private async bitmap(blob: Blob, edge: number) {
+    const raw = await createImageBitmap(blob)
+    const scale = edge / Math.max(raw.width, raw.height)
+    if (scale >= 1) return raw
+    try {
+      return await createImageBitmap(raw, {
+        resizeWidth: Math.max(1, Math.round(raw.width * scale)),
+        resizeHeight: Math.max(1, Math.round(raw.height * scale)), resizeQuality: 'medium',
+      })
+    } finally { raw.close() }
+  }
+
   private async load(entry: Entry, edge: number): Promise<Img | null> {
     try {
       const blob = await this.source.thumbnail(entry, edge)
-      if (blob) return await createImageBitmap(blob)
+      if (blob) return await this.bitmap(blob, edge)
     } catch { if (this.source.remoteThumbnails) return null }
     if (this.source.remoteThumbnails && (entry.fileType !== 'image' || entry.size > 512 * 1024)) return null
     if (!browserPlayable(entry.name)) return null
@@ -185,15 +209,7 @@ export class ThumbStore {
     try {
       if (entry.fileType === 'image') {
         const blob = await (await fetch(url)).blob()
-        const raw = await createImageBitmap(blob)
-        const scale = edge / Math.max(raw.width, raw.height)
-        if (scale >= 1) return raw
-        try {
-          return await createImageBitmap(raw, {
-            resizeWidth: Math.max(1, Math.round(raw.width * scale)),
-            resizeHeight: Math.max(1, Math.round(raw.height * scale)), resizeQuality: 'medium',
-          })
-        } finally { raw.close() }
+        return await this.bitmap(blob, edge)
       }
       if (entry.fileType === 'video') return await videoFrame(url, edge)
     } catch { /* 解码失败 */ }
@@ -240,19 +256,22 @@ async function canvasImageUrl(source: FileSource, entry: Entry) {
 
 export class HiresStore {
   private cache = new Map<string, HTMLImageElement>()
+  private limited = new Set<string>()
+  resetView() { this.limited.clear() }
   private decoding = new WeakSet<HTMLImageElement>()
   private seen = new WeakMap<HTMLImageElement, number>()
   private failed = new FailedPreviews()
   private disposed = false
-  constructor(private source: FileSource) {}
+  constructor(private source: FileSource, private repaint?: () => void) {}
 
   private release(image: HTMLImageElement) {
-    image.onerror = null
+    image.onerror = image.onload = null
     if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src)
     image.removeAttribute('src')
   }
 
   clear() {
+    this.resetView()
     this.cache.forEach(image => this.release(image))
     this.cache.clear(); this.failed.clear()
   }
@@ -279,7 +298,7 @@ export class HiresStore {
     const k = key(entry)
     const hit = this.cache.get(k)
     if (hit) { this.cache.delete(k); this.cache.set(k, hit); return this.peek(entry) }
-    if (this.failed.has(k)) return null
+    if (this.failed.has(k) || this.limited.has(k)) return null
     const img = new Image()
     img.decoding = 'async'
     const fail = () => {
@@ -287,6 +306,7 @@ export class HiresStore {
       this.cache.delete(k); this.failed.add(k); this.release(img)
     }
     img.onerror = fail
+    if (!img.decode && this.repaint) img.onload = this.repaint
     this.cache.set(k, img)
     this.seen.set(img, performance.now())
     canvasImageUrl(this.source, entry).then(url => {
@@ -299,11 +319,13 @@ export class HiresStore {
         img.decode().then(() => {
           this.decoding.delete(img)
           if (this.cache.get(k) !== img) return
+          this.repaint?.()
           let bytes = 0
           for (const [id, image] of [...this.cache].reverse()) {
             if (this.decoding.has(image)) continue
             const size = image.naturalWidth * image.naturalHeight * 4
             if (bytes && bytes + size > HIRES_BYTES) {
+              this.limited.add(id)
               this.cache.delete(id)
               this.release(image)
             } else bytes += size
@@ -313,6 +335,7 @@ export class HiresStore {
     }, fail)
     while (this.cache.size > HIRES_CAP) {
       const [oldK, old] = this.cache.entries().next().value!
+      this.limited.add(oldK)
       this.cache.delete(oldK); this.release(old)
     }
     return null
@@ -325,16 +348,44 @@ export class HoverVideo {
   current: Entry | null = null
   private failed = new Set<string>()
 
-  constructor(private source: FileSource) {
+  private callback?: number
+
+  constructor(private source: FileSource, private repaint?: () => void) {
     this.el.muted = true; this.el.loop = true; this.el.playsInline = true; this.el.preload = 'auto'
-    this.el.onerror = () => { if (this.current) this.failed.add(key(this.current)); this.set(null) }
+    this.el.onerror = () => { if (this.current) this.failed.add(key(this.current)); this.set(null); this.repaint?.() }
+    this.el.onloadeddata = () => this.repaint?.()
+    if (!this.el.requestVideoFrameCallback) {
+      this.el.onplaying = () => this.repaint?.()
+      this.el.ontimeupdate = () => this.repaint?.()
+    }
+  }
+
+  private nextFrame = () => {
+    if (!this.current || !this.el.requestVideoFrameCallback) return
+    this.callback = this.el.requestVideoFrameCallback(() => {
+      this.callback = undefined
+      this.repaint?.()
+      this.nextFrame()
+    })
+  }
+
+  get needsAnimation() {
+    return this.current && !this.el.requestVideoFrameCallback && !this.el.paused && this.el.readyState >= 2
   }
 
   set(entry: Entry | null) {
     if (entry && (this.failed.has(key(entry)) || !browserPlayable(entry.name))) entry = null
     if ((!entry && !this.current) || (entry && this.current && key(entry) === key(this.current))) return
+    if (this.callback !== undefined) {
+      this.el.cancelVideoFrameCallback(this.callback)
+      this.callback = undefined
+    }
     this.current = entry
-    if (entry) { this.el.src = this.source.contentUrl(entry); this.el.play().catch(() => {}) }
+    if (entry) {
+      this.el.src = this.source.contentUrl(entry)
+      this.nextFrame()
+      this.el.play().catch(() => {})
+    }
     else { this.el.pause(); this.el.removeAttribute('src'); this.el.load() }
   }
 

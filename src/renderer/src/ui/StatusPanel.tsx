@@ -196,7 +196,7 @@ export function StatusPanel() {
             <details className="advanced-settings"><summary>{tr('高级设置与运行状态')}</summary>
               <div className="ctl">{CONTROLS.map(c => <Fragment key={c.key}>
                 <label htmlFor={'c-' + c.key}>{tr(c.label)}</label><output>{cfg[c.key]}</output>
-                <input id={'c-' + c.key} type="range" min={c.min} max={c.max} step={c.step} value={cfg[c.key]} onChange={e => { engine!.cfg[c.key] = +e.target.value; setCfg({ ...engine!.cfg }) }} />
+                <input id={'c-' + c.key} type="range" min={c.min} max={c.max} step={c.step} value={cfg[c.key]} onChange={e => { engine!.setConfig(c.key, +e.target.value); setCfg({ ...engine!.cfg }) }} />
               </Fragment>)}</div>
               {stats && <div className="diagnostics">{stats.fps} fps · {stats.loaded} 个目录已加载 · {stats.thumbs} 张缩略图</div>}
             </details>

@@ -279,16 +279,29 @@ const key = entryRevision
 export class TextStore {
   private cache = new Map<string, TextDoc | 'binary'>()
   private queue = new Map<string, { entry: Entry; frame: number }>()
+  private loading = new Set<string>()
+  private limited = new Set<string>()
+  resetView() { this.limited.clear() }
+  private disposed = false
   private running = 0
   private csvGeneration = 0
   frame = 0
 
-  constructor(private source: FileSource) {}
+  constructor(private source: FileSource, private repaint?: () => void) {}
+
+  dispose() {
+    this.disposed = true
+    this.queue.clear()
+    for (const doc of this.cache.values()) this.release(doc)
+    this.cache.clear()
+  }
 
   /** CSV sidecars and relative images can change without changing the CSV inode. */
   invalidateCsv() {
     this.csvGeneration++
-    for (const [key, doc] of this.cache) if (doc !== 'binary' && isCsv(doc.name)) { this.cache.delete(key); this.release(doc) }
+    let changed = false
+    for (const [key, doc] of this.cache) if (doc !== 'binary' && isCsv(doc.name)) { this.cache.delete(key); this.release(doc); changed = true }
+    return changed
   }
   private release(doc: TextDoc | 'binary') { if (doc !== 'binary') { doc.bitmap?.close(); for (const image of doc.tableImages.values()) image.close() } }
 
@@ -296,6 +309,7 @@ export class TextStore {
     const k = key(entry)
     const hit = this.cache.get(k)
     if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit }
+    if (this.disposed || this.loading.has(k) || this.limited.has(k)) return null
     this.queue.set(k, { entry, frame: this.frame }); this.pump()
     return null
   }
@@ -310,16 +324,22 @@ export class TextStore {
       if (!best) return
       const { entry } = this.queue.get(best)!
       this.queue.delete(best)
+      this.loading.add(best)
       this.running++
       const generation = this.csvGeneration
       this.load(entry).then(doc => {
-        if (isCsv(entry.name) && generation !== this.csvGeneration) { this.release(doc); return }
+        if (this.disposed || (isCsv(entry.name) && generation !== this.csvGeneration)) { this.release(doc); return }
         this.cache.set(key(entry), doc)
         while (this.cache.size > CAP) {
           const [k, old] = this.cache.entries().next().value!
+          this.limited.add(k)
           this.cache.delete(k); this.release(old)
         }
-      }).finally(() => { this.running--; this.pump() })
+      }).finally(() => {
+        this.loading.delete(best)
+        this.running--
+        if (!this.disposed) { this.repaint?.(); this.pump() }
+      })
     }
   }
 

@@ -29,6 +29,30 @@ async function run() {
     thumbnail: async () => { requests++; return STALLED ? new Promise(() => {}) : blob },
   }
 
+  if (IDLE) {
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+    let stats = 0
+    const callbacks = new Proxy({ onStats() { stats++ } }, { get: (obj, key) => obj[key] ?? (() => {}) })
+    const engine = new CanvasEngine(canvas, source, callbacks)
+    engine.workbench = true
+    engine.setRoot(root)
+    await engine.root.pending
+    const data = []
+    try {
+      for (const [mode, zoom] of [['overview', .05], ['dense', .30], ['detail', 1]]) {
+        const before = engine.frameNo
+        engine.applyCamera({ x: 11000, y: 7400, zoom }, { width: 1400, height: 900 })
+        await wait(1500)
+        if (engine.frameNo === before || !engine.drawnCount) throw Error('Camera change did not paint')
+        const frame = engine.frameNo, updates = stats, reads = requests, start = performance.now()
+        await wait(2000)
+        data.push({ mode, elapsedMs: Math.round(performance.now() - start), drawn: engine.drawnCount,
+          idlePaints: engine.frameNo - frame, idleStats: stats - updates, idleReads: requests - reads })
+      }
+      return data
+    } finally { engine.dispose() }
+  }
+
   // Drive one real frame per browser tick. Measure CPU submission, excluding
   // the wait for vsync, compositor and GPU. The page contains only this canvas.
   const raf = window.requestAnimationFrame.bind(window)

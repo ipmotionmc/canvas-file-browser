@@ -5,7 +5,7 @@ import { useUi } from './store'
 import { commitRename } from './ops'
 
 
-/** 画布上原地改名：输入框每帧跟着那一项在屏幕上的位置走 */
+/** 画布上原地改名：画布重绘时同步输入框位置 */
 export function RenameBox() {
   const renaming = useUi(s => s.renaming)
   // 换一项就整个重建，初始值在第一次渲染就是名字，全选才生效
@@ -30,9 +30,7 @@ function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getSt
 
   // 跟随位置
   useEffect(() => {
-    let raf = 0
     const tick = () => {
-      raf = requestAnimationFrame(tick)
       const box = boxRef.current, r = engine?.rectOf(renaming.path)
       if (!box) return
       const innerWidth = box.parentElement!.clientWidth, innerHeight = box.parentElement!.clientHeight
@@ -47,7 +45,7 @@ function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getSt
       box.style.width = w + 'px'
     }
     tick()
-    return () => cancelAnimationFrame(raf)
+    return engine?.subscribePaint(tick)
   }, [renaming])
 
   const commit = async () => {

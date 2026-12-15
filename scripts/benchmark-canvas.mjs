@@ -12,7 +12,7 @@ const chrome = process.env.CHROME_PATH || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome')
 const bundle = await build({
   entryPoints: ['scripts/canvas-scenario.mjs'], tsconfig: 'tsconfig.web.json', bundle: true, write: false,
-  define: { STALLED: JSON.stringify(process.argv.includes('--stalled')) },
+  define: { IDLE: JSON.stringify(process.argv.includes('--idle')), STALLED: JSON.stringify(process.argv.includes('--stalled')) },
 })
 const result = Promise.withResolvers()
 const server = createServer((req, res) => {

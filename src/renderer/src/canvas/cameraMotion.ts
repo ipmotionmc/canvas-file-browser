@@ -89,6 +89,8 @@ export class CameraMotion {
     this.tail = { motion, start: time, duration: 180, remaining: 1 }
   }
 
+  get active() { return !!this.tail }
+
   step(time: number): Motion | undefined {
     const tail = this.tail
     if (!tail || time <= tail.start) return

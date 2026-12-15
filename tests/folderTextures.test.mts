@@ -129,7 +129,10 @@ test('dense Retina views converge within the pixel budget and regain detail afte
       textures.draw(ctx, groups[i], { x: 0, y: 0, w: size, h: size }, 2, !moving,
         () => { peeks++; return portrait }, () => {})
   }
-  for (let i = 0; i < 100; i++) frame(groups.length)
+  frame(groups.length)
+  assert.equal(textures.needsFrame, true)
+  for (let i = 1; i < 100 && textures.needsFrame; i++) frame(groups.length)
+  assert.equal(textures.needsFrame, false)
   assert.equal(textures.size, groups.length)
   const warmed = peeks
   for (let i = 0; i < 60; i++) frame(groups.length, true, 96 + 11 * Math.sin(i * .07))
@@ -163,6 +166,7 @@ test('visible arrivals fade in place, batch further arrivals and release both la
   const [initial] = frame(0)
   ready.add(a); textures.imageReady(a)
   const [, first] = frame(10)
+  assert.equal(textures.needsFrame, true)
   assert.deepEqual(alphas, [.8, 0])
   assert.notEqual(first, initial)
   ready.add(b); textures.imageReady(b)

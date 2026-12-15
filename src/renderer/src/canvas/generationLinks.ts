@@ -7,6 +7,7 @@ const normalized = (path: string) => path.replaceAll('\\', '/')
 /** The frame loop supplies only visible files. Async verification never updates
  * selection: a later frame can only reuse a hash for the exact same listing entry. */
 export class GenerationLinks {
+  constructor(private repaint?: () => void) {}
   private hashes = new WeakMap<Entry, string | null>()
 
   find<T extends VisibleFile>(result: Entry, visible: T[], root: string, source: Pick<FileSource, 'mediaHash'>): T | undefined {
@@ -38,7 +39,7 @@ export class GenerationLinks {
             void source.mediaHash(file.path).then(
               value => this.hashes.set(file, value),
               () => this.hashes.set(file, '')
-            )
+            ).then(() => this.repaint?.())
           }
           // Resolve one visible input at a time and avoid flashing secondary links.
           if (hash == null) return

@@ -137,9 +137,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
 
   useEffect(() => {
     if (tab) return
-    let raf = 0
     const tick = () => {
-      raf = requestAnimationFrame(tick)
       const element = box.current,
         rect = engine?.codeRect(entry.path)
       if (!element) return
@@ -157,6 +155,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
       element.style.height = `${Math.max(160, parent.clientHeight - top - bottom)}px`
     }
     tick()
+    const unsubscribe = engine?.subscribePaint(tick)
     const element = box.current!
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey) {
@@ -167,10 +166,10 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
     }
     element.addEventListener('wheel', wheel, { passive: false })
     return () => {
-      cancelAnimationFrame(raf)
+      unsubscribe?.()
       element.removeEventListener('wheel', wheel)
     }
-  }, [entry.path])
+  }, [entry.path, tab])
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer'))

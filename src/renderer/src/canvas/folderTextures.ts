@@ -34,6 +34,14 @@ export class FolderTextures {
   private builds = 0
   private buildTime = 0
   private buildLimit = 2
+  private deferred = false
+  private evicted = false
+  nextExpiry = Infinity
+
+  get needsFrame() {
+    // An overfull cache cannot converge by continuously rebuilding its first row.
+    return !!this.fading.size || (this.deferred && !this.evicted && this.builds > 0)
+  }
   private visible = 0
   private pixelDemand = 0
   private divisor = 1
@@ -42,6 +50,8 @@ export class FolderTextures {
 
   beginFrame(time?: number) {
     this.frame++
+    this.deferred = this.evicted = false
+    this.nextExpiry = Infinity
     this.time = time
     for (const tile of this.fading) {
       if (time === undefined || tile.frame < this.frame - 1 || time - tile.previous!.start >= REVEAL_MS)
@@ -138,7 +148,10 @@ export class FolderTextures {
     this.tiles.set(node, tile)
     this.pixels += area
     while (this.pixels > this.maxPixels && this.fading.size) this.endFade(this.fading.values().next().value!)
-    while (this.pixels > this.maxPixels || this.tiles.size > 320) this.remove(this.tiles.keys().next().value!)
+    while (this.pixels > this.maxPixels || this.tiles.size > 320) {
+      this.evicted = true
+      this.remove(this.tiles.keys().next().value!)
+    }
     return this.tiles.get(node)
   }
 
@@ -174,13 +187,16 @@ export class FolderTextures {
     const resize = current && (resolution > current || (this.divisor > 1 && resolution < current))
     // Spend spare time on cold tiles at rest. Never reallocate a warm tile
     // mid-gesture, even when the visible set crosses a density threshold.
-    if ((!tile || (settled && !tile.previous && (resize || tile.dirty))) &&
+    const needsBuild = !tile || (settled && !tile.previous && (resize || tile.dirty))
+    if (needsBuild &&
         this.builds < (settled ? this.buildLimit : 2) && (this.builds < 2 || this.buildTime < 2)) {
       const start = performance.now()
       this.builds++
       tile = this.build(node, w, h, resolution, peek, cover)
       this.buildTime += performance.now() - start
-    }
+    } else if (needsBuild && settled) this.deferred = true
+    if (tile?.seedExpires !== undefined && tile.seedExpires > performance.now())
+      this.nextExpiry = Math.min(this.nextExpiry, tile.seedExpires)
     if (!tile) {
       // No empty frame while waiting for a build slot or without a 2D surface.
       paintFolderOverview(ctx, node, rect, (entry, size, direct) => {

@@ -1,3 +1,4 @@
+import { DemandFrames } from './demandFrames'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
 import { containsRank, readRegions, type CanvasRead } from './regions'
@@ -237,8 +238,14 @@ const inside = (x: number, y: number, n: Node) => {
 }
 
 export class CanvasEngine {
+  private readonly frames = new DemandFrames(() => this.frame(), () => this.releaseIdle())
   readonly layoutEditor: LayoutEditor
   cfg: Config = { expand: 260, thumb: 60, cache: 300 }
+  setConfig(key: keyof Config, value: number) {
+    this.cfg[key] = value
+    this.lastView = undefined
+    this.frames.request()
+  }
   keyboardEnabled = true
   /** Space occupied by an overlay composer, without changing camera coordinates. */
   bottomInset = 0
@@ -255,6 +262,7 @@ export class CanvasEngine {
   private hiddenNames = new Set<string>()
 
   configureWorkbench(options: Preferences, dark: boolean, language: Locale) {
+    this.frames.request()
     if (this.dark !== dark || this.language !== language || this.showCaptions !== options.captions)
       this.folderTextures.clear()
     this.dark = dark
@@ -287,13 +295,35 @@ export class CanvasEngine {
   private panTool = false
   get handTool() { return this.panTool }
   set handTool(value: boolean) {
+    if (value === this.panTool) return
+    this.frames.request()
     this.panTool = value
     this.canvas.classList.toggle('space', value || this.spaceHeld)
   }
-  suspended = false
-  pickReference?: (file: Entry) => void
-  draftReferences?: Map<string, string>
-  beginReferenceDrag?: (file: Entry, event: PointerEvent) => boolean
+  private hidden = false
+  get suspended() { return this.hidden }
+  set suspended(value: boolean) {
+    if (this.hidden === value) return
+    this.hidden = value
+    if (value) this.video.set(null)
+    else this.lastView = undefined
+    this.frames.request()
+  }
+  private picker?: (file: Entry) => void
+  get pickReference() { return this.picker }
+  set pickReference(value: ((file: Entry) => void) | undefined) {
+    if (this.picker !== value) { this.picker = value; this.frames.request() }
+  }
+  private references?: Map<string, string>
+  get draftReferences() { return this.references }
+  set draftReferences(value: Map<string, string> | undefined) {
+    if (this.references !== value) { this.references = value; this.frames.request() }
+  }
+  private referenceDrag?: (file: Entry, event: PointerEvent) => boolean
+  get beginReferenceDrag() { return this.referenceDrag }
+  set beginReferenceDrag(value: ((file: Entry, event: PointerEvent) => boolean) | undefined) {
+    if (this.referenceDrag !== value) { this.referenceDrag = value; this.frames.request() }
+  }
   updatesPaused = false
 
   private ctx: CanvasRenderingContext2D
@@ -307,11 +337,12 @@ export class CanvasEngine {
   private loadedImages?: Map<string, Entry>
   private readonly folderMotion = new FolderMotion()
   private readonly taskChanges = new TaskChanges()
-  private readonly generationLinks = new GenerationLinks()
+  private readonly generationLinks = new GenerationLinks(this.frames.request)
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
-  private suspendedAt?: number
   private lastTrim = 0
+  private lastStats = -Infinity
+  private lastView?: Cam
   private drawnStack: Hit[] = []
   private captions: { node: Node; image: MediaRect; alpha: number; emphasized: boolean }[] = []
   private drawnDirs: Hit[] = []; private drawnFiles: Hit[] = []
@@ -321,6 +352,12 @@ export class CanvasEngine {
   private selectedEntries: Entry[] = []
   private marquee?: Marquee<Node>
   private multiFrame?: MediaRect & { member: Node }
+  private paintListeners = new Set<() => void>()
+  /** DOM overlays follow the same camera and layout updates as the canvas. */
+  subscribePaint(listener: () => void) {
+    this.paintListeners.add(listener)
+    return () => { this.paintListeners.delete(listener) }
+  }
   private selectionListeners = new Set<SelectionListener>()
   subscribeSelectionFrame(listener: SelectionListener) {
     this.selectionListeners.add(listener)
@@ -344,7 +381,6 @@ export class CanvasEngine {
   private mouse: { x: number; y: number } | null = null
   private galleryPreparing = false
   private thumbs: ThumbStore; private hires: HiresStore; private video: HoverVideo
-  private raf = 0
   private lastCrumbKey = ''
   private zoomPercent = 100
   private zoomListeners = new Set<() => void>()
@@ -400,19 +436,34 @@ export class CanvasEngine {
       beginView: () => { this.layoutHome = { ...this.cam }; this.layoutEdgeSince = Infinity },
       restoreView: () => { if (this.layoutHome) this.cam = { ...this.layoutHome }; this.layoutHome = null },
       layoutChanged: dir => {
+        this.lastView = undefined
         this.folderTextures.invalidate(dir)
         this.stackPlans.delete(dir)
         this.viewportIndexes.delete(dir)
       },
-      publish: state => cb.onLayoutEdit?.(state),
+      publish: state => { this.frames.request(); cb.onLayoutEdit?.(state) },
       notice: text => cb.onNotice(text),
       refresh: paths => this.refresh(paths),
     })
     this.ctx = canvas.getContext('2d')!
-    this.thumbs = new ThumbStore(source, entry => this.folderTextures.imageReady(entry))
-    this.hires = new HiresStore(source)
-    this.video = new HoverVideo(source)
-    this.texts = new TextStore(source)
+    const repaint = this.frames.request
+    this.thumbs = new ThumbStore(source, entry => {
+      this.folderTextures.imageReady(entry)
+      repaint()
+    }, repaint)
+    this.hires = new HiresStore(source, repaint)
+    this.video = new HoverVideo(source, repaint)
+    this.texts = new TextStore(source, repaint)
+    this.reducedMotion.addEventListener?.('change', repaint)
+    this.disposers.push(() => this.reducedMotion.removeEventListener?.('change', repaint))
+    const visibility = () => {
+      if (document.hidden) this.video.set(null)
+      repaint()
+    }
+    document.addEventListener?.('visibilitychange', visibility)
+    this.disposers.push(() => document.removeEventListener?.('visibilitychange', visibility))
+    document.fonts?.addEventListener?.('loadingdone', repaint)
+    this.disposers.push(() => document.fonts?.removeEventListener?.('loadingdone', repaint))
     if (source.onDirectoryChange) this.disposers.push(source.onDirectoryChange(event => {
       if (event.root === this.root?.entry?.path) {
         this.directoryEpoch++
@@ -424,7 +475,7 @@ export class CanvasEngine {
     ro.observe(canvas)
     this.disposers.push(() => ro.disconnect())
     this.resize()
-    this.raf = requestAnimationFrame(this.frame)
+    this.frames.request()
   }
 
   dispose() {
@@ -432,9 +483,11 @@ export class CanvasEngine {
     this.disposed = true
     this.zoomListeners.clear()
     this.selectionListeners.clear()
+    this.paintListeners.clear()
     if (this.refreshTimer) clearTimeout(this.refreshTimer)
     if (this.root?.entry) void this.source.watchDirectories?.(this.root.entry.path, []).catch(() => {})
-    cancelAnimationFrame(this.raf)
+    this.frames.dispose()
+    this.texts.dispose()
     this.disposers.forEach(d => d())
     this.video.set(null)
     this.folderTextures.clear()
@@ -444,11 +497,13 @@ export class CanvasEngine {
 
   markTaskChanges(project: string, changes: AgentFileChange[]) {
     if (!this.workbench || this.root?.entry?.path !== project) return
+    this.frames.request()
     const time = now()
     for (const change of changes) this.taskChanges.record(project, change.path, change.kind, time)
   }
 
   setRoot(entry: Entry) {
+    this.frames.request()
     this.framingProject = this.workbench && !this.externalCamera
     this.taskChanges.clear()
     this.folderMotion.clear()
@@ -502,6 +557,7 @@ export class CanvasEngine {
     this.motion.cancel()
     this.framingProject = false
     const z = this.fitZ(dir) * view.zoom
+    this.frames.request()
     this.cam = { anchor: dir, z, ox: dir.originX + view.x * dir.width,
       oy: dir.originY + view.y * dir.height + this.bottomInset / (2 * z) }
     this.publishNavigation()
@@ -534,6 +590,7 @@ export class CanvasEngine {
     // Retain the host's view across asynchronous root loading and container resizing.
     this.motion.cancel()
     this.framingProject = false
+    this.frames.request()
     this.externalCamera = { view: { ...view }, frame: { width: bounds.width, height: bounds.height } }
     this.fly = null
     this.restoreExternalCamera()
@@ -551,6 +608,7 @@ export class CanvasEngine {
   private overviewReads = new Set<Node>()
   private overviewImages = 0
   private cameraInput() {
+    this.frames.request()
     this.framingProject = false
     this.deferredBookmark = undefined
     this.cameraChangedAt = now()
@@ -666,6 +724,7 @@ export class CanvasEngine {
         if (node.token === token) {
           node.pending = null
           this.overviewReads.delete(node)
+          this.frames.request()
         }
       })
     } else if (node.items) finish(node.items)
@@ -685,6 +744,7 @@ export class CanvasEngine {
         if (node.token === token) {
           node.pending = null
           this.overviewReads.delete(node)
+          this.frames.request()
         }
       })
     }
@@ -936,6 +996,7 @@ export class CanvasEngine {
     const visit = (node: Node) => {
       if (!node.children || !node.layout) return
       this.stackPlans.delete(node)
+      this.lastView = undefined
       this.viewportIndexes.delete(node)
       const groupItems = node.virtual ? node.parent?.layoutSnapshot.document?.grouping?.groups[node.name]?.items : undefined
       const document = node.virtual ? (groupItems ? { ...emptyLayout(), items: groupItems } : null) : node.layoutSnapshot.document
@@ -959,7 +1020,7 @@ export class CanvasEngine {
 
   /** 重新读取这些目录。它们的上一级也刷新，因为条目数变了会影响在上一级里占几格 */
   async refresh(dirPaths: string[], hints?: Map<string, Set<string> | null>) {
-    this.texts.invalidateCsv()
+    const csvChanged = this.texts.invalidateCsv()
     const root = this.root
     if (!root || this.disposed) return true
     if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
@@ -1011,7 +1072,10 @@ export class CanvasEngine {
         if (Math.abs(view.z / fit.z - 1) > .001 || Math.hypot(view.ox - fit.ox, view.oy - fit.oy) * fit.z > 1)
           this.flyTo(root, fit)
       }
-      this.lastCrumbKey = ''
+      if (changed || csvChanged) {
+        this.lastCrumbKey = ''
+        this.frames.request()
+      }
       if (!success) this.cb.onNotice('部分目录暂时无法读取；恢复后会自动更新，也可以手动刷新。')
     }
     return success
@@ -1189,6 +1253,8 @@ export class CanvasEngine {
 
   // ---------- 渲染 ----------
   private resize() {
+    this.frames.request()
+    this.lastView = undefined
     this.motion.cancel()
     this.dpr = Math.min(window.devicePixelRatio || 1, 2)
     if (!this.canvas.clientWidth || !this.canvas.clientHeight) return
@@ -1285,6 +1351,7 @@ export class CanvasEngine {
     const frame = { x: sx, y: sy, w: sw, h: sh }
     const surface = this.workbench && node.parent && !this.motionReduced
       ? this.folderMotion.project(node, frame, z, this.lastT) : frame
+    if (surface !== frame) this.frames.request()
     const [cx, cy, cw, ch] = this.clampRect(surface.x, surface.y, surface.w, surface.h)
     ctx.globalAlpha = alpha
 
@@ -1320,6 +1387,7 @@ export class CanvasEngine {
 
     const title = this.workbench && node.parent ? groupTitle(node, surface, VW, this.fitZ(node.parent), sw, gesture?.before) : null
     const fade = this.workbench && this.motionReduced ? 1 : Math.min(1, (now() - node.loadedAt) / 220)
+    if (node.state === 'loaded' && fade < 1) this.frames.request()
     if (this.workbench && node.region && node.state !== 'error' && (node.state !== 'loaded' || fade < 1)) {
       ctx.globalAlpha = alpha * (node.state === 'loaded' ? 1 - fade : 1)
       paintRegionPreview(ctx, surface, node.childCount, this.dark)
@@ -1463,6 +1531,7 @@ export class CanvasEngine {
         this.stackTransitions.set(stack, transition)
       }
       const opacity = transition.update(stack.size * z, revealThreshold(stack, area), this.lastT, reduced)
+      if (opacity > 0 && opacity < 1) this.frames.request()
       if (!opacity || stack.members.some(c => this.selected === c || this.multiple.has(c))) continue
       hidden ??= new Map()
       for (const child of stack.members) {
@@ -1721,6 +1790,8 @@ export class CanvasEngine {
     const cover = ref ? (preview || (foreground && rect.w >= 196) ? this.thumbs.get(ref) : this.thumbs.peek(ref)) : null
     if (ref && !cover && foreground && rect.w >= 96 && rect.w < 196 && rect.h >= 50)
       this.requestGroupPreview(ref, rect.w)
+    if (settled && !this.motionReduced && (mode === 'card' || preview) && rect.w >= 72 && rect.h >= 46 &&
+        ['preparing', 'submitted', 'running'].includes(card.state)) this.frames.at(this.lastT + 40)
     paintSeed(this.ctx, card, name, rect, cover, mode === 'backdrop' || mode === 'compact' ? null : (text, width) => this.fitText(text, width),
       !this.motionReduced && settled, preview, this.language)
   }
@@ -1729,6 +1800,11 @@ export class CanvasEngine {
     if (node.resultAt === undefined && !node.seedReveal) return
     if (!paintResultStatus(this.ctx, rect, node.resultAt, this.lastT, this.motionReduced, node.entry?.seedSlot?.manual))
       node.resultAt = undefined
+    else if (node.resultAt !== undefined) {
+      const fadeAt = node.resultAt + (this.motionReduced ? 1000 : 920)
+      if (this.lastT < fadeAt) this.frames.at(fadeAt)
+      else this.frames.request()
+    }
   }
 
   private drawFile(node: Node, sx: number, sy: number, sw: number, sh: number, alpha: number) {
@@ -1904,6 +1980,10 @@ export class CanvasEngine {
       reveal = advanceSeedReveal(transition, t, this.frameNo, !!src, this.motionReduced)
       node.resultAt = transition.start
       if (reveal < 1) {
+        if (transition.start === undefined) this.frames.at(transition.expires)
+        else this.frames.request()
+      }
+      if (reveal < 1) {
         image = revealBounds(frame, transition, image)
         if (image.w >= 100 && image.h >= 60)
           assetPaper(ctx, image.x, image.y, image.w, image.h, this.dpr, this.selected === node)
@@ -1928,6 +2008,7 @@ export class CanvasEngine {
         if (!transition.update(this.frameNo, this.lastT, revision, image.w / image.h, !!src, level))
           node.mediaReveal = undefined
         sharpness = transition.sharpness
+        if (src && (transition.opacity < 1 || sharpness < 1)) this.frames.request()
         if (src && transition.opacity < 1) {
           reveal = transition.opacity
           ctx.globalAlpha = alpha * (1 - reveal * reveal)
@@ -2039,7 +2120,10 @@ export class CanvasEngine {
       return
     }
     if (this.hoverPreview?.node !== hit.node) this.hoverPreview = { node: hit.node, since: time }
-    if (time - this.hoverPreview.since < 300) return
+    if (time - this.hoverPreview.since < 300) {
+      this.frames.at(this.hoverPreview.since + 300)
+      return
+    }
     const seed = hit.node.entry!.seed
     const thumb = seed ? null : this.thumbs.get(hit.node.entry!)
     if (!seed && (!thumb?.width || !thumb.height)) return
@@ -2079,6 +2163,7 @@ export class CanvasEngine {
   /** 刚移动过来：外发光渐隐 */
   private drawFlash(node: Node, sx: number, sy: number, sw: number, sh: number) {
     if (node.flashAt === -Infinity) return
+    this.frames.request()
     const f = (now() - node.flashAt) / FLASH_MS
     if (f >= 1) { node.flashAt = -Infinity; return }
     const { ctx } = this
@@ -2109,7 +2194,12 @@ export class CanvasEngine {
     this.drawFlash(node, sx, sy, sw, sh)
     if (this.workbench && node.entry && !node.entry.seed && !node.entry.seedSlot && !this.layoutEditor.interacting && !this.drag) {
       const mark = this.taskChanges.get(node.entry.path, node.expanded, this.lastT)
-      if (mark) paintTaskChange(ctx, mark, { x: sx, y: sy, w: sw, h: sh }, this.lastT, this.motionReduced, FONT)
+      if (mark) {
+        const fadeAt = mark.until - (this.motionReduced ? 0 : 700)
+        if (this.lastT < fadeAt) this.frames.at(fadeAt)
+        else this.frames.request()
+        paintTaskChange(ctx, mark, { x: sx, y: sy, w: sw, h: sh }, this.lastT, this.motionReduced, FONT)
+      }
     }
     if (node !== this.selected && !this.multiple.has(node)) return
     const g = this.layoutEditor.gesture
@@ -2316,6 +2406,7 @@ export class CanvasEngine {
   }
 
   unfocus() {
+    this.frames.request()
     const had = this.focus
     this.focus = null; this.pendingFocus = null; this.readerOrigin = null
     if (had) this.cb.onFocus(null)
@@ -2338,7 +2429,10 @@ export class CanvasEngine {
 
   /** 编辑器和画布共用滚动位置：退出聚焦后画布停在同一行 */
   getScroll(path: string) { return this.findLoaded(path)?.scroll ?? 0 }
-  setScroll(path: string, line: number) { const n = this.findLoaded(path); if (n) n.scroll = Math.max(0, line) }
+  setScroll(path: string, line: number) {
+    const n = this.findLoaded(path)
+    if (n && n.scroll !== Math.max(0, line)) { n.scroll = Math.max(0, line); this.frames.request() }
+  }
 
   // ---------- 面包屑 ----------
   private currentPath(): Node[] {
@@ -2530,6 +2624,7 @@ export class CanvasEngine {
   }
 
   highlightGeneration(folderId: number, itemId?: number) {
+    this.frames.request()
     this.generationHover = itemId === undefined ? undefined : this.generationNode(folderId, itemId)
   }
 
@@ -3007,6 +3102,7 @@ export class CanvasEngine {
 
   // ---------- 选中与预览 ----------
   private selectMany(nodes: Set<Node>) {
+    this.frames.request()
     this.multiFrame = undefined
     if (nodes.size < 2) { this.select(nodes.values().next().value ?? null); return }
     this.selected = null
@@ -3016,6 +3112,7 @@ export class CanvasEngine {
     this.cb.onMultiSelect?.(this.selectedEntries)
   }
   private select(node: Node | null) {
+    this.frames.request()
     this.multiFrame = undefined
     if (this.multiple.size) { this.multiple.clear(); this.selectedEntries = []; this.cb.onMultiSelect?.([]) }
     this.selected = node
@@ -3179,6 +3276,7 @@ export class CanvasEngine {
     const time = now()
     const input = this.wheelGesture.read(e, this.wheelMode, time, this.VW, this.VH)
     if (!input) return
+    this.frames.request()
     this.hoverPreview = undefined
     this.fly = null
     // Keep the rest of a scroll gesture inside the document at its boundary.
@@ -3226,8 +3324,12 @@ export class CanvasEngine {
       return { x: e.clientX - r.left, y: e.clientY - r.top }
     }
     const on = <K extends keyof HTMLElementEventMap>(t: EventTarget, type: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
-      t.addEventListener(type, fn as EventListener, opts)
-      this.disposers.push(() => t.removeEventListener(type, fn as EventListener, opts))
+      const listener = (event: Event) => {
+        if (t === canvas || type === 'blur') this.frames.request()
+        fn(event as HTMLElementEventMap[K])
+      }
+      t.addEventListener(type, listener, opts)
+      this.disposers.push(() => t.removeEventListener(type, listener, opts))
     }
     const setCursor = () => {
       canvas.classList.toggle('dragging', pan && pointers.size > 0)
@@ -3541,6 +3643,7 @@ export class CanvasEngine {
       if (!this.keyboardEnabled || !this.root) return
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement)?.closest?.('button')) return
+      this.frames.request()
       if (((e.metaKey || e.ctrlKey) && ['[', ']'].includes(e.key)) || (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
         e.preventDefault()
         if (e.key === '[' || e.key === 'ArrowLeft') this.back(); else this.forward()
@@ -3572,6 +3675,7 @@ export class CanvasEngine {
       } else if (e.key === 'Enter') { if (this.selected) { e.preventDefault(); this.openPreview() } }
     })
     on(window, 'keyup', e => {
+      if (this.spaceHeld || this.layoutEditor.gesture) this.frames.request()
       if (e.key === 'Shift') this.layoutEditor.bypassAlignment(false)
       if (e.key !== ' ' || !this.spaceHeld) return
       this.spaceHeld = false; setCursor()
@@ -4056,27 +4160,31 @@ export class CanvasEngine {
     return angle
   }
 
+  private releaseIdle() {
+    if (this.disposed || this.frames.pending) return
+    if (this.suspended) {
+      this.hires.clear()
+      this.thumbs.trim(true)
+      this.folderTextures.clear()
+    } else {
+      this.hires.trim(now())
+      this.thumbs.trim(false, 0)
+    }
+  }
+
   // ---------- 主循环 ----------
   private frame = () => {
-    this.raf = requestAnimationFrame(this.frame)
+    if (this.disposed) return
     if (this.suspended && this.lastCrumbKey && !this.fly && !this.drag && !this.layoutEditor.interacting) {
       this.motion.cancel()
       this.video.set(null)
-      this.lastT = now()
-      if (this.suspendedAt === undefined) {
-        this.suspendedAt = this.lastT
-        this.thumbs.endFrame(true)
-      } else if (this.lastT - this.suspendedAt >= 2500) {
-        this.hires.clear()
-        this.thumbs.trim(true)
-        this.folderTextures.clear()
-        this.suspendedAt = Infinity
-      }
+      this.thumbs.endFrame(true)
       return
     }
-    this.suspendedAt = undefined
     const t = now(), elapsed = t - this.lastT
-    this.fpsAcc += t - this.lastT; this.fpsN++; this.lastT = t
+    if (elapsed > 250) { this.fpsAcc = 0; this.fpsN = 0 }
+    else { this.fpsAcc += elapsed; this.fpsN++ }
+    this.lastT = t
     this.frameNo++
     this.thumbs.frame = this.frameNo
     this.texts.frame = this.frameNo
@@ -4087,6 +4195,14 @@ export class CanvasEngine {
     this.stepFly()
     this.stepMotion(t)
     this.stepLayoutDrag(elapsed)
+    const last = this.lastView
+    if (!last || last.anchor !== this.cam.anchor || last.ox !== this.cam.ox ||
+        last.oy !== this.cam.oy || last.z !== this.cam.z) {
+      this.thumbs.resetView()
+      this.hires.resetView()
+      this.texts.resetView()
+      this.lastView = { ...this.cam }
+    }
     this.overviewImages = 0
     this.folderTextures.beginFrame(this.motionReduced ? undefined : this.lastT)
     this.stackedFiles.clear(); this.stackCovers = 0; this.stackedOverview = false
@@ -4192,25 +4308,36 @@ export class CanvasEngine {
     }
     const overPlayer = hv?.play && this.mouse && overPlay(hv.play, this.mouse)
     this.drawHoverPreview(this.beginReferenceDrag || overPlayer ? null : hv, t)
-    this.video.set(hv && hv.node.fileType === 'video' && Math.max(hv.sw, hv.sh) >= HOVER_PLAY_PX ? hv.node.entry : null)
+    this.video.set(!this.suspended && !document.hidden && hv && hv.node.fileType === 'video' && Math.max(hv.sw, hv.sh) >= HOVER_PLAY_PX ? hv.node.entry : null)
 
+    for (const listener of this.paintListeners) listener()
     this.thumbs.endFrame()
+    if (this.fly || this.drag || this.hold || gesture?.moved || this.motion.active ||
+        this.video.needsAnimation || this.folderTextures.needsFrame) this.frames.request()
+    this.frames.at(this.folderTextures.nextExpiry)
+    // Wake after input settles for hover, finer previews and the return arrow.
+    if (t < this.cameraChangedAt + 140) this.frames.at(this.cameraChangedAt + 140)
+    else if (t < this.cameraChangedAt + 220 && this.drawnStack.length <= 1) this.frames.at(this.cameraChangedAt + 220)
     if (t - this.lastTrim > 2000 && !this.fly && t - this.cameraChangedAt > 1000) {
       this.lastTrim = t
       this.hires.trim(t)
       this.thumbs.trim()
     }
-    if (this.frameNo % 30 === 0) this.evictIfNeeded()
+    if (this.frameNo % 30 === 0 || !this.frames.pending) this.evictIfNeeded()
 
     const path = this.currentPath()
     const key = JSON.stringify(path.map(n => [n.id, n.name, n.entry?.path]))
     if (key !== this.lastCrumbKey) { this.lastCrumbKey = key; this.cb.onPath(path); this.publishNavigation() }
 
-    if (this.frameNo % 10 === 0) {
+    if (this.frameNo % 10 === 0 || t - this.lastStats >= 160) {
+      this.lastStats = t
       this.publishNavigation()
-      const fps = Math.round(1000 / (this.fpsAcc / this.fpsN)); this.fpsAcc = 0; this.fpsN = 0
+      const fps = this.fpsAcc > 0 ? Math.round(1000 * this.fpsN / this.fpsAcc) : 0
+      this.fpsAcc = 0; this.fpsN = 0
+      const generation = this.visibleGeneration(path[path.length - 1], t)
+      if (generation && generation.visibleUntil > t) this.frames.at(generation.visibleUntil)
       this.cb.onStats({
-        generation: this.visibleGeneration(path[path.length - 1], t),
+        generation,
         contentDirection: this.contentDirection(c, t),
         stackedOverview: this.stackedOverview,
         emptyProject: this.root.state === 'loaded' && !this.root.children?.length,
@@ -4224,7 +4351,7 @@ export class CanvasEngine {
           viewport: { x: c.ox - VW / (2 * c.z), y: c.oy - VH / (2 * c.z), w: VW / c.z, h: VH / c.z },
         },
       })
-    }
+    } else if (!this.frames.pending) this.frames.at(this.lastStats + 160)
   }
 }
 

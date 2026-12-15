@@ -46,6 +46,7 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
   const boxRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const align = useRef<(() => void) | null>(null)
   const dark = usePreferences(s => s.dark)
   const [colors] = useState(() => new Compartment())
   useEffect(() => {
@@ -92,6 +93,7 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
         }),
       })
       viewRef.current = view
+      align.current?.()
       LanguageDescription.matchFilename(languages, entry.name)?.load().then(sup => {
         if (alive) view.dispatch({ effects: lang.reconfigure(sup) })
       }).catch(() => {})
@@ -103,14 +105,14 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
   // 跟随格子位置；字号变了先藏起来，稳定后再排版
   useEffect(() => {
     if (tab) return
-    let raf = 0, appliedFs = 0, pendingSince = 0, restored = false
+    let raf = 0, timer = 0, appliedFs = 0, pendingSince = 0, restored = false
     const scrollToLine = (view: EditorView, line: number) => {
       const doc = view.state.doc
       const ln = doc.line(Math.min(doc.lines, Math.max(1, Math.floor(line) + 1)))
       view.dispatch({ effects: EditorView.scrollIntoView(ln.from, { y: 'start' }) })
     }
     const tick = () => {
-      raf = requestAnimationFrame(tick)
+      window.clearTimeout(timer)
       const box = boxRef.current, view = viewRef.current, r = engine?.codeRect(entry.path)
       if (!box) return
       if (!r) { box.style.visibility = 'hidden'; return }
@@ -121,21 +123,34 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
         const t = performance.now()
         if (!pendingSince) pendingSince = t
         box.style.visibility = 'hidden'
-        if (t - pendingSince > 120 || !appliedFs) {
+        if (t - pendingSince >= 120 || !appliedFs) {
           appliedFs = r.fs; pendingSince = 0
           view.dom.style.fontSize = r.fs + 'px'
           view.requestMeasure()
-          requestAnimationFrame(() => { if (viewRef.current) scrollToLine(viewRef.current, engine?.getScroll(entry.path) ?? 0) })
-        }
+          cancelAnimationFrame(raf)
+          raf = requestAnimationFrame(() => {
+            if (viewRef.current !== view) return
+            scrollToLine(view, engine?.getScroll(entry.path) ?? 0)
+            restored = true
+            tick()
+          })
+        } else timer = window.setTimeout(tick, Math.ceil(120 - (t - pendingSince)))
         return
       }
       pendingSince = 0
       if (!restored) { restored = true; scrollToLine(view, engine?.getScroll(entry.path) ?? 0) }
       box.style.visibility = 'visible'
     }
+    align.current = tick
+    const unsubscribe = engine?.subscribePaint(tick)
     tick()
-    return () => cancelAnimationFrame(raf)
-  }, [entry])
+    return () => {
+      align.current = null
+      unsubscribe?.()
+      window.clearTimeout(timer)
+      cancelAnimationFrame(raf)
+    }
+  }, [entry, tab])
 
   // 编辑器滚动 → 画布同一行；滚轮分流：捏合、⌘滚动、横向滑动交给画布；滚到头再滑也交给画布
   useEffect(() => {

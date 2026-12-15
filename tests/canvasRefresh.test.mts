@@ -2669,3 +2669,57 @@ test('large free layouts keep layer hits in sync during drag, cancellation and e
   assert.equal(hit(), '0.png')
   assert.equal(internals.drawnFiles.at(-1)?.node.name, '0.png')
 })
+
+test('idle workbench wakes for a delayed thumbnail, selection, an external file write and view restoration', async t => {
+  const original = {
+    requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    createImageBitmap: globalThis.createImageBitmap,
+  }
+  let serial = 0, reads = 0, paints = 0
+  const queue = new Map<number, FrameRequestCallback>()
+  globalThis.requestAnimationFrame = cb => { queue.set(++serial, cb); return serial }
+  globalThis.cancelAnimationFrame = id => { queue.delete(id) }
+  globalThis.createImageBitmap = (async () => ({ width: 240, height: 120, close() {} })) as typeof createImageBitmap
+  const f = fixture()
+  t.after(() => { f.engine.dispose(); Object.assign(globalThis, original) })
+  const flush = () => {
+    assert.equal(queue.size, 1)
+    const [id, cb] = queue.entries().next().value!
+    queue.delete(id)
+    cb(performance.now())
+    assert.equal(queue.size, 0, 'a static scene must not request another animation frame')
+  }
+  const blob = Promise.withResolvers<Blob>()
+  f.source.thumbnail = () => { reads++; return blob.promise }
+  f.engine.workbench = true
+  f.engine.subscribePaint(() => paints++)
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  f.engine.applyCamera({ x: 600, y: 360, zoom: .3 }, {width:1400,height:900})
+  flush()
+  assert.equal(reads, 1)
+  blob.resolve(new Blob(['bitmap']))
+  await until(() => queue.size === 1)
+  flush()
+  assert.equal(reads, 1)
+  f.engine.selectEntry(file)
+  f.engine.clearSelection()
+  flush()
+  const added = { ...file, name: 'extra.bin', path: '/project/extra.bin', fileType: 'doc' as const, id: 'extra' }
+  f.entries([file, added])
+  f.changed()
+  await until(() => !!f.engine.rectOf(added.path))
+  flush()
+  await f.engine.refreshLoaded()
+  assert.equal(queue.size, 0, 'an unchanged listing stays idle')
+  const before = paints
+  f.engine.suspended = true
+  flush()
+  assert.equal(paints, before)
+  f.engine.suspended = false
+  flush()
+  assert.equal(paints, before + 1)
+  f.engine.setConfig('thumb', 48)
+  f.engine.dispose()
+  assert.equal(queue.size, 0)
+})

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
-import { HiresStore, ThumbStore } from '../src/renderer/src/canvas/media.ts'
+import { HiresStore, HoverVideo, ThumbStore } from '../src/renderer/src/canvas/media.ts'
 import type { Entry, FileSource } from '../src/core/types.ts'
 
 const entries: Entry[] = Array.from({ length: 14 }, (_, i) => ({ id: String(i), path: `/test/${i}.tiff`, name: `${i}.tiff`, kind: 'file', fileType: 'image', size: 1, mtime: 1 }))
@@ -227,4 +227,80 @@ test('trimming after a pan keeps visible bitmaps, hiding the canvas releases mor
   assert.equal(closed, 19)
   store.dispose()
   assert.equal(closed, 24)
+})
+
+test('hover playback wakes on video frames and stops requesting them when the pointer leaves', t => {
+  const original = globalThis.document
+  let id = 0, paints = 0
+  const callbacks = new Map<number, () => void>()
+  const video = {
+    play: async () => {}, pause() {}, removeAttribute() {}, load() {},
+    requestVideoFrameCallback(cb: () => void) { callbacks.set(++id, cb); return id },
+    cancelVideoFrameCallback(token: number) { callbacks.delete(token) },
+  }
+  globalThis.document = { createElement: () => video } as unknown as Document
+  t.after(() => { globalThis.document = original })
+  const player = new HoverVideo(pendingSource().source, () => paints++)
+  const entry: Entry = { ...entries[0], fileType: 'video', name: 'clip.mp4', path: '/clip.mp4' }
+  player.set(entry)
+  player.set(entry)
+  assert.equal(player.needsAnimation, false)
+  assert.equal(callbacks.size, 1)
+  const next = callbacks.get(1)!
+  callbacks.delete(1)
+  next()
+  assert.equal(paints, 1)
+  assert.equal(callbacks.size, 1)
+  player.set(null)
+  assert.equal(callbacks.size, 0)
+})
+
+test('oversized posters respect the requested tier and release the intermediate decode', async t => {
+  const original = globalThis.createImageBitmap
+  const released: number[] = []
+  globalThis.createImageBitmap = (async (_input: unknown, options?: ImageBitmapOptions) => {
+    const width = options?.resizeWidth ?? 640, height = options?.resizeHeight ?? 320
+    return { width, height, close() { released.push(width) } }
+  }) as typeof createImageBitmap
+  const store = new ThumbStore({
+    root: async () => null, list: async () => [], contentUrl: () => '', thumbnail: async () => new Blob(['large']),
+  })
+  t.after(() => { store.dispose(); globalThis.createImageBitmap = original })
+  store.get(entries[0], 80)
+  await tick()
+  assert.equal(store.peek(entries[0])?.width, 128)
+  assert.equal(store.peek(entries[0])?.height, 64)
+  assert.deepEqual(released, [640])
+  store.dispose()
+  assert.deepEqual(released, [640, 128])
+})
+
+test('a dense static viewport converges instead of reloading capacity evictions on every frame', async t => {
+  const original = globalThis.createImageBitmap
+  const requests: number[] = []
+  globalThis.createImageBitmap = (async (blob: Blob) => {
+    const edge = Number(await blob.text())
+    return { width: edge, height: edge, close() {} }
+  }) as typeof createImageBitmap
+  const store = new ThumbStore({
+    root: async () => null, list: async () => [], contentUrl: () => '',
+    thumbnail: async (_, size) => { requests.push(size); return new Blob([String(size)]) },
+  })
+  t.after(() => { store.dispose(); globalThis.createImageBitmap = original })
+  const files = Array.from({ length: 60 }, (_, i) => ({ ...entries[0], id: String(i) }))
+  async function frame() {
+    store.frame++
+    for (const entry of files) store.get(entry, 700)
+    store.endFrame()
+    await tick()
+  }
+  for (let i = 0; i < 15; i++) await frame()
+  const count = requests.length
+  assert.ok(requests.includes(320))
+  assert.equal(store.size, files.length)
+  await frame()
+  assert.equal(requests.length, count)
+  store.resetView()
+  await frame()
+  assert.ok(requests.length > count)
 })

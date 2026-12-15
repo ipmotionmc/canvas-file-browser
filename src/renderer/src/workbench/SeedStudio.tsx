@@ -366,7 +366,6 @@ function useComposerPosition(
     const slot = anchor?.preview(kind, ratio)
     const ghost = placeholder.current
     if (anchor && slot && !pinned.current) anchor.reveal(slot, el.offsetHeight)
-    let frame: number
     const follow = () => {
       const point = anchor?.screen(slot)
       if (ghost) {
@@ -403,18 +402,16 @@ function useComposerPosition(
       const y = Math.max(10, Math.min(surface.clientHeight - el.offsetHeight - 60, top))
       const position = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)'
       if (el.style.transform !== position) el.style.transform = position
-      if (anchor) frame = requestAnimationFrame(follow)
     }
-    const observer = new ResizeObserver(() => {
-      if (!anchor) follow()
-    })
+    const unsubscribe = anchor ? engine?.subscribePaint(follow) : undefined
+    const observer = new ResizeObserver(follow)
     observer.observe(surface)
     observer.observe(el)
     follow()
     if (!el.contains(document.activeElement))
       el.querySelector<HTMLElement>('.seed-editor .cm-content')?.focus({ preventScroll: true })
     return () => {
-      cancelAnimationFrame(frame)
+      unsubscribe?.()
       observer.disconnect()
     }
   }, [active, anchor, panel, placeholder, kind, ratio])
