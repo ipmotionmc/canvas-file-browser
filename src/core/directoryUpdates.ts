@@ -4,6 +4,13 @@ import { LAYOUT_FILE } from './directoryLayout'
 
 export const changeLimit = 64
 
+export const compareNames = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' }).compare
+
+// Branch colors and fallback layout depend on the same stable listing order.
+export function compareEntries(a: Entry, b: Entry) {
+  return a.kind === b.kind ? compareNames(a.name, b.name) : a.kind === 'dir' ? -1 : 1
+}
+
 // Use this only for very large flat listings. Folders, hard links and seed
 // projections depend on metadata beyond the modified entry itself.
 export function indexFiles(entries: Entry[]) {

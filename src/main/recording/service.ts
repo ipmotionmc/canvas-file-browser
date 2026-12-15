@@ -116,7 +116,8 @@ export class RecordingService {
     this.recorder!.append(type,data,actor,{...options,at:options?.at??this.clockOffset+performance.now()-this.clockStarted})
   }
   private warn(text: string) { if (!this.state.warnings.includes(text)) this.state.warnings.push(text) }
-  private async scan(retries = 2): Promise<void> {
+  private async scan(retries = 2, pending?: Set<string>): Promise<void> {
+    pending?.clear()
     const recorder = this.recorder!, prior = this.files, next = new Map<string, FileState>([[this.root, prior.get(this.root)!]])
     const changes: FileChange[] = [], allInodes = new Map([...prior].map(([path, item]) => [item.inode, { path, item }]))
     const visit = async (dir: string) => {
@@ -140,12 +141,20 @@ export class RecordingService {
         }
         const ext = extname(entry.name).toLowerCase(), mime = TYPES[ext] ?? (TEXT.has(ext) ? (ext === '.json' ? 'application/json' : 'text/plain') : null)
         if (!mime || stat.size > MAX_REPLAY_RESOURCE_BYTES) { next.delete(path); this.warn(`未打包：${relative(this.root, path)}（格式或大小不支持）`); continue }
-        if (mime.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) { if (old) next.set(path,old); else next.delete(path); continue }
+        if (mime.startsWith('video/') && Date.now() - stat.mtimeMs < 1500) {
+          pending?.add(path)
+          if (old) next.set(path,old); else next.delete(path)
+          continue
+        }
         item.stamp = [inode,stat.size,stat.mtimeMs,stat.ctimeMs].join(':')
         if (old?.stamp === item.stamp) continue
         const bytes = await fs.readFile(path), after = await fs.stat(path)
         // Do not record a partially read render output. The next observation retries it.
-        if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs || after.ino !== stat.ino) { if (old) next.set(path, old); else next.delete(path); continue }
+        if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs || after.ino !== stat.ino) {
+          pending?.add(path)
+          if (old) next.set(path,old); else next.delete(path)
+          continue
+        }
         const hash = createHash('sha256').update(bytes).digest('hex'); item.hash = hash
         if (old?.hash === hash) continue
         const resourceId = 'sha256:' + hash
@@ -167,7 +176,7 @@ export class RecordingService {
     catch (error) {
       // A rename can happen between readdir and lstat/readFile. Retry a whole
       // observation, rather than committing a partial tree or stopping capture.
-      if (retries > 0 && (error as NodeJS.ErrnoException).code === 'ENOENT') return this.scan(retries - 1)
+      if (retries > 0 && (error as NodeJS.ErrnoException).code === 'ENOENT') return this.scan(retries - 1, pending)
       throw error
     }
     const nextIds = new Set([...next.values()].map(f => f.id))
@@ -261,7 +270,18 @@ export class RecordingService {
     await this.queue
     if (!this.recorder) throw new Error('还没有录制')
     if (this.state.active) {
-      try { await this.scan() } catch(error) { this.state.error=String(error) }
+      try {
+        // The periodic scanner defers new renders. Stopping immediately after
+        // export must not silently discard the project's final video.
+        const pending = new Set<string>()
+        const deadline = performance.now() + 3200
+        await this.scan(2, pending)
+        while (pending.size && performance.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 550))
+          await this.scan(2, pending)
+        }
+        for (const path of pending) this.warn(`未打包最新版本：${relative(this.root, path)}（文件仍在写入）`)
+      } catch(error) { this.state.error=String(error) }
     }
     this.state.active = false
     const bundle = this.recorder.finish({ id:'recording-' + randomUUID(), title:basename(this.root), description:'本机 Agent 与真实文件画布的录制。工具仅回放记录，不会再次执行。' },undefined,this.clockOffset+performance.now()-this.clockStarted)

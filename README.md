@@ -33,7 +33,7 @@ npm run dev
 
 官网源码位于 `website/`，运行 `npm run website:dev` 打开 `http://127.0.0.1:8775/`。`npm run website:build` 输出独立静态网站到 `dist/website/`。
 
-内置「真实 · 一分钟短剧」「真实 · 截图成片」两次本机 Agent 录制，以及宣传片创作、摄影选片和代码交付三个预设案例。支持可调节奏的交互回放、文件与版本查看、网页录制沙盒、含资源的回放包导入导出和 iframe 嵌入。协议核心位于 `src/core/replay/`，与 UI、Electron 和 Agent 执行解耦。完整语义和真实桌面采集的接入方案见 [Canvas OP v1](docs/canvas-op-v1.md)。
+内置《灯塔以北》《你只会画饼》《三张截图，一支短片》三段桌面实录和三个预设示例。官网支持交互回放、文件与版本查看、回放包导入导出和 iframe 嵌入。录制入口在桌面应用。详见[官网与交互回放](website/README.md)和 [Canvas OP v1](docs/canvas-op-v1.md)。
 
 ## 媒体种子
 
@@ -183,7 +183,7 @@ Chromium 解不了的视频编码（ProRes、HEVC 部分格式等）会提示用
 
 客户端、Web 工作台和官网共用 `FileCanvas` / `CanvasEngine`。工作台使用 `DirectorySource`，官网回放使用只读 `ReplaySource`。原生布局、语义缩放和文件预览不用维护两套实现。架构与使用方法见 [共享画布](docs/shared-canvas.md) 和 [OP 语义](docs/canvas-op-v1.md)。
 
-客户端点击「录制创作」，完成后「结束录制 → 导出回放」，官网直接导入。录制包含实际 Agent 消息、观察到的文件内容版本、原生目录布局、缩放与文件查看；播放器不会重新执行工具。首次真实案例是三张产品截图驱动 Codex 编写并渲染 Remotion 视频，官网选择「真实 · 截图成片」即可播放，其他三个案例明确保留为预设演示。
+客户端点击「录制创作」，完成后「结束录制 → 导出回放」，官网直接导入。录制包含实际 Agent 消息、观察到的文件内容版本、原生目录布局、缩放与文件查看；播放器不会重新执行工具。首次真实案例是三张产品截图驱动 Codex 编写并渲染 Remotion 视频，官网选择「三张截图，一支短片」即可播放，其他三个案例明确保留为预设演示。
 
 ### Agent image and video generation
 
@@ -191,6 +191,6 @@ Codex and Claude Code share host-managed Nano Banana 2 image tools and Seedance 
 
 ### 一分钟短剧真实案例
 
-官网选择「真实 · 一分钟短剧」，或打开 `http://127.0.0.1:8775/?case=breakup-drama-1#experience`。案例包含本机 Codex 生成的16镜CSV、Nano Banana 2角色参考、四段Seedance 2.0视频和Remotion合成的60秒成片。失败及恢复记录保留，官网只编排展示时间，不重新调用Agent或生成接口。
+官网选择「你只会画饼」，或打开 `http://127.0.0.1:8775/?case=breakup-drama-1#experience`。案例包含本机 Codex 生成的16镜CSV、Nano Banana 2角色参考、四段Seedance 2.0视频和Remotion合成的60秒成片。失败及恢复记录保留，官网只编排展示时间，不重新调用Agent或生成接口。
 
 通过客户端「继续已有录制」恢复已保存包。原始OP保持不变；恢复期间遗漏的磁盘变化在恢复时记录，暂停时间不冒充执行时间。原始录制在应用数据目录，`node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-short-drama-replay.mts <录制文件>` 导出本案例官网包。

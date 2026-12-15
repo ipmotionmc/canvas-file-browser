@@ -1,0 +1,358 @@
+.chat-scroll-region {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+}
+.chat-scroll {
+  height: 100%;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.chat-scroll:focus-visible {
+  outline-offset: -3px;
+}
+.chat-scroll-content {
+  padding: 22px clamp(14px, 1.7vw, 32px) 28px;
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.chat-welcome {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #83918e;
+  font-size: 13px;
+  gap: 10px;
+}
+.chat-follow-latest {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 24px;
+  background: white;
+  box-shadow: 0 2px 10px #23362114;
+  border: 1px solid var(--edge);
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.chat-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.chat-references button,
+.file-link {
+  font-size: 12px;
+  padding: 3px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: white;
+  color: #416486;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+[data-typed-text='user'] {
+  white-space: pre-wrap;
+}
+.chat-message {
+  margin-bottom: 16px;
+  color: #27343d;
+}
+.agent-md {
+  overflow-wrap: anywhere;
+}
+.agent-md :is(p, ol, ul, h3, h4, pre, blockquote, .agent-md-table) {
+  margin: 0 0 0.7em;
+}
+.agent-md :is(ol, ul) {
+  padding-left: 1.55em;
+}
+.agent-md :is(ol, ul) p {
+  margin-bottom: 0.25em;
+}
+.agent-md h3 {
+  font-size: 1.15em;
+}
+.agent-md h4 {
+  font-size: 1.05em;
+}
+.agent-md pre,
+.agent-md code {
+  background: #f3f6f7;
+  font: 0.95em/1.75 var(--mono);
+  border-radius: 5px;
+  padding: 2px 4px;
+}
+.agent-md pre {
+  padding: 14px;
+  overflow: auto;
+}
+.agent-md pre code {
+  padding: 0;
+}
+.agent-md blockquote {
+  border-left: 3px solid #98bcb3;
+  color: var(--muted);
+  padding-left: 1em;
+}
+.agent-md-table {
+  overflow: auto;
+}
+.agent-md :is(th, td) {
+  padding: 6px 8px;
+  border: 1px solid var(--edge);
+  text-align: left;
+  min-width: 65px;
+  font-size: 0.92em;
+}
+.agent-md table {
+  border-collapse: collapse;
+}
+.is-typing:is([data-typed-text='user'])::after,
+.is-typing .agent-md > p:last-child::after {
+  content: '';
+  display: inline-block;
+  height: 1em;
+  width: 2px;
+  background: var(--ui-accent);
+  vertical-align: text-bottom;
+  margin-left: 2px;
+}
+.wb .result-row button.result-main {
+  justify-content: flex-start;
+}
+.file-viewer {
+  position: absolute;
+  inset: 0;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+}
+.file-viewer > header,
+.file-viewer > header > div,
+.file-viewer > footer,
+.version-strip,
+.version-strip > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.file-viewer > header,
+.file-viewer > footer {
+  justify-content: space-between;
+  padding: 8px 16px;
+  font-size: 13px;
+  flex: none;
+}
+.file-viewer > header > div:first-child {
+  min-width: 0;
+}
+.file-viewer > header strong,
+.file-viewer > footer span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+.file-viewer > header > div + div,
+.file-viewer > footer small {
+  flex: none;
+}
+.file-viewer > footer small {
+  font-size: 11px;
+}
+.file-viewer > footer {
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--edge);
+}
+.viewer-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.media-content,
+.attachment-lightbox {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #121617;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.media-content :is(img, video),
+.attachment-lightbox img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.media-content audio {
+  max-width: 90%;
+}
+.markdown-document,
+.raw-document {
+  margin: auto;
+  padding: 28px clamp(20px, 4vw, 62px);
+  color: #23343e;
+}
+.markdown-document {
+  max-width: 820px;
+  font-size: 15px;
+  line-height: 1.85;
+}
+.markdown-document h3 {
+  font-size: 1.32em;
+}
+.raw-document {
+  font: 13px/1.7 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.unsupported-file {
+  height: 100%;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  padding: 20px;
+  gap: 12px;
+  color: var(--muted);
+}
+.replay-csv {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.7;
+  text-align: left;
+  color: #3d5163;
+}
+.replay-csv :is(th, td) {
+  padding: 9px 12px;
+  border-right: 1px solid #e5eceb;
+  border-bottom: 1px solid #e5eceb;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.replay-csv th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #edf6f3;
+  color: #255747;
+  font-weight: 550;
+}
+.replay-csv th span {
+  color: #77978d;
+  margin-right: 4px;
+}
+.csv-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  margin: 2px 3px 2px 0;
+  border-radius: 5px;
+}
+.csv-images {
+  display: grid;
+  gap: 6px;
+}
+.csv-images > * {
+  min-width: 0;
+  display: grid;
+  justify-content: stretch;
+  font-size: 11px;
+  text-align: left;
+}
+.csv-images :is(img, video) {
+  width: 100%;
+  max-height: 74px;
+  object-fit: contain;
+  background: #edf2f3;
+  border-radius: 6px;
+}
+.csv-images span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.missing-asset small {
+  color: #b28b31;
+  display: block;
+}
+.attachment-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 24px;
+  background: #0c121eee;
+}
+.attachment-lightbox button {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  color: white;
+  background: #ffffff30;
+}
+@media (max-width: 760px) {
+  .file-viewer > header,
+  .file-viewer > footer,
+  .version-strip {
+    padding: 5px 12px;
+  }
+  .file-viewer > header > div {
+    gap: 5px;
+  }
+  .file-viewer > header > div:first-child > svg {
+    display: none;
+  }
+  .file-viewer > footer small {
+    font-size: 10px;
+  }
+}
+.version-strip {
+  flex: none;
+  font-size: 12px;
+}
+.version-strip button.ui-select {
+  height: 26px;
+  padding: 2px 7px;
+  gap: 4px;
+}
+.cell-text {
+  max-height: 8.5em;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.csv-images {
+  display: flex;
+  overflow-x: auto;
+  max-width: 100%;
+  align-items: start;
+}
+.csv-images > * {
+  min-width: 72px;
+  max-width: 110px;
+  flex: none;
+}
+.csv-images img {
+  height: 54px;
+}
+.csv-images button span {
+  display: none;
+}
+.csv-images video {
+  max-height: 86px;
+}

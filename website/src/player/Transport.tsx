@@ -1,0 +1,152 @@
+import { useState } from 'react'
+import {
+  History,
+  ListVideo,
+  Maximize,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+  Timer,
+} from 'lucide-react'
+import { Select } from '../../../src/renderer/src/ui/Select'
+import { formatTime } from './format'
+import type { Controller } from './useReplayController'
+
+export function Transport({ c }: { c: Controller }) {
+  const { time, duration, chapters, chapter, playing, seek } = c
+  const [hover, setHover] = useState<number | null>(null)
+  const previous = chapters.findLast((m) => m.time < time - 1500)
+  const next = chapters.find((m) => m.time > time + 1)
+  const end = time >= duration
+  const label = playing ? '暂停回放' : end ? '从头回放' : '播放回放'
+  const fullscreen = () => {
+    const action = document.fullscreenElement
+      ? document.exitFullscreen()
+      : c.player.current?.requestFullscreen?.()
+    if (action) void action.catch(() => c.setNotice('当前浏览器无法切换全屏'))
+    else c.setNotice('当前浏览器不支持全屏')
+  }
+  return (
+    <footer className="transport">
+      <div
+        className="timeline-line"
+        style={{ '--progress': (time / duration) * 100 + '%' } as React.CSSProperties}
+      >
+        <div className="rail">
+          {chapters.map((m) => (
+            <i key={m.id} style={{ left: (m.time / duration) * 100 + '%' }} />
+          ))}
+        </div>
+        {hover !== null && (
+          <span className="time-preview" style={{ left: 'clamp(100px, ' + hover * 100 + '%, 100% - 100px)' }}>
+            {formatTime(hover * duration)} {chapters.findLast((m) => m.time <= hover * duration)?.title}
+          </span>
+        )}
+        <input
+          type="range"
+          aria-label="回放时间轴"
+          min={0}
+          max={duration}
+          step="any"
+          value={time}
+          aria-valuetext={formatTime(time)}
+          onPointerMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setHover(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)))
+          }}
+          onPointerLeave={() => setHover(null)}
+          onBlur={() => setHover(null)}
+          onChange={(e) => seek(Number(e.target.value))}
+          onKeyDown={(e) => {
+            if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+              e.preventDefault()
+              seek(time + (e.key === 'ArrowRight' ? 2000 : -2000))
+            }
+          }}
+        />
+      </div>
+      <div className="transport-controls">
+        <button
+          className="icon-button skip"
+          aria-label="上一章节"
+          disabled={time === 0}
+          onClick={() => seek(previous?.time ?? 0)}
+        >
+          <SkipBack size={17} />
+        </button>
+        <button className="play-button" aria-label={label} title={label + '（空格）'} onClick={c.play}>
+          {playing ? (
+            <Pause size={17} fill="currentColor" />
+          ) : end ? (
+            <RotateCcw size={18} />
+          ) : (
+            <Play size={17} fill="currentColor" />
+          )}
+        </button>
+        <button
+          className="icon-button skip"
+          aria-label="下一章节"
+          disabled={!next}
+          onClick={() => next && seek(next.time)}
+        >
+          <SkipForward size={17} />
+        </button>
+        <span className="timecode">
+          {formatTime(time)} <span>/ {formatTime(duration)}</span>
+        </span>
+        {!!chapters.length && (
+          <button
+            className="chapters"
+            onClick={() => c.openPanel('chapters')}
+            aria-label="章节目录"
+            title="章节目录"
+          >
+            <ListVideo size={17} />
+            <span>{chapter?.title ?? '章节目录'}</span>
+          </button>
+        )}
+        <div className="transport-right">
+          <button
+            title={
+              '切换到' +
+              (c.original ? '演示节奏' : '原始时间') +
+              ' · 录制总时长 ' +
+              formatTime(c.bundle.sourceDuration)
+            }
+            aria-label="按原始时间回放"
+            aria-pressed={c.original}
+            className="source-time"
+            onClick={() => c.changeTiming(c.original ? 'edited' : 'original')}
+          >
+            <Timer size={15} />
+            {c.original ? '原始时间' : '录制'} {formatTime(c.sourceTime)}
+          </button>
+          <button
+            className="operation-toggle"
+            title="过程记录"
+            aria-label="过程记录"
+            onClick={() => c.openPanel('events')}
+          >
+            <History size={16} />
+            <span>过程记录</span>
+          </button>
+          <button title="演示节奏" aria-label="演示节奏" onClick={() => c.openPanel('pacing')}>
+            <SlidersHorizontal size={16} />
+          </button>
+          <Select
+            label="回放速度"
+            value={c.speed}
+            onChange={c.setSpeed}
+            options={[0.5, 1, 1.5, 2, 4].map((value) => ({ value, label: value + '×' }))}
+          />
+          <button className="icon-button" title="全屏回放" aria-label="全屏回放" onClick={fullscreen}>
+            <Maximize size={16} />
+          </button>
+        </div>
+      </div>
+    </footer>
+  )
+}

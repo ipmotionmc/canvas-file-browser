@@ -1,0 +1,121 @@
+// Build the static site first. Only the local fixture and an isolated profile are used.
+const { app, BrowserWindow } = require('electron')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { setTimeout: wait } = require('node:timers/promises')
+const profile = fs.mkdtempSync(join(require('node:os').tmpdir(), 'replay-website-'))
+app.setPath('userData', profile)
+app.dock?.hide()
+app.on('quit', () => fs.rmSync(profile, { recursive: true, force: true }))
+
+async function test() {
+  const { preview } = await import('vite')
+  const server = await preview({
+    configFile: false,
+    root: join(__dirname, '..'),
+    build: { outDir: 'dist/website' },
+    preview: { host: '127.0.0.1', port: 0 },
+  })
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+  const win = new BrowserWindow({
+    show: false,
+    width: 1260,
+    height: 820,
+    webPreferences: { backgroundThrottling: false },
+  })
+  const web = win.webContents
+  web.setAudioMuted(true)
+  const errors = []
+  web.on('console-message', ({ level, message }) => {
+    if (level === 'error') errors.push(message)
+  })
+  const read = (script) => web.executeJavaScript(script)
+  const find = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ')'
+  async function until(condition) {
+    for (let i = 0; i < 200; i++) {
+      if (await read('Boolean(' + condition + ')')) return
+      await wait(65)
+    }
+    throw Error('Timeout ' + condition + ' ' + (await read('document.body.innerText.slice(-160)')))
+  }
+  async function click(selector) {
+    const el = find(selector)
+    await until(el)
+    await read(el + ".scrollIntoView({block:'nearest',behavior:'instant'})")
+    await wait(75)
+    const { x, y, hit } = await read(`(()=>{
+      const el=${el}, r=el.getBoundingClientRect()
+      const x=Math.round(r.x+r.width/2), y=Math.round(r.y+r.height/2)
+      return {x,y,hit:el.contains(document.elementFromPoint(x,y))}
+    })()`)
+    assert.ok(hit, selector)
+    for (const type of ['mouseDown', 'mouseUp'])
+      web.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
+    await wait(85)
+  }
+  await win.loadURL(origin)
+  await until(find('.cover-play'))
+  assert.equal(
+    await read('performance.getEntriesByType("resource").some(e=>e.name.endsWith(".canvas-replay.json"))'),
+    false
+  )
+  await click('.guide-button')
+  await click('[aria-label="关闭录制指南"]')
+  await click('.cover-play')
+  await until(find('.timeline-line input') + '?.valueAsNumber>0')
+  await click('.play-button')
+  await click('.chapters')
+  await click('.events button:nth-child(5)')
+  await until('document.querySelectorAll(".csv-images img").length===4')
+  await click('.version-strip button')
+  await click('.version-strip [role=option]')
+  assert.equal(await read('document.querySelectorAll(".csv-images img").length'), 0)
+  await click('[aria-label="关闭文件预览"]')
+  await click('.source-time')
+  assert.match(await read(find('.timecode') + '.innerText'), /03:30/)
+  await click('.source-time')
+  await click('[aria-label="演示节奏"]')
+  await click('.pacing-footer .primary')
+  await click('.operation-toggle')
+  await click('[aria-label="关闭过程记录"]')
+  await click('[aria-label="成果文件"]')
+  await click('.deliverable-links button')
+  await until(find('.file-viewer video') + '?.duration===20')
+  await click('[aria-label="关闭文件预览"]')
+  await until(find('.canvas-count') + '.innerText.includes("12")')
+  await click('.exit')
+  await click('.cover-film')
+  await until(find('.file-viewer video') + '?.currentTime>0')
+  await click('.exit')
+  await click('.case-grid button:nth-child(2)')
+  await click('.cover-play')
+  await until(find('.chat-panel'))
+  await click('.chapters')
+  await click('.events button:nth-child(3)')
+  await until(find('.chat-message'))
+  await click('[aria-label="嵌入官网"]')
+  const embed = await read(find('.embed-actions a') + '.href')
+  assert.ok(embed.startsWith(origin + '/?embed=1&case=breakup-drama-1'))
+  win.setContentSize(390, 844)
+  await win.loadURL(embed)
+  await click('.cover-play')
+  await click('.mobile-tabs button')
+  assert.equal(await read('document.body.scrollWidth<=innerWidth'), true)
+  await click('.mobile-tabs button:nth-child(2)')
+  await until(find('.shared-file-canvas canvas') + '.clientWidth>0')
+  assert.deepEqual(errors, [])
+  console.log('Gallery, native recording, versions, pacing, media, agent, embed and mobile layout passed')
+  win.destroy()
+  server.httpServer.close()
+}
+app
+  .whenReady()
+  .then(test)
+  .then(
+    () => app.quit(),
+    (error) => {
+      console.error(error)
+      app.exit(1)
+    }
+  )

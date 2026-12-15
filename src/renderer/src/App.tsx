@@ -87,16 +87,11 @@ export function App() {
     }
   const onCanvasReady = useCallback((e: CanvasEngine) => {
     engine = e
-    e.workbench = true
     const applyPreferences = ({ settings, dark, locale, palette }: ReturnType<typeof usePreferences.getState>) =>
       e.configureWorkbench(settings, dark, locale, palette.board)
     applyPreferences(usePreferences.getState())
     const unsubscribe = usePreferences.subscribe(applyPreferences)
     e.referenceRoot = assetRoot
-    e.bottomInset = 54
-    e.viewInsets = { horizontal: 34, vertical: 38 }
-    e.cfg.expand = 146
-    e.cfg.thumb = 40
     try {
       memory.current = connectProjectMemory(e, desktop ? localStorage : sessionStorage, path => host.resolve(path))
     } catch { /* Storage may be unavailable in a private browser context. */ }

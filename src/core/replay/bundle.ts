@@ -6,7 +6,14 @@ import { directory, nodePath, uniqueName } from './state'
 import { reduceOperation } from './reducer'
 import { validateSegments } from './timing'
 export function resourceBytes(resource: ReplayResource): Uint8Array {
-  return resource.encoding === 'utf8' ? new TextEncoder().encode(resource.data) : Uint8Array.from(atob(resource.data), c => c.charCodeAt(0))
+  if (resource.encoding === 'utf8') return new TextEncoder().encode(resource.data)
+  // Avoid allocating a JS number for each byte of a video during checksum verification.
+  const bytes = Uint8Array as typeof Uint8Array & { fromBase64?: (data: string) => Uint8Array }
+  if (bytes.fromBase64) return bytes.fromBase64(resource.data)
+  const binary = atob(resource.data)
+  const result = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) result[i] = binary.charCodeAt(i)
+  return result
 }
 export async function verifyResources(resources: ReplayBundle['resources']) {
   for (const resource of Object.values(resources)) {

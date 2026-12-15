@@ -3172,11 +3172,16 @@ export class CanvasEngine {
     const files = node.parent.children.filter(c => c.kind === 'file')
     this.cb.onOpen(files.map(f => f.entry!), files.indexOf(node))
   }
+  /** Select without navigation. A lazily loaded branch may not be ready yet. */
+  selectLoadedPath(path: string) {
+    const node = this.findLoaded(path)
+    if (!node) return false
+    this.select(node)
+    return true
+  }
   /** 预览切换或主动查看详情时，只更新选中，不移动视野。 */
   selectEntry(entry: Entry) {
-    const node = this.findLoaded(entry.path)
-    if (node) this.select(node)
-    else if (this.directoryAnchor) {
+    if (!this.selectLoadedPath(entry.path) && this.directoryAnchor) {
       // A paged folder can contain entries whose canvas region is still unloaded.
       this.select(null)
       this.cb.onSelect(entry)

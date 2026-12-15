@@ -1,17 +1,40 @@
 import { fileTypeOf, type DirectoryChange, type Entry, type FileSource } from '@core/types'
+import { compareEntries } from '@core/directoryUpdates'
 import { emptyLayout, parseDirectoryLayout, type LayoutSnapshot } from '@core/directoryLayout'
 import { csvDelimiter, parseCsv, parseCsvSchema, type CsvSnapshot } from '@core/csvTable'
 import { nodePath, resourceBytes, type ReplayResource, type ReplayState } from '@core/operations'
 
+function indexDirectory(state: ReplayState) {
+  const children = new Map<string, string[]>()
+  for (const node of Object.values(state.nodes)) {
+    if (node.deleted || !node.parentId) continue
+    const list = children.get(node.parentId)
+    if (list) list.push(node.id)
+    else children.set(node.parentId, [node.id])
+  }
+  const signatures = new Map<string, string>()
+  for (const node of Object.values(state.nodes)) {
+    if (node.deleted || node.kind !== 'directory') continue
+    const listing = children.get(node.id)?.map(id => [state.nodes[id], children.get(id)?.length])
+    signatures.set(node.id, JSON.stringify([node, state.canvasLayouts?.[node.id], listing]))
+  }
+  return { children, signatures }
+}
+
 /** Read-only filesystem at one recorded sequence. No IPC, local disk, agent or network. */
 export class ReplaySource implements FileSource {
   private listeners = new Set<(event: DirectoryChange) => void>()
-  constructor(private state: ReplayState, private resources: Record<string, ReplayResource>, private url: (resourceId: string) => string) {}
+  private index: ReturnType<typeof indexDirectory>
+  constructor(private state: ReplayState, private resources: Record<string, ReplayResource>, private url: (resourceId: string) => string) {
+    this.index = indexDirectory(state)
+  }
   update(next: ReplayState) {
-    const dirs = new Set<string>()
-    for (const state of [this.state, next]) for (const n of Object.values(state.nodes)) if (n.kind === 'directory') dirs.add(n.id)
-    const signature = (state: ReplayState, parent: string) => JSON.stringify([state.nodes[parent], state.canvasLayouts?.[parent], Object.values(state.nodes).filter(n => n.parentId === parent)])
-    const paths = [...dirs].filter(id => signature(this.state, id) !== signature(next, id))
+    if (this.state === next) return
+    const previous = this.index.signatures
+    this.index = indexDirectory(next)
+    const current = this.index.signatures
+    const dirs = new Set([...previous.keys(), ...current.keys()])
+    const paths = [...dirs].filter(id => previous.get(id) !== current.get(id))
     this.state = next
     if (paths.length) for (const listener of this.listeners) listener({ root: next.rootId, paths })
   }
@@ -20,10 +43,10 @@ export class ReplaySource implements FileSource {
     if (!n || n.deleted) throw new Error('回放中的文件不存在')
     const version = this.state.versions[n.versionIds.at(-1)!], resource = version && this.resources[version.resourceId]
     return { id, path: id, name: n.name, kind: n.kind === 'directory' ? 'dir' : 'file', size: resource?.size ?? 0, mtime: version?.sequence ?? 0,
-      childCount: Object.values(this.state.nodes).filter(c => !c.deleted && c.parentId === id).length, fileType: fileTypeOf(n.name) }
+      childCount: this.index.children.get(id)?.length ?? 0, fileType: fileTypeOf(n.name) }
   }
   async root() { return this.entry(this.state.rootId) }
-  async list(path: string) { return Object.values(this.state.nodes).filter(n => !n.deleted && n.parentId === path).map(n => this.entry(n.id)) }
+  async list(path: string) { return (this.index.children.get(path) ?? []).map(id => this.entry(id)).sort(compareEntries) }
   private version(id: string) { return this.state.versions[this.state.nodes[id]?.versionIds.at(-1)!] }
   private text(id: string) {
     const v = this.version(id), r = v && this.resources[v.resourceId]
