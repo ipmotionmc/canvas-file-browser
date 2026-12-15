@@ -32,6 +32,7 @@ type Kind = 'image' | 'video'
 type Step = { index: number; kind: Kind; key: string }
 type Job = { view: MediaJobView; hash?: string }
 interface Host {
+  cooldown(kind: Kind): number
   available(): boolean
   check(scope: MediaScope, input: SequenceInput): Promise<void>
   lookup(scope: MediaScope, key: string): Job | undefined
@@ -108,6 +109,20 @@ export class SequenceQueue {
   private waiters = new Map<() => void, string>()
   private filmPhase = new Map<string, string>()
   private dispatching?: string
+  private wake?: ReturnType<typeof setTimeout>
+  private wakeAt = Infinity
+
+  private wakeAfter(ms: number) {
+    const wait = Math.min(ms, 2147483647)
+    if (this.wakeAt <= Date.now() + wait) return
+    clearTimeout(this.wake)
+    this.wakeAt = Date.now() + wait
+    this.wake = setTimeout(() => {
+      this.wakeAt = Infinity
+      this.kick()
+    }, wait)
+    this.wake.unref()
+  }
   private active = new Set<string>()
   onProgress?: (scope: MediaScope, progress: SequenceProgress) => void
 
@@ -214,12 +229,14 @@ export class SequenceQueue {
     else if (steps.some((s) => s?.state === 'interrupted')) state = 'interrupted'
     else if (completed !== shots.length || p.errors.film) state = 'failed'
     else if (p.input.film && !p.outputPath) state = 'assembling'
+    const waits = ready.map(step=>this.host.cooldown(step.kind)).filter(ms=>ms>0)
     return {
       ready,
       view: {
         requestId: p.input.requestId,
         state,
         completed,
+        ...(waits.length && { retryAfterSeconds: Math.ceil(Math.min(...waits) / 1000) }),
         shots,
         outputPath: p.outputPath,
         error: p.errors.film,
@@ -230,9 +247,9 @@ export class SequenceQueue {
     return this.inspect(p).view
   }
   private progress(p: Plan): SequenceProgress {
-    const { state, completed, shots, error } = this.view(p)
+    const { state, completed, shots, error, retryAfterSeconds } = this.view(p)
     const count = completed + ' / ' + shots.length + ' 镜'
-    let text = '正在生成'
+    let text = retryAfterSeconds ? `服务限流，未提交的镜头等待约 ${retryAfterSeconds} 秒` : '正在生成'
     if (state === 'stopped') text = '已停止后续步骤，已提交的任务仍会保存'
     if (state === 'assembling') text = this.filmPhase.get(p.id) ?? '正在合成成片'
     if (state === 'interrupted') text = '有任务待核对，请查看原任务状态'
@@ -376,6 +393,11 @@ export class SequenceQueue {
         try {
           for (const step of ready) {
             if (this.closing || p.stopped || !this.host.available()) break
+            const wait = this.host.cooldown(step.kind)
+            if (wait > 0) {
+              this.wakeAfter(wait)
+              continue
+            }
             this.dispatching = step.key
             try {
               await this.dispatch(p, step, controller.signal)
@@ -424,6 +446,8 @@ export class SequenceQueue {
       await this.host.submit(p.scope, kind, input, hashes, signal)
     } catch (error) {
       if (error instanceof SlotsFull || signal.aborted) {
+        const wait = this.host.cooldown(kind)
+        if (wait > 0 && !signal.aborted) this.wakeAfter(wait)
         p.attempted = p.attempted.filter((k) => k !== key)
       } else p.errors[key] = message(error)
       await this.save(p)
@@ -465,6 +489,7 @@ export class SequenceQueue {
   }
   async close() {
     this.closing = true
+    clearTimeout(this.wake)
     for (const resolve of this.waiters.keys()) resolve()
     for (const controller of this.controllers.values()) controller.abort()
     await this.settle()

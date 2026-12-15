@@ -136,6 +136,12 @@ export async function assemble(
     '[film]',
     '-map',
     '[mix]',
+    // Limit the muxer as well as each audio filter. Validation below rejects
+    // a truncated file before it can be linked into the project.
+    '-t',
+    String(durationSeconds),
+    '-fs',
+    String(16 * 1024 * 1024 + Math.ceil(durationSeconds * 4 * 1024 * 1024)),
     '-r',
     String(fps),
     '-c:v',

@@ -671,7 +671,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "核对镜头、配音和字幕，用已有素材在本机剪出一版短片。": ["Check clips, audio and captions, then render a local preview.", "核對鏡頭、配音和字幕，用已有素材在本機剪出一版短片。"],
   "从一个想法开始，拆解镜头、画面、节奏与运镜。": ["Turn an idea into shots, timing and camera moves.", "從一個想法開始，拆解鏡頭、畫面、節奏與運鏡。"],
   "检查开场吸引力、叙事节奏和前后连贯性，给出具体改法。": ["Review the hook, pacing and continuity with specific suggestions.", "檢查開場吸引力、敘事節奏和前後連貫性，給出具體改法。"],
-  "从文字、脚本或自定义列的表格生成视频，可按需生成关键帧、合成 MP4 预览。每轮 1–3 镜，每镜 5–15 秒。": ["Generate video from a brief, script or table with any columns. Optional keyframes and MP4 preview. 1–3 shots per turn, 5–15 seconds each.", "從文字、指令碼或自定義列的表格生成影片，可按需生成關鍵幀、合成 MP4 預覽。每輪 1–3 鏡，每鏡 5–15 秒。"],
+  "从文字、脚本或自定义列的表格生成视频，可按需生成关键帧、合成 MP4 预览。每轮 1–6 镜，每镜 5–15 秒。": ["Generate video from a brief, script or table with any columns. Optional keyframes and MP4 preview. 1–6 shots per turn, 5–15 seconds each.", "從文字、指令碼或自定義列的表格生成影片，可按需生成關鍵幀、合成 MP4 預覽。每輪 1–6 鏡，每鏡 5–15 秒。"],
   "外部音频": ["External audio", "外部音訊"],
   "操作失败，请重试": ["Failed. Try again.", "操作失敗，請重試"],
   "工作区根目录": ["Workspace root", "工作區根目錄"],

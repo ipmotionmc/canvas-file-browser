@@ -8,6 +8,7 @@ import { SequenceQueue, SlotsFull } from './sequences'
 import type { AssemblyPlan } from './assemblyPlan'
 import { assemble } from './assembly'
 import { binary } from './ffmpeg'
+import { SubmissionLimited } from './providers/transport'
 import { channelSchema, legacyVideoChannel, type Channel, type GenerationProvider } from './providers/contracts'
 import {
   jobLimits,
@@ -62,6 +63,7 @@ export class MediaService {
   private jobs = new Map<string, Job>()
   private submittedSeeds = new Map<string, Job>()
   private tasks = new Map<string, Promise<void>>()
+  private cooldownUntil = { image: 0, video: 0 }
   private recoveryQueue = new Set<Job>()
   private admissions = new Map<string, { fingerprint: string; result: Promise<MediaJobView> }>()
   private listeners = new Map<string, Set<(job: MediaJobView) => void>>()
@@ -88,8 +90,16 @@ export class MediaService {
   async openProject(root:string) {
     await this.archive.openProject(await fs.realpath(root))
   }
+  private remaining(scope: MediaScope, kind: Job['kind'], queued = true) {
+    const maximum = kind === 'video' ? jobLimits.videoJobsPerTurn : jobLimits.imageJobsPerTurn
+    let used = queued ? this.sequences.reserved(scope, kind) : 0
+    for (const job of this.jobs.values())
+      if (job.sessionId === scope.sessionId && job.turnId === scope.turnId && job.kind === kind) used++
+    return Math.max(0, maximum - used)
+  }
   private createSequenceQueue() {
     return new SequenceQueue(join(this.directory, 'sequences'), {
+      cooldown: kind => Math.max(0, this.cooldownUntil[kind] - Date.now()),
       available: () => !this.closing && this.tasks.size < jobLimits.concurrentJobs,
       check: async (scope, input) => {
         await this.checkRoot(scope.cwd)
@@ -102,18 +112,12 @@ export class MediaService {
             input.shots.some((s) => s.image || s.video.references?.length || promptPaths(s.video.prompt).length))
         )
           throw new MediaError('请先配置分镜所需的图片、视频或参考素材服务')
-        const jobs = [...this.jobs.values()].filter(
-          (j) => j.turnId === scope.turnId && j.sessionId === scope.sessionId
-        )
-        if (
-          jobs.filter((j) => j.kind === 'video').length +
-            this.sequences.reserved(scope, 'video') +
-            input.shots.length >
-            jobLimits.videoJobsPerTurn ||
-          jobs.filter((j) => j.kind === 'image').length + this.sequences.reserved(scope, 'image') + images >
-            jobLimits.imageJobsPerTurn
-        )
-          throw new MediaError('分镜超出本轮生成数量限制')
+        const availableImages = this.remaining(scope, 'image')
+        const availableVideos = this.remaining(scope, 'video')
+        if (images > availableImages || input.shots.length > availableVideos)
+          throw new MediaError(
+            `本轮还可生成 ${availableImages} 张图、${availableVideos} 段视频。计划需要 ${images} 张图、${input.shots.length} 段视频，未提交任何镜头。`
+          )
         if (input.film) await Promise.all([binary('ffmpeg'), binary('ffprobe')])
       },
       lookup: (scope, key) => {
@@ -337,6 +341,7 @@ export class MediaService {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
     return createMediaBridge({
       capabilities: () => this.capabilities(),
+      remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video') }),
       report: context?.report,
       assemblyAvailable: () =>
         Promise.all([binary('ffmpeg'), binary('ffprobe')]).then(
@@ -494,19 +499,17 @@ export class MediaService {
     const targetRelative = relative(cwd, target)
     sequence?.signal.throwIfAborted()
     if (this.closing) throw new MediaError('客户端正在关闭')
+    // A cooldown can start while the request is checking files. A queued
+    // shot returns to the dispatcher without creating a seed or a task.
+    const wait = this.cooldownUntil[kind] - Date.now()
+    if (wait > 0) throw new SlotsFull(`生成服务限流，请在 ${Math.ceil(wait / 1000)} 秒后再提交，未创建种子`)
     // All admission decisions after filesystem awaits are synchronous with the reservation.
     if (
       [...this.jobs.values()].filter((j) => ['preparing', 'submitted', 'running'].includes(j.state)).length >=
       jobLimits.concurrentJobs
     )
       throw new SlotsFull('已有两个生成任务正在运行，请等待完成')
-    if (
-      [...this.jobs.values()].filter(
-        (j) => j.sessionId === scope.sessionId && j.turnId === scope.turnId && j.kind === kind
-      ).length +
-        (sequence ? 0 : this.sequences.reserved(scope, kind)) >=
-      (kind === 'image' ? jobLimits.imageJobsPerTurn : jobLimits.videoJobsPerTurn)
-    )
+    if (this.remaining(scope, kind, !sequence) === 0)
       throw new MediaError('已达到本轮生成数量限制，请新发一条任务继续')
     const stem = (path: string) => path.slice(0, -extname(path).length)
     if (
@@ -595,13 +598,15 @@ export class MediaService {
         }
       } catch (error) {
         if (this.closing && job.providerId) return
+        if (error instanceof SubmissionLimited)
+          this.cooldownUntil[kind] = Math.max(this.cooldownUntil[kind], Date.now() + error.delayMs)
         job.state = job.providerId || (error instanceof MediaError && error.uncertain) ? 'interrupted' : 'failed'
         job.error = error instanceof MediaError ? error.message : '生成服务处理失败；不会自动重新提交'
         job.phase = job.providerId
           ? '远端任务保留，可继续查询'
           : job.state === 'interrupted'
             ? '提交结果未确认，请勿重复生成'
-            : '生成未完成'
+            : error instanceof SubmissionLimited ? '限流，未重复提交' : '生成未完成'
         await this.changed(job)
       }
     })()

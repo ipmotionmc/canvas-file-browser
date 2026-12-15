@@ -10,7 +10,7 @@ The Electron host exposes the same media tools to Codex (app-server dynamic tool
 - `media_capabilities`: configuration availability and validated limits, no credentials.
 - `media_job_status`: session-scoped status; optional wait up to 30 seconds. Only `succeeded` promises a local output file.
 
-- `media_sequence` schedules one to three requested video shots and optional keyframes. `media_sequence_status` reads progress and can stop pending work.
+- `media_sequence` schedules one to six explicitly requested video shots and optional keyframes. `media_sequence_status` reads progress and can stop pending work.
 
 Example user request:
 
@@ -90,7 +90,11 @@ This local setup separates provider credentials from the model protocol; it is *
 
 `service.ts` owns admission, idempotency, durable job state, output publication, and public status. `bootstrap.ts` reads host-only configuration. UI types are in `src/core/media.ts` and the progress card in `MediaJobCard.tsx`.
 
-The host durably records a reservation before contacting a provider. Requests with the same session, turn and `requestId` return the same job; changed parameters under that key are rejected. Concurrent requests are limited to two, with four images and three videos per agent turn. Different sessions cannot inspect each other's jobs. The provider task ID and video channel are persisted privately, enabling polling after restart without creating another video. No paid POST is automatically retried. A lost response after a provider accepted a request may leave an uncertain outcome: do not automatically submit again.
+The host durably records a reservation before contacting a provider. Requests with the same session, turn and `requestId` return the same job; changed parameters under that key are rejected. Concurrent requests are limited to two, with up to six images and six videos per agent turn. The limit includes queued reservations. Read the remaining slots in `media_capabilities` before adding to the plan. Different sessions cannot inspect each other's jobs. The provider task ID and video channel are persisted privately, enabling polling after restart without creating another video. No paid POST is automatically retried. A lost response after a provider accepted a request may leave an uncertain outcome: do not automatically submit again.
+
+When a submission returns HTTP 429, the rejected seed stays failed. The desktop queue pauses new submissions of that media kind until the supplied `Retry-After` expires, with a 30 second fallback. Pending shots report `retryAfterSeconds` and keep their reservation. The cooldown is local to the running host. Polling existing tasks continues independently.
+
+`media_assemble` applies duration and output-size bounds, then checks the finished streams. For custom shell mixes on POSIX systems, use `"$CANVAS_FFMPEG"` when available. The per-turn launcher applies a file-size limit to common uncompressed audio outputs when the command omits `-fs`. Absolute encoder paths and shells that replace PATH can bypass the launcher. Always bound generated inputs, trim each track, and specify duration and size explicitly.
 
 At desktop startup, `bootstrap.ts` queues unfinished videos with durable provider IDs after local archive recovery. Up to two resume concurrently across projects. The workspace server manages its own tenant-scoped recovery. Both use `videoResult.ts`, which only has access to polling and downloading. A failed transfer starts again from a freshly queried URL. Polling failures and download failures have separate budgets of five retries per observation window. A successful poll resets only the poll failure count. Delays start at about five seconds, double up to one minute and respect a longer `Retry-After` within the window. The service rejects partial downloads and checks for an occupied output path before retrieval and before publication.
 

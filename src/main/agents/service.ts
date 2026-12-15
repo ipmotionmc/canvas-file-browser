@@ -7,6 +7,7 @@ import { promises as fs } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { agentBusy, retryableModelMessage, type AgentModelRetry, AGENT_LABELS, type AgentReference, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink } from '@core/agent'
 import { detectAgents } from './discovery'
+import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
 import { changedFiles, pathWithin, scopedPath, snapshotFiles } from './files'
 import { runCodex } from './codex'
@@ -16,7 +17,7 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 
-type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:BrowserBridge, retryWithDefault?: boolean) => Promise<void>
+type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:BrowserBridge, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv) => Promise<void>
 interface Dependencies {
   directory: string
   currentRoot: () => string | null
@@ -155,7 +156,7 @@ export class AgentService {
       if (await fs.realpath(session.cwd) !== session.cwd || !(await fs.stat(session.cwd)).isDirectory()) throw new Error('工作目录已移动或不可用，请新建会话选择目录')
       if (!session.projectRoot || !pathWithin(await fs.realpath(session.projectRoot),session.cwd))
         throw new Error('会话不在当前项目中')
-      const references = []
+      const references: typeof input.references = []
       for (const reference of input.references) {
         if (typeof reference?.path !== 'string' || !await scopedPath(session.cwd, reference.path)) throw new Error('引用文件必须在当前会话工作目录内')
         const path = await fs.realpath(resolve(session.cwd, reference.path)), stat = await fs.stat(path)
@@ -235,7 +236,9 @@ export class AgentService {
         upsert(id, { role: 'tool', ...step })
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
-      await runner(executable, session, prompt, sink, signal, references, media, browser, retry)
+      const invoke = (env?: NodeJS.ProcessEnv) => runner(executable, session, prompt, sink, signal, references, media, browser, retry, env)
+      if (media) await withMediaCommands(executable, invoke)
+      else await invoke()
       if (!signal.aborted) { session.activity = '正在核对目录变化'; this.publish(session) }
     } catch (error) {
       if (!signal.aborted) { outcome = 'failed'; session.error = error instanceof Error ? error.message : String(error) }

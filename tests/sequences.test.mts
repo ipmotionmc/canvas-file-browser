@@ -1,3 +1,4 @@
+import { Gateway } from '../src/main/media/providers/transport.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
@@ -334,16 +335,16 @@ test('queued sequences reserve their turn budget and can be stopped from their o
     return generate(...args)
   }
   const runner = async (_exe, _session, _prompt, _sink, _signal, _refs, bridge) => {
-    assert((await bridge.call('media_sequence', plan)).success)
+    assert((await bridge.call('media_sequence', { requestId, shots: [1, 2, 3, 4, 5, 6].map(shot) })).success)
     await running.promise
-    const extra = { requestId: 'more', shots: [{ video: shot(4).video }] }
+    const extra = { requestId: 'more', shots: [{ video: shot(7).video }] }
     assert.equal((await bridge.call('media_sequence', extra)).success, false)
     assert.equal(
-      (await bridge.call('media_generate_video', { ...shot(4).video, mode: 'text', requestId: 'other' })).success,
+      (await bridge.call('media_generate_video', { ...shot(7).video, mode: 'text', requestId: 'other' })).success,
       false
     )
     const recent = await bridge.call('media_sequence_status', {})
-    assert.deepEqual(JSON.parse(recent.text).sequences, [{ requestId, state: 'running', completed: 0, total: 3 }])
+    assert.deepEqual(JSON.parse(recent.text).sequences, [{ requestId, state: 'running', completed: 0, total: 6 }])
     assert.equal((await bridge.call('media_sequence_status', { stop: true })).success, false)
   }
   const agent = new AgentService({
@@ -400,4 +401,50 @@ test('an interrupted video links to its original resumable job and refreshing ne
   assert.equal(updated.board.shots[0].video.state, 'succeeded')
   assert.equal(media.viewsForSession(scope.sessionId, scope.cwd)[0].resumable, undefined)
   assert.equal(videos.length, 1)
+})
+
+test('a four shot plan fits in a turn, reports remaining capacity and is idempotent', async t => {
+  const { bridge, media, images, videos } = await fixture(t)
+  const shots = [1,2,3,4].map(shot)
+  for (let i=0;i<2;i++) assert.equal((await bridge.call('media_sequence',{requestId,shots})).success,true)
+  assert.deepEqual(JSON.parse((await bridge.call('media_capabilities',{})).text).remaining,{images:2,videos:2})
+  const overflow = await bridge.call('media_sequence',{requestId:'overflow',shots:[5,6,7].map(shot)})
+  assert.equal(overflow.success,false)
+  assert.match(overflow.text,/剩余|还可/)
+  assert.equal((await bridge.call('media_sequence',{requestId:'invalid',shots:[1,2,3,4,5,6,7].map(shot)})).success,false)
+  await media.settle()
+  assert.equal(images.length,4)
+  assert.equal(videos.length,4)
+  assert.equal(new Set(videos).size,4)
+})
+
+test('429 stops new submissions during Retry-After without resending the rejected seed', async t => {
+  const { bridge, media, provider } = await fixture(t)
+  const starts = new Map<string,number>()
+  let submissions=0
+  const gateway=new Gateway('https://example.test','mock',async()=>{
+    submissions++
+    return new Response(null,{status:429,headers:{'retry-after':'1'}})
+  })
+  const generate=provider.video
+  provider.video=async (...args)=>{
+    const name=args[0].outputPath
+    assert.ok(!starts.has(name))
+    starts.set(name,Date.now())
+    if (starts.size===1) await gateway.json('/video',{}, {submission:true})
+    return generate(...args)
+  }
+  const shots=[1,2,3,4].map(i=>({video:shot(i).video}))
+  const result=await bridge.call('media_sequence',{requestId,shots})
+  assert.equal(result.success,true,result.text)
+  await until(()=>submissions===1)
+  await delay(120)
+  const status=async()=>JSON.parse((await bridge.call('media_sequence_status',{requestId})).text)
+  assert.equal((await status()).retryAfterSeconds,1)
+  assert.ok(starts.size<=2)
+  await until(()=>starts.size===4)
+  await media.settle()
+  assert.ok([...starts.values()][2]-[...starts.values()][0]>=950)
+  assert.equal(submissions,1)
+  assert.equal((await status()).completed,3)
 })

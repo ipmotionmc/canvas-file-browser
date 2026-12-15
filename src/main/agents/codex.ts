@@ -1,3 +1,4 @@
+import { toolDetail } from './toolDetail'
 import {browserSpec,browserInstructions,type BrowserBridge} from '../douyin/agent'
 import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
@@ -32,7 +33,7 @@ export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<st
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:BrowserBridge, retryWithDefault = false): Promise<void> {
+export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:BrowserBridge, retryWithDefault = false, env?: NodeJS.ProcessEnv): Promise<void> {
   if (signal.aborted) throw new Error('任务已停止')
   const args = ['app-server', '--listen', 'stdio://']
   // Optional per-process HTTP transport, matching the local web planner on networks
@@ -41,10 +42,10 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     '-c', 'model_provider="canvas_http"',
     '-c', 'model_providers.canvas_http={name="OpenAI",wire_api="responses",requires_openai_auth=true,supports_websockets=false}',
   )
-  const rpc = new StdioRpc(executable, args, cliEnvironment(executable, await executablePaths()), session.cwd)
+  const rpc = new StdioRpc(executable, args, env ?? cliEnvironment(executable, await executablePaths()), session.cwd)
   let threadId = session.providerSessionId
   const dynamicTools = [...(media?.specs ?? []), ...(browser ? [browserSpec] : [])]
-  const version = media ? (browser ? 5 : 4) : browser ? 3 : 1
+  const version = media ? (browser ? 7 : 6) : browser ? 3 : 1
   const migrate = !!dynamicTools.length && !!threadId && session.mediaToolsVersion !== version
   // Dynamic tools are declared at thread creation. Preserve visible history when upgrading old sessions.
   const history = migrate ? session.messages.filter(m=>['user','assistant'].includes(m.role)).slice(-12).map(m=>({role:m.role,text:m.text})):[]
@@ -120,7 +121,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
         sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths:(item.changes ?? []).map((change:any)=>change.path) })
         sink.activity(done ? 'Codex 正在核对结果' : '正在写入文件')
       }
-      if (item.type === 'mcpToolCall') sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? JSON.stringify(item.error ?? item.result ?? '') : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed')
+      if (item.type === 'mcpToolCall') sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? toolDetail(item.error ?? item.result) : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed')
     }
     if (message.method === 'error' && p.willRetry) sink.activity('连接中断，Codex 正在重试')
     if (message.method === 'error' && !p.willRetry) fail(new Error(p.error?.message ?? 'Codex 执行失败'))

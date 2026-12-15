@@ -24,6 +24,7 @@ export interface AssemblyContext {
 
 interface SessionActions {
   assemble(plan: AssemblyPlan, progress: (text: string) => void): Promise<AssemblyResult>
+  remaining(): { images: number; videos: number }
   assemblyAvailable(): Promise<boolean>
   report?: AssemblyContext['report']
   capabilities(): { image: boolean; video: boolean; references: boolean }
@@ -63,6 +64,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
               maxAudio: 3,
             },
             limits: jobLimits,
+            remaining: actions.remaining(),
             paths:
               'Relative to this session directory; quote paths containing spaces with backticks. Existing outputs are never overwritten.',
           }

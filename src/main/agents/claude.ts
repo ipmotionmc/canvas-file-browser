@@ -8,7 +8,7 @@ import { ClaudeTextMessages } from './claudeText'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:BrowserBridge): Promise<void> {
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:BrowserBridge, _retry = false, env?: NodeJS.ProcessEnv): Promise<void> {
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
@@ -28,7 +28,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
   const run = query({ prompt: browserServer || mediaServer || imageReferences(references).length ? messages() : prompt, options: {
     pathToClaudeCodeExecutable: executable,
     cwd: session.cwd,
-    env: cliEnvironment(executable, await executablePaths()),
+    env: env ?? cliEnvironment(executable, await executablePaths()),
     abortController: controller,
     resume: session.providerSessionId,
     settingSources: ['user', 'project', 'local'],
