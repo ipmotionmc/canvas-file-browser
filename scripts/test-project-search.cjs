@@ -58,16 +58,18 @@ async function test(win) {
   await web.insertText('雪山')
   await until("document.querySelectorAll('#ps-results button').length===3")
   await snap('results')
-  await run(
-    `(()=>{const el=document.querySelectorAll('.ps-filters select')[1];el.value='prompt';el.dispatchEvent(new Event('change',{bubbles:true}))})()`
-  )
-  await until(
-    "document.querySelectorAll('#ps-results button').length===1 && document.querySelector('#ps-results b').innerText.includes('湖畔')"
-  )
-  await run(
-    `(()=>{const el=document.querySelectorAll('.ps-filters select')[1];el.value='body';el.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.ps-input input').focus()})()`
-  )
-  await until("document.querySelectorAll('#ps-results button').length===2")
+  async function filterBy(field) {
+    await run("document.querySelectorAll('.ps-filters .ui-select')[1].click()")
+    await until("document.querySelector('.ui-select-list:popover-open')")
+    await snap('filter')
+    await run(`document.querySelector('.ui-select-list [data-value="${field}"]').click()`)
+    await until(field==='prompt'
+      ? "document.querySelectorAll('#ps-results button').length===1 && document.querySelector('#ps-results b').innerText.includes('湖畔')"
+      : "document.querySelectorAll('#ps-results button').length===2")
+  }
+  await filterBy('prompt')
+  await filterBy('body')
+  await run("document.querySelector('.ps-input input').focus()")
   const press = (keyCode) => {
     for (const type of ['keyDown', 'keyUp']) web.sendInputEvent({ type, keyCode })
   }

@@ -140,7 +140,7 @@ async function run() {
     await here('镜头')
     await shot('list')
     await click('.directory-sort')
-    await menu('Largest files first')
+    await click('.ui-select-list [data-value="size"]')
     await until("document.querySelector('.directory-sort').title==='Largest files first'")
     await mode('Grid')
     await here('镜头')

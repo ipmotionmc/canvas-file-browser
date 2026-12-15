@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, Image as ImageIcon, LocateFixed, Music, Table2 } from 'lucide-react'
 import type { Entry } from '@core/types'
@@ -182,18 +183,17 @@ export function ShotResult({ list, disabled, focus }: { list?: ShotVersion[]; di
           </span>
         </button>
         {list.length > 1 && (
-          <select
+          <Select
             disabled={disabled}
-            aria-label="切换生成记录"
+            label="切换生成记录"
             value={seed.path}
-            onChange={(e) => choose(list.find((v) => v.seed.path === e.target.value)?.seed.seed?.seedId)}
-          >
-            {list.map((v, i) => (
-              <option key={v.seed.path} value={v.seed.path}>
-                V{list.length - i} · {v.seed.name} · {seedStatusLabel(v.seed.seed!)}
-              </option>
-            ))}
-          </select>
+            onChange={(path) => choose(list.find((v) => v.seed.path === path)?.seed.seed?.seedId)}
+            options={list.map((v, i) => ({
+              value: v.seed.path,
+              shortLabel: 'V' + (list.length - i),
+              label: 'V' + (list.length - i) + ' · ' + v.seed.name + ' · ' + seedStatusLabel(v.seed.seed!),
+            }))}
+          />
         )}
         <button
           className="shot-locate"

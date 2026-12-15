@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select'
 import { RenameBox } from '../ui/RenameBox'
 import './directory.css'
 import { MediaThumbnail } from './MediaThumbnail'
@@ -28,7 +29,7 @@ import { entryRevision, isTextual, type Entry } from '@core/types'
 import { LAYOUT_FILE } from '@core/directoryLayout'
 import { isCsv } from '@core/csvTable'
 import { engine, source } from '../App'
-import { desktop, host } from '../sources/runtime'
+import { desktop } from '../sources/runtime'
 import { fmtSize } from '../canvas/engine'
 import { useUi } from '../ui/store'
 import { contextMenu, jumpToPath, toast } from '../ui/ops'
@@ -135,15 +136,6 @@ function DirectoryTrail({
     observer.observe(el)
     return () => observer.disconnect()
   }, [crumbs, renaming])
-  const menu = async (button: HTMLButtonElement) => {
-    const rect = button.getBoundingClientRect()
-    const choice = await host.popupMenu(
-      Object.entries(sorts).map(([id, label]) => ({ id, label: tr(label) + (id === sort ? '  ✓' : '') })),
-      Math.round(rect.left),
-      Math.round(rect.bottom + 4)
-    )
-    if (choice && Object.hasOwn(sorts, choice) && button.isConnected) changeSort(choice as Sort)
-  }
   if (renaming)
     return (
       <div className="directory-trail">
@@ -183,15 +175,14 @@ function DirectoryTrail({
           {count} {tr('项')}
         </small>
       )}
-      <button
+      <Select
         className="directory-sort"
-        title={tr(sorts[sort])}
-        aria-label={tr(sorts[sort])}
-        aria-haspopup="menu"
-        onClick={(e) => void menu(e.currentTarget).catch(() => toast(tr('无法打开视图菜单，请重试')))}
-      >
-        <ArrowUpDown />
-      </button>
+        label={tr(sorts[sort])}
+        trigger={<ArrowUpDown />}
+        value={sort}
+        options={Object.entries(sorts).map(([key, label]) => ({ value: key as Sort, label: tr(label) }))}
+        onChange={changeSort}
+      />
     </nav>
   )
 }

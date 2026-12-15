@@ -12,7 +12,7 @@
 .directory-trail button:hover:not(:disabled),.directory-path strong { color:var(--ink); }
 .directory-trail button:hover:not(:disabled) { background:var(--night-hover,#192d4e0b); }
 .directory-trail button:disabled { cursor:default; opacity:.36; }
-.directory-trail :is(.directory-up,.directory-sort) { display:grid; place-items:center; flex:none; }
+.directory-trail :is(.directory-up,button.directory-sort) { display:grid; place-items:center; flex:none; }
 .directory-trail small { white-space:nowrap; font:inherit; font-variant-numeric:tabular-nums; }
 .directory-path { flex:1; display:flex; min-width:0; overflow-x:auto; scrollbar-width:none; }
 .directory-path>div { display:flex; align-items:center; flex:none; }

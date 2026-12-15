@@ -1,3 +1,4 @@
+import { Select, inOpenSelect } from '../ui/Select'
 import { useT } from '../preferences/i18n'
 import { Layers, MousePointer2 } from 'lucide-react'
 import { defaultWidth } from './Cells'
@@ -183,7 +184,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
   }, [entry.path, tab])
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer,.cloud-menu-layer'))
+      if (inOpenSelect(event) || event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer,.cloud-menu-layer'))
         return
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -418,18 +419,9 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
               </header>
               <label>
                 字段类型
-                <select
-                  aria-label="字段类型"
-                  value={draft.type}
-                  disabled={saving || !!snapshot?.schemaError}
-                  onChange={(e) => setDraft({ ...draft, type: e.target.value as CsvFieldType })}
-                >
-                  {Object.entries(CSV_FIELD_LABELS).map(([type, label]) => (
-                    <option key={type} value={type}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                <Select label="字段类型" value={draft.type} disabled={saving || !!snapshot?.schemaError}
+                  options={Object.entries(CSV_FIELD_LABELS).map(([type,label])=>({value:type as CsvFieldType,label}))}
+                  onChange={type=>setDraft({...draft,type})}/>
               </label>
               <label>
                 列宽

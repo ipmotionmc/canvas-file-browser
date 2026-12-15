@@ -1,3 +1,4 @@
+import { Select, inOpenSelect } from '../ui/Select'
 import { MediaThumbnail } from './MediaThumbnail'
 import { useT } from '../preferences/i18n'
 import { nodeToolsPosition } from '../canvas/selectionLayout'
@@ -553,7 +554,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
   useEffect(() => {
     if (!visible || collapsed) return
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open],.cloud-menu-layer,.canvas-menu-layer'))
+      if (inOpenSelect(e) || e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open],.cloud-menu-layer,.canvas-menu-layer'))
         return
       if (
         !picking &&
@@ -881,20 +882,14 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
                 <div className="seed-options">
                   {kind !== 'audio' && (
                     <label>
-                      {tr('画幅')}<select value={ratio} onChange={(e) => setRatio(e.target.value)}>
-                        {ratios.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
+                      {tr('画幅')}<Select label={tr('画幅')} value={ratio} onChange={setRatio}
+                        options={ratios.map(value=>({value,label:value}))}/>
                     </label>
                   )}
                   {kind === 'image' ? (
                     <label>
-                      {tr('尺寸')}<select value={size} onChange={(e) => setSize(e.target.value)}>
-                        {['1K', '2K', '4K'].map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
+                      {tr('尺寸')}<Select label={tr('尺寸')} value={size} onChange={setSize}
+                        options={['1K','2K','4K'].map(value=>({value,label:value}))}/>
                     </label>
                   ) : (
                     <label>
@@ -1287,15 +1282,9 @@ export function History({ entry, view }: { entry: Entry; view?: HistoryView }) {
         ) : (
           <>
             {data.records.length > 1 && (
-              <select className="origin-records" aria-label={tr('来源记录')} value={index}
-                title={record && record.outputName + ' · ' + recordTime.format(record.at)}
-                onChange={(e) => select(Number(e.target.value))}>
-                {data.records.map((r, i) => (
-                  <option value={i} key={r.id}>
-                    {r.outputName} · {view && (r.manual ? '关联 · ' : '生成 · ')}{(view ? compactTime : recordTime).format(r.at)}
-                  </option>
-                ))}
-              </select>
+              <Select className="origin-records" label={tr('来源记录')} value={index}
+                title={record && record.outputName + ' · ' + recordTime.format(record.at)} onChange={select}
+                options={data.records.map((r,i)=>({value:i,label:r.outputName+' · '+(view?(r.manual?'关联 · ':'生成 · '):'')+(view?compactTime:recordTime).format(r.at)}))}/>
             )}
             {record ? (
               <>

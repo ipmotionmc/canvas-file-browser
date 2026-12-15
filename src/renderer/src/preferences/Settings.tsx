@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import { FolderClosed, Keyboard, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
 import { locales, type Preferences, type Locale } from '@core/preferences'
@@ -44,11 +45,7 @@ export function Settings({ close }: { close: () => void }) {
       </label>
     )
   }
-  const languages = locales.map((l) => (
-    <option key={l} value={l} lang={l}>
-      {names[l]}
-    </option>
-  ))
+  const languages = locales.map((l) => ({ value: l, lang: l, label: names[l] }))
   return (
     <dialog
       ref={dialog}
@@ -81,28 +78,24 @@ export function Settings({ close }: { close: () => void }) {
               <AppearanceSettings />
               <label className="pref-row">
                 {t('界面语言')}
-                <select
+                <Select
+                  label={t('界面语言')}
                   value={settings.language}
-                  onChange={(e) => changePreferences({ language: e.target.value as Preferences['language'] })}
-                >
-                  <option value="system">{t('跟随系统')}</option>
-                  {languages}
-                </select>
+                  options={[{ value: 'system' as const, label: t('跟随系统') }, ...languages]}
+                  onChange={(language) => changePreferences({ language })}
+                />
               </label>
               <label className="pref-row">
                 {t('对话字号')}
-                <select
+                <Select
+                  label={t('对话字号')}
                   value={settings.textSize}
-                  onChange={(e) =>
-                    changePreferences({ textSize: Number(e.target.value) as Preferences['textSize'] })
-                  }
-                >
-                  {[14, 16, 18].map((v) => (
-                    <option key={v} value={v}>
-                      {v} px
-                    </option>
-                  ))}
-                </select>
+                  options={[14, 16, 18].map((value) => ({
+                    value: value as Preferences['textSize'],
+                    label: value + ' px',
+                  }))}
+                  onChange={(textSize) => changePreferences({ textSize })}
+                />
               </label>
               {toggle('reduceMotion', '减少动态效果')}
             </>
@@ -119,27 +112,29 @@ export function Settings({ close }: { close: () => void }) {
               {toggle('snapToNodes', '对齐吸附')}
               <label className="pref-row">
                 {t('滚轮行为')}
-                <select
+                <Select
+                  label={t('滚轮行为')}
                   value={settings.wheelMode}
-                  onChange={(e) => changePreferences({ wheelMode: e.target.value as Preferences['wheelMode'] })}
-                >
-                  <option value="auto">{t('自动识别')}</option>
-                  <option value="mouse">{t('滚轮缩放')}</option>
-                  <option value="trackpad">{t('双指平移')}</option>
-                </select>
+                  options={[
+                    { value: 'auto', label: t('自动识别') },
+                    { value: 'mouse', label: t('滚轮缩放') },
+                    { value: 'trackpad', label: t('双指平移') },
+                  ]}
+                  onChange={(wheelMode) => changePreferences({ wheelMode })}
+                />
               </label>
               <label className="pref-row">
                 {t('缩放灵敏度')}
-                <select
+                <Select
+                  label={t('缩放灵敏度')}
                   value={settings.zoomSpeed}
-                  onChange={(e) =>
-                    changePreferences({ zoomSpeed: Number(e.target.value) as Preferences['zoomSpeed'] })
-                  }
-                >
-                  <option value="0.7">{t('慢')}</option>
-                  <option value="1">{t('标准')}</option>
-                  <option value="1.35">{t('快')}</option>
-                </select>
+                  options={[
+                    { value: 0.7, label: t('慢') },
+                    { value: 1, label: t('标准') },
+                    { value: 1.35, label: t('快') },
+                  ]}
+                  onChange={(zoomSpeed) => changePreferences({ zoomSpeed })}
+                />
               </label>
             </>
           )}
@@ -149,28 +144,25 @@ export function Settings({ close }: { close: () => void }) {
               {desktop && (
                 <label className="pref-row">
                   {t('新会话默认 Agent')}
-                  <select
+                  <Select
+                    label={t('新会话默认 Agent')}
                     value={provider}
-                    onChange={(e) =>
-                      useAgent.getState().setProvider(e.target.value === 'codex' ? 'codex' : 'claude')
-                    }
-                  >
-                    <option value="codex">Codex</option>
-                    <option value="claude">Claude Code</option>
-                  </select>
+                    options={[
+                      { value: 'codex', label: 'Codex' },
+                      { value: 'claude', label: 'Claude Code' },
+                    ]}
+                    onChange={(value) => useAgent.getState().setProvider(value)}
+                  />
                 </label>
               )}
               <label className="pref-row">
                 {t('回复语言')}
-                <select
+                <Select
+                  label={t('回复语言')}
                   value={settings.replyLanguage}
-                  onChange={(e) =>
-                    changePreferences({ replyLanguage: e.target.value as Preferences['replyLanguage'] })
-                  }
-                >
-                  <option value="auto">{t('自动')}</option>
-                  {languages}
-                </select>
+                  options={[{ value: 'auto' as const, label: t('自动') }, ...languages]}
+                  onChange={(replyLanguage) => changePreferences({ replyLanguage })}
+                />
               </label>
               <p>{t('仅影响下一次对话回复，作品语言由创作要求决定。')}</p>
             </>

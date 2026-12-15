@@ -53,11 +53,41 @@ async function test(win) {
   nativeTheme.themeSource = 'light'
   await click('.open-settings')
   await check('jade', 'f3f7f6')
-  await run(`(() => {
-    const language = document.querySelector('.pref-row select')
-    language.value='zh-CN'
-    language.dispatchEvent(new Event('change', {bubbles:true}))
-  })()`)
+  const press = async keyCode => {
+    for (const type of ['keyDown','keyUp']) web.sendInputEvent({ type,keyCode })
+    await wait(60)
+  }
+  const pointer = async (selector) => {
+    const point = await run(`(() => {
+      const el=document.querySelector('${selector}')
+      const r=el.getBoundingClientRect()
+      return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+    })()`)
+    for (const type of ['mouseDown','mouseUp']) web.sendInputEvent({type,button:'left',clickCount:1,...point})
+    await wait(70)
+  }
+  const checkMenu = async () => {
+    await ready("document.querySelector('.ui-select-list:popover-open')")
+    assert.equal(await run(`(() => {
+      const menu=document.querySelector('.ui-select-list')
+      const rect=menu.getBoundingClientRect()
+      const top=menu.querySelector('[role=option]').getBoundingClientRect()
+      return rect.top>=0 && rect.left>=0 && rect.right<=innerWidth && rect.bottom<=innerHeight &&
+        menu.contains(document.elementFromPoint(top.left+10,top.top+10)) &&
+        menu.querySelectorAll('[aria-selected=true]').length===1
+    })()`), true)
+  }
+  assert.equal(await run("document.querySelectorAll('select').length"),0)
+  await click('.pref-row .ui-select')
+  await checkMenu()
+  await screenshot('select-light')
+  await press('Down')
+  await ready("document.querySelector('.ui-select-list [data-active=true]').dataset.value==='zh-CN'")
+  await press('Escape')
+  await ready("document.querySelector('dialog.preferences[open]') && !document.querySelector('.ui-select-list')")
+  await pointer('.pref-row .ui-select')
+  await pointer('.ui-select-list [data-value="zh-CN"]')
+  await ready("!document.querySelector('.ui-select-list')")
   await ready("document.documentElement.lang === 'zh-CN'")
   await click('[data-skin-id="paper"]')
   await check('paper', 'f6f3ed')
@@ -86,6 +116,15 @@ async function test(win) {
     'rgb(18, 26, 40)'
   )
   await screenshot('midnight')
+  await click('.pref-row .ui-select')
+  await checkMenu()
+  await screenshot('select-dark')
+  await press('End')
+  await press('Enter')
+  await ready("!document.querySelector('.ui-select-list')")
+  await pointer('.pref-row .ui-select')
+  await pointer('.ui-select-list [data-value="zh-CN"]')
+  await ready("!document.querySelector('.ui-select-list')")
   await click('.pref-shell nav button:nth-child(3)')
   await screenshot('folder-night')
   await click('.pref-shell nav button:first-child')
@@ -101,6 +140,12 @@ async function test(win) {
   await screenshot('custom')
   await click('.preferences header button')
   await screenshot('workspace')
+  await click('.layout-mode')
+  await checkMenu()
+  await ready("document.querySelector('.ui-select-list')?.dataset.side==='above'")
+  await screenshot('select-dock')
+  await press('Escape')
+  await ready("!document.querySelector('.ui-select-list')")
   await win.loadFile(join(__dirname, '../out/renderer/index.html'))
   await click('.open-settings')
   await check('graphite', 'ffffff')

@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select'
 import { useT } from '../preferences/i18n'
 import { useState } from 'react'
 import { ChevronLeft, Type, Copy, Film, ImageIcon, Sparkles, X } from 'lucide-react'
@@ -179,18 +180,19 @@ export function ShotActions({
             : tr('已选') + ' ' + rows.length + ' 行' + (total !== undefined ? ' · ' + total + ' 秒' : '')}
         </strong>
         {!batch && !picks && (
-          <select
-            aria-label="按行取材方式"
+          <Select
+            label="按行取材方式"
             value={preset ? 'storyboard' : 'all'}
             disabled={busy}
-            onChange={(e) => {
-              setPreset(e.target.value === 'storyboard')
+            onChange={(value) => {
+              setPreset(value === 'storyboard')
               report('')
             }}
-          >
-            <option value="all">{tr('整行取材')}</option>
-            <option value="storyboard">{tr('分镜预设')}</option>
-          </select>
+            options={[
+              { value: 'all', label: tr('整行取材') },
+              { value: 'storyboard', label: tr('分镜预设') },
+            ]}
+          />
         )}
         {!batch && (
           <label title="仅在种子中保留来源，不修改表格">

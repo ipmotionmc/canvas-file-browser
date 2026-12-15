@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
@@ -327,43 +328,34 @@ export function ProjectSearch({ root, dir, close }: { root: Entry; dir: Entry; c
         </button>
       </div>
       <div className="ps-filters">
-        <select aria-label={t('搜索范围')} value={path} onChange={(e) => scope(e.target.value)} title={path}>
-          <option value={root.path}>{t('整个项目')}</option>
-          {dir.path !== root.path && <option value={dir.path}>{t('当前目录')}</option>}
-        </select>
-        <select
-          aria-label={t('匹配字段')}
+        <Select
+          label={t('搜索范围')}
+          value={path}
+          onChange={scope}
+          title={path}
+          options={[
+            { value: root.path, label: t('整个项目') },
+            ...(dir.path !== root.path ? [{ value: dir.path, label: t('当前目录') }] : []),
+          ]}
+        />
+        <Select
+          label={t('匹配字段')}
           value={field}
-          onChange={(e) => setField(e.target.value as typeof field)}
-        >
-          {fields.map((k) => (
-            <option key={k} value={k}>
-              {t(names.field[k])}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t('文件类型')}
+          onChange={setField}
+          options={fields.map((value) => ({ value, label: t(names.field[value]) }))}
+        />
+        <Select
+          label={t('文件类型')}
           value={kind}
-          onChange={(e) => setKind(e.target.value as typeof kind)}
-        >
-          {kinds.map((k) => (
-            <option key={k} value={k}>
-              {t(names.kind[k])}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t('生成状态')}
+          onChange={setKind}
+          options={kinds.map((value) => ({ value, label: t(names.kind[value]) }))}
+        />
+        <Select
+          label={t('生成状态')}
           value={state}
-          onChange={(e) => setState(e.target.value as typeof state)}
-        >
-          {states.map((k) => (
-            <option key={k} value={k}>
-              {t(names.state[k])}
-            </option>
-          ))}
-        </select>
+          onChange={setState}
+          options={states.map((value) => ({ value, label: t(names.state[value]) }))}
+        />
       </div>
       <div className="ps-body" ref={list}>
         {idle && (

@@ -21,8 +21,8 @@
 .wb .ps-input button[aria-expanded=true] {background:var(--accent-wash);color:var(--accent-ink)}
 
 .ps-filters {gap:6px;padding:4px 14px 12px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
-.ps-filters select {border:0;outline-offset:2px;background:var(--soft);color:var(--dim);font:12px var(--font-ui);padding:6px;border-radius:7px;cursor:pointer;max-width:44%}
-.ps-filters select:has(option:checked:not(:first-child)){background:var(--accent-wash);color:var(--accent-ink)}
+.wb .ps-filters .ui-select {border:0;outline-offset:2px;background:var(--soft);color:var(--dim);font:12px var(--font-ui);padding:6px 8px;gap:4px;border-radius:7px;cursor:pointer;max-width:44%}
+.wb .ps-filters .ui-select[data-default=false]{background:var(--accent-wash);color:var(--accent-ink)}
 .ps-body {overflow:auto;flex:1 1 auto;padding:9px;scrollbar-width:thin;scroll-padding:9px}
 .ps-body p {text-align:center;color:var(--dim);margin:40px 0;font-size:13px}
 .ps-suggestions {padding:6px}
@@ -46,7 +46,7 @@
 @container (max-width:435px) {.wb .wb-tab-row>.project-search-open {display:none}}
 @container (max-width:420px) {.project-find footer small {display:none}}
 
-@container (max-width:365px){.ps-input>svg {display:none}.ps-filters select{max-width:46%}.wb .ps-input button{width:23px}.ps-input{padding-left:8px}.ps-count{padding:0 2px}}
+@container (max-width:365px){.ps-input>svg {display:none}.wb .ps-filters .ui-select{max-width:46%}.wb .ps-input button{width:23px}.ps-input{padding-left:8px}.ps-count{padding:0 2px}}
 .wb-content:has(.project-find) .canvas-options {top:66px}
 .wb-content:has(.project-find) .file-inspector {top:101px}
 .wb-content:has(.project-find[data-expanded=true]) .canvas-options {visibility:hidden}

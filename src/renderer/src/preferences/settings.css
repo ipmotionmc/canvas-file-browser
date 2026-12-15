@@ -14,7 +14,9 @@
 .pref-shell section {min-width:0;overflow:auto;padding:22px 26px}
 .pref-row {min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:14px;line-height:1.45}
 .pref-row+.pref-row {border-top:1px solid var(--edge)}
-.pref-row select,.pref-row kbd {color:var(--ink);border:1px solid var(--edge);background:var(--soft);border-radius:7px;padding:5px 8px;font:13px var(--font-ui);cursor:pointer;min-width:104px}
+.pref-row .ui-select,.pref-row kbd {color:var(--ink);border:1px solid var(--edge);background:var(--soft);border-radius:7px;padding:5px 8px;font:13px var(--font-ui);cursor:pointer;min-width:104px}
+.pref-row button.ui-select {min-width:min(156px,48%);max-width:56%;border-radius:8px;min-height:32px;padding-inline:10px;justify-content:space-between}
+.pref-row button.ui-select:is(:hover,[aria-expanded=true]) {border-color:var(--ui-strongLine);background:var(--panel)}
 .pref-row kbd {cursor:default;min-width:0}
 .pref-row input {appearance:none;width:32px;flex:none;height:19px;border:0;padding:3px;margin:0;background:#8a94a577;border-radius:20px;cursor:pointer}
 .pref-row input::after {display:block;content:"";border-radius:50%;background:white;width:13px;height:13px;transition:transform .15s}

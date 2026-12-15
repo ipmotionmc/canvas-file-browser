@@ -1,15 +1,16 @@
+import { Select, inOpenSelect } from './Select'
 import { useT } from '../preferences/i18n'
 import { usePreferences, changePreferences } from '../preferences/store'
 import { host, desktop } from '../sources/runtime'
 import { GroupBar } from './GroupBar'
 import { GenerationStrip } from './GenerationStrip'
 import { FolderSize } from './FolderSize'
-import { ArrowRight, ChevronDown, MousePointer2, Hand, Scan, Plus, Minus, Undo2, Redo2, LoaderCircle } from 'lucide-react'
+import { ArrowRight, MousePointer2, Hand, Scan, Plus, Minus, Undo2, Redo2, LoaderCircle } from 'lucide-react'
 import { GalleryButton } from './GalleryButton'
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
-import { fmtSize, type WheelMode } from '../canvas/engine'
+import { fmtSize } from '../canvas/engine'
 import { Icon } from './Icon'
 import { newFolder, undoLatest, redoLatest } from './ops'
 import { ClickablePath } from './ClickablePath'
@@ -59,7 +60,7 @@ export function StatusPanel() {
   useEffect(() => {
     if (!panel) return
     const close = (e: PointerEvent) => { if (!popup.current?.contains(e.target as HTMLElement)) closePanel() }
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); closePanel() } }
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !inOpenSelect(e)) { e.stopImmediatePropagation(); closePanel() } }
     window.addEventListener('pointerdown', close)
     window.addEventListener('keydown', escape, true)
     return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', escape, true) }
@@ -69,7 +70,7 @@ export function StatusPanel() {
     if (!inspectorOpen) return
     const escape = (event: KeyboardEvent) => {
       const state = useUi.getState()
-      if (event.key !== 'Escape' || state.renaming || state.pathEditing !== null || state.preview || state.codeFocus) return
+      if (inOpenSelect(event) || event.key !== 'Escape' || state.renaming || state.pathEditing !== null || state.preview || state.codeFocus) return
       event.preventDefault(); event.stopImmediatePropagation()
       state.set({ inspectorOpen: false })
     }
@@ -111,11 +112,9 @@ export function StatusPanel() {
       )}
       <nav className="canvas-dock hud" aria-label={tr('画布导航')}>
         <label className="drag-mode">
-          <select className="layout-mode" aria-label={tr('拖动方式')} disabled={layoutEdit.busy || !!renaming || fileBusy}
-            value={layoutEdit.active ? 'layout' : 'move'} onChange={e => void engine?.setLayoutMode(e.target.value === 'layout')}>
-            <option value="layout">{tr('自由摆放')}</option><option value="move">{tr('移动文件')}</option>
-          </select>
-          <ChevronDown aria-hidden="true" />
+          <Select className="layout-mode" label={tr('拖动方式')} disabled={layoutEdit.busy || !!renaming || fileBusy}
+            value={layoutEdit.active ? 'layout' : 'move'} onChange={value => void engine?.setLayoutMode(value === 'layout')}
+            options={[{value:'layout',label:tr('自由摆放')},{value:'move',label:tr('移动文件')}]}/>
         </label>
         <i/>
         <button disabled={fileBusy || !!renaming || layoutEdit.busy || (!canUndoFiles && !layoutEdit.canUndo)}
@@ -192,7 +191,8 @@ export function StatusPanel() {
               <input type="checkbox" checked={snap} onChange={e => changePreferences({ snapToNodes: e.target.checked })} />
             </label>
             <label className="setting-label" htmlFor="c-wheel">{tr('鼠标与触控板')}</label>
-            <select id="c-wheel" value={wheel} onChange={e => changePreferences({ wheelMode: e.target.value as WheelMode })}><option value="auto">{tr('自动识别输入设备')}</option><option value="trackpad">{tr('触控板：双指平移，捏合缩放')}</option><option value="mouse">{tr('鼠标：滚轮缩放')}</option></select>
+            <Select id="c-wheel" label={tr('鼠标与触控板')} value={wheel} onChange={wheelMode => changePreferences({ wheelMode })}
+              options={[{value:'auto',label:tr('自动识别输入设备')},{value:'trackpad',label:tr('触控板：双指平移，捏合缩放')},{value:'mouse',label:tr('鼠标：滚轮缩放')}]}/>
             <details className="advanced-settings"><summary>{tr('高级设置与运行状态')}</summary>
               <div className="ctl">{CONTROLS.map(c => <Fragment key={c.key}>
                 <label htmlFor={'c-' + c.key}>{tr(c.label)}</label><output>{cfg[c.key]}</output>
