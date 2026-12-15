@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import type { Entry } from '../src/core/types.ts'
 import { indexFiles, mergeListing, changeLimit } from '../src/core/directoryUpdates.ts'
 import { listUpdates } from '../src/main/localSource.ts'
-import { directoryWindow } from '../src/renderer/src/workbench/directoryWindow.ts'
+import { directoryWindow, directoryKeyIndex, rememberDirectory, type DirectoryPosition } from '../src/renderer/src/workbench/directoryWindow.ts'
 import { uniformGrid, HEAD, INNER_H, GAP, PAD, INNER_W, W0, H0 } from '../src/renderer/src/canvas/layout.ts'
 
 test('uniform packing preserves first-fit geometry without searching previously occupied slots', () => {
@@ -97,4 +97,28 @@ test('bulk imports pack beneath saved artwork and keep the original frame after 
     assert.ok(Math.abs(b.width - 200) < 1e-6)
   }
   assert.ok(boxes.at(-1)!.y < 20_000)
+})
+
+test('directory keys follow the rendered columns, including a partial final row', () => {
+  assert.equal(directoryKeyIndex('ArrowDown', 5, 4, 17), 9)
+  assert.equal(directoryKeyIndex('ArrowDown', 15, 4, 17), 16)
+  assert.equal(directoryKeyIndex('ArrowUp', 0, 4, 17), 0)
+  assert.equal(directoryKeyIndex('ArrowDown', -1, 1, 17), 0)
+  assert.equal(directoryKeyIndex('End', 2, 1, 0), null)
+  assert.equal(directoryKeyIndex('End', 2, 1, 50000), 49999)
+  assert.equal(directoryKeyIndex('Enter', 2, 1, 50000), null)
+})
+
+test('directory positions keep view offsets separate and bound memory to recently visited paths', () => {
+  const positions = new Map<string, DirectoryPosition>()
+  const recent = rememberDirectory(positions, '/a')
+  recent.scroll.list = 2000
+  recent.scroll.grid = 460
+  recent.selected = '/a/card'
+  for (let i = 0; i < 63; i++) rememberDirectory(positions, '/folder/' + i)
+  assert.equal(rememberDirectory(positions, '/a'), recent)
+  rememberDirectory(positions, '/another')
+  assert.equal(positions.size, 64)
+  assert.equal(positions.has('/folder/0'), false)
+  assert.deepEqual(positions.get('/a'), { scroll: { list: 2000, grid: 460 }, selected: '/a/card' })
 })

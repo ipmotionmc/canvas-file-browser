@@ -144,9 +144,11 @@
 .cloud-login svg { width:30px; height:30px; }
 .cloud-login input,.cloud-login button { display:block; width:min(280px,70vw); box-sizing:border-box; margin-top:14px; font:14px var(--font-ui); padding:11px; border:1px solid var(--edge); border-radius:9px; }
 .cloud-login p { color:var(--night-warm,#bf3029); }
-.cloud-menu-layer { z-index:200; background:var(--night-hover,#17203618); }
+.cloud-menu-layer { z-index:200; background:transparent; }
 .cloud-menu { position:absolute; padding:5px; min-width:180px; max-height:92vh; overflow:auto; border-radius:10px; }
-.cloud-menu button { width:100%; justify-content:flex-start; }
+.cloud-menu button { width:100%; min-height:30px; padding:5px 10px; justify-content:flex-start; }
+.cloud-menu button:focus-visible { background:var(--hover); outline:none; }
+.cloud-menu-layer .cloud-menu { box-shadow:0 4px 12px #111c3012,0 12px 35px #111c3017; }
 .cloud-menu hr { border:0; border-top:1px solid var(--edge); }
 .trash-list { width:min(425px,80vw); padding:15px; max-height:80vh; overflow:auto; }
 .trash-list div { display:flex; align-items:center; justify-content:space-between; }

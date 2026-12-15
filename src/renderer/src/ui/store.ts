@@ -26,6 +26,7 @@ interface UiState {
   browser: 'closed' | 'visible' | 'background'
   mode: DirectoryView
   tabs: Entry[]
+  editingTab: string | null
   open: (files: Entry[], index: number, shotFocus?: ShotFocus) => void
   refresh: number
   layoutEdit: LayoutEditState
@@ -61,7 +62,7 @@ export const useUi = create<UiState>(set => ({
   root: null, crumbs: [], stats: null, selected: null, multiSelection: [], inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
   navigation: { canBack: false, canReturnToOrigin: false, canForward: false, moving: false, dir: null },
   pathJumping: false, canUndoFiles: false, canRedoFiles: false, fileBusy: false, fileTask: null,
-  browser: 'closed', mode: 'canvas', tabs: [], refresh: 0,
+  browser: 'closed', mode: 'canvas', tabs: [], editingTab: null, refresh: 0,
   open: (files, index, shotFocus) => set(state => {
     const file = files[index]
     if (!file) return {}
@@ -73,8 +74,8 @@ export const useUi = create<UiState>(set => ({
   set: p => set(state => ({
     ...(state.browser === 'visible' && p.browser !== 'visible' && ('preview' in p || p.renaming || p.root) ? { browser:'background' as const } : {}),
     ...(p.fileBusy === false || 'renaming' in p && p.renaming === null ? { refresh: state.refresh+1 } : {}),
-    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], seedDraft: null, toast: null } : {}),
-    ...(p.renaming ? { mode: 'canvas' as const, preview: null } : {}),
+    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], editingTab: null, mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], seedDraft: null, toast: null } : {}),
+    ...(p.renaming ? { preview: null } : {}),
     ...p
   })),
 }))

@@ -25,6 +25,7 @@ import { ProjectSearch } from './ProjectSearch'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import { WorkspaceTabs } from './WorkspaceTabs'
 import { Directory } from './Directory'
+import type { DirectoryPosition } from './directoryWindow'
 import { isSeed } from '@core/seed'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
@@ -74,6 +75,7 @@ export function Workbench({
   const cloud = useCloudThreads(!desktop)
   const root = useUi((s) => s.root)
   const dir = useUi((s) => s.navigation.dir ?? s.root)
+  const positions = useMemo(() => new Map<string, DirectoryPosition>(), [root])
   const preview = useUi((s) => s.preview)
   const browser = useUi((s) => s.browser)
   const browsing = browser === 'visible'
@@ -156,6 +158,9 @@ export function Workbench({
     return () => narrow.removeEventListener('change', resize)
   }, [])
   const mac = host.platform === 'darwin'
+  useEffect(() => {
+    if (engine) engine.directoryMode = mode !== 'canvas'
+  }, [mode, root])
   const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation'
   useEffect(() => {
     if (engine) engine.suspended = !visible
@@ -186,7 +191,7 @@ export function Workbench({
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {desktop && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
-          {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} />}
+          {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {preview && active && (
             <div className="wb-preview">

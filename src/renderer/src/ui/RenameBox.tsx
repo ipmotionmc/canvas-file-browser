@@ -1,18 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FOLDER_HEADER_HEIGHT } from '../canvas/folderHeader'
+import { useT } from '../preferences/i18n'
 import { engine } from '../App'
 import { useUi } from './store'
 import { commitRename } from './ops'
 
 
 /** 画布上原地改名：画布重绘时同步输入框位置 */
-export function RenameBox() {
+export function RenameBox({ directory = false }: { directory?: boolean }) {
+  const inDirectory = useUi(s => s.mode !== 'canvas')
   const renaming = useUi(s => s.renaming)
   // 换一项就整个重建，初始值在第一次渲染就是名字，全选才生效
-  return renaming ? <Box key={renaming.path + (renaming.created ? '+' : '')} renaming={renaming} /> : null
+  return renaming && inDirectory === directory ? <Box directory={directory} key={renaming.path + (renaming.created ? '+' : '')} renaming={renaming} /> : null
 }
 
-function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getState>['renaming']> }) {
+function Box({ renaming, directory }: { directory: boolean; renaming: NonNullable<ReturnType<typeof useUi.getState>['renaming']> }) {
+  const tr = useT()
   const set = useUi(s => s.set)
   const boxRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -30,6 +33,7 @@ function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getSt
 
   // 跟随位置
   useEffect(() => {
+    if (directory) return
     const tick = () => {
       const box = boxRef.current, r = engine?.rectOf(renaming.path)
       if (!box) return
@@ -46,7 +50,7 @@ function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getSt
     }
     tick()
     return engine?.subscribePaint(tick)
-  }, [renaming])
+  }, [renaming, directory])
 
   const commit = async () => {
     if (busy.current) return
@@ -58,9 +62,10 @@ function Box({ renaming }: { renaming: NonNullable<ReturnType<typeof useUi.getSt
   }
 
   return (
-    <div className="rename" ref={boxRef}>
+    <div className={directory ? 'directory-rename' : 'rename'} ref={boxRef}>
+      {directory && <span>{tr('重命名')}</span>}
       <input
-        ref={inputRef} value={value} spellCheck={false} aria-label="新名字"
+        ref={inputRef} value={value} spellCheck={false} aria-label={tr('新名字')}
         onChange={e => setValue(e.target.value)}
         onKeyDown={e => {
           e.stopPropagation()

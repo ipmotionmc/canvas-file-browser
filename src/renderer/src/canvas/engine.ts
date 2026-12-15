@@ -523,6 +523,7 @@ export class CanvasEngine {
     this.unfocus()
     this.marquee = undefined; this.select(null); this.fly = null
     this.backViews = []; this.forwardViews = []
+    this.directoryAnchor = null
     this.root = new Node(entry.name, 'dir', null, entry)
     if (this.workbench) this.root.opened = true
     this.cam = { anchor: this.root, ...this.fitView(this.root) }
@@ -2451,7 +2452,25 @@ export class CanvasEngine {
   }
 
   // ---------- 面包屑 ----------
+  // In file views the explicit destination wins over the folder under the
+  // camera center. Resizes and reflows must not change the open directory.
+  private directoryAnchor: Node | null = null
+  set directoryMode(enabled: boolean) {
+    if (!enabled) this.directoryAnchor = null
+    else if (this.root && !this.directoryAnchor) {
+      this.directoryAnchor = this.currentPath().findLast(n => !n.virtual) ?? this.root
+    }
+    this.lastCrumbKey = ''
+    this.frames.request()
+  }
+
   private currentPath(): Node[] {
+    if (this.directoryAnchor) {
+      while (this.directoryAnchor && !this.attached(this.directoryAnchor)) {
+        this.directoryAnchor = this.directoryAnchor.parent
+      }
+      if (this.directoryAnchor) return this.ancestors(this.directoryAnchor).filter(n => !n.virtual)
+    }
     const VW = this.VW
     let c = { ...this.cam }
     if (c.anchor.kind === 'file') c = this.toParent(c)
@@ -3031,6 +3050,7 @@ export class CanvasEngine {
     }
     if (!n.entry?.seed) n.flashAt = now()
     this.select(n)
+    if (this.directoryAnchor) return
     if (point && n.parent && n.entry?.seed) {
       // Keep the directory and its breadcrumb in view even when a new row expands the frame.
       const fit = this.fitView(n.parent)
@@ -3047,7 +3067,7 @@ export class CanvasEngine {
   async afterRename(parentDir: string, newPath: string) {
     await this.refresh([parentDir])
     const n = this.findLoaded(newPath)
-    if (n) { n.flashAt = now(); if (n.kind === 'file') this.select(n) }
+    if (n) { n.flashAt = now(); if (this.directoryAnchor || n.kind === 'file') this.select(n) }
   }
 
   /** 按路径预览文件 */
@@ -3098,6 +3118,10 @@ export class CanvasEngine {
     const k = this.suspended ? 1 : Math.min(1, (now() - fly.t0) / fly.dur)
     const e = fly.zoomStep ? 1 - (1 - k) ** 3 : k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
     const cam = this.cam
+    if (this.directoryAnchor) {
+      const folder = fly.node.kind === 'dir' ? fly.node : fly.node.parent
+      this.directoryAnchor = (folder?.virtual ? folder.realDir : folder) ?? this.root
+    }
     cam.anchor = fly.node
     cam.ox = fly.from.ox + (fly.to.ox - fly.from.ox) * e
     cam.oy = fly.from.oy + (fly.to.oy - fly.from.oy) * e
@@ -3152,6 +3176,11 @@ export class CanvasEngine {
   selectEntry(entry: Entry) {
     const node = this.findLoaded(entry.path)
     if (node) this.select(node)
+    else if (this.directoryAnchor) {
+      // A paged folder can contain entries whose canvas region is still unloaded.
+      this.select(null)
+      this.cb.onSelect(entry)
+    }
   }
 
   private hitTop(x: number, y: number) {
@@ -4189,9 +4218,23 @@ export class CanvasEngine {
     }
   }
 
+  private publishPath() {
+    const path = this.currentPath()
+    const key = JSON.stringify(path.map(n => [n.id, n.name, n.entry?.path]))
+    if (key !== this.lastCrumbKey) { this.lastCrumbKey = key; this.cb.onPath(path); this.publishNavigation() }
+    return path
+  }
+
   // ---------- 主循环 ----------
   private frame = () => {
     if (this.disposed) return
+    if (this.suspended && this.directoryAnchor && this.root && !this.drag && !this.layoutEditor.interacting) {
+      this.motion.cancel()
+      this.stepFly()
+      this.publishPath()
+      this.thumbs.endFrame(true)
+      return
+    }
     if (this.suspended && this.lastCrumbKey && !this.fly && !this.drag && !this.layoutEditor.interacting) {
       this.motion.cancel()
       this.video.set(null)
@@ -4348,9 +4391,7 @@ export class CanvasEngine {
     }
     if (this.frameNo % 30 === 0 || !this.frames.pending) this.evictIfNeeded()
 
-    const path = this.currentPath()
-    const key = JSON.stringify(path.map(n => [n.id, n.name, n.entry?.path]))
-    if (key !== this.lastCrumbKey) { this.lastCrumbKey = key; this.cb.onPath(path); this.publishNavigation() }
+    const path = this.publishPath()
 
     if (this.frameNo % 10 === 0 || t - this.lastStats >= 160) {
       this.lastStats = t

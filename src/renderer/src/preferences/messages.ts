@@ -1,5 +1,18 @@
 // UI copy only. Filenames, user messages and creative instructions stay in their source language.
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
+  "返回上级目录": ["Up one folder", "返回上層資料夾"],
+  "新名字": ["New name", "新名稱"],
+  "按名称排序": ["Sort by name", "依名稱排序"],
+  "最近修改优先": ["Recently modified first", "最近修改優先"],
+  "大文件优先": ["Largest files first", "大檔案優先"],
+  "关闭标签页": ["Close tab", "關閉分頁"],
+  "关闭其他文件标签页": ["Close other file tabs", "關閉其他檔案分頁"],
+  "关闭右侧标签页": ["Close tabs to the right", "關閉右側分頁"],
+  "关闭左侧标签页": ["Close tabs to the left", "關閉左側分頁"],
+  "关闭所有文件标签页": ["Close all file tabs", "關閉所有檔案分頁"],
+  "请先保存或取消表格编辑": ["Save or cancel the table edit first", "請先儲存或取消表格編輯"],
+  "已保留正在编辑的表格": ["Kept the table with unsaved edits open", "已保留正在編輯的表格"],
+  "标签操作失败，请重试": ["Tab action failed. Try again", "分頁操作失敗，請重試"],
   "上一项": ["Previous result", "上一項"],
   "下一项": ["Next result", "下一項"],
   "搜索项目": ["Search project", "搜尋專案"],

@@ -129,10 +129,14 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       const st = useUi.getState()
-      if (useAgent.getState().view === 'conversation' || st.browser === 'visible' || st.mode !== 'canvas' || st.preview || st.renaming || st.codeFocus || st.fileBusy || (st.fileTask && !taskFinished(st.fileTask)) || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
+      const directory = st.mode !== 'canvas'
+      if (directory && !(e.target as HTMLElement)?.closest?.('.directory-browser')) return
+      if (useAgent.getState().view === 'conversation' || st.browser === 'visible' || st.preview || st.renaming || st.codeFocus || st.fileBusy || (st.fileTask && !taskFinished(st.fileTask)) || st.pathEditing !== null || !st.root || engine?.layoutEditor.interacting) return
       const k = e.key.toLowerCase()
-      const mod = e.metaKey || e.ctrlKey, selected = st.selected
-      const dir = selected?.kind === 'dir' ? selected : engine?.currentDir()
+      const mod = e.metaKey || e.ctrlKey
+      const shown = (e.target as HTMLElement)?.closest?.('.directory')?.getAttribute('data-selection')
+      const selected = !directory || shown === st.selected?.path ? st.selected : null
+      const dir = !directory && selected?.kind === 'dir' ? selected : engine?.currentDir()
       const editable = selected && selected.path !== st.root.path
       if ((host.platform === 'darwin' ? e.metaKey && k === 'backspace' : k === 'delete') && editable) { e.preventDefault(); void trash(selected); return }
       if (k === 'f2' && editable) { e.preventDefault(); st.set({ renaming: { path: selected.path, name: selected.name, kind: selected.kind, created: false } }); return }
@@ -144,7 +148,11 @@ export function App() {
       else if (k === 'c' && selected && (e.altKey || (host.platform !== 'darwin' && e.shiftKey))) { e.preventDefault(); void host.copyText(selected.path).then(() => toast(tr('已复制路径'))) }
       else if ((k === 'c' || k === 'x') && editable) { e.preventDefault(); void copyFiles(selected, k === 'x' ? 'cut' : 'copy') }
       else if (k === 'v' && dir) { e.preventDefault(); void pasteFiles(dir) }
-      else if (k === 'r') { e.preventDefault(); void engine?.refreshLoaded() }
+      else if (k === 'r') {
+        e.preventDefault()
+        void engine?.refreshLoaded()
+        if (directory) st.set({ refresh: st.refresh + 1 })
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

@@ -40,15 +40,29 @@ function popupMenu(items: MenuItem[], x: number, y: number) {
     layer.className = 'cloud-menu-layer'
     const menu = document.createElement('div')
     menu.className = 'cloud-menu'
+    menu.setAttribute('role','menu')
+    const previous = document.activeElement
     layer.append(menu)
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.stopImmediatePropagation()
         close(null)
+        return
       }
+      const keys = ['ArrowDown','ArrowUp','Home','End']
+      if(!keys.includes(e.key))return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')]
+      const n=buttons.length
+      if(!n)return
+      const at=buttons.findIndex(b=>b===document.activeElement)
+      const next=e.key==='Home'?0:e.key==='End'?n-1:(at+(e.key==='ArrowDown'?1:-1)+n)%n
+      buttons[next].focus()
     }
     function close(id: string | null) {
       layer.remove()
+      if(previous instanceof HTMLElement && previous.isConnected)previous.focus({preventScroll:true})
       window.removeEventListener('keydown', key, true)
       resolve(id)
     }
@@ -65,6 +79,7 @@ function popupMenu(items: MenuItem[], x: number, y: number) {
         }
         const btn = document.createElement('button')
         btn.textContent = item.label + (item.submenu ? '　›' : '')
+        btn.setAttribute('role','menuitem')
         btn.disabled = item.enabled === false
         btn.onclick = () => (item.submenu ? show(item.submenu) : close(item.id))
         menu.append(btn)

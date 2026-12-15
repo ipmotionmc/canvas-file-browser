@@ -36,8 +36,15 @@
 .wb-tab:has([aria-selected=true]) { background:var(--night-inset,#eff1f4); color:var(--night-text,#253141); }
 .wb .wb-tab button+button { position:absolute; right:0; padding:0; pointer-events:none; flex:none; width:19px; height:20px; margin:0 3px; opacity:0; }
 .wb .wb-tab button+button svg { width:12px; height:12px; }
-.wb .wb-tab:is(:hover,:focus-within) button+button { opacity:1; pointer-events:auto; background:inherit; }
-.wb .wb-tab:is(:hover,:focus-within) button[role=tab] span { mask-image:linear-gradient(to left,transparent 13px,#000 24px); flex:1; text-align:left; }
+.wb .wb-tab:is(:hover,:focus-within,:has([aria-selected=true])) button+button { opacity:1; pointer-events:auto; background:inherit; }
+.wb .wb-tab:is(:hover,:focus-within,:has([aria-selected=true])) button[role=tab] span { mask-image:linear-gradient(to left,transparent 13px,#000 24px); flex:1; text-align:left; }
+.wb .wb-tab { -webkit-app-region:no-drag; }
+.wb .wb-tab:has([aria-selected=true]) button[role=tab] { padding-right:23px; }
+.wb .wb-tab:has([aria-selected=true]) button[role=tab] span { mask-image:none; }
+.wb .wb-tab button+button { border-radius:5px; color:var(--dim); }
+.wb .wb-tab button+button:hover:enabled { background:var(--ui-line); color:var(--ink); }
+.wb .wb-tab[data-editing=true] button+button svg { display:none; }
+.wb .wb-tab[data-editing=true] button+button::after { content:""; width:6px; height:6px; background:var(--ui-accent); border-radius:50%; }
 .wb .wb-tab-row button.view-choice { gap:3px; width:85px; }
 .wb .wb-tab-row > .menu-reserve { flex:none; width:27px; }
 .wb .wb-tab-row .create-actions > button:first-child { width:88px; font-weight:550; }

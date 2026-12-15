@@ -140,7 +140,7 @@ export async function newFolderHere() {
   if (!engine || useUi.getState().renaming) return
   if (engine.navigation.moving || useUi.getState().pathJumping) { toast('进入目录后即可新建文件夹'); return }
   const selected = useUi.getState().selected
-  const dir = selected?.kind === 'dir' ? selected : engine.currentDir()
+  const dir = useUi.getState().mode === 'canvas' && selected?.kind === 'dir' ? selected : engine.currentDir()
   if (dir) await newFolder(dir)
 }
 
@@ -432,16 +432,22 @@ export async function contextMenu(ctx: FileMenuContext) {
       case 'compact': await active.compactFolder(t.path); break
       case 'dissolve': await dissolve(t); break
       case 'mkdir': await newFolder(ctx.dir); break
-      case 'preview': active.previewPath(t.path); break
+      case 'preview':
+        if (state.mode === 'canvas') active.previewPath(t.path)
+        else state.open([t], 0)
+        break
       case 'open': { const error = await host.open(t.path); if (error) toast(error, { kind: 'bad' }); break }
       case 'reveal': await host.reveal(t.path); break
-      case 'enter': await active.reveal(t.path); break
+      case 'enter': await jumpToPath(t.path); break
       case 'copy-path': await host.copyText(t.path); toast('已复制路径'); break
       case 'copy-files': await copyFiles(t, 'copy'); break
       case 'cut': await copyFiles(t, 'cut'); break
       case 'paste': await pasteFiles(ctx.dir); break
       case 'trash': await trash(t); break
-      case 'refresh': await active.refreshLoaded(); break
+      case 'refresh':
+        await active.refreshLoaded()
+        state.set({ refresh: useUi.getState().refresh + 1 })
+        break
       case 'rename': useUi.getState().set({ renaming: { path: t.path, name: t.name, kind: t.kind, created: false } }); break
     }
   } catch (error) { toast(error instanceof Error ? error.message : '无法打开菜单，请重试', { kind: 'bad' }) }

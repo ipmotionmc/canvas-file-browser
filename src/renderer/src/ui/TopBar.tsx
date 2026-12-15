@@ -51,6 +51,18 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
     const onKey = (e: KeyboardEvent) => {
       if (!document.getElementById('directory-bar')?.clientWidth) return
       if (useUi.getState().codeFocus || useUi.getState().renaming) return
+      if (view !== 'canvas' && !e.defaultPrevented && !pathLocked && editing === null &&
+          !(e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"],[role="dialog"],[role="menu"]')) {
+        const mod = e.metaKey || e.ctrlKey
+        if ((mod && ['[', ']'].includes(e.key)) || (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
+          e.preventDefault()
+          if (e.key === '[' || e.key === 'ArrowLeft') engine?.back()
+          else engine?.forward()
+        } else if ((e.metaKey || e.altKey) && e.key === 'ArrowUp' && crumbs.length > 1) {
+          e.preventDefault()
+          engine?.flyToId(crumbs[crumbs.length - 2].id)
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && !useUi.getState().preview) {
         e.preventDefault(); if (useUi.getState().root) set({ pathEditing: currentPath(), pathMode: 'go' })
       }
@@ -72,7 +84,8 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
 
   const dir = navigation.dir ?? root
   const path = dir?.path ?? ''
-  const pathLocked = pathJumping || !!renaming
+  const tabEditing = useUi(s=>!!s.editingTab)
+  const pathLocked = pathJumping || !!renaming || tabEditing
   const operationLocked = fileBusy || layoutEdit.busy || navigation.moving || pathLocked || editing !== null
   const editPath = () => set({ preview: null, pathEditing: currentPath(), pathMode: 'go' })
   const create = async (event: MouseEvent<HTMLButtonElement>) => {
@@ -154,7 +167,7 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
     {children}
     <span className="tab-divider" aria-hidden="true" />
     <button className="view-choice" title={label + ' ' + tr('· 切换视图与浏览设置')} aria-label={tr('当前视图 ·') + ' ' + label}
-      aria-haspopup="menu" disabled={!!renaming || layoutEdit.busy} onClick={chooseView}>
+      aria-haspopup="menu" disabled={pathLocked || layoutEdit.busy} onClick={chooseView}>
       <ViewIcon /><span>{label}</span><ChevronDown />
     </button>
     {!desktop && <label className="upload" title={tr('上传文件')}><Upload/><input id="workspace-upload" hidden type="file" multiple aria-label={tr('上传文件')}

@@ -4,7 +4,7 @@ import { defaultWidth } from './Cells'
 import { CsvGrid } from './CsvGrid'
 import { useUi } from '../ui/store'
 import { host, desktop } from '../sources/runtime'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   csvColumns,
   csvValues,
@@ -48,6 +48,17 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
   const [picking, pick] = useState(false)
   const [records, showRecords] = useState(() => !!useUi.getState().preview?.shotFocus)
   const [saved, setSaved] = useState(false)
+  const unsaved = cellEditing || saving || !!draft && (
+    draft.type !== draft.column.type || draft.width !== defaultWidth(draft.column) ||
+    draft.options !== (draft.column.options?.join('\n') ?? '')
+  )
+  useLayoutEffect(() => {
+    if (!tab || !unsaved) return
+    useUi.setState({ editingTab: entry.path })
+    return () => {
+      if (useUi.getState().editingTab === entry.path) useUi.setState({ editingTab: null })
+    }
+  }, [tab, unsaved, entry.path])
   const revision = entryRevision(entry)
   useEffect(() => {
     let alive = true
@@ -172,7 +183,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
   }, [entry.path, tab])
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer'))
+      if (event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer,.cloud-menu-layer'))
         return
       event.preventDefault()
       event.stopImmediatePropagation()
