@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FileCanvas } from '../../../src/renderer/src/components/FileCanvas'
 import { ReplaySource } from '../../../src/renderer/src/sources/replaySource'
 import type { CanvasEngine, FileAccent } from '../../../src/renderer/src/canvas/engine'
@@ -7,7 +7,13 @@ import { Maximize, Plus, Minus } from 'lucide-react'
 import { ResourceUrls } from '../resources'
 import type { ReplayState, ReplayCamera, Rect } from '../../../src/core/operations'
 
+export interface CanvasSurface {
+  /** Client coordinates of a resident node. Never loads or focuses a directory. */
+  bounds(nodeId: string): Rect | null
+}
+
 type Props = {
+  ref?: React.Ref<CanvasSurface>
   state: ReplayState
   urls: ResourceUrls
   camera: ReplayCamera
@@ -23,6 +29,22 @@ export function Canvas(props: Props) {
   const { state, urls, camera, frame, onOpen } = props
   const source = useMemo(() => new ReplaySource(state, urls.resources, (id) => urls.get(id)), [urls])
   const engine = useRef<CanvasEngine | null>(null)
+  const surface = useRef<HTMLDivElement>(null)
+  useImperativeHandle(
+    props.ref,
+    () => ({
+      bounds(id) {
+        const r = engine.current?.rectOf(id)
+        const view = surface.current?.getBoundingClientRect()
+        if (!r || !view?.width || !view.height) return null
+        const cx = r.x + r.w / 2,
+          cy = r.y + r.h / 2
+        if (cx < 0 || cy < 0 || cx > view.width || cy > view.height) return null
+        return { x: view.left + r.x, y: view.top + r.y, width: r.w, height: r.h }
+      },
+    }),
+    []
+  )
   const current = useRef(props)
   current.current = props
   const binding = useRef<CameraBinding | null>(null)
@@ -56,6 +78,7 @@ export function Canvas(props: Props) {
   }, [source, state.selectedId, props.animate])
   return (
     <div
+      ref={surface}
       onPointerDown={() => {
         pendingSelection.current = null
       }}

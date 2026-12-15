@@ -11,6 +11,7 @@ import {
 import { showcasePresentation } from '../website/src/player/showcase.ts'
 import { withConversationPacing } from '../website/src/player/conversationPacing.ts'
 import { markers, originalTiming, previewWindows, sequenceAt } from '../website/src/player/playback.ts'
+import { finalScreening, shotMotion, shotOrigin, warmShot } from '../website/src/player/shotMotion.ts'
 
 const source = parseReplay(
   JSON.parse(
@@ -24,6 +25,45 @@ const shots = ['03灯塔.jpg', '01日落.jpg', '02红帆.jpg'].map((name) => ({
   duration: 3000,
 }))
 const presentation = showcasePresentation(source, { shots, film })
+
+test('the presentation warms one upcoming shot and only ends on the featured full film', () => {
+  const bundle = parseReplay({ ...source, presentation })
+  const state = new ReplayTimeline(bundle).atSequence(bundle.operations.length)
+  const windows = previewWindows(presentation.segments)
+  const first = windows[0]
+  assert.equal(warmShot(windows, first.start - 701), undefined)
+  assert.equal(warmShot(windows, first.start - 700), first)
+  assert.equal(warmShot([{ ...first, document: true }], first.start - 50), undefined)
+  const last = windows.at(-1)!
+  assert.equal(finalScreening(bundle, state, windows, last.end), last)
+  assert.equal(finalScreening(bundle, state, windows, last.end + 1), undefined)
+  assert.equal(finalScreening(bundle, state, [{ ...last, offset: 1 }], last.end), undefined)
+  assert.equal(finalScreening(bundle, state, [{ ...last, start: last.end - 3000 }], last.end), undefined)
+  assert.equal(finalScreening(bundle, state, [{ ...last, versionId: first.versionId }], last.end), undefined)
+})
+
+test('close-ups use relative file coordinates and freeze with the shared clock', () => {
+  const stage = { x: 100, y: 80, width: 800, height: 450 }
+  const origin = shotOrigin({ x: 300, y: 200, width: 160, height: 90 }, stage)
+  assert.deepEqual(origin, { x: -120, y: -60, scale: 0.2 })
+  assert.equal(shotOrigin(null, stage), null)
+  assert.equal(shotOrigin({ ...stage, width: 0 }, stage), null)
+  const [first] = previewWindows(presentation.segments)
+  const pose = (time: number, seek = 0, rate = 1, film = false) =>
+    shotMotion(first, time, seek, rate, film, origin)
+  const middle = pose(first.start + 1200)
+  assert.equal(middle.controls, 1)
+  assert.equal(pose(first.start).mat, 0)
+  assert.equal(pose(first.end).mat, 0)
+  assert.deepEqual(pose(first.start, first.start), middle)
+  assert.deepEqual(pose(first.end - 20, first.end - 20), middle)
+  assert.deepEqual(pose(first.end, 0, 1, true), middle)
+  const enter = pose(first.start + 115)
+  assert.ok(enter.mat > 0 && enter.mat < 1)
+  assert.deepEqual(pose(first.start + 115), enter)
+  assert.notEqual(enter.transform, middle.transform)
+  assert.match(pose(first.start, 0, 4).transform, /translate3d\(0px, 0px/)
+})
 
 test('movie close-ups follow real writes and never synthesize events, even for concurrent jobs', () => {
   const replay = parseReplay({ ...source, presentation })

@@ -17,6 +17,7 @@ import { typingCheckpoint } from './typewriter'
 import { withConversationPacing } from './conversationPacing'
 import { fileArrivals, openingSequence } from './arrivals'
 import { markers, originalTiming, sequenceAt, previewWindows } from './playback'
+import { finalScreening, warmShot } from './shotMotion'
 
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'embed' | 'pacing'
@@ -51,8 +52,14 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
   )
   const duration = presentationDuration(segments)
   const previews = useMemo(() => previewWindows(segments), [segments])
+  const finale = useMemo(
+    () => finalScreening(bundle, finalState, previews, duration),
+    [bundle, finalState, previews, duration]
+  )
+  const [finished, setFinished] = useState(false)
   const [time, setTime] = useState(film ? duration : 0)
   const preview = previews.find((w) => w.start <= time && time < w.end)
+  const upcoming = !preview ? warmShot(previews, time) : undefined
   const [playing, setPlaying] = useState(start === 'play')
   const [speed, updateSpeed] = useState(() => {
     try {
@@ -86,6 +93,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
   )
   const player = useRef<HTMLElement>(null)
   const previewMedia = useRef<HTMLMediaElement | null>(null)
+  const previewImage = useRef<HTMLImageElement | null>(null)
   const [seekId, setSeekId] = useState(0)
   const timeRef = useRef(time)
   timeRef.current = time
@@ -114,7 +122,9 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
       // much of a shot the viewer has seen. Never skip a cut on a slow seek.
       const media = previewMedia.current
       let next = Math.min(duration, timeRef.current + Math.max(0, now - last) * speed)
-      if (
+      if (preview && previewImage.current && !previewImage.current.complete) {
+        next = timeRef.current
+      } else if (
         preview &&
         media &&
         !media.error &&
@@ -131,12 +141,14 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
       last = now
       timeRef.current = next
       setTime(next)
-      if (next >= duration) setPlaying(false)
-      else frame = requestAnimationFrame(tick)
+      if (next >= duration) {
+        setPlaying(false)
+        if (preview && preview === finale && media && !media.error) setFinished(true)
+      } else frame = requestAnimationFrame(tick)
     }
     let frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, duration, speed, preview, seekId])
+  }, [playing, duration, speed, preview, seekId, finale])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 4200)
@@ -151,6 +163,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
   }
   function seek(next: number, continuePlaying = playing) {
     const at = Math.max(0, Math.min(duration, next))
+    setFinished(false)
     setSeekId((id) => id + 1)
     setPlaying(continuePlaying && at < duration)
     setEntered(true)
@@ -173,6 +186,7 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
   function changeTiming(mode: 'original' | 'edited', next?: { edit: TimeSegment[]; paced: TimeSegment[] }) {
     const at = mode === 'original' ? sourceTime : presentationAt(next?.paced ?? paced, sourceTime)
     setPlaying(false)
+    setFinished(false)
     setOriginal(mode === 'original')
     if (next) setPacing(next)
     setTypingFrom(typingCheckpoint(at, state.messages))
@@ -312,7 +326,13 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     player,
     state,
     preview,
+    previews,
+    upcoming,
+    finale,
+    finished,
+    dismissFinish: () => setFinished(false),
     previewMedia,
+    previewImage,
     previewStart,
     viewer,
     camera,

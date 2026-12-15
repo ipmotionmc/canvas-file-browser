@@ -1,84 +1,137 @@
+/* The overlay changes its containing block for the feature. Neither the canvas
+   nor the chat panel resizes or remounts while it covers them. */
+.workspace-agents {
+  display: contents;
+}
+.stage-window {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.workspace[data-screening='true'] .stage-window {
+  position: static;
+}
+.workspace[data-screening='true'] .canvas-column {
+  display: flex;
+}
 .asset-preview {
+  --mat-color: #141a1b;
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   inset: 0;
-  display: grid;
-  grid-template-rows: 1fr auto 1fr;
-  background: #101415;
-  color: #fff;
+  color: white;
   font-size: 12px;
   overflow: hidden;
+  isolation: isolate;
 }
-.asset-preview .asset-stage {
+.asset-preview.warming {
+  visibility: hidden;
+  pointer-events: none;
+}
+.asset-preview::before {
+  content: '';
   position: absolute;
   inset: 0;
-  background: #101415;
+  background: var(--mat-color);
+  opacity: var(--asset-mat);
 }
-.asset-stage :is(img, video) {
+.asset-stage {
+  position: absolute;
+  inset: 56px clamp(12px, 4%, 44px);
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.asset-frame {
+  position: relative;
+  width: min(100cqw, 100cqh * var(--asset-ratio));
+  aspect-ratio: var(--asset-ratio);
+  border-radius: 10px;
+  box-shadow:
+    0 12px 42px #0003,
+    0 1px 0 #ffffff10;
+  overflow: hidden;
+  opacity: var(--asset-art);
+  transform: var(--asset-pose);
+}
+.asset-frame[data-ready='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+.asset-frame > img,
+.asset-frame video {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 .asset-preview :is(header, footer) {
+  position: absolute;
+  inset-inline: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 13px 17px;
+  gap: 12px;
+  padding: 13px 18px;
   z-index: 1;
-  text-shadow: 0 1px 6px #0006;
-  min-width: 0;
+  opacity: var(--asset-tools);
+  pointer-events: none;
+}
+.asset-preview :is(header, footer) button {
+  pointer-events: auto;
 }
 .asset-preview header {
-  align-self: start;
-  background: linear-gradient(#0509079e, transparent);
+  top: 0;
 }
 .asset-preview footer {
-  grid-row: 3;
-  align-self: end;
-  background: linear-gradient(transparent, #050907a6);
+  bottom: 0;
 }
-.asset-preview header span {
-  flex-shrink: 0;
-  color: #ffffffba;
+.asset-preview .shot-number {
+  font-variant-numeric: tabular-nums;
+  color: #9ddbc8;
+  flex: none;
+  font-weight: 550;
+  letter-spacing: 0.07em;
+  border-right: 1px solid #ffffff38;
+  line-height: 1.05;
+  padding-right: 12px;
+  margin-left: 5px;
 }
 .asset-preview header strong {
+  font-size: 13px;
   margin-right: auto;
-  font-weight: 550;
+  font-weight: 520;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .asset-preview button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 30px;
+  gap: 6px;
+  min-height: 30px;
   min-width: 30px;
   padding: 0 7px;
-  color: white;
-  background: #12181880;
-  border: 1px solid #ffffff30;
-  border-radius: 9px;
-  backdrop-filter: blur(14px);
-  flex-shrink: 0;
+  color: inherit;
+  border-radius: 8px;
+  flex: none;
 }
 .asset-preview .asset-filename {
   min-width: 0;
   flex-shrink: 1;
-  padding-inline: 10px;
   margin-right: auto;
+  opacity: 0.78;
 }
 .asset-filename span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.asset-preview button:hover {
-  background: #111e;
+.asset-preview button:enabled:hover {
+  background: #ffffff1a;
+  color: white;
+  opacity: 1;
 }
-.asset-preview button.asset-play-surface {
+.asset-preview button.asset-play-surface,
+.asset-preview button.asset-play-surface:enabled:hover {
   position: absolute;
   inset: 0;
   display: block;
@@ -86,11 +139,8 @@
   height: 100%;
   padding: 0;
   background: transparent;
-  border: 0;
   border-radius: 0;
-  backdrop-filter: none;
   outline-offset: -4px;
-  cursor: pointer;
 }
 .asset-play-surface span {
   position: absolute;
@@ -114,68 +164,107 @@
 .asset-progress {
   position: absolute;
   inset: auto 0 0;
-  height: 3px;
-  z-index: 2;
-  background: #ffffff26;
+  height: 2px;
+  opacity: var(--asset-tools);
+  background: #ffffff12;
 }
 .asset-progress div {
   height: 100%;
   background: #8ce6d5;
   transform-origin: left;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .asset-preview {
-    animation: fade-in 0.2s ease-out;
-  }
-}
-
-/* Keep the canvas mounted and the playback scrubber reachable throughout the final film. */
-.workspace[data-screening='true'] {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-}
-.workspace[data-screening='true'] :is(.mobile-tabs, .chat-panel, .split, .workspace-tabs) {
-  display: none;
-}
-.workspace[data-screening='true'] .canvas-column {
+.asset-error,
+.asset-buffer {
   display: flex;
-}
-.workspace[data-screening='true'] :is(.scene, .asset-preview, .asset-stage) {
-  background: #08090a;
-}
-.asset-error {
-  display: flex;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
   justify-content: center;
   height: 100%;
   flex-wrap: wrap;
 }
-.workspace[data-screening='true'] .asset-preview :is(header, footer) {
-  transition: opacity 180ms;
+.asset-error button {
+  background: #ffffff20;
 }
-@media (hover: hover) {
-  .workspace[data-screening='true'] .asset-preview:not(:hover):not(:focus-within) header {
+.asset-buffer {
+  position: absolute;
+  inset: 0;
+  animation: asset-reveal 200ms 380ms backwards;
+}
+@keyframes asset-reveal {
+  from {
     opacity: 0;
   }
 }
-
-.asset-preview[data-document] .asset-stage {
-  background: #f5f8f7;
-  padding: 54px clamp(10px, 2vw, 28px);
+.asset-buffer svg {
+  animation: asset-spin 1s linear infinite;
 }
-.asset-preview[data-document] :is(header, footer, header span) {
-  background: transparent;
-  text-shadow: none;
+@keyframes asset-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.workspace[data-screening='true'] .asset-preview {
+  --mat-color: #090b0c;
+}
+.workspace[data-screening='true'] .asset-stage {
+  inset: 0;
+}
+.workspace[data-screening='true'] .asset-frame {
+  border-radius: 0;
+  box-shadow: none;
+}
+.workspace[data-screening='true'] .asset-preview :is(header, footer) {
+  text-shadow: 0 1px 6px #0008;
+  transition: opacity 240ms;
+}
+.workspace[data-screening='true'] .asset-preview header {
+  background: linear-gradient(#050907aa, transparent);
+}
+.workspace[data-screening='true'] .asset-preview footer {
+  background: linear-gradient(transparent, #050907aa);
+}
+.workspace[data-screening='true'] .asset-preview :is(header, footer) button {
+  background: #10161680;
+  backdrop-filter: blur(10px);
+}
+@media (hover: hover) {
+  .workspace[data-screening='true']
+    .asset-preview[data-quiet='true']:not(:has(:focus-visible))
+    :is(header, footer) {
+    opacity: 0;
+  }
+}
+.asset-preview[data-document] {
+  --mat-color: #f1f5f4;
   color: #345449;
 }
-.asset-preview[data-document] button {
-  background: transparent;
-  color: #45675d;
-  border-color: #d4e2dd;
+.asset-preview[data-document] .shot-number {
+  color: #197862;
+  border-color: #cddbd8;
 }
-.asset-preview[data-document] button:hover {
+.asset-preview[data-document] .asset-frame {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  box-shadow: 0 8px 28px #1336270b;
+}
+.asset-preview[data-document] button:enabled:hover {
   background: #e1eee9;
+  color: #345449;
+}
+@media (prefers-reduced-motion: reduce) {
+  .asset-preview .asset-frame {
+    transform: none;
+  }
+  .asset-preview {
+    --asset-mat: 1 !important;
+    --asset-art: 1 !important;
+    --asset-tools: 1 !important;
+  }
+  .asset-preview .asset-buffer svg {
+    animation: none;
+  }
 }
 .asset-document {
   height: 100%;
@@ -189,7 +278,9 @@
 .asset-document pre {
   margin: 0;
   padding: 20px;
-  font: 13px/1.8 ui-monospace, monospace;
+  font:
+    13px/1.8 ui-monospace,
+    monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

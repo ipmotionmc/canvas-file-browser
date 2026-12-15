@@ -3,7 +3,7 @@ import type { ReplayMedia } from '../replayMedia'
 import { fileTypeOf } from '@core/types'
 import { GenerationHistory } from './GenerationHistory'
 import { usePreferences } from '../../../src/renderer/src/preferences/store'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -22,7 +22,8 @@ import { Cover } from '../Gallery'
 import { embedded } from '../config'
 import { viewerFile } from './format'
 import { useReplayController, type Controller } from './useReplayController'
-import { Canvas } from './Canvas'
+import { Canvas, type CanvasSurface } from './Canvas'
+import { Closing, Opening } from './StudioTitles'
 import { worldRect } from './geometry'
 import { Chat } from './Chat'
 import { FileViewer } from './FileViewer'
@@ -137,18 +138,25 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     return op ? presentationAt(c.segments, op.at) : null
   }, [bundle, c.segments])
   const [chat, setChat] = useState(hasChat && start !== 'film')
+  const [shotChat, setShotChat] = useState<string>()
   const [split, setSplit] = useState(32)
   const [compactFilm, setCompactFilm] = useState(false)
-  const excerpt = c.preview && state.versions[c.preview.versionId]
-  const finale = !!(
-    excerpt &&
-    c.preview?.end === c.duration &&
-    c.preview.offset === 0 &&
-    excerpt.nodeId === bundle.presentation.featuredNodeIds?.[0] &&
-    bundle.resources[excerpt.resourceId]?.mime === 'video/mp4' &&
-    c.preview.end - c.preview.start >= 12000
-  )
-  const screening = finale && !compactFilm && !viewer && c.manualViewer === undefined && !c.manualCamera
+  const surface = useRef<CanvasSurface>(null)
+  const firstActivity = useMemo(() => {
+    const job = bundle.operations.find((op) => op.type === 'generation.updated' || op.type === 'fs.committed')
+    return job ? presentationAt(c.segments, job.at) : 0
+  }, [bundle, c.segments])
+  const available = !viewer && c.manualViewer === undefined && !c.manualCamera
+  const screening = !!c.finale && c.preview === c.finale && !compactFilm && available
+  const closing = !!c.finale && c.finished && available
+  const cinema = screening || closing
+  // On small screens a close-up temporarily takes the canvas tab. Restore
+  // the viewer's previous choice when the shot ends.
+  const showChat = !cinema && (c.preview && available ? shotChat === c.preview.id : chat)
+  function chooseChat(enabled: boolean) {
+    setChat(enabled)
+    setShotChat(enabled ? c.preview?.id : undefined)
+  }
   const version = viewer && state.versions[viewer.versionId]
   const snapshot = useMemo(
     () => version && c.timeline.atSequence(version.sequence),
@@ -167,7 +175,8 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
     [state]
   )
   useEffect(() => {
-    if (viewer || c.preview) setChat(false)
+    if (viewer) setChat(false)
+    if (!c.preview) setShotChat(undefined)
   }, [viewer?.nodeId, viewer?.versionId, c.preview?.id])
   function onOpen(id: string, versionId?: string) {
     const node = state.nodes[id]
@@ -184,19 +193,20 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
   return (
     <div
       className="workspace"
-      data-chat={chat}
+      data-chat={showChat}
       data-screening={screening}
+      data-cinema={cinema}
       data-canvas-only={!hasChat}
       style={{ '--split': split + '%' } as React.CSSProperties}
     >
       {hasChat && (
-        <>
+        <div className="workspace-agents" inert={cinema}>
           <div className="mobile-tabs">
-            <button aria-pressed={chat} onClick={() => setChat(true)}>
+            <button aria-pressed={showChat} onClick={() => chooseChat(true)}>
               <MessagesSquare size={15} />
               对话
             </button>
-            <button aria-pressed={!chat} onClick={() => setChat(false)}>
+            <button aria-pressed={!showChat} onClick={() => chooseChat(false)}>
               <Folder size={15} />
               {viewer ? '文件预览' : '画布'}
             </button>
@@ -224,7 +234,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
             onPointerMove={(e) => {
               if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-              const r = e.currentTarget.parentElement!.getBoundingClientRect()
+              const r = e.currentTarget.closest('.workspace')!.getBoundingClientRect()
               resize((100 * (e.clientX - r.left)) / r.width)
             }}
             onDoubleClick={() => setSplit(32)}
@@ -236,11 +246,11 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               }
             }}
           />
-        </>
+        </div>
       )}
       <section className="canvas-column">
         {!viewer && (
-          <div className="workspace-tabs">
+          <div className="workspace-tabs" inert={cinema}>
             <span className="project-path" title={root.name}>
               <Folder size={16} fill="#aacbff" stroke="#538df0" />
               <span>{root.name}</span>
@@ -266,60 +276,76 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
             </button>
           </div>
         )}
-        <div className="scene">
-          <Canvas
-            frame={bundle.initial.nodes[bundle.initial.rootId].rect}
-            animate={c.playing}
-            accents={c.accents}
-            state={state}
-            urls={urls}
-            camera={c.camera}
-            onCamera={cameraAction}
-            onOpen={onOpen}
-          />
-          {!viewer && c.manualViewer === undefined && !c.manualCamera && (
+        <div className="stage-window">
+          <div className="scene" inert={cinema || !!(available && c.preview)}>
+            <Canvas
+              ref={surface}
+              frame={bundle.initial.nodes[bundle.initial.rootId].rect}
+              animate={c.playing}
+              accents={c.accents}
+              state={state}
+              urls={urls}
+              camera={c.camera}
+              onCamera={cameraAction}
+              onOpen={onOpen}
+            />
+            {!viewer &&
+              Object.keys(state.nodes).length === 1 &&
+              !Object.values(state.generations ?? {}).some(jobActive) &&
+              (c.finale && firstFile !== null && firstActivity >= 1400 && c.time < firstActivity ? (
+                <Opening c={c} until={firstActivity} firstFile={firstFile} />
+              ) : (
+                <div className="empty-board">
+                  <Folder size={30} />
+                  {firstFile === null ? '这段记录未收录文件' : '文件会随创作过程出现'}
+                  {firstFile !== null && firstFile - c.time > 2000 && (
+                    <button onClick={() => c.seek(firstFile)}>跳到第一个文件</button>
+                  )}
+                </div>
+              ))}
+            {viewer && version && snapshot && (
+              <FileViewer
+                key={viewer.nodeId}
+                viewer={viewer}
+                featuredId={bundle.presentation.featuredNodeIds?.[0]}
+                state={state}
+                snapshot={snapshot}
+                urls={urls}
+                clock={
+                  c.manualViewer === undefined
+                    ? { time: Math.max(0, c.time - c.previewStart) / 1000, speed: c.speed }
+                    : undefined
+                }
+                autoPlay={start === 'film' && !!c.manualViewer && c.time === c.duration}
+                onClose={() => inspect(null)}
+                onPick={onOpen}
+                onVersion={(versionId) => inspect({ nodeId: viewer.nodeId, versionId })}
+                onInteract={() => {
+                  if (c.playing) inspect(viewer)
+                }}
+                playing={c.playing}
+              />
+            )}
+          </div>
+          {available && (
             <AssetPreview
               c={c}
+              surface={surface}
               screening={screening}
-              toggle={finale ? () => setCompactFilm(!compactFilm) : undefined}
-            />
-          )}
-          {!viewer &&
-            Object.keys(state.nodes).length === 1 &&
-            !Object.values(state.generations ?? {}).some(jobActive) && (
-              <div className="empty-board">
-                <Folder size={30} />
-                {firstFile === null ? '这段记录未收录文件' : '文件会随创作过程出现'}
-                {firstFile !== null && firstFile - c.time > 2000 && (
-                  <button onClick={() => c.seek(firstFile)}>跳到第一个文件</button>
-                )}
-              </div>
-            )}
-          {viewer && version && snapshot && (
-            <FileViewer
-              key={viewer.nodeId}
-              viewer={viewer}
-              featuredId={bundle.presentation.featuredNodeIds?.[0]}
-              state={state}
-              snapshot={snapshot}
-              urls={urls}
-              clock={
-                c.manualViewer === undefined
-                  ? { time: Math.max(0, c.time - c.previewStart) / 1000, speed: c.speed }
-                  : undefined
-              }
-              autoPlay={start === 'film' && !!c.manualViewer && c.time === c.duration}
-              onClose={() => inspect(null)}
-              onPick={onOpen}
-              onVersion={(versionId) => inspect({ nodeId: viewer.nodeId, versionId })}
-              onInteract={() => {
-                if (c.playing) inspect(viewer)
-              }}
-              playing={c.playing}
+              toggle={() => setCompactFilm(!compactFilm)}
             />
           )}
         </div>
       </section>
+      {closing && (
+        <Closing
+          c={c}
+          explore={() => {
+            chooseChat(false)
+            c.dismissFinish()
+          }}
+        />
+      )}
     </div>
   )
 }
