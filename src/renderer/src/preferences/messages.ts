@@ -232,6 +232,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "检测版本与登录账号": ["Check version and account", "檢測版本與登入賬號"],
   "重新检测版本": ["Check version again", "重新檢測版本"],
   "未检测到 CLI": ["CLI not detected", "未檢測到 CLI"],
+  "拖动调整对话宽度，双击恢复默认": ["Drag to resize the conversation. Double-click to reset.", "拖動調整對話寬度，按兩下恢復預設"],
   "调整 Agent 侧栏宽度": ["Resize chat", "調整 Agent 側欄寬度"],
   "展开完整对话": ["Expand chat", "展開完整對話"],
   "想法交给 Agent，": ["Share an idea.", "想法交給 Agent，"],

@@ -19,7 +19,7 @@
   min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 .wb :is(.wb-sidebar,.wb-tab-row,.wb-heading,.agent-panel-heading,.wb-head){ -webkit-app-region:drag; }
-.wb-sidebar { box-sizing:border-box; display:flex; flex-direction:column; flex:none; position:relative; padding:0 12px 12px; background:var(--night-surface,#f6f7f8); border-right:1px solid var(--edge); }
+.wb-sidebar { width:var(--rail); box-sizing:border-box; display:flex; flex-direction:column; flex:none; position:relative; padding:0 12px 12px; background:var(--night-surface,#f6f7f8); border-right:1px solid var(--edge); }
 .wb .wb-sidebar { -webkit-app-region:no-drag; }
 .wb .wb-sidebar button { justify-content:flex-start; font-weight:500; padding:9px 10px; }
 .wb-head,.wb-reopen { flex:none; display:flex; align-items:center; justify-content:flex-end; height:46px; color:var(--dim); margin-bottom:12px; }
@@ -37,13 +37,12 @@
 .wb-search { display:flex; align-items:center; background:var(--night-panel,white); border:1px solid var(--edge); border-radius:8px; padding-left:10px; }
 .wb-search input { flex:1; min-width:0; border:none; outline:none; font:inherit }
 .wb-conversation, .wb-space { display:flex; flex-direction:column; position:relative; min-width:0; height:100%; background:var(--night-panel,white); }
-.wb-conversation { width:clamp(320px, var(--conversation), 40vw); flex-shrink:0; border-right:1px solid var(--night-line,#d9dee5); }
+.wb-conversation { width:var(--conversation); box-sizing:border-box; flex-shrink:0; border-right:1px solid var(--night-line,#d9dee5); }
 .wb-space { flex:1; container-type:inline-size; }
 .view-conversation .wb-conversation { flex:1; }
 .view-workspace .wb-conversation, .view-conversation .wb-space { display:none; }
 .wb-content, .notes-log { position:relative; flex:1; min-height:0; overflow:hidden; }
 .wb .agent-panel { position:relative; inset:auto; width:100%; flex:1; min-height:0; background:var(--night-panel,white); border:0; color:var(--ink); }
-.wb .agent-resizer { right:-4px; top:0; }
 .wb .agent-panel-heading,.wb-heading,.wb-tab-row { box-sizing:border-box; display:flex; align-items:center; flex:none; height:46px; padding:0 18px 0 22px; border-bottom:1px solid var(--edge); }
 .wb .agent-heading-actions { align-self:center; margin:0; }
 .wb .agent-panel-heading h2,.wb-heading strong { color:var(--ink); margin:0; font-size:15px; font-weight:600; -webkit-line-clamp:1; flex:1; }
@@ -156,8 +155,8 @@
   .wb .canvas-dock { bottom:12px; }
 }
 @media (max-width:850px) {
-  .wb-sidebar { position:absolute; inset:0 auto 0 0; z-index:30; width:218px; box-shadow:var(--float); }
-  .wb.view-split .wb-conversation { width:310px; }
+  .wb-sidebar { position:absolute; inset:0 auto 0 0; z-index:30; box-shadow:var(--float); }
+  .wb .pane-divider[data-pane=rail] { z-index:31; }
 }
 .wb .wb-tab-row button.wb-return-chat { display:none; }
 @media (max-width:690px) {
@@ -384,15 +383,15 @@
 .wb .thread-project .wb-session { padding:6px 8px 6px 23px; margin:1px 0; gap:3px 5px; }
 .wb .thread-project p { margin:4px 0; padding-left:24px; font-size:12px; color:var(--night-muted,#828b98); }
 
-.session-divider {
-  position:absolute; inset:0 -5px 0 auto; width:10px; z-index:19; cursor:col-resize;
+.pane-divider {
+  position:absolute; top:0; bottom:0; width:12px; margin-left:-6px; z-index:19; cursor:col-resize;
   -webkit-app-region:no-drag; touch-action:none; user-select:none; outline:none;
 }
-.session-divider::after {
-  content:''; position:absolute; inset:0 4px; background:var(--blue); opacity:0;
+.pane-divider::after {
+  content:''; position:absolute; inset:0 5px; background:var(--blue); opacity:0;
 }
-.session-divider:is(:hover,:focus-visible,:active)::after { opacity:.65 }
-.wb:has(.session-divider:active) { user-select:none; cursor:col-resize }
+.pane-divider:is(:hover,:focus-visible,[data-active=true])::after { opacity:.65 }
+.wb[data-resizing], .wb[data-resizing] * { user-select:none; cursor:col-resize !important }
 
 .wb .ipvise-bar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px 12px; border-bottom:1px solid var(--edge); font-size:12px; }
 .wb .ipvise-bar span { flex:1 1 165px; color:var(--night-muted,#657185); line-height:1.5; overflow-wrap:anywhere; }

@@ -3,7 +3,7 @@ import { usePreferences, changePreferences } from '../preferences/store'
 import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare } from 'lucide-react'
 import { isTextual, type Entry } from '@core/types'
 import { sidebarSession } from '../agent/timeline'
@@ -27,6 +27,8 @@ import { Directory } from './Directory'
 import { isSeed } from '@core/seed'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
+import { projectOrder, recentFolders } from './sessionProjects'
+import { PaneLayout } from './PaneLayout'
 
 function Tabs({ root, onPick, onRoot, tools }: { tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
@@ -67,7 +69,7 @@ export function Workbench({
 }) {
   const tr = useT()
   const agent = useAgent()
-  const { view, setView, sidebarWidth } = agent
+  const { view, setView } = agent
   const cloud = useCloudThreads(!desktop)
   const root = useUi((s) => s.root)
   const dir = useUi((s) => s.navigation.dir ?? s.root)
@@ -79,6 +81,11 @@ export function Workbench({
   const draft = useUi((s) => s.seedDraft)
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
   const wideSide = usePreferences(s => s.settings.showSessionList)
+  const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
+  const [previousPaths, rememberPaths] = useState<string[]>([])
+  const paths = projectOrder(previousPaths, root?.path, desktop ? recent : cloud.recentProjects,
+    desktop ? agent.sessions : cloud.sessions)
+  if (paths !== previousPaths) rememberPaths(paths)
   const [narrowSide, setNarrowSide] = useState(false)
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)
@@ -127,12 +134,11 @@ export function Workbench({
     if (engine) engine.suspended = !visible
   }, [visible])
   return (
-    <main
-      data-can-reference={desktop || cloud.available}
+    <PaneLayout view={view} side={side} skills={skills}
+      canReference={desktop || cloud.available}
       className={'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
-      style={{ '--conversation': sidebarWidth + 'px' } as CSSProperties}
     >
-      {side && <Sidebar onRoot={onRoot} onSkills={openSkills} onSettings={() => showSettings(true)} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
+      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={() => showSettings(true)} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
       {!side && (
         <div className="wb-reopen">
           <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
@@ -181,6 +187,6 @@ export function Workbench({
       </section>
       {view === 'conversation' && <Toast onUndo={() => void undoLatest()} />}
       {desktop && <FileTask />}
-    </main>
+    </PaneLayout>
   )
 }

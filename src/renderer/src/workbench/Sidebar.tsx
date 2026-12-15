@@ -1,7 +1,6 @@
-import { SessionRail } from './SessionRail'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { answerPreview } from '../agent/markdown'
 import { LocalPreview } from './Cloud'
 import {
@@ -23,7 +22,7 @@ import { desktop, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
 import type { Entry } from '@core/types'
-import { projectGroups, recentFolders, type ThreadResult } from './sessionProjects'
+import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
 import { useAgent } from '../agent/store'
 
@@ -108,6 +107,7 @@ export interface ConversationList {
 
 export function Sidebar({
   threads,
+  paths,
   onSkills,
   onSettings,
   onProject,
@@ -121,6 +121,7 @@ export function Sidebar({
   onRoot: (entry: Entry) => void
   onProject: () => void
   threads: ConversationList
+  paths: string[]
   hide: () => void
   query: string | null
   search: (value: string | null) => void
@@ -135,8 +136,7 @@ export function Sidebar({
   }, [query])
   const needle = query?.trim().toLowerCase() ?? ''
   const root = useUi(s => s.root)
-  const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
-  const groups = projectGroups(threads.sessions, root?.path, threads.recentProjects ?? recent, needle)
+  const groups = projectGroups(threads.sessions, paths, needle)
   const first = groups[0]?.rows[0]
   const [folded, setFolded] = useState<Set<string>>(() => new Set())
   const projectMenu = async (event: React.MouseEvent, project: string) => {
@@ -177,7 +177,7 @@ export function Sidebar({
     if (id === null) requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
   }
   return (
-    <SessionRail view={view}>
+    <aside className="wb-sidebar" aria-label={tr('Agent 会话列表')}>
       <div className="wb-head">
         {view !== 'split' && (
           <button title={tr('恢复三栏')} onClick={() => setView('split')}>
@@ -237,7 +237,7 @@ export function Sidebar({
             </div>
             {!collapsed && rows.map(session => <SessionLine key={session.id} session={session}
               active={current && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
-            {!collapsed && !rows.length && current && threads.loaded && <p>{tr('暂无会话')}</p>}
+            {!collapsed && !rows.length && threads.loaded && !needle && <p>{tr('暂无会话')}</p>}
           </section>
         })}
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
@@ -248,6 +248,6 @@ export function Sidebar({
           <LogOut />
           {tr('退出登录')}</button>
       )}
-    </SessionRail>
+    </aside>
   )
 }

@@ -68,8 +68,18 @@ function matchConversation(session: Thread, needle: string) {
   ).replace(/\*\*|`+/g, '')
 }
 
-export function projectGroups(sessions: Thread[], current: string | undefined, recent: string[], search: string) {
-  const paths = new Set([current, ...recent, ...sessions.map(s => s.projectRoot)])
+// Keep the workbench list independent of the menu's recently opened order.
+// Search must never replace this full list with just the matching projects.
+export function projectOrder(previous: string[], current: string | undefined, recent: string[], sessions: Thread[]) {
+  const available = new Set([...recent, ...sessions.map(s => s.projectRoot)])
+  if (current) available.add(current)
+  const paths = previous.filter(path => available.delete(path))
+  if (current && available.delete(current)) paths.unshift(current)
+  for (const path of available) if (path) paths.push(path)
+  return paths.length === previous.length && paths.every((path,i) => path === previous[i]) ? previous : paths
+}
+
+export function projectGroups(sessions: Thread[], paths: string[], search: string) {
   const groups = new Map<string, ThreadResult[]>()
   for (const path of paths) if (path) groups.set(path, [])
   const needle = search.trim().toLowerCase()

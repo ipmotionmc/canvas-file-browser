@@ -18,7 +18,7 @@ export const preferenceOptions = {
   wheelMode: ['auto', 'mouse', 'trackpad'],
 } as const
 
-export type Preferences = { [K in keyof typeof preferenceOptions]: (typeof preferenceOptions)[K][number] } & { hiddenFolders: string[]; sessionListWidth: number | null }
+export type Preferences = { [K in keyof typeof preferenceOptions]: (typeof preferenceOptions)[K][number] } & { hiddenFolders: string[]; sessionListWidth: number | null; sessionDrawerWidth: number | null }
 
 export function parsePreferences(raw: unknown): Preferences {
   const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
@@ -28,10 +28,12 @@ export function parsePreferences(raw: unknown): Preferences {
       (choices as readonly unknown[]).includes(data[key]) ? data[key] : choices[0],
     ])
   ) as Pick<Preferences, keyof typeof preferenceOptions>
-  const width = data.sessionListWidth
-  const sessionListWidth = typeof width === 'number' && Number.isFinite(width) && width >= 182 && width <= 380
+  const parseWidth = (width: unknown) => typeof width === 'number' && Number.isFinite(width) && width >= 182 && width <= 380
     ? Math.round(width) : null
-  return { ...options, sessionListWidth, hiddenFolders: parseHiddenFolders(data.hiddenFolders) }
+  return {
+    ...options, sessionListWidth: parseWidth(data.sessionListWidth), sessionDrawerWidth: parseWidth(data.sessionDrawerWidth),
+    hiddenFolders: parseHiddenFolders(data.hiddenFolders),
+  }
 }
 
 export function resolveLocale(language: Preferences['language'], languages: readonly string[]): Locale {

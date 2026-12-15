@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectGroups, sessionProject } from '../src/renderer/src/workbench/sessionProjects.ts'
+import { projectGroups, projectOrder, sessionProject } from '../src/renderer/src/workbench/sessionProjects.ts'
 import { useUi } from '../src/renderer/src/ui/store.ts'
 import { useAgent, connectAgentStore, draftKey } from '../src/renderer/src/agent/store.ts'
 import { AgentService } from '../src/main/agents/service.ts'
@@ -25,12 +25,12 @@ test('projects with identical names are independent, searchable and ordered with
     { id:'2', projectRoot:'/b/demo', title:'Story', updatedAt:2 },
     { id:'3', projectRoot:'/a/demo', title:'Story 2', updatedAt:3 },
   ]
-  const groups = projectGroups(rows, '/b/demo', ['/empty'], '')
+  const groups = projectGroups(rows, projectOrder([], '/b/demo', ['/empty'], rows), '')
   assert.deepEqual(groups.map(g => g.path), ['/b/demo','/empty','/a/demo'])
   assert.deepEqual(groups.map(g => g.parent), ['/b','','/a'])
   assert.deepEqual(groups[2].rows.map(s => s.id), ['3','1'])
-  assert.deepEqual(projectGroups(rows, '/b/demo', [], 'story').flatMap(g => g.rows.map(s => s.id)), ['2','3'])
-  assert.deepEqual(projectGroups(rows, '/b/demo', [], '/a').map(g => g.path), ['/a/demo'])
+  assert.deepEqual(projectGroups(rows, projectOrder([], '/b/demo', [], rows), 'story').flatMap(g => g.rows.map(s => s.id)), ['2','3'])
+  assert.deepEqual(projectGroups(rows, projectOrder([], '/b/demo', [], rows), '/a').map(g => g.path), ['/a/demo'])
 })
 
 test('desktop saves project ownership independently of the working directory', async t => {
@@ -132,7 +132,7 @@ test('desktop search finds older messages and deliverables without surfacing com
       { id:'summary', role:'assistant' as const, at:5, text:'正片已完成 **[观看影片](./老周的面.mp4)**' },
     ],
   }
-  const find = (q:string) => projectGroups([session],'/a',[],q)[0]?.rows[0]
+  const find = (q:string) => projectGroups([session],['/a'],q)[0]?.rows[0]
   assert.equal(find('晨光')?.excerpt,'参考门缝的晨光')
   assert.equal(find('灰衣')?.excerpt,'同一位灰衣熟客')
   assert.equal(find('老周的面.MP4')?.excerpt,'老周的面.mp4')
@@ -140,4 +140,16 @@ test('desktop search finds older messages and deliverables without surfacing com
   assert.equal(find('正片')?.excerpt,'正片已完成 观看影片')
   assert.equal(find('private'),undefined)
   assert.equal(find(''),session)
+})
+
+test('opening a project or selecting a conversation preserves the full unfiltered sidebar order', () => {
+  const rows = ['a','b','c'].map((id,i) => ({id, projectRoot:'/'+id, title:id, updatedAt:i}))
+  let paths = projectOrder([], '/a', ['/a','/b','/empty'], rows)
+  assert.deepEqual(paths, ['/a','/b','/empty','/c'])
+  assert.deepEqual(projectGroups(rows, paths, 'c').map(g => g.path), ['/c'])
+  const clicked = projectOrder(paths, '/c', ['/c','/a','/b','/empty'], [...rows].reverse())
+  assert.equal(clicked, paths)
+  paths = projectOrder(clicked, '/new', ['/new','/c','/a','/b','/empty'], rows)
+  assert.deepEqual(paths, ['/new','/a','/b','/empty','/c'])
+  assert.deepEqual(projectOrder(paths, '/b', ['/b','/new'], rows), ['/new','/a','/b','/c'])
 })

@@ -132,17 +132,8 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
       textRef.current?.focus()
     } catch (error) { toast(String(error), { kind:'bad' }) }
   }
-  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-  const resizeMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
-    state.setWidth(Math.max(300, Math.min(560, window.innerWidth - 290, event.clientX - (event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0))))
-  }
 
   return <>
-    {state.view === 'split' && <div className="agent-resizer" role="separator" aria-label={tr('调整 Agent 侧栏宽度')} aria-orientation="vertical" aria-valuemin={300} aria-valuemax={560} aria-valuenow={state.sidebarWidth} tabIndex={0} onPointerDown={resize} onPointerMove={resizeMove} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); state.setWidth(Math.max(300, Math.min(560, window.innerWidth - 290, state.sidebarWidth + (event.key === 'ArrowLeft' ? -20 : 20)))) } }} />}
     <section className="agent-panel" aria-label={tr('Agent 对话')} hidden={state.view === 'workspace'}>
       <header className="agent-panel-heading"><div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2></div><div className="agent-heading-actions">{state.view === 'conversation' && <><ProjectTasks/><button className="icon-btn" aria-label={tr('恢复三栏')} title={tr('恢复三栏')} onClick={() => state.setView('split')}><PanelsTopLeft /></button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}<button className="icon-btn" aria-label={tr('收起 Agent 对话')} onClick={() => state.setView('workspace')}><Icon name="close" size={14} /></button></div></header>
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
