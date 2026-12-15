@@ -2,7 +2,7 @@ import type {BrowserTask} from '../douyin/agent'
 import { app, BrowserWindow, ipcMain, dialog, shell, type IpcMainInvokeEvent } from 'electron'
 import type { AgentAnswer, AgentProvider, AgentSendInput, AgentModelRetry } from '@core/agent'
 import { promises as fs } from 'node:fs'
-import { join, basename, extname } from 'node:path'
+import { join, basename, extname, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { pathWithin, referenceFiles } from './files'
 import { checkCodexAccount } from './codexAccount'
@@ -48,6 +48,15 @@ export async function registerAgentIpc(currentRoot: () => string | null, media:M
       result.push({ path, name:basename(path), kind:'file' as const })
     }
     return result
+  })
+  ipcMain.handle('agent:openDirectory', async (event, target: { project: string } | { sessionId: string }) => {
+    trusted(event)
+    const folder = 'sessionId' in target ? service.workingDirectory(target.sessionId) : target.project
+    if (!isAbsolute(folder)) throw new Error('目录无效')
+    const path = await fs.realpath(folder)
+    if (!(await fs.stat(path)).isDirectory() || /\.app$/i.test(path)) throw new Error('目录无效')
+    const error = await shell.openPath(path)
+    if (error) throw new Error(error)
   })
   ipcMain.handle('agent:revealSession', async (event,id:string) => {
     trusted(event)

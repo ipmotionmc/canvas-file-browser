@@ -1,6 +1,9 @@
 import { useT } from '../preferences/i18n'
 import { useRef, useState } from 'react'
 import {
+  BookOpen,
+  Scissors,
+  ScanEye,
   ArrowLeft,
   ArrowRight,
   ChartNoAxesColumn,
@@ -42,6 +45,9 @@ const icons: Record<string, typeof Download> = {
   plan: ListVideo,
   cut: Film,
   production: Video,
+  'creative-memory': BookOpen,
+  'film-review': ScanEye,
+  'revise-shot': Scissors,
   works: Layers3,
   download: Download,
   insight: ChartNoAxesColumn,

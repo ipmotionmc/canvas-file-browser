@@ -1,4 +1,5 @@
 import { useT } from '../preferences/i18n'
+import { usePreferences, changePreferences } from '../preferences/store'
 import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
@@ -77,10 +78,10 @@ export function Workbench({
   const mode = useUi((s) => s.mode)
   const draft = useUi((s) => s.seedDraft)
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
-  const wideSide = useState(true)
-  const narrowSide = useState(false)
-  const [side, setSide] = compact ? narrowSide : wideSide
+  const wideSide = usePreferences(s => s.settings.showSessionList)
+  const [narrowSide, setNarrowSide] = useState(false)
   const [query, search] = useState<string | null>(null)
+  const side = query !== null || (compact ? narrowSide : wideSide)
   const [settings, showSettings] = useState(false)
   const [skills,showSkills]=useState(false)
   const openSkills=()=>{showSkills(true);if(window.innerWidth<=850)hide()}
@@ -94,7 +95,8 @@ export function Workbench({
   },[setView])
   useEffect(()=>{showSkills(false)},[root?.path,desktop?agent.activeId:cloud.activeId])
   const hide = () => {
-    setSide(false)
+    if (compact) setNarrowSide(false)
+    else if (wideSide) changePreferences({ showSessionList: false })
     search(null)
   }
   useEffect(() => {
@@ -107,13 +109,12 @@ export function Workbench({
       if(event.key==='Escape'&&skills){showSkills(false);return}
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
         event.preventDefault()
-        setSide(true)
         search('')
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [setSide,skills])
+  }, [skills])
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 850px)')
     const resize = () => setCompact(narrow.matches)
@@ -134,7 +135,7 @@ export function Workbench({
       {side && <Sidebar onRoot={onRoot} onSkills={openSkills} onSettings={() => showSettings(true)} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
       {!side && (
         <div className="wb-reopen">
-          <button title={tr('展开侧边栏')} onClick={() => setSide(true)}>
+          <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
             <PanelLeft />
           </button>
           {desktop && view === 'conversation' && (

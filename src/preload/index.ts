@@ -53,6 +53,7 @@ const api = {
     attachments: (path: string, references: string[]): Promise<CsvAttachment[]> => ipcRenderer.invoke('csv:attachments', path, references),
   },
   agent: {
+    openDirectory: (target: { project: string } | { sessionId: string }): Promise<void> => ipcRenderer.invoke('agent:openDirectory', target),
     revealSession: (id: string): Promise<void> => ipcRenderer.invoke('agent:revealSession', id),
     referenceFiles: (cwd: string): Promise<{ files: import('@core/agent').AgentReference[]; partial: boolean }> =>
       ipcRenderer.invoke('agent:referenceFiles', cwd),

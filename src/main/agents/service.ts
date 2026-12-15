@@ -84,6 +84,7 @@ export class AgentService {
     }
     await this.deps.media?.openProject(root)
   }
+  workingDirectory(id: string) { return this.get(id).cwd }
   async sessionFile(id:string) {
     this.get(id)
     await this.persist()

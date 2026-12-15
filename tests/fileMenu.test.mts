@@ -91,3 +91,12 @@ test('move up keeps the folder intact and is offered separately from dissolve on
   assert.ok(!ids(dir, false).includes('move-up'))
   assert.ok(!ids(file, true).includes('move-up'))
 })
+
+test('native folder access is directly available for canvas background, folder and file', () => {
+  for (const target of [null, dir, file]) for (const mac of [true, false]) {
+    const items = fileMenu({ x: 0, y: 0, target, dir, isRoot: !target }, { count: 0, mode: 'copy' }, true, mac)
+    const id = target === file ? 'reveal' : 'open'
+    const item = items.find(row => 'id' in row && row.id === id)
+    assert.ok(item && 'label' in item && item.label.includes(mac ? 'Finder' : '资源管理器'))
+  }
+})

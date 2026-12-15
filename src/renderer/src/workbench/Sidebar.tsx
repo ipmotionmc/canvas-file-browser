@@ -1,3 +1,4 @@
+import { SessionRail } from './SessionRail'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -18,7 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import type { ConversationSummary } from '@core/cloud'
-import { desktop } from '../sources/runtime'
+import { desktop, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
 import type { Entry } from '@core/types'
@@ -76,8 +77,12 @@ function SessionLine({ session, active, choose }: {
     event.preventDefault()
     try {
       const action = await window.desktop.popupMenu(
-        [{ id: 'show', label: tr('显示会话文件') }], event.clientX, event.clientY
+        [{ id: 'folder', label: tr('打开工作目录') }, { id: 'show', label: tr('显示会话文件') }], event.clientX, event.clientY
       )
+      if (action === 'folder') {
+        await window.desktop.agent.openDirectory({ sessionId: session.id })
+          .catch(() => toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }))
+      }
       if (action === 'show') await window.desktop.agent.revealSession(session.id)
     } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
   }
@@ -134,6 +139,18 @@ export function Sidebar({
   const groups = projectGroups(threads.sessions, root?.path, threads.recentProjects ?? recent, needle)
   const first = groups[0]?.rows[0]
   const [folded, setFolded] = useState<Set<string>>(() => new Set())
+  const projectMenu = async (event: React.MouseEvent, project: string) => {
+    event.preventDefault()
+    try {
+      const label = tr(host.platform === 'darwin' ? '在 Finder 中打开' : '在资源管理器中打开')
+      const action = await window.desktop.popupMenu([{ id: 'open', label }, { id: 'copy', label: tr('复制路径') }], event.clientX, event.clientY)
+      if (action === 'open') await window.desktop.agent.openDirectory({ project })
+      if (action === 'copy') await window.desktop.copyText(project).then(
+        () => toast(tr('已复制路径'), { kind: 'ok' }),
+        () => toast(tr('复制失败'), { kind: 'bad' })
+      )
+    } catch { toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }) }
+  }
   const switching = useRef(false)
   const fold = (path: string, collapse: boolean) => setFolded(previous => {
     const next = new Set(previous)
@@ -160,7 +177,7 @@ export function Sidebar({
     if (id === null) requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
   }
   return (
-    <aside className="wb-sidebar" aria-label={tr('Agent 会话列表')}>
+    <SessionRail view={view}>
       <div className="wb-head">
         {view !== 'split' && (
           <button title={tr('恢复三栏')} onClick={() => setView('split')}>
@@ -208,7 +225,7 @@ export function Sidebar({
           const collapsed = !needle && folded.has(path)
           const Mark = current ? FolderOpen : Folder
           return <section key={path} className="thread-project" data-current={current} aria-label={path}>
-            <div className="project-line">
+            <div className="project-line" onContextMenu={desktop ? event => void projectMenu(event, path) : undefined}>
               {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
                 aria-expanded={!collapsed} onClick={() => fold(path, !collapsed)}><ChevronRight /></button>}
               <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
@@ -231,6 +248,6 @@ export function Sidebar({
           <LogOut />
           {tr('退出登录')}</button>
       )}
-    </aside>
+    </SessionRail>
   )
 }

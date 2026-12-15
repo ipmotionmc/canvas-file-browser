@@ -19,7 +19,7 @@
   min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 .wb :is(.wb-sidebar,.wb-tab-row,.wb-heading,.agent-panel-heading,.wb-head){ -webkit-app-region:drag; }
-.wb-sidebar { box-sizing:border-box; display:flex; flex-direction:column; flex:none; width:clamp(182px,15.65vw,238px); padding:0 12px 12px; background:var(--night-surface,#f6f7f8); border-right:1px solid var(--edge); }
+.wb-sidebar { box-sizing:border-box; display:flex; flex-direction:column; flex:none; position:relative; padding:0 12px 12px; background:var(--night-surface,#f6f7f8); border-right:1px solid var(--edge); }
 .wb .wb-sidebar { -webkit-app-region:no-drag; }
 .wb .wb-sidebar button { justify-content:flex-start; font-weight:500; padding:9px 10px; }
 .wb-head,.wb-reopen { flex:none; display:flex; align-items:center; justify-content:flex-end; height:46px; color:var(--dim); margin-bottom:12px; }
@@ -383,3 +383,13 @@
 .wb .project-add svg { width:14px; }
 .wb .thread-project .wb-session { padding:6px 8px 6px 23px; margin:1px 0; gap:3px 5px; }
 .wb .thread-project p { margin:4px 0; padding-left:24px; font-size:12px; color:var(--night-muted,#828b98); }
+
+.session-divider {
+  position:absolute; inset:0 -5px 0 auto; width:10px; z-index:19; cursor:col-resize;
+  -webkit-app-region:no-drag; touch-action:none; user-select:none; outline:none;
+}
+.session-divider::after {
+  content:''; position:absolute; inset:0 4px; background:var(--blue); opacity:0;
+}
+.session-divider:is(:hover,:focus-visible,:active)::after { opacity:.65 }
+.wb:has(.session-divider:active) { user-select:none; cursor:col-resize }

@@ -1,5 +1,15 @@
 // UI copy only. Filenames, user messages and creative instructions stay in their source language.
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
+  "调整会话列表宽度": ["Resize chat list", "調整會話列表寬度"],
+  "拖动调整会话列表宽度，双击恢复默认": ["Drag to resize the chat list. Double-click to reset.", "拖動調整會話列表寬度，按兩下恢復預設"],
+  "打开工作目录": ["Open working folder", "開啟工作目錄"],
+  "无法打开目录，请检查文件夹是否仍在原位置": ["Could not open the folder. Check its location.", "無法開啟目錄，請檢查資料夾是否仍在原位置"],
+  "创作记忆": ["Creative memory", "創作記憶"],
+  "成片审阅": ["Film review", "成片審閱"],
+  "局部改镜": ["Revise a shot", "局部改鏡"],
+  "整理本项目已确认的人物、风格和创作取舍，保存为下次能直接引用的 Markdown。": ["Save confirmed character, style and creative decisions in a reusable Markdown file.", "整理本專案已確認的人物、風格和創作取捨，儲存為下次能直接引用的 Markdown。"],
+  "对照分镜检查成片的人物连续性、转场与声音，按时间码给出修改建议。": ["Check continuity, transitions and sound against the storyboard with timecoded suggestions.", "對照分鏡檢查成片的人物連續性、轉場與聲音，按時間碼給出修改建議。"],
+  "根据反馈只修改指定镜头，沿用相邻镜头的视觉设定，保留原版和其余素材。": ["Revise a specific shot to match its neighbors while preserving the originals.", "根據回饋只修改指定鏡頭，沿用相鄰鏡頭的視覺設定，保留原版和其餘素材。"],
   "文件夹显示": ["Folder visibility", "資料夾顯示"],
   "自定义隐藏文件夹": ["Hide folders by name", "自訂隱藏資料夾"],
   "按完整名称匹配所有项目中的同名文件夹，区分大小写。仅影响浏览显示。": ["Matches exact, case-sensitive names across all projects. Only affects browsing.", "依完整名稱比對所有專案中的同名資料夾，區分大小寫。僅影響瀏覽顯示。"],

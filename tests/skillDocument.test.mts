@@ -38,3 +38,14 @@ test('invalid documents fail before saving a skill', () => {
   ])
     assert.throws(() => readSkillDocument(text, 'new'))
 })
+
+test('creative workflows can be imported and round-tripped as ordinary skills', async () => {
+  const { readFile } = await import('node:fs/promises')
+  for (const name of ['creative-memory', 'film-review', 'revise-shot']) {
+    const source = await readFile(new URL('../docs/skills/' + name + '/SKILL.md', import.meta.url), 'utf8')
+    const skill = readSkillDocument(source, name)
+    assert.equal(skill.slug, name)
+    assert.equal(skill.capture, undefined)
+    assert.deepEqual(readSkillDocument(writeSkillDocument(skill), name), skill)
+  }
+})

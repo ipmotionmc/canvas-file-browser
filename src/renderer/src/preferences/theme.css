@@ -36,7 +36,6 @@
 .wb .wb-sidebar > button.open-settings {margin-top:auto;flex:none}
 .wb :is(.agent-message.user,.agent-message .agent-message-text,.notes-log,.desktop-dock #agent-prompt,.cloud-conversation textarea) {font-size:var(--chat-size,14px);line-height:1.65}
 .wb .desktop-dock #agent-prompt {font-size:var(--chat-size,14px)}
-:root[lang=en] .wb-sidebar {width:clamp(205px,17vw,250px)}
 :root[lang=en] .wb .wb-sidebar > button {font-size:13px}
 :root[lang=en] .wb .canvas-dock .layout-mode {width:auto;max-width:108px}
 :root[lang=en] .wb .agent-welcome h3 {font-size:22px}

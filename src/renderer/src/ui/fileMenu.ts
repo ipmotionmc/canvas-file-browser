@@ -62,10 +62,12 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     { id: 'details', label: file ? '文件详情' : '文件夹详情' },
     { id: 'refresh', label: '刷新文件', accelerator: 'CmdOrCtrl+R' },
   ]
-  const external = desktop ? [
+  const [open, reveal] = [
     { id: 'open', label: file ? '用默认应用打开' : (mac ? '在 Finder 中打开' : '在资源管理器中打开') },
     { id: 'reveal', label: mac ? '在 Finder 中显示' : '在资源管理器中显示' },
-  ] : []
+  ]
+  const primary = desktop ? [file ? reveal : open] : []
+  const external = desktop ? [file ? open : reveal] : []
   const layout = { id: 'layout', label: '画布布局', enabled: canArrange, submenu: [
     { id: 'arrange', label: '自动整理（仅调整坐标）' },
     { id: 'gallery', label: '排列为图片墙' },
@@ -75,7 +77,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     file ? [{ id: 'preview', label: '预览', accelerator: 'Space' }, ...(!desktop ? [{ id: 'open', label: '下载文件' }] : [])] :
       [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }] : []),
         { id: 'new-seed', label: '新建种子' }, { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
-    agent,
+    [...primary, ...agent],
     [...(editable ? [
       ...(!file && ctx.canMoveUp ? [{ id: 'move-up', label: '移出到上一级' }] : []),
       { id: 'rename', label: '重命名', accelerator: 'F2' },
