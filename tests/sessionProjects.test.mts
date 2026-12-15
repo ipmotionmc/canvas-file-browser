@@ -97,3 +97,47 @@ test('cloud project IDs follow renames and prevent cross-project writes', t => {
   assert.equal(a.saveMessage(null,'legacy').projectRoot,CLOUD_ROOT)
   assert.equal(b.conversations().length,0)
 })
+
+test('reopening a project discovers externally written sessions without replacing a live chat', async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'cfb-external-')))
+  t.after(() => rm(base, {recursive:true,force:true}))
+  const root = join(base, '同一项目')
+  await mkdir(root)
+  const events: string[] = []
+  const deps = { currentRoot: () => root, detect: async () => [] }
+  const client = new AgentService({...deps,directory:join(base, 'desktop'),emit:e=>events.push(e.session.id)})
+  const runner = new AgentService({...deps,directory:join(base, 'runner'),emit:()=>{}})
+  await client.initialize()
+  const mine = await client.create('codex', root)
+  await runner.initialize()
+  const external = await runner.create('codex', root)
+  await runner.dispose()
+  events.length = 0
+  await client.openProject(root)
+  await client.openProject(root)
+  assert.deepEqual(events,[external.id])
+  assert.equal(client.snapshot().sessions.length,2)
+  assert.equal(client.snapshot().sessions.find(s=>s.id===mine.id),mine)
+  await client.dispose()
+})
+
+test('desktop search finds older messages and deliverables without surfacing command logs', () => {
+  const session = {
+    id:'abc', projectRoot:'/a', title:'早饭', updatedAt:1,
+    messages:[
+      { id:'u', role:'user' as const, at:1, text:'参考门缝的晨光' },
+      { id:'a', role:'assistant' as const, at:2, text:'同一位灰衣熟客' },
+      { id:'cmd',role:'tool' as const, at:3, text:'private log' },
+      { id:'film',role:'tool' as const, at:4, text:'done', assemblyStep:{file:{kind:'file' as const,name:'老周的面.mp4',path:'/a/老周的面.mp4'}} },
+      { id:'summary', role:'assistant' as const, at:5, text:'正片已完成 **[观看影片](./老周的面.mp4)**' },
+    ],
+  }
+  const find = (q:string) => projectGroups([session],'/a',[],q)[0]?.rows[0]
+  assert.equal(find('晨光')?.excerpt,'参考门缝的晨光')
+  assert.equal(find('灰衣')?.excerpt,'同一位灰衣熟客')
+  assert.equal(find('老周的面.MP4')?.excerpt,'老周的面.mp4')
+  assert.equal(find('观看影片')?.excerpt,'正片已完成 观看影片')
+  assert.equal(find('正片')?.excerpt,'正片已完成 观看影片')
+  assert.equal(find('private'),undefined)
+  assert.equal(find(''),session)
+})

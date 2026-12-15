@@ -1,5 +1,6 @@
 import type { ConversationSummary } from '@core/cloud'
 import type { AgentSession } from '@core/agent'
+import { mediaReceipt } from '@core/media'
 
 export function recentFolders(): string[] {
   try {
@@ -29,16 +30,59 @@ export function sessionProject(session: Pick<AgentSession, 'cwd' | 'projectRoot'
   return best || cwd
 }
 
-export function projectGroups(sessions: ConversationSummary[], current: string | undefined, recent: string[], search: string) {
+type Thread = ConversationSummary & Partial<Pick<AgentSession, 'messages' | 'changes'>>
+export type ThreadResult = ConversationSummary & { excerpt?: string }
+
+// Scan only on an explicit search. Exclude command logs, provider metadata and skill instructions.
+function matchConversation(session: Thread, needle: string) {
+  function excerpt(value?: string) {
+    if (!value) return
+    const index = value.toLowerCase().indexOf(needle)
+    if (index < 0) return
+    const start = Math.max(0, index - 12)
+    return (start ? '…' : '') + value.slice(start, index + needle.length + 48).replace(/\s+/g, ' ').trim()
+  }
+  const messages = session.messages ?? []
+  let body: string | undefined
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'tool') {
+      const file = excerpt(m.assemblyStep?.file?.name) ?? excerpt(m.browserStep?.file?.name) ?? excerpt(mediaReceipt(m)?.outputPath)
+      if (file) return file
+    } else if (!body && (m.role === 'user' || m.role === 'assistant')) {
+      body = excerpt(m.text)
+    }
+    for (const file of m.references ?? []) {
+      const name = excerpt(file.name)
+      if (name) return name
+    }
+  }
+  for (const file of session.changes ?? []) {
+    const name = excerpt(file.name)
+    if (name) return name
+  }
+  const snippet = body ?? excerpt(session.answer) ?? excerpt(session.preview)
+  // Prefer a verified filename over the same name repeated in a Markdown URL.
+  return snippet?.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) =>
+    url.toLowerCase().includes(needle) && !label.toLowerCase().includes(needle) ? url : label
+  ).replace(/\*\*|`+/g, '')
+}
+
+export function projectGroups(sessions: Thread[], current: string | undefined, recent: string[], search: string) {
   const paths = new Set([current, ...recent, ...sessions.map(s => s.projectRoot)])
-  const groups = new Map<string, ConversationSummary[]>()
+  const groups = new Map<string, ThreadResult[]>()
   for (const path of paths) if (path) groups.set(path, [])
   const needle = search.trim().toLowerCase()
   for (const session of sessions) {
     const path = session.projectRoot
     if (!path) continue
-    if (!needle || [path, session.title, session.preview, session.activity, session.answer, session.cwd].some(t => t?.toLowerCase().includes(needle)))
+    if (!needle) {
       groups.get(path)!.push(session)
+      continue
+    }
+    const excerpt = matchConversation(session, needle)
+    if (excerpt || [path, session.title, session.activity, session.cwd].some(t => t?.toLowerCase().includes(needle)))
+      groups.get(path)!.push(excerpt ? { ...session, excerpt } : session)
   }
   const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path
   const names = new Set<string>(), duplicates = new Set<string>()

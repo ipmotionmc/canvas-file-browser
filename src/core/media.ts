@@ -22,6 +22,20 @@ export interface SequenceBoard {
   shots: SequenceShot[]
   film?: { phase: string; error?: string }
 }
+// An empty lookup before enqueueing is not a failed generation. Keep the
+// original error for the tool caller and for the expandable diagnostics.
+export function sequenceLookupMiss(step: Pick<import('./agent').AgentMessage, 'state' | 'title' | 'text'>) {
+  if (step.state !== 'failed' || !/^(?:mcp__canvas_media__)?media_sequence_status$/.test(step.title ?? '')) return false
+  try { return JSON.parse(step.text)?.error === '此会话没有该分镜计划' }
+  catch { return false }
+}
+
+export function mediaReceipt(m: Pick<import('./agent').AgentMessage, 'id' | 'role' | 'text'>) {
+  return m.role === 'tool' && (m.id.startsWith('media-job:') || /:media-[0-9a-f]{8}-/.test(m.id))
+    ? parseMediaJob(m.text)
+    : null
+}
+
 export function parseMediaJob(text:string):MediaJobView | null {
   try {
     const value=JSON.parse(text) as Partial<MediaJobView>

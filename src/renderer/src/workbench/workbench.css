@@ -351,6 +351,7 @@
 .wb-session .thread-meta { display:flex; align-items:center; gap:5px; color:var(--night-muted,#78808c); font:400 11px/16px var(--font-ui); font-variant-numeric:tabular-nums; }
 .wb .wb-sessions .thread-meta svg { width:12px; height:12px; stroke-width:1.8; }
 .wb-session:is([data-state=failed],[data-state=waiting]) .thread-meta svg { color:var(--night-warm,#ad733a); }
+.wb .wb-session .thread-match { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .wb .wb-session .thread-activity { grid-column:1/-1; color:var(--night-muted,#697783); font:400 11.5px/16px var(--font-ui); }
 .wb-session:is([data-state=starting],[data-state=running]) .thread-meta svg { color:var(--night-green,#197e67); animation:creative-spin 1.5s linear infinite; }
 .creative-response[data-state=running] .creative-phase .phase-spin {animation:creative-spin 1.5s linear infinite}

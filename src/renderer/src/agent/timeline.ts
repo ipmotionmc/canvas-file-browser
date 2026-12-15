@@ -1,6 +1,6 @@
 import type { AgentFileChange, AgentMessage, AgentSession } from '@core/agent'
 import { browserMessage } from '@core/browserStep'
-import { jobActive, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
+import { jobActive, mediaReceipt, redundantMediaTool, type MediaJobView } from '@core/media'
 import { fileTypeOf } from '@core/types'
 import { indexSequence, mediaPath, type JobFile, type SequenceSelection } from './sequenceLinks'
 export { mediaPath } from './sequenceLinks'
@@ -25,12 +25,6 @@ function presentTurns(rows: TimelineRow[]) {
     else result.push(row)
   }
   return result.concat(boards)
-}
-
-function mediaJob(m: AgentMessage) {
-  return m.role === 'tool' && (m.id.startsWith('media-job:') || /:media-[0-9a-f]{8}-/.test(m.id))
-    ? parseMediaJob(m.text)
-    : null
 }
 
 // Preserve conversational order and the original transcript. Status polls are
@@ -74,7 +68,7 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
       rows.push({ kind: 'workspace', id, message: browser ?? message })
       continue
     }
-    const job = mediaJob(message)
+    const job = mediaReceipt(message)
     const last = rows.at(-1)
     if (job) {
       const existing = jobs.get(job.jobId)

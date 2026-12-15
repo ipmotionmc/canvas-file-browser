@@ -174,7 +174,7 @@ export class ProjectSessions {
     return sessions
   }
 
-  open(root: string) {
+  open(root: string, options: { discoverOnly?: boolean } = {}) {
     return this.queue(async () => {
       const real = await fs.realpath(root)
       const sessions: AgentSession[] = []
@@ -189,8 +189,11 @@ export class ProjectSessions {
         if (!name.endsWith('.json')) continue
         try {
           const file = name.slice(0, -5)
-          const text = (await readPrivate(join(root, '.canvas', 'sessions', name))).toString()
           const prior = local.get(file)
+          // Reopening a project can discover sessions created by another runner.
+          // Never rebase an open session's optimistic write revision behind its back.
+          if (options.discoverOnly && prior && this.revisions.has(prior.id)) continue
+          const text = (await readPrivate(join(root, '.canvas', 'sessions', name))).toString()
           const revision = digest(text)
           const s = restore(real, JSON.parse(text), prior?.revision === revision ? prior : undefined)
           if (file !== s.id) throw Error('会话编号不匹配')
@@ -204,7 +207,7 @@ export class ProjectSessions {
           this.warnings.add('跳过无法读取的会话：' + name)
         }
       }
-      for (const old of this.legacy) {
+      for (const old of options.discoverOnly ? [] : this.legacy) {
         if (
           this.bindings.has(old.id) ||
           !pathWithin(real, old.cwd) ||

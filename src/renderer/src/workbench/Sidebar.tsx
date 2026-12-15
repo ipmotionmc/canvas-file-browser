@@ -22,7 +22,7 @@ import { desktop } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
 import type { Entry } from '@core/types'
-import { projectGroups, recentFolders } from './sessionProjects'
+import { projectGroups, recentFolders, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
 import { useAgent } from '../agent/store'
 
@@ -49,7 +49,7 @@ function resultSummary(session: ConversationSummary) {
   }
 }
 function SessionLine({ session, active, choose }: {
-  session: ConversationSummary
+  session: ThreadResult
   active: boolean
   choose: (id: string) => void
 }) {
@@ -71,7 +71,7 @@ function SessionLine({ session, active, choose }: {
   const StateIcon = running ? LoaderCircle : status === 'failed' || status === 'waiting'
     ? CircleAlert : status === 'stopped' ? Pause : null
   const showProgress = running || status === 'waiting'
-  const accessible = [title, detail, stamp].filter(Boolean)
+  const accessible = [title, session.excerpt, detail, stamp].filter(Boolean)
   const menu = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault()
     try {
@@ -88,6 +88,7 @@ function SessionLine({ session, active, choose }: {
       <span className="thread-meta">
         {StateIcon ? <StateIcon /> : <time dateTime={date.toISOString()}>{stamp}</time>}
       </span>
+      {session.excerpt && <span className="thread-activity thread-match">{session.excerpt}</span>}
       {showProgress && detail && <span className="thread-activity">{detail}</span>}
     </button>
   )
@@ -170,9 +171,9 @@ export function Sidebar({
           <PanelLeft />
         </button>
       </div>
-      <button onClick={onProject} title={tr('选择一个文件夹作为项目目录')}>
-        <FolderPlus />
-        {tr('新建项目')}</button>
+      <button onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
+        {desktop ? <FolderOpen /> : <FolderPlus />}
+        {desktop ? tr('打开项目') : tr('新建项目')}</button>
       <button onClick={() => choose(null)}>
         <SquarePen />
         {tr('新建会话')}</button>
@@ -186,7 +187,7 @@ export function Sidebar({
         <div className="wb-search">
           <input
             ref={input}
-            placeholder={tr('搜索项目或会话')}
+            placeholder={desktop ? tr('搜索项目、对话或文件名') : tr('搜索项目或会话')}
             aria-label={tr('搜索会话')}
             value={query}
             onChange={(e) => search(e.target.value)}
