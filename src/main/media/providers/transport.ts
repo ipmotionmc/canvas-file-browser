@@ -70,6 +70,16 @@ export class Gateway {
   ) {
     if (!this.key) throw new MediaError('生成服务未配置，请在客户端宿主配置凭据')
     const read = body === undefined && !options.submission
+    const ms = options.timeout ?? 60000
+    const signal = timeout(ms, options.signal)
+    const interrupted = () => {
+      const timedOut = signal.aborted && signal.reason?.name === 'TimeoutError'
+      const reason = timedOut ? `等待生成服务响应超过 ${Math.ceil(ms / 1000)} 秒` : '生成服务响应中断'
+      return new MediaError(
+        reason + (options.submission ? '，未确认结果，未重复提交' : ''),
+        options.submission
+      )
+    }
     let response: Response
     try {
       response = await this.request(this.origin + path, {
@@ -77,11 +87,11 @@ export class Gateway {
         headers: { Authorization: 'Bearer ' + this.key, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error',
-        signal: timeout(options.timeout ?? 60000, options.signal),
+        signal,
       })
     } catch {
       if (read) throw new TransientReadError('查询任务时连接中断或超时')
-      throw new MediaError('生成服务连接中断或超时', options.submission)
+      throw interrupted()
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
@@ -98,7 +108,13 @@ export class Gateway {
     } catch (err) {
       if (read && !(err instanceof InvalidSize || err instanceof SyntaxError))
         throw new TransientReadError('读取任务状态时连接中断')
-      throw new MediaError('生成服务返回了无效或过大的响应', options.submission)
+      // A POST may already have been accepted before the body stream timed
+      // out. Preserve uncertainty instead of classifying a timeout as bad JSON.
+      if (signal.aborted || !(err instanceof InvalidSize || err instanceof SyntaxError)) throw interrupted()
+      throw new MediaError(
+        err instanceof InvalidSize ? '生成服务响应为空或超过大小限制' : '生成服务响应格式无效',
+        options.submission
+      )
     }
   }
 }
@@ -118,7 +134,8 @@ export async function downloadVideo(url: string, request: typeof fetch, signal?:
       throw new MediaError('视频下载失败，HTTP ' + response.status)
     }
     const data = await readBounded(response, 300 * 1024 * 1024)
-    if (data.length < 12 || data.subarray(4, 8).toString() !== 'ftyp') throw new MediaError('视频文件格式无效')
+    if (data.length < 12 || data.subarray(4, 8).toString() !== 'ftyp')
+      throw new MediaError('视频文件格式无效')
     return data
   } catch (err) {
     if (err instanceof MediaError) throw err
