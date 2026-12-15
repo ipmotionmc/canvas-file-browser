@@ -40,6 +40,7 @@ export function previewWindows(segments: TimeSegment[]) {
             start,
             end: elapsed,
             versionId: s.previewVersionId,
+            ...(s.previewDocument && { document: s.previewDocument }),
             offset: s.previewOffset ?? 0,
           },
         ]

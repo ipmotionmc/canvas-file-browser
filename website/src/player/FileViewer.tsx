@@ -311,7 +311,7 @@ export function PreviewMedia({
   return video ? <video {...props} playsInline /> : <audio {...props} />
 }
 
-const CsvTable = memo(function CsvTable({
+export const CsvTable = memo(function CsvTable({
   text,
   snapshot,
   csvPath,

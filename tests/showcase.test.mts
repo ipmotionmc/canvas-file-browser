@@ -71,6 +71,25 @@ test('a close-up cannot expose future results or load text as media', () => {
   assert.throws(() => showcasePresentation(source, { shots, film: shots[0] }), /成片应为视频/)
 })
 
+test('a document cut requires a recorded text version and never creates a viewer event', () => {
+  const board = { path: '分镜.csv', label: '镜头安排', document: true as const, duration: 3600 }
+  const presentation = showcasePresentation(source, { shots: [board, ...shots], film })
+  const replay = parseReplay({ ...source, presentation })
+  const paced = withConversationPacing(replay.operations, replay.presentation.segments)
+  const cut = previewWindows(paced).find((w) => w.document)!
+  const at = sourceAt(paced, cut.start)
+  const state = new ReplayTimeline(replay).atSequence(sequenceAt(replay.operations, at))
+  assert.equal(state.versions[cut.versionId].path, board.path)
+  assert.equal(cut.end - cut.start, board.duration)
+  assert.deepEqual(replay.operations, source.operations)
+  assert.throws(() => showcasePresentation(source, { shots: [{ ...board, afterSequence: 1 }], film }))
+  assert.throws(() => showcasePresentation(source, { shots: [{ ...board, path: film.path }], film }))
+  for (const patch of [{ previewOffset: 60 }, { previewDocument: false }, { previewVersionId: undefined }]) {
+    const segments = presentation.segments.map((s) => (s.previewDocument ? { ...s, ...patch } : s))
+    assert.throws(() => parseReplay({ ...source, presentation: { segments } }))
+  }
+})
+
 test('an editorial cut can compare an exact moment later in the recording, without seeking into the future', () => {
   const last = source.operations.length
   const shot = { ...film, label: '查看结尾', duration: 1800, offset: 17750, afterSequence: last }

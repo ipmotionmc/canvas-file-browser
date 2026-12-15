@@ -1,9 +1,30 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import type { FileVersion } from '@core/operations'
 import { ArrowUpRight, Clapperboard, PanelLeftOpen, PanelLeftClose, Volume2, VolumeX, X } from 'lucide-react'
 import { basename } from './format'
-import { PreviewMedia } from './FileViewer'
+import { CsvTable, PreviewMedia } from './FileViewer'
+import { textOf } from '../resources'
 import type { Controller } from './useReplayController'
 import '../styles/asset-preview.css'
+
+function DocumentStage({ c, version }: { c: Controller; version: FileVersion }) {
+  const { timeline, urls, inspect } = c
+  const snapshot = useMemo(() => timeline.atSequence(version.sequence), [timeline, version.sequence])
+  const text = useMemo(() => textOf(urls.resources[version.resourceId]), [urls, version.resourceId])
+  const open = useCallback(
+    () => inspect({ nodeId: version.nodeId, versionId: version.id }),
+    [inspect, version.nodeId, version.id]
+  )
+  return (
+    <div className="asset-document" tabIndex={0} aria-label={basename(version.path)}>
+      {/\.(csv|tsv)$/i.test(version.path) ? (
+        <CsvTable text={text} snapshot={snapshot} csvPath={version.path} urls={urls} onImage={open} />
+      ) : (
+        <pre>{text.length > 6000 ? text.slice(0, 6000) + '\n…' : text}</pre>
+      )}
+    </div>
+  )
+}
 
 /** Presentation only. A manual file view or a recorded interaction always takes priority. */
 export function AssetPreview({
@@ -23,15 +44,17 @@ export function AssetPreview({
   if (!version || version.unavailable || c.state.nodes[version.nodeId]?.deleted) return null
   const resource = c.bundle.resources[version.resourceId]
   const video = resource.mime.startsWith('video/')
-  const src = c.urls.get(resource.id)
+  const src = current.document ? '' : c.urls.get(resource.id)
   const elapsed = c.time - current.start
   const duration = current.end - current.start
   const broken = failed === current.id
   const skip = () => c.seek(current.end, c.playing)
   return (
-    <section className="asset-preview" aria-label={'作品特写 · ' + current.label} key={current.id}>
+    <section className="asset-preview" aria-label={'作品特写 · ' + current.label} key={current.id} data-document={current.document}>
       <div className="asset-stage">
-        {broken ? (
+        {current.document ? (
+          <DocumentStage c={c} version={version} />
+        ) : broken ? (
           <div className="asset-error" role="alert">
             这段素材暂时无法播放
             <button onClick={() => setFailed(undefined)}>重新加载</button>
@@ -55,7 +78,7 @@ export function AssetPreview({
       </div>
       <header>
         <Clapperboard size={15} aria-hidden />
-        <span>{toggle ? '成片' : '作品特写'}</span>
+        <span>{toggle ? '成片' : current.document ? '创作文件' : '作品特写'}</span>
         <strong>{current.label}</strong>
         {toggle && (
           <button

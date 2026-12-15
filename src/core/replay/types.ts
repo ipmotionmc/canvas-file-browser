@@ -58,6 +58,8 @@ export interface TimeSegment {
   kind: 'action' | 'wait' | 'hold'
   /** Editorial close-up of an already observed asset. Never a viewer.opened OP. */
   previewVersionId?: string
+  /** Explicit opt-in. Never treat document bytes as an image or video URL. */
+  previewDocument?: true
   /** In point in the source video, in milliseconds. */
   previewOffset?: number
 }

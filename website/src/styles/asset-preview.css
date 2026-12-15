@@ -126,3 +126,54 @@
     opacity: 0;
   }
 }
+
+.asset-preview[data-document] .asset-stage {
+  background: #f5f8f7;
+  padding: 54px clamp(10px, 2vw, 28px);
+}
+.asset-preview[data-document] :is(header, footer, header span) {
+  background: transparent;
+  text-shadow: none;
+  color: #345449;
+}
+.asset-preview[data-document] button {
+  background: transparent;
+  color: #45675d;
+  border-color: #d4e2dd;
+}
+.asset-preview[data-document] button:hover {
+  background: #e1eee9;
+}
+.asset-document {
+  height: 100%;
+  overflow: auto;
+  background: white;
+  color: #263939;
+  border: 1px solid #dce6e1;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #1a353407;
+}
+.asset-document pre {
+  margin: 0;
+  padding: 20px;
+  font: 13px/1.8 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.asset-document .replay-csv {
+  table-layout: auto;
+  min-width: min(660px, 155vw);
+}
+.asset-document .replay-csv col {
+  width: auto !important;
+}
+.asset-document .replay-csv :is(th, td) {
+  min-width: 52px;
+  padding: 8px 9px;
+}
+.asset-document .replay-csv th {
+  white-space: nowrap;
+}
+.asset-preview[data-document] .asset-progress div {
+  background: #16836b;
+}

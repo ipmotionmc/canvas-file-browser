@@ -5,6 +5,9 @@ import { clone, fail, object, id, finite, string, name, validContent, validRect,
 import { directory, nodePath } from './state'
 import { reduceOperation } from './reducer'
 import { validateSegments } from './timing'
+export function canPreview(mime: string, document = false) {
+  return document ? mime.startsWith('text/') || mime === 'application/json' : /^(image|video)\//.test(mime)
+}
 export function resourceBytes(resource: ReplayResource): Uint8Array {
   if (resource.encoding === 'external') fail('请从回放素材库读取媒体')
   if (resource.encoding === 'utf8') return new TextEncoder().encode(resource.data)
@@ -61,8 +64,8 @@ export function parseReplay(value: unknown, options: { allowExternal?: boolean }
     if (!segment.previewVersionId) continue
     const version = state.versions[segment.previewVersionId]
     if (!version || version.at > segment.from || version.unavailable ||
-        !/^(image|video)\//.test(bundle.resources[version.resourceId]?.mime ?? ''))
-      fail('作品特写须使用该时刻已收录的图片或视频')
+        !canPreview(bundle.resources[version.resourceId]?.mime ?? '', segment.previewDocument))
+      fail('作品特写须使用该时刻已收录且类型相符的文件')
     if (segment.previewOffset !== undefined && !bundle.resources[version.resourceId].mime.startsWith('video/'))
       fail('只有视频特写支持指定起点')
   }

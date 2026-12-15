@@ -1,5 +1,5 @@
 import type { ReplayMedia } from '../replayMedia'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ReplayTimeline,
   presentationDuration,
@@ -174,10 +174,10 @@ export function useReplayController(bundle: ReplayBundle, start: StartMode, medi
     setPanel(null)
     follow()
   }
-  function inspect(next: Viewer) {
+  const inspect = useCallback((next: Viewer) => {
     setPlaying(false)
     setManualViewer(next)
-  }
+  }, [])
   function cameraAction(next: ReplayCamera) {
     setPlaying(false)
     setManualCamera(next)

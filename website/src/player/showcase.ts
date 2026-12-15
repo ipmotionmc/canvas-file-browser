@@ -1,15 +1,23 @@
 import {
+  canPreview,
   ReplayTimeline,
   validateSegments,
   type ReplayBundle,
   type TimeSegment,
 } from '../../../src/core/operations'
 
-export type Shot = { path: string; label: string; duration: number; offset?: number; afterSequence?: number }
+export type Shot = {
+  path: string
+  label: string
+  duration: number
+  offset?: number
+  afterSequence?: number
+  document?: true
+}
 export interface Showcase {
   opening?: string
   shots: Shot[]
-  film: Omit<Shot, 'afterSequence' | 'offset'>
+  film: Omit<Shot, 'afterSequence' | 'offset' | 'document'>
 }
 
 /** Build a presentation without injecting viewer or chapter events into the project log.
@@ -28,7 +36,7 @@ export function showcasePresentation(
       !version ||
       version.unavailable ||
       state.nodes[version.nodeId].deleted ||
-      !/^(image|video)\//.test(bundle.resources[version.resourceId]?.mime ?? '')
+      !canPreview(bundle.resources[version.resourceId]?.mime ?? '', shot.document)
     )
       throw new Error('回放缺少可预览的素材 ' + shot.path)
     const at = shot.afterSequence === undefined ? version.at : operations[shot.afterSequence - 1]?.at
@@ -45,10 +53,9 @@ export function showcasePresentation(
     duration: number,
     label: string,
     kind: TimeSegment['kind'],
-    previewVersionId?: string,
-    previewOffset?: number
+    preview?: ReturnType<typeof resolve>
   ) => {
-    const chapter = previewVersionId || !segments.length
+    const chapter = preview || !segments.length
     segments.push({
       id: (chapter ? 'chapter-' : 'step-') + segments.length,
       from: cursor,
@@ -56,8 +63,9 @@ export function showcasePresentation(
       duration,
       label,
       kind,
-      ...(previewVersionId && { previewVersionId }),
-      ...(previewOffset !== undefined && { previewOffset }),
+      ...(preview && { previewVersionId: preview.version.id }),
+      ...(preview?.document && { previewDocument: preview.document }),
+      ...(preview?.offset !== undefined && { previewOffset: preview.offset }),
     })
     cursor = to
   }
@@ -99,11 +107,11 @@ export function showcasePresentation(
   for (const shot of previews) {
     advance(shot.at)
     add(cursor, 750, '画布更新', 'hold')
-    add(cursor, shot.duration, shot.label, 'hold', shot.version.id, shot.offset)
+    add(cursor, shot.duration, shot.label, 'hold', shot)
   }
   advance(sourceDuration)
   add(cursor, 2200, '交付成片', 'hold')
-  add(cursor, finale.duration, finale.label, 'hold', finale.version.id)
+  add(cursor, finale.duration, finale.label, 'hold', finale)
   validateSegments(segments, sourceDuration)
   const featuredNodeIds = [...new Set([finale, ...previews].map((p) => p.version.nodeId))].slice(0, 12)
   return { segments, featuredNodeIds }

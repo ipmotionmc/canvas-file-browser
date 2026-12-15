@@ -26,6 +26,8 @@ export function validateSegments(segments: TimeSegment[], sourceDuration: number
     if (s.kind === 'hold' && s.from !== s.to) fail('阅读停留不应推进录制时间')
     if (s.previewVersionId !== undefined && (s.kind !== 'hold' || !id(s.previewVersionId)))
       fail('作品特写只能绑定到停留片段')
+    if (s.previewDocument !== undefined && (s.previewDocument !== true || !s.previewVersionId))
+      fail('文档特写需要指定版本')
     if (s.previewOffset !== undefined && (!s.previewVersionId || !finite(s.previewOffset) || s.previewOffset < 0 || s.previewOffset > 3600000))
       fail('视频特写起点无效')
     ids.add(s.id); end = s.to

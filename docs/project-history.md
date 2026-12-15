@@ -89,3 +89,13 @@ Agent 会话更新 ─┐
 ```sh
 node --experimental-transform-types --import ./scripts/register-types.mjs scripts/build-replay-folder.mts ./example/project.canvas-replay.json ./offline-preview
 ```
+
+### 给创作文件留出阅读时间
+
+展示剪辑可以在原始素材出现后停留几秒，展示分镜、剧本或剪辑脚本。在 `scripts/build-showcase-replay.mts` 的剪辑配置中，可把下面的对象放进 `shots` 数组。时长单位为毫秒。
+
+```json
+{ "path": "分镜.csv", "label": "第一稿的镜头安排", "document": true, "duration": 5600 }
+```
+
+CSV、TSV 沿用文件预览的表格和该版本对应的附件快照，无需约定列名。其他文本以纯文本节选展示。点击左下角文件名可以暂停并展开全文。只有视频可以指定播放起点。展示停留不写入项目操作日志，切换到原速时只播放真实操作。
