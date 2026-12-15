@@ -5,7 +5,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3
 /** Private immutable media. No path, credentials or presigned URL crosses the API. */
 export interface MediaObjects {
   put(key: string, bytes: Uint8Array): Promise<void>
-  read(key: string, start: number, end: number, size: number): Promise<Readable>
+  read(key: string, start: number, end: number, size: number, signal?: AbortSignal): Promise<Readable>
   close?(): void
 }
 
@@ -34,11 +34,11 @@ export function configuredObjects(env: NodeJS.ProcessEnv): MediaObjects | undefi
       // same key. A failed metadata transaction never deletes a shared object.
       await client.send(new PutObjectCommand({ Bucket, Key, Body, ContentLength: Body.byteLength }))
     },
-    async read(Key, start, end, size) {
+    async read(Key, start, end, size, signal) {
       const partial = start !== 0 || end !== size - 1
       const result = await client.send(new GetObjectCommand({
         Bucket, Key, Range: partial ? `bytes=${start}-${end}` : undefined,
-      }))
+      }), { abortSignal: signal })
       const body = result.Body
       if (!(body instanceof Readable)) throw Error('对象读取失败')
       if (result.ContentLength !== end - start + 1 ||

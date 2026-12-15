@@ -1,3 +1,4 @@
+import { PreviewCache } from './previewCache'
 import type { DirectoryHost } from './cloud'
 import type { LayoutWrite } from '@core/directoryLayout'
 import { type DirectoryChange, type Entry, type FileSource } from '@core/types'
@@ -30,9 +31,13 @@ export class DirectorySource implements FileSource {
   list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal) {
     return this.host.list(path, first, signal)
   }
-  async thumbnail(entry: Entry, size: number) {
-    const buf = await this.host.thumb(entry.path, entry.mtime, entry.size, size, entry.fileType ?? 'doc')
+  get remoteThumbnails() { return this.host.remoteThumbnails }
+  private previews = new PreviewCache(async (entry, edge) => {
+    const buf = await this.host.thumb(entry.path, entry.mtime, entry.size, edge, entry.fileType ?? 'doc', entry.id)
     return buf ? new Blob([buf as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : null
+  })
+  thumbnail(entry: Entry, size: number, signal?: AbortSignal) {
+    return this.previews.get(entry, size, signal)
   }
   contentUrl(entry: Entry) {
     return this.url(entry)

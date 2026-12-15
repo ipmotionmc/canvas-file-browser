@@ -1,3 +1,4 @@
+import { thumbnailEdge } from '@core/thumbnail'
 import { app, nativeImage } from 'electron'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
@@ -26,8 +27,9 @@ async function dir() {
 
 const inflight = new Map<string, Promise<Buffer | null>>()
 
-export function thumbnail(path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Buffer | null> {
-  const key = createHash('sha1').update(`${path}|${mtime}|${fileSize}|${size}`).digest('hex')
+export function thumbnail(path: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string): Promise<Buffer | null> {
+  size = thumbnailEdge(size)
+  const key = createHash('sha1').update(JSON.stringify([id, path, mtime, fileSize, size])).digest('hex')
   let p = inflight.get(key)
   if (!p) {
     p = generate(key, path, size, fileType).finally(() => inflight.delete(key))
@@ -42,13 +44,12 @@ async function generate(key: string, path: string, size: number, fileType: strin
   return slot(async () => {
     let img: Electron.NativeImage | null = null
     const sys = process.platform === 'darwin' || process.platform === 'win32'
-    // 大尺寸（预览用）的图片直接解码原图：系统缩略图在大尺寸下可能只给通用图标
-    const decodeFirst = fileType === 'image' && (size > 512 || !sys)
+    // macOS 大图优先在独立进程缩放，避免在 Electron 主线程同步解码。
+    const decodeFirst = fileType === 'image' && (size > QL_MAX || !sys)
     try {
+      if (decodeFirst && process.platform === 'darwin' && await sips(path, file, size))
+        return fs.readFile(file)
       if (decodeFirst) img = decodeImage(path, size)
-      if ((!img || img.isEmpty()) && process.platform === 'darwin' && fileType === 'image' && size > QL_MAX) {
-        if (await sips(path, file, size)) return fs.readFile(file)
-      }
       if ((!img || img.isEmpty()) && sys) {
         const s = Math.min(size, QL_MAX)
         img = await nativeImage.createThumbnailFromPath(path, { width: s, height: s })

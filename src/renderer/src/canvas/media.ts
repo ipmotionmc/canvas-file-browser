@@ -1,6 +1,9 @@
+import { thumbnailEdge } from '@core/thumbnail'
 import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 
-// 画布用到的三类媒体：缩略图（LRU 1500）、放大后的原图（LRU 12）、悬停播放的视频（全局一个）
+// Decoded RGBA estimates, independent of compressed preview storage.
+const THUMB_BYTES = 96 * 1024 ** 2
+const HIRES_BYTES = 64 * 1024 ** 2
 
 type Img = ImageBitmap | HTMLImageElement
 const THUMB_SIZE = 320
@@ -12,10 +15,21 @@ const STALE_FRAMES = 45      // 请求后这么多帧没再被画到就放弃
 
 const key = entryRevision
 
+class FailedPreviews {
+  private until = new Map<string, number>()
+  add(k: string) {
+    if (this.until.size >= 2048) this.until.delete(this.until.keys().next().value!)
+    this.until.set(k, Date.now() + 30000)
+  }
+  has(k: string) { return (this.until.get(k) ?? 0) > Date.now() }
+  clear() { this.until.clear() }
+}
+
 export class ThumbStore {
-  private cache = new Map<string, Img>()
-  private failed = new Set<string>()
-  private queue = new Map<string, { entry: Entry; frame: number; background: boolean }>()
+  private cache = new Map<string, { image: Img; edge: number }>()
+  private bytes = 0
+  private failed = new FailedPreviews()
+  private queue = new Map<string, { entry: Entry; edge: number; frame: number; background: boolean }>()
   private inFlight = new Set<string>()
   private waiters = new Map<string, ((image: Img | null) => void)[]>()
   private running = 0
@@ -30,17 +44,18 @@ export class ThumbStore {
     if (this.disposed || this.queue.size >= CONCURRENCY * 2) return false
     const k = key(entry)
     if (this.cache.has(k) || this.failed.has(k) || this.inFlight.has(k) || this.queue.has(k)) return false
-    this.queue.set(k, { entry, frame: this.frame, background: true })
+    this.queue.set(k, { entry, edge: 128, frame: this.frame, background: true })
     this.pump()
     return true
   }
 
   get size() { return this.cache.size }
-  peek(entry: Entry) { return this.cache.get(key(entry)) ?? null }
+  peek(entry: Entry) { return this.cache.get(key(entry))?.image ?? null }
 
   clear() {
     this.generation++
-    this.cache.forEach(image => { if ('close' in image) image.close() })
+    this.cache.forEach(({ image }) => { if ('close' in image) image.close() })
+    this.bytes = 0
     this.cache.clear(); this.failed.clear(); this.queue.clear(); this.inFlight.clear()
     this.waiters.forEach(waiting => waiting.forEach(resolve => resolve(null)))
     this.waiters.clear()
@@ -62,13 +77,30 @@ export class ThumbStore {
   }
 
   /** 有就返回并刷新 LRU；没有就登记请求（按最近一次需要的帧号排优先级） */
-  get(entry: Entry): Img | null {
+  get(entry: Entry, pixels = THUMB_SIZE): Img | null {
     if (this.disposed) return null
     const k = key(entry)
     const hit = this.cache.get(k)
-    if (hit) { this.cache.delete(k); this.cache.set(k, hit); return hit }
-    if (!this.failed.has(k) && !this.inFlight.has(k)) { this.queue.set(k, { entry, frame: this.frame, background: false }); this.pump() }
-    return null
+    const edge = Math.min(768, thumbnailEdge(pixels))
+    if (hit) {
+      this.cache.delete(k)
+      this.cache.set(k, hit)
+      if (hit.edge >= edge) return hit.image
+    }
+    if (!this.failed.has(k) && !this.inFlight.has(k)) {
+      this.queue.set(k, { entry, edge, frame: this.frame, background: false })
+      this.pump()
+    }
+    // The current bitmap stays drawable throughout an upgrade, even on failure.
+    return hit?.image ?? null
+  }
+
+  private evict(k: string) {
+    const old = this.cache.get(k)
+    if (!old) return
+    this.cache.delete(k)
+    this.bytes -= old.image.width * old.image.height * 4
+    if ('close' in old.image) old.image.close()
   }
 
   private pump() {
@@ -86,21 +118,21 @@ export class ThumbStore {
         }
       }
       if (!best) return
-      const { entry } = this.queue.get(best)!
+      const { entry, edge } = this.queue.get(best)!
       this.queue.delete(best)
       this.inFlight.add(best)
       this.running++
       const generation = this.generation
-      this.load(entry).catch(() => null).then(img => {
+      this.load(entry, edge).catch(() => null).then(img => {
         if (generation !== this.generation) { if (img && 'close' in img) img.close(); return }
         const k = key(entry)
         if (img) {
-          this.cache.set(k, img)
+          this.evict(k)
+          this.cache.set(k, { image: img, edge })
+          this.bytes += img.width * img.height * 4
+          while (this.cache.size > THUMB_CAP || (this.cache.size > 1 && this.bytes > THUMB_BYTES))
+            this.evict(this.cache.keys().next().value!)
           this.onReady?.(entry)
-          while (this.cache.size > THUMB_CAP) {
-            const [oldK, old] = this.cache.entries().next().value!
-            this.cache.delete(oldK); if ('close' in old) old.close()
-          }
         } else this.failed.add(k)
         this.waiters.get(k)?.forEach(resolve => resolve(img))
         this.waiters.delete(k)
@@ -111,26 +143,35 @@ export class ThumbStore {
     }
   }
 
-  private async load(entry: Entry): Promise<Img | null> {
+  private async load(entry: Entry, edge: number): Promise<Img | null> {
     try {
-      const blob = await this.source.thumbnail(entry, THUMB_SIZE)
+      const blob = await this.source.thumbnail(entry, edge)
       if (blob) return await createImageBitmap(blob)
-    } catch { /* 原生侧失败，走兜底 */ }
+    } catch { if (this.source.remoteThumbnails) return null }
+    if (this.source.remoteThumbnails && (entry.fileType !== 'image' || entry.size > 512 * 1024)) return null
     if (!browserPlayable(entry.name)) return null
     const url = this.source.contentUrl(entry)
     try {
       if (entry.fileType === 'image') {
         const blob = await (await fetch(url)).blob()
-        return await createImageBitmap(blob, { resizeWidth: THUMB_SIZE, resizeQuality: 'medium' })
+        const raw = await createImageBitmap(blob)
+        const scale = edge / Math.max(raw.width, raw.height)
+        if (scale >= 1) return raw
+        try {
+          return await createImageBitmap(raw, {
+            resizeWidth: Math.max(1, Math.round(raw.width * scale)),
+            resizeHeight: Math.max(1, Math.round(raw.height * scale)), resizeQuality: 'medium',
+          })
+        } finally { raw.close() }
       }
-      if (entry.fileType === 'video') return await videoFrame(url)
+      if (entry.fileType === 'video') return await videoFrame(url, edge)
     } catch { /* 解码失败 */ }
     return null
   }
 }
 
 /** 渲染进程兜底：用 <video> 抽一帧 */
-function videoFrame(url: string): Promise<ImageBitmap | null> {
+function videoFrame(url: string, edge: number): Promise<ImageBitmap | null> {
   return new Promise(resolve => {
     const v = document.createElement('video')
     v.muted = true; v.preload = 'auto'; v.src = url
@@ -139,7 +180,8 @@ function videoFrame(url: string): Promise<ImageBitmap | null> {
     v.onerror = () => done(null)
     v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 0) * 0.1) }
     v.onseeked = () => {
-      const w = THUMB_SIZE, h = Math.round(w * v.videoHeight / Math.max(1, v.videoWidth))
+      const scale = edge / Math.max(v.videoWidth, v.videoHeight, 1)
+      const w = Math.max(1, Math.round(v.videoWidth * scale)), h = Math.max(1, Math.round(v.videoHeight * scale))
       const c = document.createElement('canvas'); c.width = w; c.height = h || Math.round(w * 9 / 16)
       c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
       createImageBitmap(c).then(done, () => done(null))
@@ -156,11 +198,19 @@ export async function largeImageUrl(source: FileSource, entry: Entry): Promise<s
   } catch { return null }
 }
 
-/** 放大到一定程度后换原图 */
+// Explicit full-screen preview still uses largeImageUrl. Zooming on the
+// canvas must not implicitly download the full remote file.
+async function canvasImageUrl(source: FileSource, entry: Entry) {
+  if (!source.remoteThumbnails && entry.size <= 2 * 1024 ** 2) return largeImageUrl(source, entry)
+  const blob = await source.thumbnail(entry, 2048)
+  if (blob) return URL.createObjectURL(blob)
+  return !source.remoteThumbnails && browserPlayable(entry.name) ? source.contentUrl(entry) : null
+}
+
 export class HiresStore {
   private cache = new Map<string, HTMLImageElement>()
   private decoding = new WeakSet<HTMLImageElement>()
-  private failed = new Set<string>()
+  private failed = new FailedPreviews()
   private disposed = false
   constructor(private source: FileSource) {}
 
@@ -196,14 +246,26 @@ export class HiresStore {
     }
     img.onerror = fail
     this.cache.set(k, img)
-    largeImageUrl(this.source, entry).then(url => {
+    canvasImageUrl(this.source, entry).then(url => {
       // An evicted/replaced request may still finish. It no longer owns a cache slot.
       if (this.cache.get(k) !== img) { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); return }
       if (!url) return fail()
       img.src = url
       if (img.decode) {
         this.decoding.add(img)
-        img.decode().then(() => this.decoding.delete(img), fail)
+        img.decode().then(() => {
+          this.decoding.delete(img)
+          if (this.cache.get(k) !== img) return
+          let bytes = 0
+          for (const [id, image] of [...this.cache].reverse()) {
+            if (this.decoding.has(image)) continue
+            const size = image.naturalWidth * image.naturalHeight * 4
+            if (bytes && bytes + size > HIRES_BYTES) {
+              this.cache.delete(id)
+              this.release(image)
+            } else bytes += size
+          }
+        }, fail)
       }
     }, fail)
     while (this.cache.size > HIRES_CAP) {

@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail'
 import { useComposerPicker } from '../agent/ComposerPicker'
 import { replaceSuggestion } from '../agent/composerSuggestions'
 import { useT } from '../preferences/i18n'
@@ -5,7 +6,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles, AtSign, ArrowUp, Cloud, Folder, LoaderCircle, Square, X } from 'lucide-react'
 import type { Entry } from '@core/types'
 import { imageMentions, imageQuery } from '@core/creative'
-import { directorySource } from '../sources/runtime'
 import { rpc } from '../sources/cloud'
 import { toast } from '../ui/ops'
 import { listenForReference } from './agentReference'
@@ -183,7 +183,7 @@ export function CreativeComposer({
                   aria-selected={index === i}
                   onClick={() => replace(query, file)}
                 >
-                  <img alt="" src={directorySource.contentUrl(file)} loading="lazy" />
+                  <MediaThumbnail entry={file} />
                   <span>{file.name}</span>
                 </button>
               ))}
@@ -195,7 +195,7 @@ export function CreativeComposer({
         )}
         {first && (
           <div className="reference-picked">
-            {picked && <img alt="" src={directorySource.contentUrl(picked)} />}
+            {picked && <MediaThumbnail entry={picked} />}
             <span title={picked?.path}>{first.name}</span>
             {pictures && !picked && <small>{tr('未找到')}</small>}
             <button type="button" title={tr('移除参考图')} onClick={() => replace(first)}>

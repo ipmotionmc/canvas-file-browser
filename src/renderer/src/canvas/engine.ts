@@ -50,7 +50,7 @@ import { drawCsvPreview } from './csvPreview'
 
 const COLLAPSE_RATIO = 0.75       // 折叠阈值 = 展开阈值 × 0.75（滞回）
 const PREFETCH_RATIO = 0.75       // 预取阈值
-const HIRES_PX = 480              // 图片屏幕宽度超过它换原图
+const HIRES_PX = 850              // 以物理像素判断是否需要高清预览
 const HOVER_PLAY_PX = 160         // 视频屏幕宽度超过它，悬停时播放
 const FOCUS_PX = 320              // 路径跳转到文件时，可见内容长边的目标尺寸
 const DRAG_MIN_PX = 40            // Minimum width for folder handles and legacy file dragging.
@@ -1834,13 +1834,16 @@ export class CanvasEngine {
     if (type === 'video' && detailSize >= HOVER_PLAY_PX && this.video.ready(entry)) {
       src = this.video.el; iw = this.video.el.videoWidth; ih = this.video.el.videoHeight
     }
-    const highResolution = type === 'image' && detailSize >= HIRES_PX && !deferred
+    const pixels = detailSize * this.dpr
+    const settled = !this.fly && this.lastT - this.cameraChangedAt >= 140
+    const highResolution = type === 'image' && pixels >= HIRES_PX && !deferred
     if (highResolution || (this.workbench && type === 'image' && !cachedPreview && knownMedia)) {
-      const img = highResolution ? this.hires.get(entry) : this.hires.peek(entry)
+      const img = highResolution && settled && cachedPreview ? this.hires.get(entry) : this.hires.peek(entry)
       if (img) { src = img; iw = img.naturalWidth; ih = img.naturalHeight }
     }
     if (!src && !deferred) {
-      const preview = this.thumbs.get(entry)
+      const preview = highResolution && cachedPreview ? cachedPreview
+        : this.thumbs.get(entry, settled && !highResolution ? pixels : Math.min(pixels, 320))
       if (preview) { src = preview; iw = preview.width; ih = preview.height }
     }
     if (iw && ih && (node.mediaSize?.revision !== revision || iw > node.mediaSize.width ||

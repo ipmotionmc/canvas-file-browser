@@ -3,11 +3,16 @@ import { cloudUrl, MAX_UPLOAD, type CloudApi, type CloudMediaApi } from '@core/c
 import type { DirectoryChange, Entry, MenuItem, MoveResult } from '@core/types'
 type DesktopApi = Window['desktop']
 
+// Older local servers may still be serving a newly built web client. Negotiate
+// once with the root response, never downgrade after a failed preview request.
+let hasThumbnails = true
+
 export async function request<T>(endpoint: string, body: BodyInit = ''): Promise<T> {
   const res = await fetch('/api/' + endpoint, { method: 'POST', headers: { 'X-Workspace': '1' }, body })
   if (res.status === 401 && !['session', 'login'].includes(endpoint)) location.reload()
   const data = await res.json()
   if (!res.ok) throw Error(data?.error ?? '工作区服务不可用')
+  if (endpoint === 'root') hasThumbnails = res.headers.get('X-Workspace-Thumbnails') === '1'
   return data
 }
 type RpcApi = CloudApi & CloudMediaApi
@@ -108,6 +113,7 @@ function refreshOnReturn() {
   if (!document.hidden) void poll()
 }
 export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'seeds' | 'agent' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser'> & {
+  remoteThumbnails?: boolean
   list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal): Promise<Entry[]>
 }
 export const cloud: DirectoryHost = {
@@ -141,7 +147,15 @@ export const cloud: DirectoryHost = {
     if (current === clipboard && current.mode === 'cut') clipboard = undefined
     return result
   },
-  thumb: async () => null,
+  get remoteThumbnails() { return hasThumbnails },
+  thumb: async (_path, mtime, fileSize, edge, _type, id) => {
+    if (!hasThumbnails || !id) return null
+    const query = new URLSearchParams({ entry: id, mtime: String(mtime), size: String(fileSize), edge: String(edge) })
+    const res = await fetch('/api/thumbnail?' + query)
+    if (res.status === 204) return null
+    if (!res.ok || res.headers.get('Content-Type') !== 'image/jpeg') throw Error('Preview unavailable')
+    return new Uint8Array(await res.arrayBuffer())
+  },
   open: async (path) => {
     const a = document.createElement('a')
     a.href = cloudUrl(path) + '&download'

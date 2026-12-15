@@ -16,3 +16,4 @@ prototype/**/.history/
 .env.*
 !.env.example
 *.sqlite.media/
+*.thumbs.sqlite*

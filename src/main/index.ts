@@ -208,9 +208,9 @@ function registerIpc(media:MediaService) {
     }
     return watcher.setDirectories(paths.filter(p => typeof p === 'string' && inRoot(p)).slice(0, 4096))
   })
-  ipcMain.handle('fs:thumb', async (_e, p: string, mtime: number, fileSize: number, size: number, fileType: string) => {
+  ipcMain.handle('fs:thumb', async (_e, p: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string) => {
     if (!inRoot(p)) return null
-    return thumbnail(p, mtime, fileSize, size, fileType)
+    return thumbnail(p, mtime, fileSize, size, fileType, id)
   })
   ipcMain.handle('fs:reveal', (_e, p: string) => { if (inRoot(p)) shell.showItemInFolder(p) })
   ipcMain.handle('fs:open', (_e, p: string) => { if (inRoot(p)) return shell.openPath(p) })

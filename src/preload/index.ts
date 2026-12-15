@@ -103,8 +103,8 @@ const api = {
     ipcRenderer.on('fs:changed', handler)
     return () => { ipcRenderer.removeListener('fs:changed', handler) }
   },
-  thumb: (path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Uint8Array | null> =>
-    ipcRenderer.invoke('fs:thumb', path, mtime, fileSize, size, fileType),
+  thumb: (path: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string): Promise<Uint8Array | null> =>
+    ipcRenderer.invoke('fs:thumb', path, mtime, fileSize, size, fileType, id),
   reveal: (path: string): Promise<void> => ipcRenderer.invoke('fs:reveal', path),
   open: (path: string): Promise<string> => ipcRenderer.invoke('fs:open', path),
   platform: process.platform,

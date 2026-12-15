@@ -1,3 +1,5 @@
+import { WorkspaceThumbnails } from './thumbnails'
+import { thumbnailEdges, type ThumbnailEdge } from '@core/thumbnail'
 import type { MediaObjects } from './objects'
 import { seedSchema } from '@core/seed'
 import { pipeline } from 'node:stream/promises'
@@ -162,6 +164,7 @@ export function workspaceService({
   )
     throw Error('需配置 WORKSPACE_ACCOUNTS，每个账号应使用独立的至少 16 位访问密钥')
   const db = openStore(file)
+  const thumbnails = new WorkspaceThumbnails(file)
   const generation = media && new WorkspaceMedia(db, media, objects)
   generation?.recover()
   const agent = local && planner ? new CreativeAgent(db, planner, generation) : undefined
@@ -219,7 +222,7 @@ export function workspaceService({
       const op = pathname.slice(5)
       if (op === 'health') return json({ ok: true })
       if (
-        op === 'content' || op === 'snapshot' || op === 'creativeEvents'
+        op === 'content' || op === 'thumbnail' || op === 'snapshot' || op === 'creativeEvents'
           ? req.method !== 'GET'
           : req.method !== 'POST' || req.headers['x-workspace'] !== '1'
       )
@@ -264,6 +267,20 @@ export function workspaceService({
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
         res.setHeader('Content-Type', types[extname(data.name).toLowerCase()] ?? 'application/octet-stream')
         res.end(data.bytes)
+        return
+      }
+      if (op === 'root') res.setHeader('X-Workspace-Thumbnails', '1')
+      if (op === 'thumbnail') {
+        const size = Number(searchParams.get('edge')) as ThumbnailEdge
+        if (!thumbnailEdges.includes(size)) return json(null, 400)
+        const entry = store.locate(searchParams.get('entry') ?? '')
+        if (!entry || entry.kind !== 'file' || String(entry.mtime) !== searchParams.get('mtime') ||
+            String(entry.size) !== searchParams.get('size')) return json(null, 404)
+        const data = await thumbnails.get(store, session.id, entry, size)
+        if (data === 'busy') return res.writeHead(503, { 'Retry-After':'1' }).end()
+        if (!data) return res.writeHead(204).end()
+        res.writeHead(200, { 'Content-Type':'image/jpeg', 'Content-Length':data.length })
+        res.end(data)
         return
       }
       if (op === 'content') {
@@ -351,8 +368,7 @@ export function workspaceService({
   server.on('close', () => {
     clearInterval(gc)
     const close = () => { db.close(); objects?.close?.() }
-    if (agent || generation) void Promise.allSettled([agent?.settle(), generation?.settle()]).then(close)
-    else close()
+    void Promise.allSettled([thumbnails.close(), agent?.settle(), generation?.settle()]).then(close)
   })
   return server
 }

@@ -37,8 +37,10 @@ export interface FileSource {
   root(): Promise<Entry | null>
   list(path: string): Promise<Entry[]>
   listUpdates?(path: string, names: string[]): Promise<DirectoryUpdate | null>
-  /** 缩略图，返回可以直接交给 createImageBitmap 的数据；拿不到返回 null，由画布自己兜底 */
-  thumbnail(entry: Entry, size: number): Promise<Blob | null>
+  /** 网络数据源生成预览失败时，避免自动下载大型原件。 */
+  readonly remoteThumbnails?: boolean
+  /** 返回可直接交给 createImageBitmap 的数据，无法预览时返回 null。 */
+  thumbnail(entry: Entry, size: number, signal?: AbortSignal): Promise<Blob | null>
   /** 原文件的可访问 URL，用于大图和视频播放 */
   contentUrl(entry: Entry): string
   watchDirectories?(root: string, paths: string[]): Promise<void>

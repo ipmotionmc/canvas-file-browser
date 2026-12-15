@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail'
 import { useT } from '../preferences/i18n'
 import { nodeToolsPosition } from '../canvas/selectionLayout'
 import { MediaActions, type HistoryView } from './MediaActions'
@@ -149,8 +150,8 @@ function ReferenceDirectory({
                       else onPick(e, key, selected)
                     }}
                   >
-                    {e.fileType === 'image' ? (
-                      <img loading="lazy" src={source.contentUrl(e)} alt="" />
+                    {e.fileType === 'image' || e.fileType === 'video' ? (
+                      <MediaThumbnail entry={e} />
                     ) : (
                       <FileIcon entry={e} />
                     )}

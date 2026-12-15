@@ -387,10 +387,20 @@ export class Storage implements CloudApi {
     if (!this.objects) throw Error('该媒体需要配置对象存储')
     return this.objects
   }
-  async objectStream(file: Entry, start: number, end: number) {
+  async objectStream(file: Entry, start: number, end: number, signal?: AbortSignal) {
     const hash = this.externalHash(file.id)
     if (!hash) return null
-    return this.objectBackend().read(objectKey(this.tenant, hash), start, end, file.size)
+    return this.objectBackend().read(objectKey(this.tenant, hash), start, end, file.size, signal)
+  }
+  async *inlineChunks(entry: Entry) {
+    const read = this.query(`SELECT substr(content,?,?) AS data FROM entries
+      WHERE tenant=? AND id=? AND mtime=? AND length(content)=?`)
+    const chunk = 8 * 1024 * 1024
+    for (let start = 0; start < entry.size; start += chunk) {
+      const row = read.get(start + 1, chunk, this.tenant, entry.id, entry.mtime, entry.size)
+      if (!row?.data) throw Error('文件已变化')
+      yield row.data as Uint8Array
+    }
   }
   private async stageObject(data: Uint8Array) {
     const hash = this.hash(data)

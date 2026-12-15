@@ -121,3 +121,57 @@ test('an original is not drawable before decode and cache-only lookups never sta
   assert.equal(store.peek(entries[0])?.naturalWidth, 1024)
   assert.equal(requests.length, 1)
 })
+
+test('zoom keeps the last preview through upgrades and never falls back to a remote original on failure', async t => {
+  const original = globalThis.createImageBitmap
+  const closed: number[] = [], requested: number[] = []
+  globalThis.createImageBitmap = (async (blob: Blob) => {
+    const width = Number(await blob.text())
+    return { width, height: width, close() { closed.push(width) } }
+  }) as typeof createImageBitmap
+  const entry = { ...entries[0], name: 'large.jpg', size: 8 * 1024 ** 2 }
+  let originals = 0
+  const store = new ThumbStore({
+    root: async () => null, list: async () => [], remoteThumbnails: true,
+    contentUrl() { originals++; return '/original' },
+    async thumbnail(_, edge) {
+      requested.push(edge)
+      if (edge === 768) throw Error('busy')
+      return new Blob([String(edge)])
+    },
+  })
+  t.after(() => { store.dispose(); globalThis.createImageBitmap = original })
+  store.prefetch(entry)
+  await tick()
+  assert.equal(store.get(entry, 245)?.width, 128)
+  assert.equal(store.get(entry, 250)?.width, 128)
+  await tick()
+  assert.deepEqual(closed, [128])
+  assert.equal(store.get(entry, 540)?.width, 320)
+  await tick()
+  assert.equal(store.get(entry, 660)?.width, 320)
+  assert.equal(store.get(entry, 60)?.width, 320)
+  assert.deepEqual(requested, [128, 320, 768])
+  assert.equal(originals, 0)
+  store.dispose()
+  assert.deepEqual(closed, [128, 320])
+})
+
+test('large decoded previews are evicted by byte budget before reaching the item cap', async t => {
+  const original = globalThis.createImageBitmap
+  let released = 0
+  globalThis.createImageBitmap = (async () => ({ width: 768, height: 768, close() { released++ } })) as typeof createImageBitmap
+  const store = new ThumbStore({
+    root: async () => null, list: async () => [], contentUrl: () => '',
+    thumbnail: async () => new Blob(['thumbnail']),
+  })
+  t.after(() => { store.dispose(); globalThis.createImageBitmap = original })
+  for (let i = 0; i < 50; i++) {
+    store.get({ ...entries[0], id: String(i) }, 600)
+    await tick()
+  }
+  assert.equal(store.size, Math.floor(96 * 1024 ** 2 / (768 * 768 * 4)))
+  assert.equal(released, 50 - store.size)
+  store.dispose()
+  assert.equal(released, 50)
+})

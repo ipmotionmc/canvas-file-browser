@@ -1,7 +1,8 @@
+import { MediaThumbnail } from './MediaThumbnail'
 import { hiddenFolder } from '@core/folderVisibility'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { directoryWindow } from './directoryWindow'
 import { isSeed, kindLabel } from '@core/seed'
 import { Sprout, File, FileText, Folder, ImageIcon, Table2, Film } from 'lucide-react'
@@ -72,33 +73,6 @@ export function useEntries(path?: string, reuseCanvas = false) {
     return items.filter(e => !hiddenFolder(e, hidden))
   }, [items, names])
 }
-
-// Reuse the canvas thumbnail cache for large local assets. Avoid starting
-// decoders for rows that only crossed the viewport during a fast scroll.
-const DirectoryMedia = memo(function DirectoryMedia({ entry }: { entry: Entry }) {
-  const thumbnail = desktop && (entry.fileType === 'video' || entry.size > 512 * 1024)
-  const [poster, setPoster] = useState<string | null>()
-  useEffect(() => {
-    if (!thumbnail) return
-    let active = true, url: string | undefined
-    const pending = setTimeout(async () => {
-      const blob = await source.thumbnail(entry, 320).catch(() => null)
-      if (!active) return
-      if (blob) url = URL.createObjectURL(blob)
-      setPoster(url ?? null)
-    }, 70)
-    return () => {
-      active = false
-      clearTimeout(pending)
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [entry, thumbnail])
-  if (thumbnail && poster === undefined) return <FileIcon entry={entry} />
-  if (poster) return <img src={poster} alt="" onError={() => setPoster(null)} />
-  return entry.fileType === 'image'
-    ? <img loading="lazy" decoding="async" alt="" src={source.contentUrl(entry)} />
-    : <video muted preload="metadata" src={source.contentUrl(entry)} />
-}, (a, b) => entryRevision(a.entry) === entryRevision(b.entry))
 
 export function Directory({ dir }: { dir: Entry }) {
   const tr = useT()
@@ -182,7 +156,7 @@ export function Directory({ dir }: { dir: Entry }) {
               {e.seed.kind && kindLabel[e.seed.kind]} · {e.seed.phase}
             </div>
           ) : mode !== 'list' && (e.fileType === 'image' || e.fileType === 'video') ? (
-            <DirectoryMedia entry={e} />
+            <MediaThumbnail entry={e} edge={320} />
           ) : (
             <FileIcon entry={e} />
           )}
