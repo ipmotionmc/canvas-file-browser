@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CirclePlay,
   Clapperboard,
+  Download,
   Clock3,
   FileOutput,
   History,
@@ -23,7 +24,6 @@ import { playbackBase } from './config'
 import { isPhoneScreen } from './PhoneViewport'
 import { usePlaybackMedia } from './PlaybackMedia'
 import { Dialog } from './Dialog'
-import { MacDownload } from './MacDownload'
 import { ShareLink } from './ShareLink'
 import { watchPosition } from './player/watchPosition'
 import { formatTime } from './player/format'
@@ -327,7 +327,7 @@ export function Gallery({ item, select, play, resume, watch, open }: Props) {
         {shareOnly ? (
           <>
             <ShareLink key={item.id} item={item} />
-            <MacDownload />
+            <a className="desktop-download" href="./download/"><Download size={16} />下载客户端</a>
           </>
         ) : (
           <>

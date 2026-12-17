@@ -4,8 +4,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const profile = mkdtempSync(join(tmpdir(), 'bohu-test-'))
-const child = spawn('dist/installers/win-unpacked/Bohu.exe',
+if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true')
+  throw Error('Run the silent install only on a disposable Windows runner')
+const { version } = JSON.parse(readFileSync('package.json'))
+const base = mkdtempSync(join(tmpdir(), 'bohu-test-'))
+const profile = join(base, 'profile')
+const install = join(base, 'application')
+execFileSync(join('dist', 'installers', 'Bohu-win-' + version + '-x64.exe'),
+  ['/S', '/currentuser', '/D=' + install], { windowsVerbatimArguments: true, timeout: 120000 })
+console.log('NSIS installation completed')
+const child = spawn(join(install, 'Bohu.exe'),
   ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--disable-gpu'], { stdio: 'inherit' })
 const timeout = setTimeout(() => process.exit(1), 60000)
 let passed = false
@@ -35,10 +43,9 @@ try {
       console.log('Welcome screen rendered')
       break
     }
-    if (n === 89) throw Error('Missing welcome screen')
   }
   if (!passed) throw Error('Renderer did not start')
-  if (!process.exitCode && child.exitCode !== null) throw Error('Application crashed')
+  if (child.exitCode !== null) throw Error('Application crashed')
 } finally {
   clearTimeout(timeout)
   if (child.exitCode === null) execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'])

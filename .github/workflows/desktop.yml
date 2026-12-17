@@ -30,10 +30,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22.19.0
           cache: npm
@@ -46,16 +46,18 @@ jobs:
         run: |
           npm run typecheck
           npm test
+          python3 scripts/release/test-download-stats.py
           npx --no-install vite build --config vite.website.config.ts
       - name: Build and verify Mac disk image
         if: runner.os == 'macOS'
         run: |
           npm run mac:build -- --prepare-update
           hdiutil verify dist/installers/*.dmg
+          node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/test-sign-update.mjs
       - name: Build Windows installer
         if: runner.os == 'Windows'
         run: npm run win:build
-      - name: Launch Windows app and check onboarding
+      - name: Install Windows package and check onboarding
         if: runner.os == 'Windows'
         run: node scripts/release/smoke-windows.mjs
       - name: Record checksum
@@ -65,7 +67,7 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then hash=(sha256sum); else hash=(shasum -a 256); fi
           "${hash[@]}" *.${{ matrix.extension }} | tee SHA256SUMS
           cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Bohu-${{ matrix.platform }}
           path: |
@@ -84,14 +86,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22.19.0
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: Bohu-macos-arm64
           path: dist/installers
@@ -99,7 +101,7 @@ jobs:
         env:
           BOHU_UPDATE_PRIVATE_KEY: ${{ secrets.BOHU_UPDATE_PRIVATE_KEY }}
         run: node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/sign-update.mjs
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Bohu-signed-update
           path: dist/installers/incremental-latest-macos-apple.json

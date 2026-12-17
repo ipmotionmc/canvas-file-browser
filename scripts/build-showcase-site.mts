@@ -146,7 +146,8 @@ await build({
     : [],
   build: { outDir },
 })
-if (share) await copyFile(resolve('website/mac-release.json'), resolve(outDir, 'mac-release.json'))
+for (const release of ['mac-release.json', 'windows-release.json'])
+  await copyFile(resolve('website', release), resolve(outDir, release))
 await mkdir(resolve(outDir, 'covers'), { recursive: true })
 await mkdir(resolve(outDir, 'replay-media'), { recursive: true })
 for (const [path, bytes] of stills) await writeFile(resolve(outDir, path), bytes)

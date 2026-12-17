@@ -901,3 +901,25 @@ button.case {
     padding-inline: 12px;
   }
 }
+
+.gallery .site-nav .share-link {
+  padding-inline: 12px;
+  color: var(--ui-body);
+  background: transparent;
+}
+.gallery .site-nav .share-link:hover { background: var(--ui-hover); color: var(--ui-accent); }
+.gallery .site-nav .desktop-download {
+  margin-left: 12px;
+  padding: 0 18px;
+  height: 39px;
+  border-radius: 22px;
+  color: #fff;
+  background: var(--ui-ink);
+  white-space: nowrap;
+}
+.gallery .site-nav .desktop-download:hover { color: #fff; background: var(--ui-accent); }
+@media (max-width: 640px) {
+  .gallery .site-nav .desktop-download { height: 36px; padding: 0 13px; gap: 6px; margin-left: 5px; }
+  .gallery .site-nav .share-link { padding: 10px; }
+  .gallery .site-nav .share-link span { display: none; }
+}

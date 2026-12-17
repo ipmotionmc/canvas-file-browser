@@ -26,7 +26,9 @@
     "mac:publish": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/publish.mjs",
     "mac:sync-site": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/sync-site.mjs",
     "postmac:publish": "npm run mac:sync-site",
-    "win:build": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/windows.mjs"
+    "win:build": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/windows.mjs",
+    "win:publish": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/sync-site.mjs windows",
+    "downloads:stats": "bash scripts/release/download-stats.sh"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.316",
