@@ -50,7 +50,7 @@ jobs:
       - name: Build and verify Mac disk image
         if: runner.os == 'macOS'
         run: |
-          npm run mac:build -- --installer-only
+          npm run mac:build -- --prepare-update
           hdiutil verify dist/installers/*.dmg
       - name: Build Windows installer
         if: runner.os == 'Windows'
@@ -71,6 +71,37 @@ jobs:
           path: |
             dist/installers/*.${{ matrix.extension }}
             dist/installers/SHA256SUMS
+            dist/installers/*.zip
+            dist/installers/unsigned.json
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+
+  sign-update:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.19.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: Bohu-macos-arm64
+          path: dist/installers
+      - name: Verify binaries and sign the Mac incremental update
+        env:
+          BOHU_UPDATE_PRIVATE_KEY: ${{ secrets.BOHU_UPDATE_PRIVATE_KEY }}
+        run: node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/sign-update.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Bohu-signed-update
+          path: dist/installers/incremental-latest-macos-apple.json
+          if-no-files-found: error
           retention-days: 14

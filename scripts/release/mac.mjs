@@ -29,6 +29,8 @@ const bundle = join(image, PRODUCT_NAME + '.app')
 const out = join(stage, 'out')
 const asar = join(stage, 'app.asar')
 const artifacts = join(stage, 'artifacts')
+// Electron downloads its runtime lazily on clean installs.
+execFileSync(process.execPath, [join(root, 'node_modules/electron/install.js')], { stdio: 'inherit' })
 const electron = readFileSync(join(root, 'node_modules/electron/dist/version'), 'utf8').trim()
 const json = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
 const cmd = (bin, args, options) => execFileSync(bin, args, { cwd: root, stdio: 'inherit', ...options })
@@ -48,19 +50,13 @@ async function packageApp() {
 }
 
 async function release() {
-  const installerOnly = process.argv.includes('--installer-only')
-  const key = installerOnly ? null : signingKey()
+  const prepare = process.argv.includes('--prepare-update')
+  const key = prepare ? null : signingKey()
   const url = installerName(version)
   mkdirSync(artifacts)
   symlinkSync('/Applications', join(image, 'Applications'))
   cmd('/usr/bin/hdiutil', ['create', '-volname', PRODUCT_NAME, '-srcfolder', image,
     '-format', 'UDZO', '-fs', 'HFS+', join(artifacts, url)])
-  if (installerOnly) {
-    const output = join(root, 'dist/installers')
-    mkdirSync(output, { recursive: true })
-    renameSync(join(artifacts, url), join(output, url))
-    return
-  }
   const file = readFileSync(join(artifacts, url))
   const sha512 = createHash('sha512').update(file).digest('base64')
   json(join(stage, 'latest-mac.yml'), {
@@ -80,6 +76,14 @@ async function release() {
   if (!unpacked.equals(archive)) throw Error('EE archive did not round-trip')
   const manifest = { ...info, product: productId, channel, platform, runtime: runtime(electron),
     sha256: sha256(readFileSync(zip)), asarSha256: sha256(archive), asarSize: archive.length }
+  if (prepare) {
+    rmSync(index)
+    json(join(artifacts, 'unsigned.json'), manifest)
+    const output = join(root, 'dist/installers')
+    mkdirSync(output, { recursive: true })
+    for (const name of [url, info.file, 'unsigned.json']) renameSync(join(artifacts, name), join(output, name))
+    return
+  }
   const signature = sign(null, Buffer.from(JSON.stringify(manifest)), key).toString('base64')
   json(index, verified({ ...manifest, signature }, readFileSync(publicFile, 'utf8')))
   const target = join(releases, version)
