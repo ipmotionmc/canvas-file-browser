@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@core/brand'
 import { ProjectFiles } from './ProjectFiles'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink } from 'lucide-react'
@@ -22,10 +23,9 @@ export function PlayerPanels({ c, item, filename }: { c: Controller; item?: Repl
     case 'pacing':
       return (
         <Pacing
+          timeline={c.timeline}
           segments={c.edit}
-          operations={c.bundle.operations}
           recommended={c.recommended}
-          sourceDuration={c.bundle.sourceDuration}
           onClose={close}
           onApply={(next) => c.changeTiming('edited', next)}
           original={c.original}
@@ -113,7 +113,7 @@ function Embed({ c, item, filename }: { c: Controller; item?: ReplayCase; filena
   const code =
     '<iframe src="' +
     url.href +
-    '" title="素材画布交互回放" width="100%" height="640" style="border:0" loading="lazy" allow="fullscreen"></iframe>'
+    '" title="' + PRODUCT_NAME + '交互回放" width="100%" height="640" style="border:0" loading="lazy" allow="fullscreen"></iframe>'
   const field = useRef<HTMLTextAreaElement>(null)
   const copy = async () => {
     try {

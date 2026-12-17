@@ -1,4 +1,6 @@
 import { resolveSkin } from '@core/skins'
+import { PRODUCT_NAME } from '@core/brand'
+import { translate } from './translate'
 import { create } from 'zustand'
 import { parsePreferences, resolveLocale, type Preferences } from '@core/preferences'
 
@@ -51,7 +53,7 @@ export function installPreferences() {
         if (typeof value === 'string') root.style.setProperty('--' + group + '-' + key, value)
       }
     }
-    document.title = locale === 'en' ? 'File Canvas' : locale === 'zh-TW' ? '素材畫布' : '素材画布'
+    document.title = translate(locale, PRODUCT_NAME)
     root.dataset.theme = dark ? 'dark' : 'light'
     root.dataset.motion = settings.reduceMotion ? 'reduce' : 'system'
     root.style.setProperty('--chat-size', settings.textSize + 'px')

@@ -13,7 +13,7 @@ import {
 import { ResourceUrls, bundleFilename } from '../resources'
 import type { StartMode } from '../App'
 import { viewerFile, type Viewer } from './format'
-import { embedded } from '../config'
+import { embedded, playbackBase } from '../config'
 import { typingCheckpoint } from './typewriter'
 import { withConversationPacing } from './conversationPacing'
 import { fileArrivals, openingSequence } from './arrivals'
@@ -21,11 +21,14 @@ import { markers, originalTiming, sequenceAt, previewWindows } from './playback'
 import { finalScreening, warmShot } from './shotMotion'
 
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
+// A hosted guide can switch to the same-origin copy after a slow first load.
+const guideWaitLimit = playbackBase === import.meta.env.BASE_URL ? 3000 : 8000
 export type Panel = 'current-files' | 'events' | 'chapters' | 'files' | 'generations' | 'embed' | 'pacing'
 export type Controller = ReturnType<typeof useReplayController>
 export type Inspection = {
   state: ReplayState
   viewer: NonNullable<Viewer>
+  frameMs?: number
   nodeIds?: string[]
   label?: string
 }
@@ -116,6 +119,7 @@ export function useReplayController(
   const player = useRef<HTMLElement>(null)
   const previewMedia = useRef<HTMLMediaElement | null>(null)
   const previewImage = useRef<HTMLImageElement | null>(null)
+  const previewPending = useRef<((time: number) => boolean) | null>(null)
   const [seekId, setSeekId] = useState(0)
   const timeRef = useRef(time)
   timeRef.current = time
@@ -139,12 +143,18 @@ export function useReplayController(
   useEffect(() => {
     if (!playing) return
     let last = performance.now()
+    let waited = 0
     const tick = (now: number) => {
       // With streamed media the decoder, not the network wait, determines how
       // much of a shot the viewer has seen. Never skip a cut on a slow seek.
       const media = previewMedia.current
       let next = Math.min(duration, timeRef.current + Math.max(0, now - last) * speed)
-      if (preview && previewImage.current && !previewImage.current.complete) {
+      // A guide can need two precise frames. Give its mounted decoders a
+      // bounded wait without delaying the film or trapping a broken player.
+      if (preview?.guidance && waited < guideWaitLimit && previewPending.current?.(timeRef.current)) {
+        waited += Math.max(0, now - last)
+        next = timeRef.current
+      } else if (preview && previewImage.current && !previewImage.current.complete) {
         next = timeRef.current
       } else if (
         preview &&
@@ -372,6 +382,7 @@ export function useReplayController(
     dismissFinish: () => setFinished(false),
     previewMedia,
     previewImage,
+    previewPending,
     previewStart,
     viewer,
     camera,

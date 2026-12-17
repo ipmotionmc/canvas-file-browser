@@ -1,22 +1,27 @@
 import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
-import { FolderClosed, Keyboard, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
-import { locales, type Preferences, type Locale } from '@core/preferences'
+import { FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
+import { type Preferences } from '@core/preferences'
 import { useAgent } from '../agent/store'
 import { desktop, host } from '../sources/runtime'
 import { changePreferences, usePreferences } from './store'
 import { useT } from './i18n'
 import { FolderSettings } from './FolderSettings'
 import { AppearanceSettings, CanvasColor } from './AppearanceSettings'
+import { CodexConnection } from './CodexConnection'
+import { MediaPanel } from './MediaSettings'
+import { UpdateSettings } from './UpdateSettings'
 import './settings.css'
 
-const names: Record<Locale, string> = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English' }
+import { languages } from './languages'
 const sections = [
   ['general', Paintbrush, '外观与语言'],
   ['canvas', Scan, '无限画布'],
   ['folders', FolderClosed, '文件夹显示'],
   ['agent', Sparkles, 'Agent'],
+  ['media', ImagePlay, '生成服务'],
   ['keys', Keyboard, '快捷键'],
+  ['updates', CircleArrowDown, '软件更新'],
 ] as const
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences]
 
@@ -45,7 +50,6 @@ export function Settings({ close }: { close: () => void }) {
       </label>
     )
   }
-  const languages = locales.map((l) => ({ value: l, lang: l, label: names[l] }))
   return (
     <dialog
       ref={dialog}
@@ -65,7 +69,7 @@ export function Settings({ close }: { close: () => void }) {
           </button>
         </header>
         <nav aria-label={t('设置分类')}>
-          {sections.map(([id, Mark, label]) => (
+          {sections.filter(([id]) => id === 'media' ? desktop : id !== 'updates' || (desktop && host.platform === 'darwin')).map(([id, Mark, label]) => (
             <button key={id} aria-pressed={id === section} onClick={() => choose(id)}>
               <Mark />
               {t(label)}
@@ -73,6 +77,8 @@ export function Settings({ close }: { close: () => void }) {
           ))}
         </nav>
         <section key={section}>
+          {section === 'media' && <MediaPanel />}
+          {section === 'updates' && <UpdateSettings />}
           {section === 'general' && (
             <>
               <AppearanceSettings />
@@ -165,6 +171,7 @@ export function Settings({ close }: { close: () => void }) {
                 />
               </div>
               <p>{t('仅影响下一次对话回复，作品语言由创作要求决定。')}</p>
+              {desktop && <CodexConnection />}
             </>
           )}
           {section === 'keys' && (

@@ -5,6 +5,7 @@ import {
   type Operation,
   type TimeSegment,
 } from '../../../src/core/operations'
+import { readGuidance } from './direction'
 import { buildTypingTracks } from './typewriter'
 
 type ToolRun = { start: number; end?: number; title: string; step: number }
@@ -62,7 +63,7 @@ export function withConversationPacing(operations: Operation[], input: TimeSegme
   // A film edit may contain dozens of consecutive render commands. Hold
   // the first running state of each step, without multiplying the wait for
   // every subprocess. All their OPs remain visible on the source timeline.
-  const showcase = input.some((s) => s.previewVersionId)
+  const showcase = input.some((s) => s.previewVersionId && !readGuidance(s))
   const visibleRuns = showcase ? runs.filter((run, i) => run.step !== runs[i - 1]?.step) : runs
   let segments = paceTools(
     input.map((segment) => ({ ...segment })),

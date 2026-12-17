@@ -16,16 +16,16 @@ async function binaryResource(path: string, mime: string) {
 const coast = await binaryResource('website/demo-assets/coast-editorial.png', 'image/png')
 const meadow = await binaryResource('website/demo-assets/meadow-editorial.png', 'image/png')
 const clip = await binaryResource('website/demo-assets/color-sample.mp4', 'video/mp4')
-const brief = textResource('# 创作简报\n\n为「素材画布」写一支 30 秒宣传片。\n\n- 小朋友只出镜说一句话。\n- 其余使用成人录屏和参考风景。\n- 展示像地图一样浏览文件、Agent 生成文件、打开分镜表。\n- 交付普通 Markdown 脚本与 CSV 分镜表。\n\n两张风景图仅用于气氛参考；色彩样片是已有演示素材。\n')
-const script1 = textResource('# 素材画布 · 30 秒宣传脚本\n\n## 01 / 一句好奇 · 0–5 秒\n\n小朋友看向镜头：\n「电脑里的文件，能不能换一种打开方式？」\n\n## 02 / 目录变成地图 · 5–14 秒\n\n成人录屏从全局画布缓缓推进。文件夹成为群组，照片、脚本与分镜留在各自的位置。\n\n旁白：「像看地图一样，放大看内容，缩小看关系。」\n\n## 03 / 想法成为文件 · 14–24 秒\n\n在 Agent 对话里输入需求。展示真实的脚本与分镜表文件出现，打开检查内容。\n\n旁白：「把想法交给 Agent，把成果留在自己的目录。」\n\n## 04 / 留下下一步 · 24–30 秒\n\n拉远回到整个项目。片名与字幕停留两秒。\n\n字幕：素材画布，让创作看得见。\n')
-const script2 = textResource('# 素材画布 · 30 秒宣传脚本\n\n## 01 / 一句好奇 · 0–5 秒\n\n小朋友看向镜头，自然地问：\n「文件夹为什么不能像地图一样，放大就能看到里面呢？」\n\n## 02 / 目录变成地图 · 5–14 秒\n\n成人录屏从全局画布缓缓推进。文件夹成为群组，照片、脚本与分镜留在各自的位置。\n\n旁白：「像看地图一样，放大看内容，缩小看关系。」\n\n## 03 / 想法成为文件 · 14–24 秒\n\n在 Agent 对话里输入需求。脚本与分镜表出现在本地目录，打开检查，再引用文件继续修改。\n\n旁白：「把想法交给 Agent，把成果留在自己的目录。」\n\n## 04 / 留下下一步 · 24–30 秒\n\n拉远回到整个项目。片名与字幕停留两秒。\n\n字幕：素材画布，让创作看得见。\n\n---\n本版修改：小朋友开场更自然；其余节奏和总时长保持 30 秒。\n')
-const csv1 = textResource('镜号,时长,画面,台词,参考图\n01,5,小朋友看向镜头,电脑里的文件，能不能换一种打开方式？,../参考图/海岸日落.png\n02,9,缩放进入目录群组,像看地图一样，放大看内容，缩小看关系。,../参考图/草地花园.png\n03,10,Agent 写入脚本和分镜表,把想法交给 Agent，把成果留在自己的目录。,../参考图/海岸日落.png\n04,6,拉远回到整个项目,素材画布，让创作看得见。,../参考图/海岸日落.png|../参考图/草地花园.png\n', 'text/csv')
+const brief = textResource('# 创作简报\n\n为「唐伯虎」写一支 30 秒宣传片。\n\n- 小朋友只出镜说一句话。\n- 其余使用成人录屏和参考风景。\n- 展示像地图一样浏览文件、Agent 生成文件、打开分镜表。\n- 交付普通 Markdown 脚本与 CSV 分镜表。\n\n两张风景图仅用于气氛参考；色彩样片是已有演示素材。\n')
+const script1 = textResource('# 唐伯虎 · 30 秒宣传脚本\n\n## 01 / 一句好奇 · 0–5 秒\n\n小朋友看向镜头：\n「电脑里的文件，能不能换一种打开方式？」\n\n## 02 / 目录变成地图 · 5–14 秒\n\n成人录屏从全局画布缓缓推进。文件夹成为群组，照片、脚本与分镜留在各自的位置。\n\n旁白：「像看地图一样，放大看内容，缩小看关系。」\n\n## 03 / 想法成为文件 · 14–24 秒\n\n在 Agent 对话里输入需求。展示真实的脚本与分镜表文件出现，打开检查内容。\n\n旁白：「把想法交给 Agent，把成果留在自己的目录。」\n\n## 04 / 留下下一步 · 24–30 秒\n\n拉远回到整个项目。片名与字幕停留两秒。\n\n字幕：唐伯虎，让创作看得见。\n')
+const script2 = textResource('# 唐伯虎 · 30 秒宣传脚本\n\n## 01 / 一句好奇 · 0–5 秒\n\n小朋友看向镜头，自然地问：\n「文件夹为什么不能像地图一样，放大就能看到里面呢？」\n\n## 02 / 目录变成地图 · 5–14 秒\n\n成人录屏从全局画布缓缓推进。文件夹成为群组，照片、脚本与分镜留在各自的位置。\n\n旁白：「像看地图一样，放大看内容，缩小看关系。」\n\n## 03 / 想法成为文件 · 14–24 秒\n\n在 Agent 对话里输入需求。脚本与分镜表出现在本地目录，打开检查，再引用文件继续修改。\n\n旁白：「把想法交给 Agent，把成果留在自己的目录。」\n\n## 04 / 留下下一步 · 24–30 秒\n\n拉远回到整个项目。片名与字幕停留两秒。\n\n字幕：唐伯虎，让创作看得见。\n\n---\n本版修改：小朋友开场更自然；其余节奏和总时长保持 30 秒。\n')
+const csv1 = textResource('镜号,时长,画面,台词,参考图\n01,5,小朋友看向镜头,电脑里的文件，能不能换一种打开方式？,../参考图/海岸日落.png\n02,9,缩放进入目录群组,像看地图一样，放大看内容，缩小看关系。,../参考图/草地花园.png\n03,10,Agent 写入脚本和分镜表,把想法交给 Agent，把成果留在自己的目录。,../参考图/海岸日落.png\n04,6,拉远回到整个项目,唐伯虎，让创作看得见。,../参考图/海岸日落.png|../参考图/草地花园.png\n', 'text/csv')
 const csv2 = textResource(resources[csv1].data.replace('电脑里的文件，能不能换一种打开方式？', '文件夹为什么不能像地图一样，放大就能看到里面呢？'), 'text/csv')
 const draft = textResource('创作草稿\n\n核心比喻：文件夹是一张可以走进去的地图。\n小朋友只提问题，成人录屏展示操作。\n', 'text/plain')
 const user: OperationActor = { kind: 'user', id: 'director' }, agent: OperationActor = { kind: 'agent', id: 'agent-demo' }, system: OperationActor = { kind: 'system', id: 'workspace' }
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height })
 const file = (id: string, parentId: string, name: string, versionId: string, resourceId: string, box: ReturnType<typeof rect>, expectedVersionId: string | null = null): FileChange => ({ type: 'file.written', id, parentId, name, versionId, resourceId, ...(expectedVersionId === null ? { initialRect: box } : {}), expectedVersionId })
-const initialRecorder = new OperationRecorder(createReplayState('素材画布宣传片'), resources, () => 0)
+const initialRecorder = new OperationRecorder(createReplayState('唐伯虎宣传片'), resources, () => 0)
 initialRecorder.append('fs.committed', { transactionId: 'initial-files', changes: [
   { type: 'directory.created', id: 'references', parentId: 'root', name: '参考图', rect: rect(52, 122, 350, 466) },
   { type: 'directory.created', id: 'deliveries', parentId: 'root', name: '创作成果', rect: rect(432, 122, 714, 466) },

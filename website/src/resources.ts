@@ -3,6 +3,11 @@ import { resourceBytes, nodePath, type ReplayBundle, type ReplayResource, type R
 export class ResourceUrls {
   private urls = new Map<string, string>()
   constructor(readonly resources: ReplayBundle['resources'],private media?:ReplayMedia) {}
+  download(resourceId: string) {
+    const resource = this.resources[resourceId]
+    if (resource?.encoding === 'external' && this.media?.originalUrl) return this.media.originalUrl(resource)
+    return this.get(resourceId)
+  }
   get(resourceId: string) {
     if (this.urls.has(resourceId)) return this.urls.get(resourceId)!
     const resource = this.resources[resourceId]

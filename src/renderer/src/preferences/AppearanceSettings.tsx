@@ -149,23 +149,7 @@ export function AppearanceSettings() {
               aria-pressed={active}
               onClick={() => select(skin)}
             >
-              <span
-                aria-hidden="true"
-                className="skin-preview"
-                style={
-                  {
-                    '--sample-side': skin.sidebar,
-                    '--sample-panel': skin.panel,
-                    '--sample-canvas': skin.canvas,
-                    '--sample-ink': skin.dark ? '#fff' : '#172235',
-                    '--sample-accent': skin.accent,
-                  } as CSSProperties
-                }
-              >
-                <i />
-                <i />
-                <i />
-              </span>
+              <SkinPreview skin={skin} />
               <span className="skin-label">{name}</span>
               {active && <Check />}
             </button>
@@ -222,5 +206,27 @@ export function AppearanceSettings() {
         </button>
       </div>
     </>
+  )
+}
+
+export function SkinPreview({ skin }: { skin: Skin }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="skin-preview"
+      style={
+        {
+          '--sample-side': skin.sidebar,
+          '--sample-panel': skin.panel,
+          '--sample-canvas': skin.canvas,
+          '--sample-ink': skin.dark ? '#fff' : '#172235',
+          '--sample-accent': skin.accent,
+        } as CSSProperties
+      }
+    >
+      <i />
+      <i />
+      <i />
+    </span>
   )
 }

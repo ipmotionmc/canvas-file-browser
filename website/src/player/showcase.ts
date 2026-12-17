@@ -5,6 +5,7 @@ import {
   type ReplayBundle,
   type TimeSegment,
 } from '../../../src/core/operations'
+import { directReplay, type DirectionPlan } from './direction'
 
 export type Shot = {
   path: string
@@ -15,6 +16,7 @@ export type Shot = {
   document?: true
 }
 export interface Showcase {
+  direction?: DirectionPlan
   opening?: string
   shots: Shot[]
   film: Omit<Shot, 'afterSequence' | 'offset' | 'document'>
@@ -24,7 +26,7 @@ export interface Showcase {
  * Completion order may differ from storyboard order, especially for concurrent jobs. */
 export function showcasePresentation(
   bundle: ReplayBundle,
-  { shots, film, opening = '从导演手记到分镜' }: Showcase
+  { shots, film, direction, opening = '从导演手记到分镜' }: Showcase
 ) {
   const { operations, sourceDuration } = bundle
   const timeline = new ReplayTimeline(bundle)
@@ -114,5 +116,5 @@ export function showcasePresentation(
   add(cursor, finale.duration, finale.label, 'hold', finale)
   validateSegments(segments, sourceDuration)
   const featuredNodeIds = [...new Set([finale, ...previews].map((p) => p.version.nodeId))].slice(0, 12)
-  return { segments, featuredNodeIds }
+  return { segments: direction ? directReplay(timeline, segments, direction) : segments, featuredNodeIds }
 }

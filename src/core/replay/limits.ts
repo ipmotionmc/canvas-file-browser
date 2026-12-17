@@ -12,6 +12,7 @@ const extensions = new Map(
   Object.entries({
     'video/mp4': 'mp4',
     'video/webm': 'webm',
+    'audio/mp4': 'm4a',
     'audio/mpeg': 'mp3',
     'audio/wav': 'wav',
     'audio/ogg': 'ogg',

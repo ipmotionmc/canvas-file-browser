@@ -37,7 +37,7 @@ export function parseReplay(value: unknown, options: { allowExternal?: boolean }
   let size = 0, mediaSize = 0
   if (Object.keys(bundle.resources).length > 500) fail('资源数量超过限制')
   for (const [key, r] of Object.entries(bundle.resources)) {
-    if (!object(r) || !/^sha256:[a-f0-9]{64}$/.test(key) || r.id !== key || r.sha256 !== key.slice(7) || !string(r.mime, 100) || !/^(text\/[\w.+-]+|application\/(json|octet-stream)|image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm)|audio\/(mpeg|wav|ogg))$/.test(r.mime) || typeof r.data !== 'string' || r.data.length > 16 * 1024 * 1024 || !Number.isInteger(r.size) || r.size < 0) fail('资源描述无效')
+    if (!object(r) || !/^sha256:[a-f0-9]{64}$/.test(key) || r.id !== key || r.sha256 !== key.slice(7) || !string(r.mime, 100) || !/^(text\/[\w.+-]+|application\/(json|octet-stream)|image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm)|audio\/(mpeg|wav|ogg|mp4))$/.test(r.mime) || typeof r.data !== 'string' || r.data.length > 16 * 1024 * 1024 || !Number.isInteger(r.size) || r.size < 0) fail('资源描述无效')
     if (r.encoding === 'external') {
       if (!options.allowExternal) fail('此回放包含独立素材，请导入整个回放文件夹')
       if (!canDetach(r.mime) || r.data !== '' || !r.size || r.size > MAX_MEDIA_FILE_BYTES) fail('独立素材描述无效')

@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import '../../../brand/favicon'
 import { useEffect, useState } from 'react'
 import { ChevronRight, History, MessagesSquare, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import type { ProjectHistory } from '@core/replay/history'

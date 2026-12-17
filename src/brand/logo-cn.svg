@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 508 160" width="508" height="160">
+  <title>唐伯虎</title>
+<g transform="translate(3 3) scale(.301)">
+
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="0.45">
+      <stop stop-color="#25C694"/>
+      <stop offset="1" stop-color="#73EDAC"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="0.45">
+      <stop stop-color="#079979"/>
+      <stop offset="1" stop-color="#32CCA1"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="165" y1="72" x2="347" y2="440">
+      <stop stop-color="#013C36"/>
+      <stop offset=".44" stop-color="#096D59"/>
+      <stop offset="1" stop-color="#02483F"/>
+    </linearGradient>
+    <path id="sheet" d="M98 156Q98 150 105 142L177 62Q193 44 207 37Q225 28 248 28H485C495 28 499 38 492 46L391 157Q383 166 371 166H111Q98 166 98 156Z"/>
+  </defs>
+  <path fill="url(#fold)" d="M207 37L113 84C64 108 38 144 38 184C38 231 66 263 119 275L389 337C406 341 414 347 414 356L305 475L399 428C448 404 474 368 474 328C474 281 446 249 393 237L123 175C106 171 98 165 98 156Z"/>
+  <use href="#sheet" fill="url(#front)"/>
+  <use href="#sheet" transform="rotate(180 256 256)" fill="url(#back)"/>
+</g>
+<g transform="translate(180 30)" fill="none" stroke="#112F2B" stroke-width="7.6" stroke-linejoin="round">
+  <path d="M48 4L56 15M96 16H16V47Q16 76 5 94M27 30H84V56H26M21 43H97M53 17V69M31 96V70H84V96M31 91H84"/>
+  <g transform="translate(108)">
+    <path stroke-width="8.6" d="M33 4Q24 31 4 52M21 30V96M67 4L60 23M42 96V23H89V96M42 55H89M42 89H89"/>
+  </g>
+  <g transform="translate(216)">
+    <path d="M47 4V26M47 13H90M83 43L91 27H17V51Q17 78 5 94M24 48L76 42M46 30V50Q46 57 54 57H84"/>
+    <path stroke-width="8.1" d="M42 66Q42 86 21 94M66 66V84Q66 91 73 91H84Q92 91 92 82V76"/>
+  </g>
+</g>
+</svg>

@@ -1,13 +1,17 @@
 import { constants, promises as fs } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
-import { execFile } from 'node:child_process'
+import spawn from 'cross-spawn'
 import type { AgentInstallation, AgentProvider } from '@core/agent'
 
 /** Finder-launched Electron doesn't inherit nvm's PATH. Discover, never source shell profiles. */
 export async function executablePaths(): Promise<string[]> {
   const home = homedir()
   const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
+  if (process.platform === 'win32') {
+    dirs.push(join(home, '.local/bin'), join(process.env.APPDATA || join(home, 'AppData/Roaming'), 'npm'))
+    return [...new Set(dirs)]
+  }
   dirs.push(join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin')
   for (const root of [join(home, '.nvm/versions/node'), join(home, '.local/share/fnm/node-versions')]) {
     try {
@@ -44,9 +48,19 @@ export async function findAgent(provider: AgentProvider, paths: string[], candid
   for (const executable of new Set(candidates)) {
     try { await fs.access(executable, constants.X_OK) } catch { continue }
     try {
-      const version = await new Promise<string>((resolve, reject) => execFile(executable, ['--version'], {
-        env: cliEnvironment(executable, paths), cwd: homedir(), timeout: 6000, maxBuffer: 64 * 1024,
-      }, (error, stdout) => error ? reject(error) : resolve(stdout.trim().split('\n')[0])))
+      const version = await new Promise<string>((resolve, reject) => {
+        const child = spawn(executable, ['--version'], {
+          env: cliEnvironment(executable, paths), cwd: homedir(), timeout: 6000, windowsHide: true,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+        let output = ''
+        child.stdout!.setEncoding('utf8').on('data', chunk => {
+          output += chunk
+          if (output.length > 65536) child.kill()
+        })
+        child.once('error', reject)
+        child.once('close', code => code === 0 ? resolve(output.trim().split(/\r?\n/)[0]) : reject(Error('CLI version probe failed')))
+      })
       return { provider, executable, available: true, version }
     } catch (error) { failed ??= { provider, executable, available: false, error: String(error) } }
   }
@@ -61,7 +75,8 @@ export async function detectAgents(): Promise<AgentInstallation[]> {
         join(dir, 'Codex.app/Contents/Resources/codex'),
       ])
     : []
-  const candidates = (name: string) => paths.map(dir => join(dir, name + (process.platform === 'win32' ? '.cmd' : '')))
+  const candidates = (name: string) => paths.flatMap(dir => process.platform === 'win32'
+    ? [join(dir, name + '.exe'), join(dir, name + '.cmd')] : [join(dir, name)])
   const [local, desktop, claude] = await Promise.all([
     findAgent('codex', paths, candidates('codex').filter(path => !bundled.includes(path))),
     findAgent('codex', paths, bundled),

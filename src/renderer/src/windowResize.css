@@ -1,0 +1,69 @@
+/* The native outer edge remains usable. Extend it inwards without adding
+   padding to the window or creating a permanent border around the canvas. */
+.window-edges {
+  --grip: 8px;
+  --corner: 16px;
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+.window-edges > div {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+  border: 0 solid transparent;
+  box-sizing: border-box;
+  transition: border-color 100ms;
+}
+.window-edges [data-edge^='n'] { top: 0; border-top-width: 2px; }
+.window-edges [data-edge^='s'] { bottom: 0; border-bottom-width: 2px; }
+.window-edges [data-edge$='w'] { left: 0; border-left-width: 2px; }
+.window-edges [data-edge$='e'] { right: 0; border-right-width: 2px; }
+.window-edges :is([data-edge='n'], [data-edge='s']) {
+  inset-inline: var(--corner);
+  height: var(--grip);
+}
+.window-edges :is([data-edge='w'], [data-edge='e']) {
+  inset-block: var(--corner);
+  width: var(--grip);
+}
+/* Keep the gap after the last toolbar button out of macOS's window-drag
+   region. The button and edge meet even at compact toolbar widths. */
+body:has(.window-edges:not([hidden])) {
+  --title-edge: 10px;
+}
+body:has(.window-edges:not([hidden])) .wb.mac .wb-tab-row {
+  padding-right: var(--title-edge);
+}
+.window-edges [data-edge='e']::before {
+  content: '';
+  position: fixed;
+  top: var(--corner);
+  right: 0;
+  width: var(--title-edge);
+  height: calc(46px - var(--corner));
+  -webkit-app-region: no-drag;
+}
+/* A small return tolerance prevents a one-pixel wobble from handing the
+   cursor back to a canvas file. Approaching from inside still takes 8px. */
+.window-edges [data-edge='e']:hover {
+  width: var(--title-edge);
+}
+.window-edges :is([data-edge='nw'], [data-edge='sw'], [data-edge='ne'], [data-edge='se']) {
+  width: var(--corner);
+  height: var(--corner);
+}
+.window-edges > div:hover {
+  border-color: color-mix(in srgb, var(--ui-accent, #10745e) 36%, transparent);
+}
+.window-edges > div:active {
+  border-color: var(--ui-accent, #10745e);
+}
+.window-edges[data-dragging] { pointer-events: auto; }
+/* The native tab sits above DOM elements. Leave the grips accessible. */
+body:has(.window-edges:not([hidden])) .browser-viewport {
+  margin-right: 8px;
+  margin-bottom: 8px;
+}

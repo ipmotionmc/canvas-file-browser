@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@core/brand'
 import { homedir } from 'node:os'
 import { cliEnvironment, executablePaths } from './discovery'
 import { StdioRpc } from './transport'
@@ -40,7 +41,7 @@ export async function checkCodexAccount(executable: string) {
     rpc = new StdioRpc(executable, ['app-server', '--listen', 'stdio://'], env, homedir())
     await rpc.call(
       'initialize',
-      { clientInfo: { name: 'canvas_file_browser', title: '素材画布', version: '0.1.0' } },
+      { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' } },
       4000
     )
     rpc.send({ method: 'initialized', params: {} })

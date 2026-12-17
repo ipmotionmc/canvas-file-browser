@@ -1,5 +1,6 @@
 // Run after npm run build. Use isolated app data and real project directories.
-const { app } = require('electron')
+const { app, Menu } = require('electron')
+const { name, productName } = require('../package.json')
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, rmSync } = require('node:fs')
@@ -8,9 +9,14 @@ const { join } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'canvas-session-order-')))
-const profile = join(dir,'profile')
+// Simulate the default paths of a renamed bundle with an existing profile.
+const profile = join(dir, name)
+const branded = join(dir, productName)
 mkdirSync(profile)
-app.setPath('userData',profile)
+mkdirSync(branded)
+app.setPath('appData', dir)
+app.setPath('userData', branded)
+app.setPath('sessionData', branded)
 app.dock?.hide()
 const sessions = Array.from({length:16}, (_,i) => {
   const root = join(dir,'project-' + i)
@@ -22,6 +28,10 @@ writeFileSync(join(profile,'agent-sessions.json'), JSON.stringify({version:1, se
 writeFileSync(join(profile,'config.json'),JSON.stringify({root:sessions[15].cwd}))
 
 async function test(win) {
+  assert.equal(app.name, productName)
+  assert.equal(app.getPath('userData'), profile)
+  assert.equal(app.getPath('sessionData'), profile)
+  if (process.platform === 'darwin') assert.equal(Menu.getApplicationMenu().items[0].label, productName)
   const web = win.webContents
   const evaluate = code => web.executeJavaScript(code)
   const until = async expression => {
@@ -33,6 +43,8 @@ async function test(win) {
   }
   const ready = "document.querySelectorAll('.wb-session').length===16 && !!document.querySelector('.project-open[aria-current]')"
   await until(ready)
+  assert.ok([productName, 'Bohu'].includes(await evaluate('document.title')))
+  console.log('PASS renamed client uses existing profile, project data and menu')
   const snapshot = "[...document.querySelectorAll('.thread-project')].map(el => el.ariaLabel)"
   const paths = await evaluate(snapshot)
   await evaluate("document.querySelector('.wb-sessions').scrollTop=340")

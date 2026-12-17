@@ -9,8 +9,10 @@
 .pref-shell button:hover {background:var(--hover)}
 .pref-shell :focus-visible:not(input[type=text],input[type=color],.folder-rules form input) {outline:2px solid var(--accent-ink);outline-offset:2px}
 .pref-shell nav {display:flex;flex-direction:column;gap:4px;background:var(--soft);border-right:1px solid var(--edge);padding:16px 10px;font-size:13px}
-.pref-shell nav button {padding:10px 11px}
-.pref-shell nav button[aria-pressed=true] {color:var(--accent-ink);background:var(--accent-wash);font-weight:550}
+.pref-shell nav button {height:36px;flex:none;box-sizing:border-box;justify-content:flex-start;white-space:nowrap;text-align:left;gap:10px;padding:0 11px}
+.pref-shell nav button svg {flex:none;width:16px;height:16px}
+.pref-shell nav {overflow:auto}
+.pref-shell nav button[aria-pressed=true] {color:var(--accent-ink);background:var(--accent-wash);font-weight:500}
 .pref-shell section {min-width:0;overflow:auto;padding:22px 26px}
 .pref-row {min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:14px;line-height:1.45}
 .pref-row+.pref-row {border-top:1px solid var(--edge)}
@@ -118,3 +120,15 @@
   .folder-options label:nth-child(even) {border-left:0}
   .folder-options label+label {border-top:1px solid var(--edge)}
 }
+
+.pref-shell .update-summary {justify-content:flex-start;gap:11px;padding:0 0 18px}
+.update-summary img {margin-left:-5px}
+.update-summary strong {font-size:16px;font-weight:600}
+.update-summary strong small {font-size:12px;color:var(--dim);font-weight:450;margin-left:7px}
+.update-summary p {margin:2px 0 0;font-size:12px}
+.pref-shell .update-summary button {margin-left:auto;flex:none;background:var(--panel);border:1px solid var(--edge);padding:6px 12px;font-size:13px;font-weight:500;box-shadow:0 1px 2px #00000008}
+.pref-shell .update-summary button:hover {background:var(--hover)}
+.pref-shell .update-summary button:disabled {opacity:.55}
+.update-summary+progress {width:100%;height:5px;accent-color:var(--ui-solid)}
+.pref-shell .update-toggle {padding-top:16px;border-top:1px solid var(--edge);align-items:start}
+.update-detail {display:block;color:var(--dim);line-height:1.6;margin:5px 0 0;max-width:400px;font-size:12px}

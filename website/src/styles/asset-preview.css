@@ -228,6 +228,15 @@
   background: #10161680;
   backdrop-filter: blur(10px);
 }
+.asset-preview footer button.enable-sound,
+.workspace[data-screening='true'] .asset-preview footer button.enable-sound {
+  min-height: 36px;
+  padding-inline: 13px;
+  border-radius: 18px;
+  background: #f7fffc;
+  color: #0b5748;
+  box-shadow: 0 2px 12px #0003;
+}
 @media (hover: hover) {
   .workspace[data-screening='true']
     .asset-preview[data-quiet='true']:not(:has(:focus-visible))
@@ -255,7 +264,7 @@
 }
 /* On phones a cut from the conversation replaces a tab. The viewer has
    never seen the canvas origin, so keep the hidden tab out of the cut. */
-@media (max-width: 760px) {
+@media (max-width: 519px), (max-width: 760px) and (orientation: portrait) {
   .workspace[data-from-chat='true'] .asset-preview::before,
   .workspace[data-from-chat='true'] .asset-frame[data-ready='true'] {
     opacity: 1;

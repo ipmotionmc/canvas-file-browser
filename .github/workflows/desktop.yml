@@ -1,0 +1,76 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/local-agent-workspace, codex/dual-runtime-workbench]
+    tags: ['v*']
+  pull_request:
+    branches: [feature/local-agent-workspace]
+
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    # Direct pushes to the active development branch already build both installers.
+    if: github.event_name != 'pull_request' || github.head_ref != 'codex/dual-runtime-workbench'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: windows-x64
+            extension: exe
+          - os: macos-15
+            platform: macos-arm64
+            extension: dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node -e "if ('v'+require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
+      - name: Check application and website
+        if: runner.os == 'macOS'
+        run: |
+          npm run typecheck
+          npm test
+          npx --no-install vite build --config vite.website.config.ts
+      - name: Build and verify Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          npm run mac:build -- --installer-only
+          hdiutil verify dist/installers/*.dmg
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: npm run win:build
+      - name: Launch Windows app and check onboarding
+        if: runner.os == 'Windows'
+        run: node scripts/release/smoke-windows.mjs
+      - name: Record checksum
+        shell: bash
+        run: |
+          cd dist/installers
+          if [[ "$RUNNER_OS" == "Windows" ]]; then hash=(sha256sum); else hash=(shasum -a 256); fi
+          "${hash[@]}" *.${{ matrix.extension }} | tee SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Bohu-${{ matrix.platform }}
+          path: |
+            dist/installers/*.${{ matrix.extension }}
+            dist/installers/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

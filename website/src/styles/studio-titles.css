@@ -98,7 +98,16 @@
     right: 6px;
   }
   .viewfinder {
+    width: min(90cqw, 124cqh, 480px);
+    aspect-ratio: auto;
+    min-height: min(68cqh, 160px);
     margin-bottom: 38px;
+  }
+  .viewfinder h2 {
+    font-size: clamp(18px, min(7cqw, 10cqh), 32px);
+  }
+  .viewfinder p {
+    font-size: 12px;
   }
 }
 

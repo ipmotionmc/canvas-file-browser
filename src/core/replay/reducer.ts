@@ -5,6 +5,9 @@ import { clone, fail, object, string, id, name, finite, validContent, validRect,
 import { node, directory, uniqueName, references, referenceVersions, nodePath } from './state'
 function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, resources: ReplayBundle['resources']) {
   if (!Array.isArray(changes) || !changes.length || changes.length > 1000) fail('文件事务无效')
+  // Both native recorders use scan-order coordinates for newly observed files.
+  // These can repeat across scans. Hand-authored replay rects remain authoritative.
+  const scanned = op.actor.kind === 'external' && (op.actor.id === 'filesystem' || op.actor.id === 'project-changes')
   for (const c of changes) {
     if (!object(c) || !id(c.id)) fail('文件变化无效')
     if (c.type === 'directory.created' || c.type === 'file.written') {
@@ -15,6 +18,7 @@ function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, 
         if (!validRect(c.rect)) fail('目录初始布局无效')
         if (s.nodes[c.id]) fail('节点身份不可复用')
         s.nodes[c.id] = { id: c.id, parentId: c.parentId, name: c.name, rect: clone(c.rect), kind: 'directory', versionIds: [] }
+        if (scanned) s.nodes[c.id].autoLayout = true
       } else {
         if (!id(c.versionId) || s.versions[c.versionId] || !validContent(c, resources)) fail('文件版本或资源无效')
         let n = s.nodes[c.id]
@@ -25,6 +29,7 @@ function applyFileChanges(s: ReplayState, changes: FileChange[], op: Operation, 
           if (c.expectedVersionId !== null) fail('新文件的前置版本必须为空')
           if (!validRect(c.initialRect)) fail('新文件初始布局无效')
           n = { id: c.id, parentId: c.parentId, name: c.name, rect: clone(c.initialRect), kind: 'file', versionIds: [] }; s.nodes[c.id] = n
+          if (scanned) n.autoLayout = true
         }
         n.versionIds.push(c.versionId)
         s.versions[c.versionId] = { id: c.versionId, nodeId: c.id, resourceId: c.resourceId, ...(c.unavailable && { unavailable: clone(c.unavailable) }), sequence: op.sequence, at: op.at, path: nodePath(s, c.id) }
@@ -107,7 +112,13 @@ export function reduceOperation(previous: ReplayState, op: Operation, resources:
     case 'fs.committed': if (!id(op.data.transactionId)) fail('事务身份无效'); applyFileChanges(s, op.data.changes, op, resources); break
     case 'layout.changed':
       if (!Array.isArray(op.data.changes) || op.data.changes.length > 1000 || new Set(op.data.changes.map(c => c.nodeId)).size !== op.data.changes.length) fail('布局更新无效')
-      for (const c of op.data.changes) { if (!validRect(c.rect)) fail('布局尺寸无效'); if (c.nodeId === s.rootId && (c.rect.x !== 0 || c.rect.y !== 0)) fail('逻辑根保持原点，请使用相机定位'); node(s, c.nodeId).rect = clone(c.rect) }
+      for (const c of op.data.changes) {
+        if (!validRect(c.rect)) fail('布局尺寸无效')
+        if (c.nodeId === s.rootId && (c.rect.x !== 0 || c.rect.y !== 0)) fail('逻辑根保持原点，请使用相机定位')
+        const target = node(s, c.nodeId)
+        target.rect = clone(c.rect)
+        delete target.autoLayout
+      }
       break
     case 'canvas.layouts.changed':
       if (!object(op.data.layouts) || Object.keys(op.data.layouts).length > 10000) fail('画布布局快照无效')

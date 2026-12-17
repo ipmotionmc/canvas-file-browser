@@ -1,5 +1,6 @@
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
+import { installWindowResize } from './windowResize'
 import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
@@ -7,7 +8,31 @@ import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSe
 import type { CsvAttachment, CsvSchema, CsvSchemaResult, CsvSnapshot } from '@core/csvTable'
 
 import type {Seed,SeedHistory} from '@core/seed'
+if (process.platform === 'darwin' && process.isMainFrame) {
+  window.addEventListener('DOMContentLoaded', installWindowResize, { once: true })
+}
+import type { UpdateAction, UpdateState } from '@core/updates'
+
 const api = {
+  updates: {
+    mounted: () => ipcRenderer.send('updates:mounted'),
+    action: (action?: UpdateAction): Promise<UpdateState> => ipcRenderer.invoke('updates:action', action),
+    listen: (fn: (state: UpdateState) => void) => {
+      const handle = (_: Electron.IpcRendererEvent, state: UpdateState) => fn(state)
+      ipcRenderer.on('updates:change', handle)
+      return () => { ipcRenderer.removeListener('updates:change', handle) }
+    },
+  },
+  mediaSettings: {
+    read: (): Promise<import('@core/mediaSettings').MediaSettings> => ipcRenderer.invoke('media:settings'),
+    save: (patch: import('@core/mediaSettings').MediaKeyPatch | null): Promise<import('@core/mediaSettings').MediaSettings> =>
+      ipcRenderer.invoke('media:settings', patch),
+    listen: (fn: () => void) => {
+      const handle = () => fn()
+      ipcRenderer.on('media:configured', handle)
+      return () => { ipcRenderer.removeListener('media:configured', handle) }
+    },
+  },
   seeds:{
     jobs:(_root:string):Promise<import('@core/media').ProjectJob[]>=>ipcRenderer.invoke('seeds:jobs'),
     save:(dir:string,seed:Seed):Promise<string>=>ipcRenderer.invoke('seeds:save',dir,seed),
@@ -15,7 +40,7 @@ const api = {
     history:(path:string):Promise<SeedHistory>=>ipcRenderer.invoke('seeds:history',path),
     attach:(path:string,seed:Seed):Promise<void>=>ipcRenderer.invoke('seeds:attach',path,seed),
     snapshot:(id:string,index:number):Promise<Uint8Array>=>ipcRenderer.invoke('seeds:snapshot',id,index),
-    capabilities:():Promise<{image:boolean;video:boolean;references:boolean}>=>ipcRenderer.invoke('seeds:capabilities'),
+    capabilities:():Promise<import('@core/referenceVideo').MediaCapabilities>=>ipcRenderer.invoke('seeds:capabilities'),
     submit:(path:string,seed:Seed,sessionId?:string|null):Promise<boolean>=>ipcRenderer.invoke('seeds:submit',path,seed,sessionId),
     resume:(id:string):Promise<void>=>ipcRenderer.invoke('seeds:resume',id)
   },
@@ -71,6 +96,10 @@ const api = {
     attachments: (path: string, references: string[]): Promise<CsvAttachment[]> => ipcRenderer.invoke('csv:attachments', path, references),
   },
   agent: {
+    setup: (action: import('@core/codexSetup').SetupAction): Promise<import('@core/codexSetup').CodexSetup> =>
+      ipcRenderer.invoke('agent:setup', action),
+    cancelSetup: (): Promise<void> => ipcRenderer.invoke('agent:cancelSetup'),
+    installGuide: (): Promise<void> => ipcRenderer.invoke('agent:installGuide'),
     openDirectory: (target: { project: string } | { sessionId: string }): Promise<void> => ipcRenderer.invoke('agent:openDirectory', target),
     revealSession: (id: string): Promise<void> => ipcRenderer.invoke('agent:revealSession', id),
     referenceFiles: (cwd: string): Promise<{ files: import('@core/agent').AgentReference[]; partial: boolean }> =>

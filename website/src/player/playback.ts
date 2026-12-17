@@ -1,3 +1,4 @@
+import { readGuidance } from './direction'
 import { presentationAt, type Operation, type TimeSegment } from '@core/operations'
 
 /** Preserve event order at shared timestamps, including sub-millisecond chapter boundaries. */
@@ -22,11 +23,13 @@ export function previewWindows(segments: TimeSegment[]) {
     const start = elapsed
     elapsed += s.duration
     const previous = segments[index - 1]
+    const guidance = readGuidance(s)
     return s.previewVersionId
       ? [
           {
             id: s.id,
             label: s.label,
+            ...(guidance && { guidance }),
             lead: previous?.kind === 'hold' && !previous.previewVersionId ? previous.duration : 0,
             start,
             end: elapsed,
@@ -51,9 +54,13 @@ export function markers(ops: Operation[], segments: TimeSegment[], presentation:
   const edited = chapters.filter((op) =>
     presentation.some((s) => s.from === op.at && s.label === op.data.title)
   )
-  return (edited.length ? edited : chapters).map((op) => ({
+  const recorded = (edited.length ? edited : chapters).map((op) => ({
     id: op.id,
     title: op.data.title,
     time: presentationAt(segments, op.at),
   }))
+  const guides = previewWindows(segments)
+    .filter((shot) => shot.guidance && !recorded.some((item) => item.id === shot.id))
+    .map((shot) => ({ id: shot.id, title: shot.label, time: shot.start }))
+  return guides.length ? [...recorded, ...guides].sort((a, b) => a.time - b.time) : recorded
 }

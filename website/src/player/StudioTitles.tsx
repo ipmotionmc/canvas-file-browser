@@ -1,5 +1,6 @@
 import { ArrowUpRight, LayoutGrid, Play } from 'lucide-react'
 import { useEffect } from 'react'
+import { PlaybackImage } from '../PlaybackMedia'
 import { formatTime } from './format'
 import type { Controller } from './useReplayController'
 import '../styles/studio-titles.css'
@@ -25,6 +26,31 @@ export function Opening({ c, until, firstFile }: { c: Controller; until: number;
   )
 }
 
+/** Use the recorded delivery hold. Never announce a file before it exists. */
+export function FilmLead({ c }: { c: Controller }) {
+  const film = c.finale
+  if (!film || c.preview || film.lead < 900 || c.time >= film.start) return null
+  const length = Math.min(2400, film.lead)
+  const left = film.start - c.time
+  if (left > length || !c.previews.some((shot) => shot.guidance)) return null
+  const version = c.state.versions[film.versionId]
+  if (!version || version.unavailable || c.state.nodes[version.nodeId]?.deleted) return null
+  return (
+    <button
+      type="button"
+      className="guide-film-lead"
+      aria-label="立即播放成片"
+      onClick={() => c.seek(film.start, true)}
+      style={{ opacity: Math.min(1, (length - left) / 180, left / 130) }}
+    >
+      <Play size={13} fill="currentColor" />
+      {c.playing ? '即将播放成片' : '播放成片'}
+      <time>{formatTime(film.end - film.start)}</time>
+      <i style={{ transform: 'scaleX(' + (1 - left / length) + ')' }} />
+    </button>
+  )
+}
+
 /** Only after the last video frame. The still is from an already shown shot. */
 export function Closing({ c, explore }: { c: Controller; explore: () => void }) {
   useEffect(() => {
@@ -47,7 +73,7 @@ export function Closing({ c, explore }: { c: Controller; explore: () => void }) 
   const project = c.finalState.nodes[c.finalState.rootId].name
   return (
     <section className="studio-closing" aria-label="放映结束">
-      {still && <img alt="" src={still} />}
+      {still && <PlaybackImage alt="" src={still} />}
       <div className="closing-copy">
         <div className="studio-kicker">
           放映结束 <i /> {formatTime(film.end - film.start)}

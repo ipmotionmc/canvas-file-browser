@@ -29,6 +29,29 @@ const shots = ['03灯塔.jpg', '01日落.jpg', '02红帆.jpg'].map((name) => ({
 }))
 const presentation = showcasePresentation(source, { shots, film })
 
+test('a hosted canvas retries a failed thumbnail once using the same image from the site', async (t) => {
+  const state = new ReplayTimeline(source).atSequence(source.operations.length)
+  const photo = Object.values(state.nodes).find(n => n.name === '03灯塔.jpg')!
+  const version = state.versions[photo.versionIds.at(-1)!]
+  const image = source.resources[version.resourceId]
+  const files = new ReplaySource(
+    state,
+    { ...source.resources, [image.id]: { ...image, encoding: 'external' } },
+    () => 'https://cdn.example/frame.jpg',
+    undefined,
+    () => './frame.jpg'
+  )
+  const entry = (await files.list(photo.parentId!)).find(e => e.id === photo.id)!
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requests.push(url)
+    if (url.startsWith('https:')) throw new TypeError('interrupted')
+    return new Response('original', { headers: { 'Content-Type': 'image/jpeg' } })
+  })
+  assert.equal(await (await files.thumbnail(entry))?.text(), 'original')
+  assert.deepEqual(requests, ['https://cdn.example/frame.jpg', './frame.jpg'])
+})
+
 test('the presentation warms one upcoming shot and only ends on the featured full film', () => {
   const bundle = parseReplay({ ...source, presentation })
   const state = new ReplayTimeline(bundle).atSequence(bundle.operations.length)

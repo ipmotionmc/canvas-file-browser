@@ -13,17 +13,19 @@ import {
   FolderOpen,
   MessagesSquare,
   Play,
+  RectangleHorizontal,
   X,
 } from 'lucide-react'
 import { presentationAt, type ReplayBundle } from '@core/operations'
 import type { StartMode } from '../App'
-import type { ReplayCase } from '../cases'
+import { shareOnly, type ReplayCase } from '../cases'
+import { ShareLink } from '../ShareLink'
 import { Cover } from '../Gallery'
 import { embedded } from '../config'
 import { viewerFile } from './format'
 import { useReplayController, type Controller } from './useReplayController'
 import { Canvas, type CanvasSurface } from './Canvas'
-import { Closing, Opening } from './StudioTitles'
+import { Closing, FilmLead, Opening } from './StudioTitles'
 import { worldRect } from './geometry'
 import { Chat } from './Chat'
 import { FileViewer } from './FileViewer'
@@ -32,6 +34,7 @@ import { AssetPreview } from './AssetPreview'
 import { framingCue } from './cameraDirection'
 import { videoPosterLoader } from './videoPosters'
 import { useWatchPosition } from './watchPosition'
+import { useReplayScreen } from './useReplayScreen'
 import { Transport } from './Transport'
 import { PlayerPanels } from './PlayerPanels'
 import '../styles/player.css'
@@ -65,6 +68,7 @@ export function Experience({
     usePreferences.setState({ locale: 'zh-CN' })
   }, [])
   const c = useReplayController(initialBundle, start, media, chapterImages ?? item?.chapterImages)
+  const screen = useReplayScreen(c)
   const savePosition = useWatchPosition(
     embedded || local || offline || start === 'film' ? undefined : item,
     c
@@ -87,7 +91,7 @@ export function Experience({
     )
   }
   return (
-    <main className="experience" ref={c.player} aria-label="创作回放">
+    <main className="experience" data-share={shareOnly} ref={c.player} aria-label="创作回放">
       {!embedded && (
         <header className="player-topbar">
           {!offline && (
@@ -120,13 +124,14 @@ export function Experience({
               <FolderOpen size={16} />
               <span>成果文件</span>
             </button>
-            {!offline && (
+            {shareOnly && item && <ShareLink item={item} />}
+            {!offline && !shareOnly && (
               <button onClick={c.download} aria-label="导出回放" title="导出回放">
                 <Download size={16} />
                 <span>导出</span>
               </button>
             )}
-            {!local && !offline && (
+            {!local && !offline && !shareOnly && (
               <button onClick={() => c.openPanel('embed')} aria-label="嵌入官网" title="嵌入官网">
                 <CodeXml size={17} />
                 <span>嵌入</span>
@@ -146,8 +151,8 @@ export function Experience({
           }
         />
       )}
-      <Workspace c={c} start={start} />
-      <Transport c={c} />
+      <Workspace c={c} start={start} screen={screen} />
+      <Transport c={c} screen={screen} />
       {c.panel && <PlayerPanels c={c} item={item} filename={filename} />}
       {c.notice && (
         <div className="toast" role="status">
@@ -162,7 +167,15 @@ export function Experience({
   )
 }
 
-function Workspace({ c, start }: { c: Controller; start: StartMode }) {
+function Workspace({
+  c,
+  start,
+  screen,
+}: {
+  c: Controller
+  start: StartMode
+  screen: ReturnType<typeof useReplayScreen>
+}) {
   const { state, viewer, urls, bundle, inspect, cameraAction } = c
   const videoPoster = useMemo(
     () => videoPosterLoader(bundle.presentation.segments, c.chapterImages),
@@ -238,6 +251,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
   return (
     <div
       className="workspace"
+      data-joined={shareOnly && !embedded && hasChat && !cinema && !viewer}
       data-chat={showChat}
       data-from-chat={hasChat && chat}
       data-screening={screening}
@@ -256,8 +270,13 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               <Folder size={15} />
               {viewer ? '文件预览' : '画布'}
             </button>
+            <button className="landscape-action" onClick={screen.landscape}>
+              <RectangleHorizontal size={16} />
+              横屏双栏
+            </button>
           </div>
           <Chat
+            guidance={available ? c.preview?.guidance : undefined}
             state={state}
             operations={bundle.operations}
             segments={c.segments}
@@ -375,6 +394,7 @@ function Workspace({ c, start }: { c: Controller; start: StartMode }) {
               />
             )}
           </div>
+          {available && <FilmLead c={c} />}
           {available && (
             <AssetPreview
               c={c}

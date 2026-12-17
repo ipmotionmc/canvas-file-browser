@@ -6,11 +6,13 @@ import { CameraBinding } from './cameraBinding'
 import { canApproach, composeFrame, type FramingCue } from './cameraDirection'
 import { Maximize, Plus, Minus } from 'lucide-react'
 import { ResourceUrls } from '../resources'
+import { originalMediaUrl } from '../config'
 import type { ReplayState, ReplayCamera, Rect } from '../../../src/core/operations'
 
 export interface CanvasSurface {
   /** Client coordinates of a resident node. Never loads or focuses a directory. */
   bounds(nodeId: string): Rect | null
+  onLayout(listener: () => void): () => void
 }
 
 type Props = {
@@ -31,14 +33,20 @@ type Props = {
 export function Canvas(props: Props) {
   const { state, urls, camera: recorded, frame, onOpen, cue } = props
   const source = useMemo(
-    () => new ReplaySource(state, urls.resources, (id) => urls.get(id), props.videoPoster),
+    () => new ReplaySource(state, urls.resources, (id) => urls.get(id), props.videoPoster, originalMediaUrl),
     [urls, props.videoPoster]
   )
   const engine = useRef<CanvasEngine | null>(null)
   const surface = useRef<HTMLDivElement>(null)
+  const layoutListeners = useRef(new Set<() => void>())
   useImperativeHandle(
     props.ref,
     () => ({
+      onLayout(listener) {
+        const listeners = layoutListeners.current
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
       bounds(id) {
         const r = engine.current?.rectOf(id)
         const view = surface.current?.getBoundingClientRect()
@@ -156,6 +164,7 @@ export function Canvas(props: Props) {
           onCameraInput: () => binding.current?.input(),
           onStats: (stats) => {
             restoreSelection()
+            layoutListeners.current.forEach((listener) => listener())
             setZoomLabel(
               stats.zoom.startsWith('10^')
                 ? stats.zoom

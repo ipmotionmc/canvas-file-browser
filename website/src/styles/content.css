@@ -36,6 +36,16 @@
     text-overflow: ellipsis;
   }
 }
+@container (max-width: 231px) {
+  .chat-panel > header small span {
+    display: none;
+  }
+}
+@container (max-width: 199px) {
+  .chat-panel > header small {
+    display: none;
+  }
+}
 .chat-scroll-region {
   position: relative;
   min-height: 0;
@@ -551,6 +561,28 @@
 }
 .workspace-tabs .open-code + .canvas-count {
   margin-left: 0;
+}
+@container (max-width: 390px) {
+  .workspace-tabs:has(.generation-summary) .project-path {
+    display: none;
+  }
+  .workspace-tabs .generation-summary {
+    max-width: none;
+  }
+  .workspace-tabs .generation-summary span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@container (max-width: 262px) {
+  .workspace-tabs .open-code {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .workspace-tabs .open-code span {
+    display: none;
+  }
 }
 .replay-code {
   height: 100%;

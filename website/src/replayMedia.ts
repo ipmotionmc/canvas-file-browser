@@ -1,9 +1,11 @@
 import { Hash } from 'fast-sha256'
 import type { ReplayBundle, ReplayResource } from '@core/operations'
 import { mediaPath } from '@core/replay/limits'
+import { playbackBase } from './config'
 
 export interface ReplayMedia {
   url(resource: ReplayResource): string
+  originalUrl?(resource: ReplayResource): string
   save(bundle: ReplayBundle): Promise<boolean>
 }
 
@@ -53,7 +55,9 @@ export function browserMedia(files?: Map<string, File>, signal?: AbortSignal) {
     async verify(r: ReplayResource) {
       if (files) await streamChecked(r, file(r).stream(), undefined, signal)
     },
-    url: (r: ReplayResource) => (files ? URL.createObjectURL(file(r).slice(0, r.size, r.mime)) : url(r)),
+    url: (r: ReplayResource) =>
+      files ? URL.createObjectURL(file(r).slice(0, r.size, r.mime)) : playbackBase + mediaPath(r),
+    originalUrl: files ? undefined : url,
     async save(bundle: ReplayBundle) {
       const picker = (
         window as Window & {

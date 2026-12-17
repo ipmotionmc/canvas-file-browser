@@ -43,6 +43,30 @@ test('native capture records files, stable identity, versions, actual geometry a
   } finally { await rm(dir,{recursive:true,force:true}); await rm(output,{recursive:true,force:true}) }
 })
 
+test('scanned folders use native packing until a layout arrives, including after a backward seek', async () => {
+  const recorder = new OperationRecorder(createReplayState(), {}, () => 0)
+  const rect = { x: 40, y: 104, width: 600, height: 380 }
+  for (const [index, actor] of ['filesystem', 'project-changes'].entries()) {
+    recorder.append('fs.committed', {
+      transactionId: 'scan-' + index,
+      changes: [{ type: 'directory.created', id: 'dir-' + index, parentId: 'root', name: actor, rect }],
+    }, { kind: 'external', id: actor })
+  }
+  const scanned = recorder.snapshot()
+  const source = new ReplaySource(scanned, {}, () => '')
+  assert.equal((await source.list('root')).length, 2)
+  assert.deepEqual((await source.readLayout('root')).document?.items, {})
+  assert.equal((await source.readLayout('dir-0')).document?.canvas, undefined)
+  recorder.append('layout.changed', { changes: [{ nodeId: 'dir-0', rect: { ...rect, x: 75 } }] },
+    { kind: 'user', id: 'canvas' })
+  source.update(recorder.snapshot())
+  const placed = (await source.readLayout('root')).document?.items
+  assert.equal(placed?.filesystem.x, 75)
+  assert.equal(placed?.['project-changes'], undefined)
+  source.update(scanned)
+  assert.deepEqual((await source.readLayout('root')).document?.items, {})
+})
+
 test('shared source resolves typed CSV and contained image references from the recorded version', async () => {
   const dir = await mkdtemp(join(tmpdir(),'cfb-csv-')), output = await mkdtemp(join(tmpdir(),'cfb-output-'))
   try {
@@ -55,6 +79,7 @@ test('shared source resolves typed CSV and contained image references from the r
     const result = await capture.stop(), bundle = parseReplay(JSON.parse(await readFile(result.path,'utf8')))
     const state = new ReplayTimeline(bundle).atSource(bundle.sourceDuration), source = new ReplaySource(state,bundle.resources,id=>'blob:'+id)
     const files = await source.list('root')
+    assert.deepEqual((await source.readLayout('root')).document?.items, {})
     assert.ok(files.some(n=>n.name==='finalize.mjs'))
     await verifyResources(bundle.resources)
     const csv = files.find(n=>n.name==='table.csv')!

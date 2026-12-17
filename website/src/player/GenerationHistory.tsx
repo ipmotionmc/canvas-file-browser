@@ -1,4 +1,5 @@
 import { Images, Video, Sparkles } from 'lucide-react'
+import { PlaybackImage } from '../PlaybackMedia'
 import { nodePath } from '@core/operations'
 import type { Controller } from './useReplayController'
 import { Dialog } from '../Dialog'
@@ -38,22 +39,24 @@ export function GenerationHistory({ c }: { c: Controller }) {
     return (
       <button
         className="generation-asset"
-        onClick={() => c.browseFile({ state, viewer: { nodeId: n.id, versionId: version }, label: '生成记录' })}
+        onClick={() =>
+          c.browseFile({ state, viewer: { nodeId: n.id, versionId: version }, label: '生成记录' })
+        }
       >
-        {asset.mime.startsWith('image/') ? <img src={c.urls.get(asset.id)} alt="" /> : <Video size={16} />}
+        {asset.mime.startsWith('image/') ? (
+          <PlaybackImage src={c.urls.get(asset.id)} alt="" />
+        ) : (
+          <Video size={16} />
+        )}
         {basename(path)}
       </button>
     )
   }
   return (
     <>
-      <button
-        className="generation-summary"
-        onClick={() => c.openPanel('generations')}
-        title="查看生成记录"
-      >
+      <button className="generation-summary" onClick={() => c.openPanel('generations')} title="查看生成记录">
         <Sparkles size={14} />
-        {status}
+        <span>{status}</span>
       </button>
       {c.panel === 'generations' && (
         <Dialog title="生成记录" onClose={c.closeFiles} className="generation-log">

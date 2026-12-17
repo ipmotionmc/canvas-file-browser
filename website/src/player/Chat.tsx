@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   ArrowDown,
   ChevronLeft,
@@ -27,8 +27,10 @@ import '../../../src/renderer/src/agent/conversation.css'
 import '../../../src/renderer/src/agent/timeline.css'
 import { useChatScrollFollow } from './useChatScrollFollow'
 import { activityCues, buildTypingTracks, presentedText, typingAt, type TypingCheckpoint } from './typewriter'
+import { resolveGuidance, type Guidance } from './direction'
 
 type Props = {
+  guidance?: Guidance
   state: ReplayState
   onOpen: (id: string, versionId?: string) => void
   onSeek: (time: number) => void
@@ -67,6 +69,7 @@ function transcript(state: ReplayState) {
 }
 
 export function Chat({
+  guidance,
   state,
   onOpen,
   onSeek,
@@ -125,6 +128,35 @@ export function Chat({
     : messages.length
   const feed = useMemo(() => timeline(messages.slice(0, count), ''), [messages, count])
   const rows = feed.displayRows
+  useLayoutEffect(() => {
+    if (!guidance || typeof Highlight === 'undefined' || !CSS.highlights) return
+    const quote = resolveGuidance(state, guidance)
+    if (quote?.role !== 'assistant') return
+    const source = content.current?.querySelector('[data-guide-source]')
+    if (!source) return
+    // Work against rendered text. Offsets in Markdown include link targets and
+    // emphasis markers, so only highlight an unambiguous visible match.
+    const text = source.textContent ?? ''
+    const start = text.indexOf(quote.text)
+    if (start < 0 || start !== text.lastIndexOf(quote.text)) return
+    const end = start + quote.text.length
+    const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let offset = 0
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const next = offset + (node.textContent?.length ?? 0)
+      if (offset <= start && start < next) range.setStart(node, start - offset)
+      if (next >= end) {
+        range.setEnd(node, end - offset)
+        const highlight = new Highlight(range)
+        CSS.highlights.set('replay-quote', highlight)
+        return () => {
+          if (CSS.highlights.get('replay-quote') === highlight) CSS.highlights.delete('replay-quote')
+        }
+      }
+      offset = next
+    }
+  }, [content, guidance, state, count, pending?.message.id])
   const session =
     state.sessions[references.get(messages[count - 1]?.id)?.sessionId ?? ''] ??
     Object.values(state.sessions)[0]
@@ -222,7 +254,7 @@ export function Chat({
         ) : (
           session && (
             <small data-status={session.status}>
-              {session.provider} ·{' '}
+              <span>{session.provider} · </span>
               {{ idle: '待命', completed: '已完成', failed: '未完成', running: '进行中' }[session.status]}
             </small>
           )
@@ -300,15 +332,30 @@ export function Chat({
               const active = pending?.message.id === message.id
               const draft = active && drafting
               const text = active ? pending.text : message.text
+              const quote =
+                guidance?.messageId === message.id && guidance.end <= text.length && text === message.text
+                  ? guidance
+                  : undefined
               const body = (
                 <div
                   data-message-id={message.id}
+                  data-guide-source={quote && message.role === 'assistant' ? true : undefined}
                   data-typed-text={message.role}
                   data-prompt-width={draft ? presentedText(pending.message) : undefined}
                   className={draft ? 'is-drafting' : active && playing ? 'is-typing' : ''}
                 >
                   {message.role === 'user' ? (
-                    <span>{text}</span>
+                    <span>
+                      {quote ? (
+                        <>
+                          {text.slice(0, quote.start)}
+                          <mark className="guide-excerpt">{text.slice(quote.start, quote.end)}</mark>
+                          {text.slice(quote.end)}
+                        </>
+                      ) : (
+                        text
+                      )}
+                    </span>
                   ) : (
                     <AgentMarkdown
                       text={text}

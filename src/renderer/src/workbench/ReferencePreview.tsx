@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AudioLines, Film, ImageIcon, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { referenceName, type SeedRef } from '@core/seed'
+import { videoSizeIssue, type VideoPixelRange } from '@core/referenceVideo'
 import type { Entry } from '@core/types'
 import { directorySource as source, host, assetRoot, seedHost } from '../sources/runtime'
 import { useUi } from '../ui/store'
+import { useT } from '../preferences/i18n'
 
 export function referenceKey(item: SeedRef) {
   return item.expectedHash ? item.path + '\0' + item.expectedHash : item.path
@@ -57,6 +59,37 @@ function useVerifiedEntry(entry: Entry | null | undefined, expectedHash?: string
     }
   }, [key, path, expectedHash])
   return !expectedHash || (key && verified?.key === key ? verified.ok : undefined)
+}
+
+// Only selected video references are probed. Release the decoder after metadata
+// loads. The host rechecks the file on submit, including unsupported codecs.
+export function VideoReferenceHint({ item, limits }: { item: SeedRef; limits: VideoPixelRange }) {
+  const tr = useT()
+  const entry = useLiveEntry(item, '')
+  const url = entry && source.contentUrl(entry)
+  const [result, setResult] = useState<{ url: string; width: number; height: number }>()
+  useEffect(() => {
+    if (!url) return
+    const video = document.createElement('video')
+    const release = () => {
+      video.onloadedmetadata = video.onerror = null
+      video.removeAttribute('src')
+      video.load()
+    }
+    video.preload = 'metadata'
+    video.muted = true
+    video.onloadedmetadata = () => {
+      if (video.videoWidth && video.videoHeight)
+        setResult({ url, width: video.videoWidth, height: video.videoHeight })
+      release()
+    }
+    video.onerror = release
+    video.src = url
+    return release
+  }, [url])
+  if (!result || result.url !== url) return null
+  const issue = videoSizeIssue(item.path, result.width, result.height, limits, tr)
+  return issue ? <p role="alert">{issue}</p> : null
 }
 
 export function ReferenceThumb({

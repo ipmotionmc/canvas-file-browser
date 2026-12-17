@@ -3,8 +3,8 @@ import { MediaService } from './service'
 import { loadMediaConfig } from './credentials'
 import { CloudMediaProvider } from './provider'
 
-export async function createMediaService(userData: string, observe?: MediaService['onObservation']) {
-  const { credentials, protectedPaths } = await loadMediaConfig(userData)
+export async function createMediaService(userData: string, observe?: MediaService['onObservation'], config?: Awaited<ReturnType<typeof loadMediaConfig>>) {
+  const { credentials, protectedPaths } = config ?? await loadMediaConfig(userData)
   const service = new MediaService(join(userData, 'media-jobs'), new CloudMediaProvider(credentials), {
     protectedPaths,
   })

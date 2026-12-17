@@ -11,7 +11,7 @@ export interface VideoPoll {
 
 export interface GenerationProvider {
   readonly videoChannel?: Channel
-  capabilities(): { image: boolean; video: boolean; references: boolean }
+  capabilities(): import('@core/referenceVideo').MediaCapabilities
   checkVideoReferences?(refs: MediaReference[]): Promise<void>
   image(input: ImageInput, refs: MediaReference[]): Promise<{ data: Uint8Array; mime: string }>
   video(input: VideoInput, refs: MediaReference[], progress: (phase: string) => void): Promise<string>

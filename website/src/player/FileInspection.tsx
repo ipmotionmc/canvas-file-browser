@@ -20,9 +20,11 @@ export function FileInspection({
   const version = state.versions[viewer.versionId]
   const snapshot = useMemo(() => c.timeline.atSequence(version.sequence), [c.timeline, version.sequence])
   const start =
-    c.preview?.versionId === viewer.versionId
-      ? (c.preview.offset + c.time - c.preview.start) / 1000
-      : undefined
+    inspection.frameMs !== undefined && viewer.versionId === inspection.viewer.versionId
+      ? inspection.frameMs / 1000
+      : c.preview?.versionId === viewer.versionId
+        ? (c.preview.offset + c.time - c.preview.start) / 1000
+        : undefined
   useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()

@@ -11,7 +11,8 @@ export function finalScreening(
   duration: number
 ) {
   const shot = shots.at(-1)
-  if (!shot || shot.end !== duration || shot.offset !== 0 || shot.end - shot.start < 12000) return
+  if (!shot || shot.guidance || shot.end !== duration || shot.offset !== 0 || shot.end - shot.start < 12000)
+    return
   const version = state.versions[shot.versionId]
   if (
     !version ||

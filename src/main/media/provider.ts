@@ -25,7 +25,11 @@ export class CloudMediaProvider implements GenerationProvider {
   }
   capabilities() {
     const video = !!this.credentials[this.videoChannel]
-    return { image: !!this.credentials[this.imageChannel], video, references: video && !!this.store }
+    return {
+      image: !!this.credentials[this.imageChannel], video, references: video && !!this.store,
+      // PPIO checks total video pixels at asset registration.
+      ...(this.videoChannel === 'ppio' && { referenceVideo: { minPixels: 407696, maxPixels: 8847360 } }),
+    }
   }
   private gateway(channel: Channel) {
     return new Gateway(routes[channel].origin, this.credentials[channel], this.request)

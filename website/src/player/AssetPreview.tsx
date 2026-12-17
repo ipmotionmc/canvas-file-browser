@@ -13,12 +13,25 @@ import {
 import { basename } from './format'
 import { CsvTable, PreviewMedia } from './FileViewer'
 import { textOf } from '../resources'
+import { embedded } from '../config'
+import { PlaybackImage } from '../PlaybackMedia'
 import type { Controller } from './useReplayController'
 import type { CanvasSurface } from './Canvas'
 import { shotMotion, shotOrigin, type ShotWindow } from './shotMotion'
+import { resolveGuidance, type Guidance } from './direction'
+import { useTableGuide } from './useTableGuide'
+import { GuidedPreview } from './GuidedPreview'
 import '../styles/asset-preview.css'
 
-function DocumentStage({ c, version }: { c: Controller; version: FileVersion }) {
+function DocumentStage({
+  c,
+  version,
+  table,
+}: {
+  c: Controller
+  version: FileVersion
+  table?: Guidance['table']
+}) {
   const { timeline, urls, browseFile, state } = c
   const snapshot = useMemo(() => timeline.atSequence(version.sequence), [timeline, version.sequence])
   const text = useMemo(() => textOf(urls.resources[version.resourceId]), [urls, version.resourceId])
@@ -26,10 +39,19 @@ function DocumentStage({ c, version }: { c: Controller; version: FileVersion }) 
     () => browseFile({ state, viewer: { nodeId: version.nodeId, versionId: version.id } }),
     [browseFile, state, version.nodeId, version.id]
   )
+  const { container, renderCell } = useTableGuide(table, snapshot, version.path, urls, browseFile)
   return (
-    <div className="asset-document" tabIndex={0} aria-label={basename(version.path)}>
+    <div ref={container} className="asset-document" tabIndex={0} aria-label={basename(version.path)}>
       {/\.(csv|tsv)$/i.test(version.path) ? (
-        <CsvTable text={text} snapshot={snapshot} csvPath={version.path} urls={urls} onImage={open} />
+        <CsvTable
+          text={text}
+          snapshot={snapshot}
+          csvPath={version.path}
+          urls={urls}
+          onImage={open}
+          focus={table}
+          renderCell={renderCell}
+        />
       ) : (
         <pre>{text.length > 6000 ? text.slice(0, 6000) + '\n…' : text}</pre>
       )}
@@ -50,12 +72,50 @@ export function AssetPreview({
   screening: boolean
   toggle: () => void
 }) {
-  const [sound, setSound] = useState(false)
+  // The film has its own soundtrack. Keep drafting clips and hidden warm-ups
+  // quiet. Only explicit viewer choices survive resuming the same film.
+  const muteKey = 'replay.filmMuted:' + c.bundle.id
+  const [filmSound, setFilmSound] = useState(() => {
+    if (embedded) return false
+    try {
+      return sessionStorage.getItem(muteKey) !== '1'
+    } catch {
+      return true
+    }
+  })
+  const [clipSound, setClipSound] = useState(false)
+  function chooseFilmSound(enabled: boolean) {
+    setFilmSound(enabled)
+    if (embedded) return
+    try {
+      if (enabled) sessionStorage.removeItem(muteKey)
+      else sessionStorage.setItem(muteKey, '1')
+    } catch {
+      // Keep the preference in memory if storage is unavailable.
+    }
+  }
   const shot = c.preview ?? c.upcoming
   if (!shot) return null
   const version = c.state.versions[shot.versionId]
   if (!version || version.unavailable || c.state.nodes[version.nodeId]?.deleted) return null
-  return <Stage key={shot.id} {...{ c, surface, screening, toggle, shot, version, sound, setSound }} />
+  if (shot.guidance) {
+    if (shot !== c.preview) return null
+    const quote = resolveGuidance(c.state, shot.guidance)
+    if (quote)
+      return (
+        <GuidedPreview key={shot.id} {...{ c, surface, shot, version, quote }}>
+          {shot.document && <DocumentStage c={c} version={version} table={shot.guidance.table} />}
+        </GuidedPreview>
+      )
+  }
+  return (
+    <Stage
+      key={shot.id}
+      {...{ c, surface, screening, toggle, shot, version }}
+      sound={shot === c.finale ? filmSound : clipSound}
+      setSound={shot === c.finale ? chooseFilmSound : setClipSound}
+    />
+  )
 }
 
 function Stage({
@@ -65,7 +125,7 @@ function Stage({
   toggle,
   shot,
   version,
-  sound,
+  sound: requestedSound,
   setSound,
 }: {
   c: Controller
@@ -79,6 +139,15 @@ function Stage({
 }) {
   const active = c.preview === shot
   const film = c.finale === shot
+  const [blocked, setBlocked] = useState(false)
+  const sound = requestedSound && !blocked
+  const soundAction = sound ? '静音' : blocked ? '开启声音' : '播放原声'
+  function toggleSound() {
+    // Apply the choice during the tap, before user activation expires.
+    if (c.previewMedia.current) c.previewMedia.current.muted = sound
+    setBlocked(false)
+    setSound(!sound)
+  }
   const resource = c.bundle.resources[version.resourceId]
   const video = resource.mime.startsWith('video/')
   const src = shot.document ? '' : c.urls.get(resource.id)
@@ -150,7 +219,7 @@ function Stage({
       aria-hidden={!active}
       inert={!active}
       data-document={shot.document}
-      data-quiet={quiet && !broken}
+      data-quiet={quiet && !broken && !blocked}
       data-origin={origin ? 'canvas' : 'center'}
       onPointerMove={screening ? wake : undefined}
       onFocus={wake}
@@ -190,7 +259,7 @@ function Stage({
                 presentation
                 presentationRef={c.previewMedia}
                 onPlaybackError={failed}
-                onMuted={() => setSound(false)}
+                onMuted={() => setBlocked(true)}
                 src={src}
                 clock={{ time: (shot.offset + elapsed) / 1000, speed: c.speed, seekId: c.seekId }}
               />
@@ -201,12 +270,12 @@ function Stage({
               )}
             </button>
           ) : (
-            <img
+            <PlaybackImage
               ref={c.previewImage}
               src={src}
               alt={basename(version.path)}
               onLoad={({ currentTarget: img }) => setRatio(img.naturalWidth / img.naturalHeight)}
-              onError={failed}
+              onFailure={failed}
             />
           )}
         </div>
@@ -243,12 +312,13 @@ function Stage({
         {video && (
           <button
             type="button"
-            aria-label={sound ? '静音' : '播放原声'}
-            title={sound ? '静音' : '播放原声'}
-            onClick={() => setSound(!sound)}
+            className={blocked ? 'enable-sound' : undefined}
+            aria-label={soundAction}
+            title={soundAction}
+            onClick={toggleSound}
           >
             {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}
-            {film && (sound ? '原声已开' : '开启原声')}
+            {blocked ? '开启声音' : film && (sound ? '原声已开' : '开启原声')}
           </button>
         )}
       </footer>

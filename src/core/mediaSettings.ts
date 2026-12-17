@@ -1,0 +1,18 @@
+export type MediaChannel = 'ppio' | 'novita'
+export type MediaKeyPatch = {
+  imageProvider: MediaChannel
+  videoProvider: MediaChannel
+  ppio?: string
+  novita?: string
+  storage?: { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string }
+}
+export interface MediaSettings {
+  imageProvider: MediaChannel
+  videoProvider: MediaChannel
+  ppio: boolean
+  novita: boolean
+  storage: boolean
+  saved: boolean
+  locked: boolean
+  error?: 'invalid' | 'busy' | 'storage'
+}

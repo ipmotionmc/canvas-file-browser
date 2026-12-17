@@ -11,6 +11,7 @@ import {
   type SequenceInput,
   type MediaJobView,
 } from './contracts'
+import type { VideoPixelRange } from '@core/referenceVideo'
 import type { MediaScope } from './service'
 import { MediaError, outputTarget, promptPaths, referencesFor, scopedFile, validateReferences } from './files'
 import { fileHash } from './seeds'
@@ -34,7 +35,7 @@ type Job = { view: MediaJobView; hash?: string }
 interface Host {
   cooldown(kind: Kind): number
   available(): boolean
-  check(scope: MediaScope, input: SequenceInput): Promise<void>
+  check(scope: MediaScope, input: SequenceInput): Promise<VideoPixelRange | undefined>
   lookup(scope: MediaScope, key: string): Job | undefined
   submit(
     scope: MediaScope,
@@ -69,7 +70,7 @@ const keyFor = (p: Plan, i: number, kind: Kind) => p.id + ':' + i + ':' + kind
 
 // Validate the entire plan before any remote call. Pin the original references so
 // that a file replaced during a long wait cannot silently become an upload.
-async function preflight(root: string, input: SequenceInput) {
+async function preflight(root: string, input: SequenceInput, pixels?: VideoPixelRange) {
   const hashes: Record<string, string> = Object.create(null)
   const paths = new Set<string>()
   async function reserve(path: string, kind: Kind, seed = true) {
@@ -92,7 +93,7 @@ async function preflight(root: string, input: SequenceInput) {
         if (refs.length >= 15) throw new MediaError('请为关键帧预留一个参考位置')
         refs.push({ kind: 'image', mime: 'image/png', path: '', relativePath: '', bytes: 0 })
       }
-      validateReferences(kind, refs, refs.length ? 'reference' : 'text')
+      validateReferences(kind, refs, refs.length ? 'reference' : 'text', pixels)
     }
   }
   return hashes
@@ -124,6 +125,7 @@ export class SequenceQueue {
     this.wake.unref()
   }
   private active = new Set<string>()
+  get hasActivePlans() { return this.active.size > 0 }
   onProgress?: (scope: MediaScope, progress: SequenceProgress) => void
 
   constructor(
@@ -175,8 +177,8 @@ export class SequenceQueue {
           throw new MediaError('此分镜 requestId 已用于另一份计划')
         return this.view(existing)
       }
-      await this.host.check(scope, input)
-      const hashes = await preflight(scope.cwd, input)
+      const pixels = await this.host.check(scope, input)
+      const hashes = await preflight(scope.cwd, input, pixels)
       if (this.closing || signal?.aborted) throw new MediaError('分镜任务已停止')
       const p: Plan = {
         id: randomUUID(),

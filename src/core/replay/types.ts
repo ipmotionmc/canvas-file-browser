@@ -1,7 +1,12 @@
 import type { DirectoryLayout } from '../directoryLayout'
 /** Canvas OP v1: observations and presentation state. There is deliberately no executor. */
 export interface Rect { x: number; y: number; width: number; height: number }
-export interface ReplayNode { id: string; parentId: string | null; name: string; kind: 'directory' | 'file'; rect: Rect; versionIds: string[]; deleted?: boolean }
+export interface ReplayNode {
+  id: string; parentId: string | null; name: string; kind: 'directory' | 'file'
+  rect: Rect; versionIds: string[]; deleted?: boolean
+  /** A directory scan supplied a placeholder rect, pending an actual canvas layout. */
+  autoLayout?: true
+}
 // An indexed file with unavailable bytes is never a downloadable empty file.
 export interface UnavailableFile { size: number; reason: 'size' | 'format' | 'budget' | 'unreadable' }
 export interface FileVersion { unavailable?: UnavailableFile; id: string; nodeId: string; resourceId: string; sequence: number; at: number; path: string }

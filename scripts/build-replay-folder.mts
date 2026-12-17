@@ -43,7 +43,7 @@ const html = `<!doctype html><html lang="zh-CN">
 <head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob: file: data:; media-src 'self' blob: file:; connect-src 'self' blob:; font-src 'self' data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>创作回放</title><style>${style.source}</style></head>
+<title>创作回放 · 唐伯虎</title><style>${style.source}</style></head>
 <body><div id="root"></div><script id="recording" type="application/json">${escaped}</script>
 <script id="chapter-images" type="application/json">${JSON.stringify(images).replaceAll('<', '\\u003c')}</script>
 <script>${script.code.replace(/<\/script/gi, '<\\/script')}</script></body></html>`

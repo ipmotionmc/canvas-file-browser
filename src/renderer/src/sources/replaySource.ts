@@ -33,6 +33,7 @@ export class ReplaySource implements FileSource {
     private resources: Record<string, ReplayResource>,
     private url: (resourceId: string) => string,
     private videoPoster?: (versionId: string) => Promise<Blob | null>,
+    private fallbackUrl?: (url: string) => string | undefined,
   ) {
     this.index = indexDirectory(state)
   }
@@ -64,7 +65,18 @@ export class ReplaySource implements FileSource {
     const v = this.version(entry.id), r = v && this.resources[v.resourceId]
     if (r?.mime.startsWith('video/') && !v.unavailable && this.videoPoster) return this.videoPoster(v.id)
     if (r?.encoding === 'external' && r.mime.startsWith('image/')) {
-      const response = await fetch(this.url(r.id))
+      const url = this.url(r.id)
+      const fallback = this.fallbackUrl?.(url)
+      if (fallback) {
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout?.(4000) })
+          if (response.ok && response.headers.get('content-type')?.startsWith('image/')) {
+            const image = await response.blob()
+            if (image.size) return image
+          }
+        } catch { /* An interrupted or CORS-blocked thumbnail can use the published original. */ }
+      }
+      const response = await fetch(fallback ?? url)
       return response.ok ? response.blob() : null
     }
     return r?.mime.startsWith('image/') ? new Blob([resourceBytes(r) as Uint8Array<ArrayBuffer>], { type: r.mime }) : null
@@ -74,8 +86,12 @@ export class ReplaySource implements FileSource {
     const captured = this.state.canvasLayouts?.[path]
     if (captured) return { document: captured, revision: String(this.state.sequence) }
     const n = this.state.nodes[path], doc = emptyLayout()
-    doc.canvas = { width: Math.max(240, n.rect.width), height: Math.max(160, n.rect.height) }
-    for (const child of Object.values(this.state.nodes)) if (!child.deleted && child.parentId === path) doc.items[child.name] = { ...child.rect, scale: 1, id: child.id }
+    if (!n.autoLayout) doc.canvas = { width: Math.max(240, n.rect.width), height: Math.max(160, n.rect.height) }
+    // Unplaced entries use the same packing as a new folder in the desktop canvas.
+    for (const id of this.index.children.get(path) ?? []) {
+      const child = this.state.nodes[id]
+      if (!child.autoLayout) doc.items[child.name] = { ...child.rect, scale: 1, id: child.id }
+    }
     return { document: parseDirectoryLayout(doc), revision: String(this.state.sequence) }
   }
   async readCsv(path: string): Promise<CsvSnapshot> {

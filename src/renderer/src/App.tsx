@@ -29,6 +29,7 @@ export { source }
 export let engine: CanvasEngine | null = null
 
 export function App() {
+  useEffect(() => { window.desktop?.updates?.mounted() }, [])
   const tr = useT()
   const memory = useRef<ReturnType<typeof connectProjectMemory> | null>(null)
   const [picking, setPicking] = useState(false)

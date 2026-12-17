@@ -1,6 +1,9 @@
+import { DesktopStart } from './preferences/Welcome'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import '../../brand/favicon'
 import './styles.css'
+import './windowResize.css'
 import './agent/agent.css'
 import './table/table.css'
 import './workbench/workbench.css'
@@ -16,4 +19,4 @@ import './preferences/theme.css'
 
 const disposePreferences = installPreferences()
 if (import.meta.hot) import.meta.hot.dispose(disposePreferences)
-createRoot(document.getElementById('root')!).render(desktop ? <App /> : <CloudLogin><App /></CloudLogin>)
+createRoot(document.getElementById('root')!).render(desktop ? <DesktopStart><App /></DesktopStart> : <CloudLogin><App /></CloudLogin>)

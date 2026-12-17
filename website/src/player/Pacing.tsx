@@ -1,32 +1,49 @@
+import { directReplay, readGuidance } from './direction'
 import { useMemo, useState } from 'react'
 import { withConversationPacing } from './conversationPacing'
 import { Dialog } from '../Dialog'
 import { Icon } from '../icons'
 import { formatTime } from './format'
-import type { Operation, TimeSegment } from '../../../src/core/operations'
+import type { ReplayTimeline, TimeSegment } from '../../../src/core/operations'
 import { presentationDuration, validateSegments } from '../../../src/core/operations'
 
 export function Pacing({
+  timeline,
   segments,
-  operations,
   recommended,
   original,
   onOriginal,
-  sourceDuration,
   onClose,
   onApply,
 }: {
+  timeline: ReplayTimeline
   segments: TimeSegment[]
-  operations: Operation[]
   recommended: TimeSegment[]
-  sourceDuration: number
   original: boolean
   onOriginal: () => void
   onClose: () => void
   onApply: (next: { edit: TimeSegment[]; paced: TimeSegment[] }) => void
 }) {
+  const { operations, sourceDuration } = timeline.bundle
   const [draft, setDraft] = useState(segments),
     [error, setError] = useState('')
+  const [hint, setHint] = useState('')
+  const guides = draft.filter(readGuidance)
+  const hasMessages = useMemo(() => operations.some((op) => op.type === 'message.created'), [operations])
+  function update(next: TimeSegment[], message = '') {
+    setDraft(next)
+    setHint(message)
+    setError('')
+  }
+  function autoDirect() {
+    try {
+      const next = directReplay(timeline, draft, { auto: true })
+      const count = next.filter(readGuidance).length - guides.length
+      update(next, count ? '已添加 ' + count + ' 处对话特写' : '未找到新的明确引用，保留现有节奏')
+    } catch {
+      setError('无法添加特写，现有节奏已保留')
+    }
+  }
   const prepared = useMemo(() => {
     try {
       validateSegments(draft, sourceDuration)
@@ -46,14 +63,28 @@ export function Pacing({
         <span>
           演示时长 <b>{formatTime(presentationDuration(prepared ?? draft))}</b>
         </span>
-        {draft.some((s) => s.previewVersionId) && (
-          <button onClick={() => setDraft(draft.filter((s) => !s.previewVersionId))}>移除特写</button>
+        {draft.some((s) => s.previewVersionId && !readGuidance(s)) && (
+          <button onClick={() => update(draft.filter((s) => !s.previewVersionId))}>移除全部特写</button>
         )}
-        <button onClick={() => setDraft(recommended)}>推荐节奏</button>
+        <button onClick={() => update(recommended)}>推荐节奏</button>
         <button onClick={onOriginal} disabled={original}>
           {original ? '已用原始时间' : '按原始时间播放'}
         </button>
       </div>
+      {(hasMessages || guides.length > 0) && (
+        <div className="pacing-guides">
+          <div>
+            <b>对话特写{guides.length > 0 && ' · ' + guides.length}</b>
+            <small role="status">{hint || '从已有对话匹配文件，仅影响演示节奏。'}</small>
+          </div>
+          {guides.length > 0 && (
+            <button onClick={() => update(draft.filter((s) => !readGuidance(s)))}>移除对话特写</button>
+          )}
+          <button disabled={!prepared} onClick={autoDirect}>
+            根据对话添加特写
+          </button>
+        </div>
+      )}
       <div className="pacing-rows">
         {draft.map((s, index) => (
           <label key={s.id}>
@@ -62,7 +93,9 @@ export function Pacing({
               <b>{s.label}</b>
               <small>
                 {s.previewVersionId
-                  ? '作品特写'
+                  ? readGuidance(s)
+                    ? '对话特写'
+                    : '作品特写'
                   : s.kind === 'hold'
                     ? '阅读停留'
                     : `录制 ${((s.to - s.from) / 1000).toFixed(1)} 秒`}

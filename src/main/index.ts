@@ -1,3 +1,7 @@
+/// <reference types="electron-vite/node" />
+import { fileURLToPath } from 'node:url'
+import appIcon from '../brand/app-icon.png?asset'
+import { PRODUCT_NAME } from '@core/brand'
 import { ProjectHistoryService } from './recording/history'
 import { ReplayJournal } from './recording/journal'
 import { registerHistoryIpc } from './recording/historyIpc'
@@ -5,10 +9,11 @@ import { localSearch } from './projectSearch'
 import { SearchIndex } from '@core/searchIndex'
 import type { BrowserTask } from './douyin/agent'
 import { attachBrowser } from './browser'
+import { attachWindowResize } from './windowResize'
 import { readProjectLayout, saveProjectLayouts } from './projectLayout'
 import { layoutDirectoryInRoot } from './layoutRepository'
 import type { LayoutWrite } from '@core/directoryLayout'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
 import { streamFile } from './streamFile'
@@ -26,6 +31,15 @@ import { registerAgentIpc } from './agents/ipc'
 import type { AgentService } from './agents/service'
 import { CsvRepository } from './csvRepository'
 import type { CsvSchema } from '@core/csvTable'
+
+import { configureProfile } from './profile'
+import type { UpdateStore } from './updates/store'
+import { registerUpdates } from './updates/service'
+
+configureProfile()
+let release: UpdateStore | undefined
+let attachUpdates: ReturnType<typeof registerUpdates> | undefined
+export function useRelease(store: UpdateStore) { release = store }
 
 // 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
 const SCHEME = 'cfb'
@@ -104,6 +118,9 @@ async function serveFileInner(req: Request): Promise<Response> {
   return streamFile(req, p, type, st.size)
 }
 
+import { MediaSettingsStore } from './media/settings'
+import { CloudMediaProvider } from './media/provider'
+import { loadMediaConfig } from './media/credentials'
 import {createMediaService} from './media/bootstrap'
 import type {MediaService} from './media/service'
 function registerIpc(media:MediaService) {
@@ -258,7 +275,8 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 640, minHeight: 480,
     backgroundColor: '#f5f6f8',
-    title: '素材画布',
+    title: PRODUCT_NAME,
+    icon: appIcon,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -267,6 +285,8 @@ function createWindow() {
       nodeIntegration: false,
     },
   })
+  attachUpdates?.(win)
+  attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => rootPath)
   win.once('closed', () => { if (browserTask === task) browserTask = undefined })
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -274,7 +294,7 @@ function createWindow() {
 }
 
 // Only the primary process may open the session database and resume media jobs.
-if (!app.requestSingleInstanceLock()) {
+if (!app.hasSingleInstanceLock() && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -291,6 +311,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function startWorkspace() {
+  app.dock?.setIcon(appIcon)
   await loadConfig()
   protocol.handle(SCHEME, serveFile)
   const capture = recording = new RecordingService(join(app.getPath('userData'), 'recordings'), () => rootPath)
@@ -298,11 +319,35 @@ async function startWorkspace() {
     automatic = new ProjectHistoryService(new ReplayJournal(join(app.getPath('userData'),'project-history')),historyStatus)
   } catch (error) { console.warn('Automatic project history unavailable', error) }
   registerHistoryIpc(automatic, () => rootPath)
-  const media = await createMediaService(app.getPath('userData'), (cwd, sessionId, fact) => {
+  const userData = app.getPath('userData')
+  const config = await loadMediaConfig(userData)
+  const keys = new MediaSettingsStore(userData, config.credentials, safeStorage)
+  const media = await createMediaService(userData, (cwd, sessionId, fact) => {
     capture.observeGeneration(cwd, fact, sessionId)
     automatic?.generation(rootPath, cwd, fact)
+  }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] })
+  ipcMain.handle('media:settings', (event, patch?: unknown) => {
+    const dev = process.env.ELECTRON_RENDERER_URL
+    const url = new URL(event.sender.getURL())
+    if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender) ||
+        (dev ? url.origin !== new URL(dev).origin : url.protocol !== 'file:' ||
+          fileURLToPath(url) !== join(__dirname, '../renderer/index.html'))) throw Error('Invalid sender')
+    if (patch === undefined) return keys.status()
+    if (media.hasActiveJobs) return keys.status('busy')
+    const updated = keys.save(patch)
+    if (!updated.error) {
+      media.replaceProvider(new CloudMediaProvider(keys.credentials))
+      event.sender.send('media:configured')
+    }
+    return updated
   })
   registerIpc(media)
+  attachUpdates = registerUpdates(release, () =>
+    shuttingDown || !!agents?.hasActiveRuns || capture.status().active || media.hasActiveJobs ||
+    BrowserWindow.getAllWindows().some(win => {
+      const task = fileTasks.get(win.webContents)
+      return task && !taskFinished(task)
+    }))
   agents = await registerAgentIpc(() => rootPath,media, async (...args) => {
     if (!browserTask) throw Error('请打开客户端工作区')
     return browserTask(...args)

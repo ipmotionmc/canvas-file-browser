@@ -127,7 +127,7 @@ function poll() {
 function refreshOnReturn() {
   if (!document.hidden) void poll()
 }
-export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'seeds' | 'agent' | 'history' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser'> & {
+export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'seeds' | 'agent' | 'history' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser' | 'updates' | 'mediaSettings'> & {
   remoteThumbnails?: boolean
   list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal): Promise<Entry[]>
 }

@@ -5,6 +5,7 @@ import { AgentMarkdown } from '../../../src/renderer/src/agent/AgentMarkdown'
 import { Select } from '../../../src/renderer/src/ui/Select'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { PlaybackImage, usePlaybackMedia } from '../PlaybackMedia'
 import { ResourceUrls, attachmentInSnapshot, textOf } from '../resources'
 import { basename, type Viewer } from './format'
 import { nodePath, type ReplayState } from '../../../src/core/operations'
@@ -89,7 +90,7 @@ export function FileViewer({
   }, [zoomImage])
   const download = () => {
     const anchor = document.createElement('a')
-    anchor.href = urls.get(version.resourceId)
+    anchor.href = urls.download(version.resourceId)
     anchor.download = file.name
     anchor.click()
   }
@@ -174,7 +175,7 @@ export function FileViewer({
             />
           </Suspense>
         ) : image ? (
-          <img className="full-image" src={urls.get(version.resourceId)} alt={file.name} />
+          <PlaybackImage className="full-image" src={urls.get(version.resourceId)} alt={file.name} />
         ) : video ? (
           <PreviewMedia
             key={version.resourceId}
@@ -236,7 +237,7 @@ export function FileViewer({
           <button className="icon-button" aria-label="关闭参考图预览" onClick={() => setZoomImage(null)}>
             <Icon name="close" />
           </button>
-          <img src={zoomImage} alt="分镜参考图" />
+          <PlaybackImage src={zoomImage} alt="分镜参考图" />
         </div>
       )}
     </section>
@@ -247,7 +248,7 @@ type MediaClock = { time: number; speed: number; seekId?: number }
 // OP v1 records the opening of a file, not its native media controls. The
 // preview follows elapsed playback time until the viewer takes control.
 export function PreviewMedia({
-  src,
+  src: url,
   video,
   clock,
   playing,
@@ -274,6 +275,8 @@ export function PreviewMedia({
   onMuted?: () => void
 }) {
   const ref = useRef<HTMLMediaElement | null>(null)
+  const source = usePlaybackMedia(url, onPlaybackError)
+  const { src } = source
   useEffect(() => {
     const media = ref.current
     if (!media || !clock) return
@@ -294,7 +297,7 @@ export function PreviewMedia({
             /* Offer the skip action. */
           }
         }
-        if (active) onPlaybackError?.()
+        if (active) source.onError()
       })
     return () => {
       active = false
@@ -313,7 +316,7 @@ export function PreviewMedia({
     if (Math.abs(media.currentTime - target) > (playing && !jumped ? 0.35 : 0.03)) media.currentTime = target
   }, [clock, playing, presentation])
   const props = {
-    src,
+    ...source,
     controls: !presentation && (!video || !playing || !clock),
     autoPlay,
     preload: 'auto',
@@ -321,13 +324,18 @@ export function PreviewMedia({
       ref.current = el
       if (presentationRef) presentationRef.current = el
     },
-    onError: onPlaybackError,
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
+      if (!clock && src !== url) return source.onLoadedMetadata(e)
       const target = clock?.time ?? initialTime
       if (target !== undefined) e.currentTarget.currentTime = Math.min(target, e.currentTarget.duration)
     },
   }
   return video ? <video {...props} playsInline poster={poster} /> : <audio {...props} />
+}
+
+function TableVideo({ src, name }: { src: string; name: string }) {
+  const source = usePlaybackMedia(src)
+  return <video {...source} controls playsInline preload="metadata" aria-label={name} />
 }
 
 export const CsvTable = memo(function CsvTable({
@@ -336,12 +344,16 @@ export const CsvTable = memo(function CsvTable({
   csvPath,
   urls,
   onImage,
+  renderCell,
+  focus,
 }: {
   text: string
   snapshot: ReplayState
   csvPath: string
   urls: ResourceUrls
   onImage: (url: string) => void
+  renderCell?: (value: string) => React.ReactNode
+  focus?: { rows: number[]; column?: number }
 }) {
   let data: ReturnType<typeof parseCsv>
   try {
@@ -395,63 +407,59 @@ export const CsvTable = memo(function CsvTable({
       </thead>
       <tbody>
         {data.rows.map((row, index) => (
-          <tr key={index}>
+          <tr key={index} data-emphasis={focus?.rows.includes(index) || undefined}>
             {columns.map((c) => (
-              <td key={c.index}>
-                {c.type === 'attachment' ? (
-                  <div className="csv-images">
-                    {csvValues(row[c.index]).map((ref) => {
-                      const fileVersion = attachmentInSnapshot(snapshot, csvPath, ref)
-                      const r = fileVersion && urls.resources[fileVersion.resourceId]
-                      return r?.mime.startsWith('image/') ? (
-                        <button
-                          key={ref}
-                          title={ref}
-                          onClick={() => onImage(urls.get(fileVersion!.resourceId))}
-                        >
-                          <img src={urls.get(fileVersion!.resourceId)} alt={basename(ref)} />
-                          <span>{basename(ref)}</span>
-                        </button>
-                      ) : r?.mime.startsWith('video/') ? (
-                        <div className="csv-video" key={ref}>
-                          <video
-                            controls
-                            preload="metadata"
-                            src={urls.get(fileVersion!.resourceId)}
-                            aria-label={basename(ref)}
-                          />
-                          <span>{basename(ref)}</span>
-                        </div>
-                      ) : r ? (
-                        <a key={ref} href={urls.get(fileVersion!.resourceId)} download={basename(ref)}>
-                          {basename(ref)}
-                        </a>
-                      ) : (
-                        <span className="missing-asset" key={ref}>
-                          {ref}
-                          <small>此版本的素材未打包</small>
-                        </span>
-                      )
-                    })}
-                  </div>
-                ) : c.type === 'singleSelect' || c.type === 'multiSelect' ? (
-                  csvValues(row[c.index]).map((v) => (
-                    <span
-                      key={v}
-                      className="csv-tag"
-                      style={{
-                        color: 'color-mix(in srgb,' + csvTagColor(v) + ' 40%,#112238)',
-                        background: csvTagColor(v) + '48',
-                      }}
-                    >
-                      {v}
-                    </span>
-                  ))
-                ) : (
-                  <div className="cell-text" tabIndex={row[c.index]?.length > 50 ? 0 : undefined}>
-                    {row[c.index]}
-                  </div>
-                )}
+              <td key={c.index} data-column-focus={focus?.column === c.index || undefined}>
+                {renderCell?.(row[c.index]) ??
+                  (c.type === 'attachment' ? (
+                    <div className="csv-images">
+                      {csvValues(row[c.index]).map((ref) => {
+                        const fileVersion = attachmentInSnapshot(snapshot, csvPath, ref)
+                        const r = fileVersion && urls.resources[fileVersion.resourceId]
+                        return r?.mime.startsWith('image/') ? (
+                          <button
+                            key={ref}
+                            title={ref}
+                            onClick={() => onImage(urls.get(fileVersion!.resourceId))}
+                          >
+                            <PlaybackImage src={urls.get(fileVersion!.resourceId)} alt={basename(ref)} />
+                            <span>{basename(ref)}</span>
+                          </button>
+                        ) : r?.mime.startsWith('video/') ? (
+                          <div className="csv-video" key={ref}>
+                            <TableVideo src={urls.get(fileVersion!.resourceId)} name={basename(ref)} />
+                            <span>{basename(ref)}</span>
+                          </div>
+                        ) : r ? (
+                          <a key={ref} href={urls.download(fileVersion!.resourceId)} download={basename(ref)}>
+                            {basename(ref)}
+                          </a>
+                        ) : (
+                          <span className="missing-asset" key={ref}>
+                            {ref}
+                            <small>此版本的素材未打包</small>
+                          </span>
+                        )
+                      })}
+                    </div>
+                  ) : c.type === 'singleSelect' || c.type === 'multiSelect' ? (
+                    csvValues(row[c.index]).map((v) => (
+                      <span
+                        key={v}
+                        className="csv-tag"
+                        style={{
+                          color: 'color-mix(in srgb,' + csvTagColor(v) + ' 40%,#112238)',
+                          background: csvTagColor(v) + '48',
+                        }}
+                      >
+                        {v}
+                      </span>
+                    ))
+                  ) : (
+                    <div className="cell-text" tabIndex={row[c.index]?.length > 50 ? 0 : undefined}>
+                      {row[c.index]}
+                    </div>
+                  ))}
               </td>
             ))}
           </tr>

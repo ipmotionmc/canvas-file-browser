@@ -10,15 +10,18 @@ export interface ReplayCase {
   film?: boolean
   filmFile?: string
   chapterImages?: Record<string, string>
+  turns?: number
+  edition?: { of: string; label: string }
 }
 
 // Only the explicit showcase build includes reviewed, local recordings.
 declare const __SHOWCASE_CASES__: ReplayCase[] | undefined
+declare const __SHARE_ONLY__: boolean | undefined
+export const shareOnly = typeof __SHARE_ONLY__ !== 'undefined' && __SHARE_ONLY__
 
 // Static poster metadata keeps the gallery independent of the large replay bundles.
 // The fixture test checks durations against the actual presentation timeline.
-export const CASES: ReplayCase[] = [
-  ...(typeof __SHOWCASE_CASES__ === 'undefined' ? [] : __SHOWCASE_CASES__),
+const examples: ReplayCase[] = [
   {
     id: 'recording-46a82084-0a84-4742-9eef-8aaafa575c77',
     name: '灯塔以北',
@@ -84,3 +87,6 @@ export const CASES: ReplayCase[] = [
     duration: '00:29',
   },
 ]
+
+const curated = typeof __SHOWCASE_CASES__ === 'undefined' ? [] : __SHOWCASE_CASES__
+export const CASES: ReplayCase[] = shareOnly ? curated : [...curated, ...examples]

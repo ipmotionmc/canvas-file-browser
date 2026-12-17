@@ -3,10 +3,12 @@ import { browserMedia, type ReplayMedia } from './replayMedia'
 import { CircleAlert, FolderOpen, FileJson } from 'lucide-react'
 import { parseReplay, verifyResources, type ReplayBundle } from '@core/operations'
 import { MAX_REPLAY_FILE_BYTES } from '@core/replay/limits'
-import { CASES, type ReplayCase } from './cases'
+import { brandedTitle } from '@core/brand'
+import { CASES, shareOnly, type ReplayCase } from './cases'
 import { embedded } from './config'
 import { Gallery } from './Gallery'
 import { Dialog } from './Dialog'
+import { PhoneViewport, phoneSession } from './PhoneViewport'
 
 class PlayerLoadError extends Error {}
 const loadPlayer = () =>
@@ -15,7 +17,7 @@ const loadPlayer = () =>
   })
 const Experience = lazy(async () => ({ default: (await loadPlayer()).Experience }))
 const query = new URLSearchParams(location.search)
-const requested = query.get('replay')
+const requested = shareOnly ? null : query.get('replay')
 const initialCase = CASES.find((c) => c.id === query.get('case')) ?? CASES[0]
 export type StartMode = 'play' | 'film' | 'ready' | { resumeAt: number }
 type Source = ReplayCase | string | File
@@ -47,7 +49,26 @@ function updateCase(item: ReplayCase) {
   history.replaceState(null, '', url)
 }
 
+function playerLoading() {
+  return (
+    <div className="loading-screen">
+      <i className="spinner" />
+    </div>
+  )
+}
+
 export function App() {
+  if (phoneSession) {
+    return (
+      <Suspense fallback={playerLoading()}>
+        <Experience {...phoneSession.props} />
+      </Suspense>
+    )
+  }
+  return <Site />
+}
+
+function Site() {
   const [item, setItem] = useState(initialCase)
   const [loaded, setLoaded] = useState<Loaded>()
   const [loading, setLoading] = useState(embedded || !!requested)
@@ -90,7 +111,7 @@ export function App() {
     return () => request.current?.abort()
   }, [])
   useEffect(() => {
-    document.title = loaded ? loaded.bundle.title + ' · 素材画布' : '创作回放 · 素材画布'
+    document.title = brandedTitle(loaded ? loaded.bundle.title : '创作回放')
   }, [loaded])
   const home = () => {
     setLoaded(undefined)
@@ -98,6 +119,14 @@ export function App() {
     select(item)
   }
   const pick = () => setImporting(true)
+  const player = loaded && {
+    initialBundle: loaded.bundle,
+    media: loaded.media,
+    start: loaded.start,
+    onExit: home,
+    item: typeof loaded.source === 'string' || loaded.source instanceof File ? undefined : loaded.source,
+    filename: typeof loaded.source === 'string' ? loaded.source : undefined,
+  }
   return (
     <div className={'site' + (embedded ? ' is-embedded' : '')}>
       <input
@@ -152,25 +181,12 @@ export function App() {
           </div>
         </Dialog>
       )}
-      {loaded ? (
-        <Suspense
-          fallback={
-            <div className="loading-screen">
-              <i className="spinner" />
-            </div>
-          }
-        >
-          <Experience
-            initialBundle={loaded.bundle}
-            media={loaded.media}
-            start={loaded.start}
-            onExit={home}
-            item={
-              typeof loaded.source === 'string' || loaded.source instanceof File ? undefined : loaded.source
-            }
-            filename={typeof loaded.source === 'string' ? loaded.source : undefined}
-          />
-        </Suspense>
+      {player ? (
+        <PhoneViewport player={player}>
+          <Suspense fallback={playerLoading()}>
+            <Experience {...player} />
+          </Suspense>
+        </PhoneViewport>
       ) : (
         !embedded && (
           <Gallery
@@ -200,12 +216,12 @@ export function App() {
           <button
             className="primary"
             onClick={() => {
-              if (error instanceof PlayerLoadError) return location.reload()
+              if (shareOnly || error instanceof PlayerLoadError) return location.reload()
               home()
               pick()
             }}
           >
-            {error instanceof PlayerLoadError ? '刷新页面' : '重新导入'}
+            {shareOnly || error instanceof PlayerLoadError ? '刷新页面' : '重新导入'}
           </button>
         </Dialog>
       )}

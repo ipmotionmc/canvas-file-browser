@@ -69,6 +69,7 @@ export class MediaService {
   private listeners = new Map<string, Set<(job: MediaJobView) => void>>()
   private writes = Promise.resolve()
   private closing = false
+  get hasActiveJobs() { return !!(this.tasks.size || this.admissions.size || this.rendering || this.sequences?.hasActivePlans) }
   private rendering = false
   private shutdown = new AbortController()
   constructor(
@@ -119,6 +120,7 @@ export class MediaService {
             `本轮还可生成 ${availableImages} 张图、${availableVideos} 段视频。计划需要 ${images} 张图、${input.shots.length} 段视频，未提交任何镜头。`
           )
         if (input.film) await Promise.all([binary('ffmpeg'), binary('ffprobe')])
+        return caps.referenceVideo
       },
       lookup: (scope, key) => {
         const job = [...this.jobs.values()].find(
@@ -199,6 +201,10 @@ export class MediaService {
       if (job.origin) this.submittedSeeds.set(job.origin.seed.seedId.toLowerCase(), job)
     }
     await this.persist()
+  }
+  replaceProvider(provider: GenerationProvider) {
+    if (this.hasActiveJobs) throw new Error('生成任务进行中')
+    this.provider = provider
   }
   capabilities() {
     return this.provider.capabilities()
@@ -493,7 +499,7 @@ export class MediaService {
     const caps = this.provider.capabilities()
     if (!caps[kind]) throw new MediaError('对应的生成服务尚未配置')
     const refs = await referencesFor(cwd, draft ? '' : input.prompt, input.references)
-    validateReferences(kind, refs, 'mode' in input ? input.mode : undefined)
+    validateReferences(kind, refs, 'mode' in input ? input.mode : undefined, caps.referenceVideo)
     if (kind === 'video' && refs.length && !caps.references) throw new MediaError('参考视频的素材上传服务尚未配置')
     if (kind === 'video' && refs.length) await this.provider.checkVideoReferences?.(refs)
     const target = await outputTarget(cwd, input.outputPath, kind)

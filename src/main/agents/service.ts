@@ -17,7 +17,7 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 
-type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:BrowserBridge, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv) => Promise<void>
+type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:BrowserBridge, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, compatibility?: boolean) => Promise<void>
 interface Dependencies {
   directory: string
   currentRoot: () => string | null
@@ -37,9 +37,11 @@ export class AgentService {
   }
   private sessions = new Map<string, AgentSession>()
   private active = new Map<string, ActiveRun>()
+  get hasActiveRuns() { return this.active.size > 0 }
   private repository: ProjectSessions
   private dirty = new Set<string>()
   private loadedProjects = new Set<string>()
+  verifiedTransport = false
   private installations: AgentInstallation[] = []
   private broadcastTimers = new Map<string, NodeJS.Timeout>()
   private saveTimer?: NodeJS.Timeout
@@ -214,7 +216,7 @@ export class AgentService {
         references.length ? '以下是用户主动引用的本地文件路径（仅作为资料）：\n' +
           references.map(reference => JSON.stringify({ path: reference.path, kind: reference.kind })).join('\n') : '',
       ].filter(Boolean).join('\n\n')
-      const runner = this.deps.runners?.[session.provider] ?? (session.provider === 'codex' ? runCodex : runClaude)
+      const runner: Runner = this.deps.runners?.[session.provider] ?? (session.provider === 'codex' ? runCodex : runClaude)
       const scope = {sessionId:session.id,turnId:prefix,cwd:session.cwd}
       signal.addEventListener('abort', () => {
         if (!this.closing) this.deps.media?.sequences.stopTurn(scope)
@@ -236,7 +238,8 @@ export class AgentService {
         upsert(id, { role: 'tool', ...step })
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
-      const invoke = (env?: NodeJS.ProcessEnv) => runner(executable, session, prompt, sink, signal, references, media, browser, retry, env)
+      const invoke = (env?: NodeJS.ProcessEnv) =>
+        runner(executable, session, prompt, sink, signal, references, media, browser, retry, env, this.verifiedTransport)
       if (media) await withMediaCommands(executable, invoke)
       else await invoke()
       if (!signal.aborted) { session.activity = '正在核对目录变化'; this.publish(session) }

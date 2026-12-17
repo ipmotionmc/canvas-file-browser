@@ -19,12 +19,29 @@ import { CASES, type ReplayCase } from '../website/src/cases.ts'
 import { chapterPosters } from './chapter-posters.mts'
 import { createHash } from 'node:crypto'
 
-const manifest = resolve(process.argv[2] ?? 'showcase.json')
+const args = process.argv.slice(2)
+const share = args.includes('--share')
+const mediaBase = share ? process.env.SHOWCASE_MEDIA_BASE?.trim() : undefined
+if (mediaBase) {
+  const url = new URL(mediaBase)
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.href !== mediaBase ||
+    !url.pathname.endsWith('/')
+  )
+    throw Error('SHOWCASE_MEDIA_BASE 需为以 / 结尾的公开 HTTPS 目录地址')
+}
+const manifest = resolve(args.find((arg) => arg !== '--share') ?? 'showcase.json')
 const root = dirname(manifest)
 const entries = z
   .array(
     z.object({
       slug: z.string().regex(/^[a-z0-9-]{1,48}$/),
+      edition: z.object({ of: z.string().min(1), label: z.string().trim().min(1) }).optional(),
       name: z.string().min(1),
       category: z.string().min(1),
       description: z.string().min(1),
@@ -34,8 +51,11 @@ const entries = z
   )
   .min(1)
   .parse(JSON.parse(await readFile(manifest, 'utf8')))
-const outDir = resolve('dist/website-showcase')
+const outDir = resolve(
+  mediaBase ? 'dist/website-cdn' : share ? 'dist/website-share' : 'dist/website-showcase'
+)
 const cases: ReplayCase[] = []
+const bySlug = new Map<string, ReplayCase>()
 const stills = new Map<string, Buffer>()
 const assets: Array<() => Promise<void>> = []
 for (const item of entries) {
@@ -72,8 +92,11 @@ for (const item of entries) {
     film: true,
     filmFile: mediaPath(media),
     chapterImages,
+    turns: bundle.operations.filter((op) => op.type === 'message.created' && op.data.role === 'user').length,
+    edition: item.edition,
     duration,
   })
+  bySlug.set(item.slug, cases.at(-1)!)
   // Store each media hash once for the film player, timeline and canvas.
   // Re-read during emission so the build retains no large bundles across cases.
   const id = bundle.id
@@ -92,11 +115,39 @@ for (const item of entries) {
     await copyFile(resolve(root, item.poster), resolve(outDir, 'covers', cover + '.webp'))
   })
 }
+for (const item of cases) {
+  if (!item.edition) continue
+  const parent = bySlug.get(item.edition.of)
+  if (!parent || parent.edition) throw Error('历史版本需要关联到一个独立的主作品 ' + item.name)
+  item.edition = { ...item.edition, of: parent.id }
+}
 await build({
   configFile: resolve('vite.website.config.ts'),
-  define: { __SHOWCASE_CASES__: JSON.stringify(cases) },
+  // Vite copies public/ in full by default, including unrelated recordings.
+  ...(share && { publicDir: false }),
+  define: {
+    __SHOWCASE_CASES__: JSON.stringify(cases),
+    __SHARE_ONLY__: JSON.stringify(share),
+    __SHOWCASE_MEDIA_BASE__: JSON.stringify(mediaBase ?? ''),
+  },
+  plugins: share
+    ? [
+        {
+          name: 'unlisted-showcase',
+          transformIndexHtml: () => [
+            {
+              tag: 'meta',
+              attrs: { name: 'robots', content: 'noindex, nofollow' },
+              injectTo: 'head' as const,
+            },
+          ],
+        },
+      ]
+    : [],
   build: { outDir },
 })
+if (share) await copyFile(resolve('website/mac-release.json'), resolve(outDir, 'mac-release.json'))
+await mkdir(resolve(outDir, 'covers'), { recursive: true })
 await mkdir(resolve(outDir, 'replay-media'), { recursive: true })
 for (const [path, bytes] of stills) await writeFile(resolve(outDir, path), bytes)
 for (const write of assets) await write()

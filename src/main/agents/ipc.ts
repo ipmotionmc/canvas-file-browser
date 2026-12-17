@@ -5,6 +5,8 @@ import { promises as fs } from 'node:fs'
 import { join, basename, extname, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { pathWithin, referenceFiles } from './files'
+import { checkSetup } from './setup'
+import type { SetupAction } from '@core/codexSetup'
 import { checkCodexAccount } from './codexAccount'
 import { AgentService } from './service'
 import type {MediaService} from '../media/service'
@@ -63,6 +65,38 @@ export async function registerAgentIpc(currentRoot: () => string | null, media:M
     shell.showItemInFolder(await service.sessionFile(id))
   })
   ipcMain.handle('agent:snapshot', event => { trusted(event); return service.snapshot() })
+  const checked = join(app.getPath('userData'), 'codex-verified')
+  service.verifiedTransport = await fs.access(checked).then(() => true, () => false)
+  const probes = new Map<number, AbortController>()
+  app.on('before-quit', () => { for (const probe of probes.values()) probe.abort() })
+  ipcMain.handle('agent:setup', async (event, action: SetupAction) => {
+    trusted(event)
+    if (!['inspect', 'login', 'test'].includes(action)) throw Error('Invalid setup action')
+    const { sender } = event
+    const id = sender.id
+    if (probes.has(id)) throw Error('Already checking')
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    probes.set(id, controller)
+    sender.once('destroyed', cancel)
+    try {
+      const cli = (await service.detect()).find(item => item.provider === 'codex')
+      const result = await checkSetup(cli, action, url => shell.openExternal(url), controller.signal)
+      if (result.status === 'ready') {
+        service.verifiedTransport = true
+        await fs.writeFile(checked, '1', { mode: 0o600 }).catch(() => {})
+      }
+      return result
+    } finally {
+      sender.removeListener('destroyed', cancel)
+      probes.delete(id)
+    }
+  })
+  ipcMain.handle('agent:cancelSetup', event => { trusted(event); probes.get(event.sender.id)?.abort() })
+  ipcMain.handle('agent:installGuide', event => {
+    trusted(event)
+    return shell.openExternal('https://developers.openai.com/codex/cli/')
+  })
   ipcMain.handle('agent:detect', async (event, provider?: AgentProvider) => {
     trusted(event)
     const installations = await service.detect()

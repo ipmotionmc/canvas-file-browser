@@ -1,8 +1,11 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { macLauncher } from './scripts/macLauncher'
 
 const alias = { '@core': resolve(__dirname, 'src/core') }
+
+if (process.platform === 'darwin') process.env.ELECTRON_EXEC_PATH ??= macLauncher(__dirname)
 
 export default defineConfig({
   main: { resolve: { alias } },

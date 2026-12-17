@@ -58,6 +58,7 @@ import {
   ReferenceGallery,
   ReferencePreview,
   ReferenceThumb,
+  VideoReferenceHint,
 } from './ReferencePreview'
 import { useAgent } from '../agent/store'
 import { composeSeed, dirOf, toast } from '../ui/ops'
@@ -338,12 +339,11 @@ function PickRefs({
   )
 }
 function useCapabilities() {
-  const [caps, setCaps] = useState<{ image: boolean; video: boolean; references: boolean }>()
+  const [caps, setCaps] = useState<import('@core/referenceVideo').MediaCapabilities>()
   useEffect(() => {
-    void seedHost
-      .capabilities()
-      .then(setCaps)
-      .catch(() => {})
+    const refresh = () => { void seedHost.capabilities().then(setCaps).catch(() => {}) }
+    refresh()
+    return window.desktop?.mediaSettings?.listen(refresh)
   }, [])
   return caps
 }
@@ -479,7 +479,9 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
     () =>
       new Map<string, Entry>(inputs.filter((i) => i.ref.kind === 'image').map((i) => [i.ref.path, i.entry]))
   )
-  const ready = canSubmit(useCapabilities(), kind, refs)
+  const capabilities = useCapabilities()
+  const ready = canSubmit(capabilities, kind, refs)
+  const videoLimits = capabilities?.referenceVideo
   const [ratio, setRatio] = useState<string>(
     initial && initial.kind !== 'audio' ? initial.parameters.aspectRatio : '16:9'
   )
@@ -945,6 +947,9 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
             )}
             {refs.some((r) => r.expectedHash) && <small>沿用上次的参考素材。原件变更后需重新选择。</small>}
             {error && <p role="alert">{error}</p>}
+            {!error && kind === 'video' && videoLimits && refs.filter((r) => r.kind === 'video').slice(0, 3).map((ref) => (
+              <VideoReferenceHint key={referenceKey(ref)} item={ref} limits={videoLimits} />
+            ))}
           </div>
           <footer>
             <button

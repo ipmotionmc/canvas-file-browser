@@ -148,3 +148,21 @@ test('manual capture places a published video before its completion event withou
   const done = bundle.operations.find((o) => o.type === 'generation.updated' && o.data.state === 'succeeded')
   assert.ok(write && done && write.sequence < done.sequence)
 })
+
+test('M4A audio survives capture, validation and folder export in both storage modes', async (t) => {
+  const { root, base, dir } = await workspace(t)
+  await fs.writeFile(join(root, '对白.m4a'), media.subarray(0, 160))
+  await fs.writeFile(join(root, '混音.M4A'), media)
+  const recorder = new RecordingService(dir)
+  await recorder.start(root)
+  const { path } = await recorder.stop()
+  const raw = JSON.parse(await fs.readFile(path, 'utf8'))
+  const bundle = parseReplay(raw, { allowExternal: true })
+  const audio = Object.values(bundle.resources).filter((r) => r.mime === 'audio/mp4')
+  assert.deepEqual(audio.map((r) => r.encoding).sort(), ['base64', 'external'])
+  const dest = join(base, 'output')
+  await exportFolder(bundle, dir, dest)
+  const detached = audio.find((r) => r.encoding === 'external')!
+  assert.ok(mediaPath(detached).endsWith('.m4a'))
+  await verifyResources(bundle.resources, (r) => verifyMedia(dest, r))
+})

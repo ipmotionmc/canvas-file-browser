@@ -5,6 +5,7 @@ import { streamFile } from '../streamFile'
 import type { TimeSegment } from '@core/operations'
 import type { ProjectHistoryService } from './history'
 import type { CanvasScene } from '@core/canvasScene'
+import { brandedTitle } from '@core/brand'
 
 export function registerHistoryIpc(
   history: ProjectHistoryService | undefined,
@@ -51,7 +52,7 @@ export function registerHistoryIpc(
       minWidth: 660,
       minHeight: 520,
       show: false,
-      title: basename(root) + ' · 项目回放',
+      title: brandedTitle(basename(root) + ' · 项目回放'),
       backgroundColor: '#f8fafa',
       webPreferences: {
         partition: 'history-' + randomUUID(),

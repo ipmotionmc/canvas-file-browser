@@ -3,9 +3,12 @@ import {
   History,
   ListVideo,
   Maximize,
+  Minimize,
   Pause,
   Play,
   RotateCcw,
+  RectangleVertical,
+  RectangleHorizontal,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -15,8 +18,9 @@ import { Select } from '../../../src/renderer/src/ui/Select'
 import { formatTime } from './format'
 import { TimelineHint } from './ChapterGuide'
 import { playbackRates, type Controller } from './useReplayController'
+import type { useReplayScreen } from './useReplayScreen'
 
-export function Transport({ c }: { c: Controller }) {
+export function Transport({ c, screen }: { c: Controller; screen: ReturnType<typeof useReplayScreen> }) {
   const { time, duration, chapters, chapter, playing, seek } = c
   const [hover, setHover] = useState<number | null>(null)
   const scrub = useRef<{ pointer: number; resume: boolean } | null>(null)
@@ -24,13 +28,7 @@ export function Transport({ c }: { c: Controller }) {
   const next = chapters.find((m) => m.time > time + 1)
   const end = time >= duration
   const label = playing ? '暂停回放' : end ? '从头回放' : '播放回放'
-  const fullscreen = () => {
-    const action = document.fullscreenElement
-      ? document.exitFullscreen()
-      : c.player.current?.requestFullscreen?.()
-    if (action) void action.catch(() => c.setNotice('当前浏览器无法切换全屏'))
-    else c.setNotice('当前浏览器不支持全屏')
-  }
+  const fullscreen = screen.fullscreen ? '退出全屏' : '全屏回放'
   return (
     <footer className="transport">
       <div
@@ -158,9 +156,32 @@ export function Transport({ c }: { c: Controller }) {
             onChange={c.setSpeed}
             options={playbackRates.map((value) => ({ value, label: value + '×' }))}
           />
-          <button className="icon-button" title="全屏回放" aria-label="全屏回放" onClick={fullscreen}>
-            <Maximize size={16} />
-          </button>
+          {screen.phone && !screen.wide && (
+            <button
+              className="enter-landscape"
+              title="横屏播放"
+              aria-label="横屏播放"
+              onClick={screen.landscape}
+            >
+              <RectangleHorizontal size={17} />
+            </button>
+          )}
+          {screen.wide && (
+            <button className="exit-landscape" title="退出横屏" onClick={screen.landscape}>
+              <RectangleVertical size={15} />
+              退出横屏
+            </button>
+          )}
+          {screen.canFullscreen && (
+            <button
+              className="icon-button"
+              title={fullscreen}
+              aria-label={fullscreen}
+              onClick={screen.toggle}
+            >
+              {screen.fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+            </button>
+          )}
         </div>
       </div>
     </footer>

@@ -22,7 +22,7 @@ export function framingCue(
   speed: number
 ): FramingCue | undefined {
   const shot = previews.find((s) => time < s.end)
-  if (!shot || shot.end - shot.start < 1500) return
+  if (!shot || shot.guidance || shot.end - shot.start < 1500) return
   const lead = Math.min(shot.lead - 90, shot === finale ? 1450 : 650)
   // Cut back to the recorded wide view under the opaque, settled artwork.
   if (
