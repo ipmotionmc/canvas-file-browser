@@ -187,3 +187,11 @@ test('portable packages install untrusted, archive upgrades, and refuse unexpect
   await install(data, await diskPackage(backup), newer)
   assert.equal((await diskPackage(join(data,'plugins','notes'))).view, files.view)
 })
+
+test('icon plugins occupy a centered square without changing the preview buffer format', async () => {
+  const { iconFrame } = await import('../src/renderer/src/plugins/thumbnail.ts')
+  const thumbnail = { ...manifest.thumbnail, layout: 'icon', provider: true }
+  assert.deepEqual(manifestSchema.parse({ ...manifest, thumbnail }).thumbnail, thumbnail)
+  assert.deepEqual(iconFrame({ x: 7, y: 9, w: 256, h: 160 }), { x: 55, y: 9, w: 160, h: 160 })
+  assert.deepEqual(iconFrame({ x: 1, y: 2, w: 48, h: 120 }), { x: 1, y: 38, w: 48, h: 48 })
+})

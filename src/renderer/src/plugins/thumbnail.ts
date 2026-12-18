@@ -74,11 +74,42 @@ function preview(entry: Entry, repaint: () => void) {
   }
 }
 
+// Icon artwork uses the center square of the standard preview buffer. Only
+// the canvas needs a caption. Other views already display the filename.
+export function iconFrame({ x, y, w, h }: MediaRect) {
+  const side = Math.min(w, h)
+  return { x: x + (w - side) / 2, y: y + (h - side) / 2, w: side, h: side }
+}
+
+function paintIcon(ctx: CanvasRenderingContext2D, frame: MediaRect, entry: Entry, repaint: () => void) {
+  const card = entry.plugin!.thumbnail
+  const { x, y, w: size } = iconFrame(frame)
+  const art = card.provider && size >= 16 ? preview(entry, repaint) : undefined
+  if (art?.bitmap) {
+    ctx.drawImage(art.bitmap, 48, 0, 160, 160, x, y, size, size)
+    return
+  }
+  ctx.save()
+  ctx.fillStyle = art?.color ?? card.color
+  ctx.beginPath()
+  ctx.roundRect(x, y, size, size, size * .22)
+  ctx.fill()
+  if (size >= 16) {
+    ctx.fillStyle = '#fff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold ' + size * .26 + 'px system-ui'
+    ctx.fillText(card.label, x + size / 2, y + size / 2, size * .84)
+  }
+  ctx.restore()
+}
+
 // The host paints a static placeholder immediately. Grid and canvas share
 // fixed-size results and request script providers only for visible cards.
 export function paintPlugin(ctx: CanvasRenderingContext2D, entry: Entry, { x, y, w, h }: MediaRect, repaint: () => void) {
   const card = entry.plugin?.thumbnail
   if (!card || w <= 0 || h <= 0) return
+  if (card.layout === 'icon') return paintIcon(ctx, { x, y, w, h }, entry, repaint)
   const art = card.provider && w >= 58 && h >= 42 ? preview(entry, repaint) : undefined
   ctx.save()
   ctx.translate(x, y)

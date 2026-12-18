@@ -97,9 +97,11 @@ The marker must be a direct regular JSON file. A suffix can limit eligible folde
 
 ### Thumbnail provider
 
-`thumbnail` requires a label of 1–18 characters and a six-digit hex color. Choose a `layout` of `document`, `table` or `timeline`. Optional `titleField` reads a string from a marker up to 64 KiB. For custom rendering set `provider: true` and supply `thumbnail.js` implementing `window.run(input)`.
+`thumbnail` requires a label of 1–18 characters and a six-digit hex color. Choose a `layout` of `document`, `table`, `timeline` or `icon`. Optional `titleField` reads a string from a marker up to 64 KiB. For custom rendering set `provider: true` and supply `thumbnail.js` implementing `window.run(input)`.
 
 A separate preview sandbox receives `{ name, size, bytes, text, truncated }`. The host supplies at most the first 256 KiB of the file or marker. The provider has no filesystem or view API. A result may include a title of up to 100 characters, color, up to four lines of 120 characters, or up to 64 nonnegative bar values. For full artwork, return `{ pixels: context.getImageData(0, 0, 256, 160).data }` from a 256 × 160 canvas. Fixed-size RGBA pixels take precedence over the host layout.
+
+For an `icon`, draw inside the center 160 × 160 square of that same buffer (from x = 48 to 207). The host preserves transparency and aspect ratio, places the filename below the canvas icon and uses the square for hit testing. With no pixels or while loading, the icon uses the manifest color and label. No changes to the host are needed to supply a new design.
 
 Visible cards request previews on demand. The grid and canvas share up to 128 cached results keyed by package digest, path and resource revision. A window reuses one preview renderer for a package and retires it on package change, idle, revocation or timeout. Failed previews fall back to the manifest design.
 

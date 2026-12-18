@@ -1,6 +1,6 @@
 import { defaultBoard, resolveSkin } from '@core/skins'
 import { canvasKind } from '@core/plugins'
-import { paintPlugin } from '../plugins/thumbnail'
+import { iconFrame, paintPlugin } from '../plugins/thumbnail'
 import { DemandFrames } from './demandFrames'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
@@ -1891,6 +1891,23 @@ export class CanvasEngine {
       return hit
     }
     const frame = { x: sx, y: sy, w: sw, h: sh }
+    if (entry.plugin?.thumbnail.layout === 'icon') {
+      const rect = iconFrame(frame)
+      const caption = rect.w >= 54 ? Math.min(22, rect.h * .22) : 0
+      register(rect)
+      paintPlugin(ctx, entry, { ...rect, h: rect.h - caption }, this.frames.request)
+      if (caption) {
+        ctx.save()
+        ctx.fillStyle = this.colors.text
+        ctx.font = '500 ' + Math.min(14, caption * .74) + 'px ' + FONT
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(this.fitText(entry.name, rect.w - 4), rect.x + rect.w / 2, rect.y + rect.h - caption / 2)
+        ctx.restore()
+      }
+      this.drawSelection(node, rect.x, rect.y, rect.w, rect.h)
+      return
+    }
     if (entry.plugin) {
       register(frame)
       const preview = entry.kind === 'file' && sw >= 180 && sh >= 100 &&
@@ -2664,6 +2681,7 @@ export class CanvasEngine {
   }
 
   private visibleRect(n: Node, frame: MediaRect) {
+    if (n.entry?.plugin?.thumbnail.layout === 'icon') return iconFrame(frame)
     const size = this.mediaDimensions(n)
     if (size) {
       const image = mediaBounds(frame, size.width, size.height)

@@ -26,7 +26,7 @@ export const manifestSchema = z.strictObject({
   thumbnail: z.strictObject({
     label: z.string().trim().min(1).max(18),
     color: z.string().regex(/^#[\da-f]{6}$/i),
-    layout: z.enum(['document', 'table', 'timeline']).default('document'),
+    layout: z.enum(['document', 'table', 'timeline', 'icon']).default('document'),
     provider: z.boolean().optional(),
     titleField: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/).optional(),
   }),
