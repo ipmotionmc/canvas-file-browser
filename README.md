@@ -1,5 +1,7 @@
 # canvas-file-browser
 
+[Desktop plugin guide](docs/plugins.md) · [Try the CSV and video editing examples](demo/plugin-workspace)
+
 工作台支持 Electron 客户端和独立的 Web 服务。左栏管理 Agent 会话，中栏展示当前会话，右栏是工作区。目录标签可切换无限画布、网格、列表和图片墙。切换会话保留右侧目录、视图和已打开的标签。桌面端可以运行本机 Agent，Web 版目前可保存会话消息，尚未接入 Agent 执行服务。
 
 桌面端使用本地文件系统。Web 服务使用按账号隔离的 SQLite 存储。两端独立保存数据，详见 [运行与部署](docs/workbench.md)。
