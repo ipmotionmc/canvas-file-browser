@@ -113,6 +113,14 @@ function startView(hasLogic: boolean) {
       return all
     },
     page, pages, run,
+    onVisibility(notify: (visible: boolean) => void) {
+      const receive = (event: MessageEvent) => {
+        if (event.source === window && (event.data === 'bohu:resume' || event.data === 'bohu:suspend'))
+          notify(event.data === 'bohu:resume')
+      }
+      window.addEventListener('message', receive)
+      return () => window.removeEventListener('message', receive)
+    },
     checkpoint: async (value: unknown, revision: string) => {
       await request('draft?revision=' + hash.parse(revision), { method: 'POST', body: JSON.stringify(value) })
     },
@@ -140,5 +148,8 @@ function startView(hasLogic: boolean) {
   })
   Object.defineProperty(window, 'bohu', { value: sdk })
 }
+// Package code can validate its own domain-specific records without bundling
+// a second copy of the validation library.
+Object.defineProperty(window, 'bohuZod', { value: z })
 if (scope.bohuRole === 'logic') receive(startLogic)
 else startView(scope.bohuRole === 'paired')

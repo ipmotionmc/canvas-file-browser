@@ -4,3 +4,7 @@ import { ipcRenderer } from 'electron'
 ipcRenderer.once('plugin:port', event => {
   window.postMessage('bohu:port', '*', event.ports)
 })
+
+ipcRenderer.on('plugin:visibility', (_event, raw: unknown) => {
+  if (typeof raw === 'boolean') window.postMessage(raw ? 'bohu:resume' : 'bohu:suspend', '*')
+})

@@ -1,5 +1,7 @@
 {
   "apiVersion": 1,
+  "version": "1.0.0",
+  "sample": "Clips.csv",
   "id": "csv-reader",
   "name": "CSV reader",
   "match": { "extensions": [".csv", ".tsv"] },

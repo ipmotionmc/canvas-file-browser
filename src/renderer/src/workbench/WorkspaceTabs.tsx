@@ -56,11 +56,21 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     else if (active?.path !== file.path) open([file], 0)
   }
 
-  function closeFiles(action: TabAction, file?: Entry) {
+  async function closeFiles(action: TabAction, file?: Entry) {
     const state = useUi.getState()
     if (state.root !== root) return
     const targets = tabTargets(tabs, file, action)
     const visible = state.preview?.files[state.preview.index]
+    if (desktop && visible?.plugin && targets.some(item => item.path === visible.path)) {
+      try {
+        if (!await window.desktop.plugins.leave(visible.path)) return
+        const current = useUi.getState()
+        if (current.root !== root || current.tabs !== state.tabs || current.preview !== state.preview) return
+      } catch {
+        toast(tr('标签操作失败，请重试'), { kind: 'bad' })
+        return
+      }
+    }
     const update = closeFileTabs(state.tabs, targets, visible?.path, state.editingTab)
     if (update.tabs.length !== state.tabs.length) state.set(update)
     if (targets.some((t) => t.path === state.editingTab)) toast(tr('已保留正在编辑的表格'), { kind: 'ok' })

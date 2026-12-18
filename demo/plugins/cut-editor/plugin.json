@@ -1,5 +1,7 @@
 {
   "apiVersion": 1,
+  "version": "1.0.0",
+  "sample": "Coast.cut",
   "id": "cut-editor",
   "name": "Cut editor",
   "match": { "suffix": ".cut", "marker": "timeline.json" },

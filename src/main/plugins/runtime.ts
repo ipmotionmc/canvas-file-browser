@@ -93,13 +93,15 @@ export function pluginRuntime(win: BrowserWindow, data: string) {
     const stop = (reason: string) => { if (!closed && current()) onError(reason) }
     const fail = () => stop('Plugin process stopped responding')
     let disconnect: (() => void) | undefined
+    let dirty = false
+    const drafts = draftStore(data, root, target, pkg.digest)
     const access = pluginAccess(root, target, pkg.manifest, () => !closed && current(), async path => {
       const result = await dialog.showMessageBox(win, {
         type: 'question', message: 'Allow this plugin to replace the project marker?',
         detail: pkg.manifest.name + '\n' + path, buttons: ['Cancel', 'Save'], defaultId: 0, cancelId: 0,
       })
       return result.response === 1
-    }, draftStore(data, root, target, pkg.digest), changed)
+    }, drafts, value => { dirty = value; changed(value) })
     const tab = createView(pkg, access, fail)
     let logic: ReturnType<typeof createLogic> | undefined
     try {
@@ -140,6 +142,30 @@ export function pluginRuntime(win: BrowserWindow, data: string) {
       disconnect = supervise(tab.view.webContents, logic.view.webContents, stop)
     }).catch(fail)
     return {
+      async confirmClose() {
+        if (!dirty || !current()) return true
+        const draft = await drafts.read()
+        if (!draft || !current()) return true
+        const answer = await dialog.showMessageBox(win, {
+          type: 'question', message: 'Close the edited project?',
+          detail: pkg.manifest.name + '\n' + target,
+          buttons: ['Keep local draft', 'Save to project', 'Discard draft', 'Cancel'], defaultId: 0, cancelId: 3,
+        })
+        if (!current() || answer.response === 3) return false
+        if (answer.response === 0) return true
+        // Never discard a newer draft if the guest advanced during the prompt.
+        if (JSON.stringify(await drafts.read()) !== JSON.stringify(draft) || !current()) return false
+        if (answer.response === 2) {
+          await drafts.discard()
+          return true
+        }
+        const result = await access(new Request('bohu-plugin://host/save?revision=' + draft.revision,
+          { method: 'POST', body: JSON.stringify(draft.value) }))
+        if (result.status === 409 && current()) await dialog.showMessageBox(win, {
+          type: 'warning', message: 'The project changed. Your local draft is still available.',
+        })
+        return result.ok
+      },
       close() {
         if (closed) return
         closed = true
@@ -154,6 +180,7 @@ export function pluginRuntime(win: BrowserWindow, data: string) {
       display(action: Extract<PluginAction, { action: 'show' | 'hide' }>) {
         if (closed) return
         const visible = action.action === 'show'
+        if (tab.view.getVisible() !== visible) tab.view.webContents.send('plugin:visibility', visible)
         tab.view.webContents.setAudioMuted(!visible)
         if (!visible) return tab.view.setVisible(false)
         const bounds = win.getContentBounds()

@@ -232,6 +232,7 @@
     video.ontimeupdate = () => {
       if (playing && !video.seeking && !video.paused && video.currentTime >= clip().out) advance()
     }
+    bohu.onVisibility(visible => { if (!visible) stop() })
     await load(true)
     bohu.observe('', async () => {
       if (saving) return

@@ -18,6 +18,7 @@ import type { UpdateAction, UpdateState } from '@core/updates'
 
 const api = {
   plugins: {
+    leave: async (path: string) => z.boolean().parse(await ipcRenderer.invoke('plugin:leave', path)),
     preview: async (path: string, digest: string) =>
       artwork.nullable().parse(await ipcRenderer.invoke('plugin:preview', { path, digest })),
     manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>

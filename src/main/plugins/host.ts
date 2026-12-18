@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { installation } from './installation'
 import { previewWorker } from './preview'
 import type { BrowserWindow } from 'electron'
@@ -75,6 +76,14 @@ export class PluginHost {
     win.once('closed', () => { this.sessions.delete(reset); reset() })
     shell.on('render-process-gone', reset)
     shell.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) reset() })
+
+    shell.ipc.handle('plugin:leave', async (event, raw: unknown) => {
+      if (event.senderFrame !== shell.mainFrame) return false
+      const path = z.string().max(4096).parse(raw)
+      const active = tab
+      if (active?.path !== path || !active.running) return true
+      return await active.running.confirmClose() && tab === active
+    })
 
     shell.ipc.handle('plugin:preview', async (event, raw: unknown) => {
       const root = this.root()

@@ -209,8 +209,8 @@ async function smoke() {
   await run("document.querySelector('.plugin-results button:last-child').click()")
   await until("document.querySelector('.plugin-center article button[aria-pressed=false]:not(:disabled)')")
   await run("document.querySelector('.plugin-center article button[aria-pressed=false]').click()")
-  await until("document.querySelector('.plugin-center article div:not(.plugin-actions) button:not(:disabled)')")
-  await run("document.querySelector('.plugin-center article div:not(.plugin-actions) button').click()")
+  await until("document.querySelector('.plugin-center section:first-of-type article div:not(.plugin-actions) button:not(:disabled)')")
+  await run("document.querySelector('.plugin-center section:first-of-type article div:not(.plugin-actions) button').click()")
   await waitFor(() => win.contentView.children.length === 1)
   const sample = (win.contentView.children[0] as Electron.WebContentsView).webContents
   await waitFor(() => !!sample.getURL() && !sample.isLoading())
