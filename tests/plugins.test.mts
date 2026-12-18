@@ -148,3 +148,23 @@ test('authoring diagnostics catch broken scripts before trust and never evaluate
   await writeFile(join(dir, 'thumbnail.js'), 'window.run = (')
   assert.match((await discover(root, data)).catalog.items[0].error!, /thumbnail.js/)
 })
+
+test('folder routing can require both a versioned marker field and real assets directory', async t => {
+  const { root, data } = await fixture(t)
+  const match = { suffix: '.cut', marker: 'timeline.json', requires: [{ name: 'media', kind: 'dir' }],
+    where: { field: 'format', equals: 'cut/v1' } }
+  const examples = [{ manifest: JSON.stringify({ ...manifest, match }), view: 'cut' }]
+  const scan = await discover(root, data, examples)
+  await approve(data, scan.catalog.items[1].digest!, true)
+  const cards = folderCards(root, (await discover(root, data, examples)).active)
+  const folder = join(root, 'A.cut'), marker = join(folder, 'timeline.json')
+  await mkdir(folder)
+  await writeFile(marker, '{"format":"cut/v1"}')
+  assert.equal((await statEntry(folder, true, cards))?.plugin, undefined)
+  await mkdir(join(folder, 'media'))
+  assert.equal((await statEntry(folder, true, cards))?.plugin?.id, 'notes')
+  for (const invalid of ['{', '{}', '{"format":"cut/v2"}']) {
+    await writeFile(marker, invalid)
+    assert.equal((await statEntry(folder, true, cards))?.plugin, undefined)
+  }
+})

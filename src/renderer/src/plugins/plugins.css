@@ -28,3 +28,5 @@
 .plugin-results { padding:12px; margin:12px 0; color:var(--ink); border:1px solid var(--edge); border-radius:10px; overflow-wrap:anywhere; font-size:13px; }
 .plugin-results button { border:1px solid var(--edge); border-radius:6px; color:var(--blue); font:inherit; padding:5px 10px; background:var(--soft); cursor:pointer; margin-right:5px; }
 .plugin-results [role=alert] { color:#cb6638; }
+.plugin-tab button.plugin-native { width:auto; padding:0 9px; border:1px solid var(--edge); border-radius:7px; white-space:nowrap; font:inherit; }
+.plugin-tab button.plugin-native:hover { background:var(--soft); }

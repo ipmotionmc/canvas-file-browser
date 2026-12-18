@@ -6,6 +6,14 @@ const file = z.strictObject({ extensions: z.array(suffix).min(1).max(16) })
 const folder = z.strictObject({
   marker: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,90}\.json$/),
   suffix: suffix.optional(),
+  requires: z.array(z.strictObject({
+    name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/),
+    kind: z.enum(['file', 'dir']),
+  })).max(8).optional(),
+  where: z.strictObject({
+    field: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/),
+    equals: z.union([z.string().max(100), z.number(), z.boolean()]),
+  }).optional(),
 })
 
 export const manifestSchema = z.strictObject({
@@ -35,6 +43,7 @@ const item = z.strictObject({
   digest: z.string().regex(/^[a-f0-9]{64}$/).optional(), enabled: z.boolean().optional(),
 })
 export const catalogSchema = z.strictObject({
+  nativeCount: z.number().int().nonnegative().optional(),
   items: z.array(item), user: z.string(), project: z.string(),
 })
 export const pluginError = z.tuple([z.uuid(), z.string().max(300)])
@@ -42,6 +51,8 @@ export type PluginItem = z.infer<typeof item>
 export type PluginScope = PluginItem['scope']
 export type Catalog = z.infer<typeof catalogSchema>
 export const managementSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('native'), root: z.string(), path: z.string().max(4096) }),
+  z.strictObject({ action: z.literal('resetViewers'), root: z.string() }),
   z.strictObject({ action: z.literal('inspect'), root: z.string() }),
   z.strictObject({ action: z.literal('scan'), root: z.string() }),
   z.strictObject({

@@ -1,3 +1,6 @@
+import { useUi } from '../ui/store'
+import { engine } from '../App'
+import { jumpToPath, toast } from '../ui/ops'
 import { Puzzle, RotateCw } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Entry } from '@core/types'
@@ -28,6 +31,25 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
   const key = useRef('')
   const bridge = window.desktop.plugins
   const digest = entry.plugin!.digest
+  async function useNative() {
+    const state = useUi.getState()
+    const root = state.root
+    if (!root) return
+    try {
+      await bridge.manage({ action: 'native', root: root.path, path: entry.path })
+      if (useUi.getState().root !== root) return
+      const current = useUi.getState()
+      current.set({ preview: null, tabs: current.tabs.filter(tab => tab.path !== entry.path),
+        refresh: current.refresh + 1, ...(entry.kind === 'dir' ? { mode: 'canvas' as const } : {}) })
+      await engine?.refreshLoaded()
+      if (useUi.getState().root !== root) return
+      if (entry.kind === 'dir') await jumpToPath(entry.path)
+      else {
+        const file = await window.desktop.resolve(entry.path)
+        if (file.entry && file.inRoot && useUi.getState().root === root) useUi.getState().open([file.entry], 0)
+      }
+    } catch { toast(t('error'), { kind: 'bad' }) }
+  }
   useLayoutEffect(() => {
     const id = key.current = crypto.randomUUID()
     const offDirty = bridge.onDirty((value, dirty) => { if (value === id) { setDirty(dirty); if (!dirty) invalidatePreviews() } })
@@ -69,6 +91,7 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
       <Puzzle size={15} color={entry.plugin!.thumbnail.color} />
       <strong>{entry.plugin!.name}</strong>
       <span>{entry.name}</span>
+      <button className="plugin-native" onClick={() => void useNative()}>{t(entry.kind === 'dir' ? 'openFolder' : 'native')}</button>
       {dirty && <small>{t('draft')}</small>}
       <button aria-label={t('reload')} title={t('reload')} onClick={() => {
         setFailed('')

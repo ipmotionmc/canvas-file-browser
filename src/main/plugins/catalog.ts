@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { candidate, manifestSchema, type Catalog, type Manifest, type PluginScope } from '@core/plugins'
 import type { Entry } from '@core/types'
-import { checkedPath, markerTitle } from './access'
+import { checkedPath, markerTitle, readText } from './access'
 import { atomicFile, missing, projectDir, readPrivate } from '../projectStorage'
 
 export type PackageFiles = { manifest: string; view: string; logic?: string; preview?: string }
@@ -109,7 +109,25 @@ export async function matchPlugin(active: Package[], entry: Entry) {
     if (!candidate(match, entry)) continue
     if ('marker' in match) {
       const marker = await lstat(join(entry.path, match.marker)).catch(() => null)
-      if (!marker?.isFile()) continue
+      if (!marker?.isFile() || marker.nlink !== 1) continue
+      if (match.requires) {
+        let ok = true
+        for (const child of match.requires) {
+          const stat = await lstat(join(entry.path, child.name)).catch(() => null)
+          if (!(child.kind === 'dir' ? stat?.isDirectory() : stat?.isFile() && stat.nlink === 1)) {
+            ok = false
+            break
+          }
+        }
+        if (!ok) continue
+      }
+      if (match.where) {
+        try {
+          const text = await readText(join(entry.path, match.marker), 256 * 1024)
+          const value = z.record(z.string(), z.unknown()).parse(JSON.parse(text))
+          if (value[match.where.field] !== match.where.equals) continue
+        } catch { continue }
+      }
     }
     return pkg
   }

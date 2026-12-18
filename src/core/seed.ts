@@ -307,6 +307,7 @@ export function projectSeeds(entries: Entry[]) {
     return [
       {
         ...byName.get(name)!,
+        plugin: undefined,
         seedSlot: {
           id: e.id,
           name: e.name,

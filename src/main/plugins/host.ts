@@ -9,9 +9,11 @@ import { pluginRuntime } from './runtime'
 
 type Display = Extract<PluginAction, { action: 'show' | 'hide' }>
 type Running = ReturnType<ReturnType<typeof pluginRuntime>>
-type Tab = { key: string; digest: string; running?: Running; display?: Display }
+type Tab = { path: string; key: string; digest: string; running?: Running; display?: Display }
 
 export class PluginHost {
+  private readonly native = new Set<string>()
+  isPaired?: (root: string, entry: Entry) => Promise<boolean>
   private registry?: { root: string; result: Promise<Registry> }
   private readonly sessions = new Set<() => void>()
 
@@ -19,6 +21,7 @@ export class PluginHost {
 
   reset() {
     this.registry = undefined
+    this.native.clear()
     for (const close of this.sessions) close()
   }
 
@@ -31,13 +34,28 @@ export class PluginHost {
 
   async folders(root: string) {
     const registry = await this.scan(root).catch(() => null)
-    return registry ? folderCards(root, registry.active) : undefined
+    const match = registry && folderCards(root, registry.active)
+    return match ? async (entry: Entry) => this.native.has(entry.path) ? undefined : match(entry) : undefined
   }
 
-  async files(root: string, entries: Entry[]) {
+  private async eligible(root: string, entry: Entry) {
+    if (this.native.has(entry.path)) return false
+    if (entry.kind === 'file' && ['image', 'video', 'audio'].includes(entry.fileType ?? ''))
+      return !await this.isPaired?.(root, entry)
+    return true
+  }
+
+  async files(root: string, entries: Entry[], direct = false) {
     // A damaged local approvals file must not prevent normal file browsing.
     const registry = await this.scan(root).catch(() => null)
-    if (registry?.active.length) await decorate(registry.active, entries.filter(entry => entry.kind === 'file'))
+    if (registry?.active.length) {
+      const paired = new Set(entries.map(entry => entry.seed?.result).filter(Boolean))
+      const files = entries.filter(e => e.kind === 'file' && !paired.has(e.name) && !this.native.has(e.path))
+      await decorate(registry.active, files)
+      if (direct) for (const entry of files) {
+        if (entry.plugin && !await this.eligible(root, entry)) delete entry.plugin
+      }
+    }
     return entries
   }
 
@@ -65,7 +83,7 @@ export class PluginHost {
       const registry = await snapshot
       const valid = () => this.root() === root && this.registry?.result === snapshot && !shell.isDestroyed()
       const entry = await statEntry(await checkedPath(root, path), false)
-      if (!entry) return null
+      if (!entry || !await this.eligible(root, entry)) return null
       const pkg = await matchPlugin(registry.active, entry)
       if (!pkg || pkg.digest !== digest || !pkg.manifest.thumbnail.provider || !valid()) return null
       return worker.request(root, path, pkg, valid)
@@ -83,6 +101,15 @@ export class PluginHost {
       }
       worker.reset()
       let registry = await this.scan(root, true)
+      if (root !== this.root()) throw Error('Workspace changed')
+      if (request.action === 'native') {
+        if (tab && tab.path !== request.path) throw Error('Tab changed')
+        await checkedPath(root, request.path)
+        if (root !== this.root()) throw Error('Workspace changed')
+        this.native.add(request.path)
+        close()
+      }
+      if (request.action === 'resetViewers') this.native.clear()
       if (request.action === 'enable') {
         const item = registry.catalog.items.find(item => item.digest === request.digest)
         if (root !== this.root() || !item?.installation)
@@ -92,7 +119,7 @@ export class PluginHost {
       }
       if (root !== this.root()) throw Error('Workspace changed')
       if (tab && !registry.active.some(pkg => pkg.digest === tab?.digest)) close()
-      return registry.catalog
+      return { ...registry.catalog, nativeCount: this.native.size }
     })
 
     shell.ipc.on('plugin:action', (event, raw: unknown) => {
@@ -111,7 +138,7 @@ export class PluginHost {
       close()
       const root = this.root()
       if (!root) return
-      const next: Tab = { key: action.key, digest: action.digest }
+      const next: Tab = { path: action.path, key: action.key, digest: action.digest }
       tab = next
       const current = () => tab === next && this.root() === root && !shell.isDestroyed()
       const fail = (reason = 'Cannot open this plugin for the selected path') => {
@@ -122,12 +149,16 @@ export class PluginHost {
       const start = async () => {
         await checkedPath(root, action.path)
         const entry = await statEntry(action.path, false)
-        if (!entry) return fail()
+        if (!entry || !await this.eligible(root, entry)) return fail()
         const snapshot = this.scan(root)
         const registry = await snapshot
         const pkg = await matchPlugin(registry.active, entry)
         if (!current()) return
-        if (!pkg || pkg.digest !== next.digest || this.registry?.result !== snapshot) return fail()
+        if (!pkg || pkg.digest !== next.digest) return fail()
+        if (this.registry?.result !== snapshot) {
+          const latest = await this.scan(root)
+          if ((await matchPlugin(latest.active, entry))?.digest !== next.digest || !current()) return fail()
+        }
         next.running = launch(root, action.path, pkg, current, fail, dirty => {
           if (current()) shell.send('plugin:dirty', next.key, dirty)
         })

@@ -208,6 +208,9 @@ async function smoke() {
   await waitFor(() => !!sample.getURL() && !sample.isLoading())
   await waitFor(() => sample.executeJavaScript("document.body.innerText.includes('Created by the build fixture')"))
   assert.equal(guests().length, 1)
+  await run("document.querySelector('.plugin-native').click()")
+  await waitFor(() => guests().length === 0)
+  assert.equal((await host.files(currentRoot, [(await statEntry(join(currentRoot,'new.note')))!]))[0].plugin, undefined)
   console.log('Plugin isolation, scoped access, RPC, cleanup, CSV, video editing and workbench integration passed')
 }
 smoke().then(() => app.exit(0), error => { console.error(error); app.exit(1) })

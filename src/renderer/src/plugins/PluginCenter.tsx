@@ -88,6 +88,9 @@ export function PluginCenter({ root }: { root: string }) {
     </header>
     <div className="plugin-catalog">
       <p>{t('hint')}</p>
+      {!!catalog?.nativeCount && <button disabled={busy} onClick={() => void manage({ action: 'resetViewers', root })}>
+        {t('resetViewers')} ({catalog.nativeCount})
+      </button>}
       {failed && <p role="alert">{t('error')} {failed}</p>}
       {catalog && (['project', 'user', 'example'] as const).map(scope => (
         <section key={scope}>
