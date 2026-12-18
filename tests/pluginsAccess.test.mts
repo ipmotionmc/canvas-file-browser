@@ -132,3 +132,24 @@ test('paged discovery enumerates large folders and detects invalidated cursors',
   await writeFile(join(target, 'new'), '')
   assert.equal((await access(req('page?cursor=' + start.next))).status, 409)
 })
+
+import { draftStore } from '../src/main/plugins/drafts.ts'
+
+test('unsaved drafts survive teardown, stay bound to the package and never silently overwrite disk', async t => {
+  const { root, target, marker } = await fixture(t)
+  const drafts = draftStore(root, root, target, 'version-1')
+  const view = () => pluginAccess(root, target, project, () => true, async () => true, drafts)
+  const first = view()
+  const { revision } = snapshot.parse(await (await first(req('snapshot'))).json())
+  const body = '{"title":"Draft"}'
+  assert.equal((await first(req('draft?revision=' + revision, { method: 'POST', body }))).status, 204)
+  first.close()
+  assert.equal(await draftStore(root, root, target, 'version-2').read(), null)
+  await writeFile(marker, '{"title":"External"}')
+  const reopened = view()
+  assert.deepEqual(await (await reopened(req('draft'))).json(), { revision, value: { title: 'Draft' } })
+  await reopened(req('snapshot'))
+  assert.equal((await reopened(req('save?revision=' + revision, { method: 'POST', body }))).status, 409)
+  assert.equal((await reopened(req('draft', { method: 'DELETE' }))).status, 204)
+  assert.equal(await drafts.read(), null)
+})

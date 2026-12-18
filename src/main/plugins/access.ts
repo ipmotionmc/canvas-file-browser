@@ -1,3 +1,4 @@
+import type { draftStore } from './drafts'
 import { constants } from 'node:fs'
 import { lstat, open, opendir, realpath } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
@@ -83,7 +84,8 @@ async function readBody(request: Request) {
 }
 
 export function pluginAccess(root: string, target: string, manifest: Manifest, current: () => boolean,
-  confirmSave: (path: string) => Promise<boolean>) {
+  confirmSave: (path: string) => Promise<boolean>, drafts?: ReturnType<typeof draftStore>,
+  changed: (dirty: boolean) => void = () => {}) {
   const marker = 'marker' in manifest.match ? manifest.match.marker : undefined
   const primary = marker ? join(target, marker) : target
   // Legacy clients pin their first read. New editors supply an immutable
@@ -109,7 +111,33 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
     const { pathname, searchParams } = new URL(request.url)
     const name = searchParams.get('path') ?? ''
     try {
+      if (pathname === '/draft' && drafts && manifest.writeMarker && marker && !name) {
+        if (request.method === 'GET') {
+          const draft = await drafts.read()
+          if (current()) changed(!!draft)
+          return Response.json(draft)
+        }
+        if (saving) return new Response(null, { status: 409 })
+        if (request.method === 'DELETE') {
+          await drafts.discard()
+          if (current()) changed(false)
+          return new Response(null, { status: 204 })
+        }
+        const base = searchParams.get('revision')
+        if (request.method === 'POST' && base && issued.has(base)) {
+          const value = z.record(z.string(), z.unknown()).parse(JSON.parse(await readBody(request)))
+          if (!current() || saving) return new Response(null, { status: 410 })
+          await drafts.write(base, value)
+          if (current()) changed(true)
+          return new Response(null, { status: 204 })
+        }
+      }
       if (request.method === 'GET') {
+        if (pathname === '/stamp') {
+          const path = marker && name === '/' ? await checkedPath(root, target) : await scoped(name)
+          const st = await lstat(path, { bigint: true })
+          return new Response([st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join('-'))
+        }
         if (pathname === '/info') return Response.json({ name: basename(target), marker: marker ?? null })
         if (pathname === '/page' && marker) {
           return await pages.read(name ? await scoped(name) : await checkedPath(root, target), searchParams.get('cursor'))
@@ -170,6 +198,8 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
           const status = await replaceMarker(primary, expected, next, async () => readText(await scoped('')),
             current, () => confirmSave(primary))
           if (status !== 204) return new Response(null, { status })
+          await drafts?.discard().catch(() => {})
+          if (current()) changed(false)
           const hash = issue(next)
           if (!explicit) original = hash
           return new Response(null, { status, headers: { 'X-Revision': hash } })

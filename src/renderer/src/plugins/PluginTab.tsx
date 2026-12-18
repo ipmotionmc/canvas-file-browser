@@ -18,15 +18,18 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
   const t = usePluginText()
   const area = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState('')
+  const [dirty, setDirty] = useState(false)
   const [attempt, restart] = useState(0)
   const key = useRef('')
   const bridge = window.desktop.plugins
   const digest = entry.plugin!.digest
   useLayoutEffect(() => {
     const id = key.current = crypto.randomUUID()
+    const offDirty = bridge.onDirty((value, dirty) => { if (value === id) setDirty(dirty) })
     const off = bridge.onError((value, reason) => { if (value === id) setFailed(reason) })
     bridge.action({ action: 'open', key: id, path: entry.path, digest })
     return () => {
+      offDirty()
       off()
       bridge.action({ action: 'close', key: id })
     }
@@ -61,6 +64,7 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
       <Puzzle size={15} color={entry.plugin!.thumbnail.color} />
       <strong>{entry.plugin!.name}</strong>
       <span>{entry.name}</span>
+      {dirty && <small>{t('draft')}</small>}
       <button aria-label={t('reload')} title={t('reload')} onClick={() => {
         setFailed('')
         restart(n => n + 1)

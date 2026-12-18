@@ -42,7 +42,7 @@ export class PluginHost {
 
   attach(win: BrowserWindow) {
     const shell = win.webContents
-    const launch = pluginRuntime(win)
+    const launch = pluginRuntime(win, this.data)
     let tab: Tab | undefined
     const close = () => {
       const previous = tab
@@ -103,7 +103,9 @@ export class PluginHost {
         const pkg = await matchPlugin(registry.active, entry)
         if (!current()) return
         if (!pkg || pkg.digest !== next.digest || this.registry?.result !== snapshot) return fail()
-        next.running = launch(root, action.path, pkg, current, fail)
+        next.running = launch(root, action.path, pkg, current, fail, dirty => {
+          if (current()) shell.send('plugin:dirty', next.key, dirty)
+        })
         if (next.display) next.running.display(next.display)
       }
       void start().catch(() => fail())

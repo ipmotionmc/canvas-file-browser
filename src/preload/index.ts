@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import '@core/pluginCsp'
 import { catalogSchema, pluginError } from '@core/plugins'
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
@@ -20,6 +21,15 @@ const api = {
     manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>
       ipcRenderer.invoke('plugin:manage', request).then(value => catalogSchema.parse(value)),
     action: (action: import('@core/plugins').PluginAction) => ipcRenderer.send('plugin:action', action),
+    onDirty: (notify: (key: string, dirty: boolean) => void) => {
+      const message = z.tuple([z.uuid(), z.boolean()])
+      const handle = (_: Electron.IpcRendererEvent, ...values: unknown[]) => {
+        const parsed = message.safeParse(values)
+        if (parsed.success) notify(...parsed.data)
+      }
+      ipcRenderer.on('plugin:dirty', handle)
+      return () => { ipcRenderer.removeListener('plugin:dirty', handle) }
+    },
     onError: (notify: (key: string, reason: string) => void) => {
       const handle = (_: Electron.IpcRendererEvent, ...values: unknown[]) => {
         const message = pluginError.safeParse(values)

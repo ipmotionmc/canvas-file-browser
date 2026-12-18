@@ -113,6 +113,24 @@ function startView(hasLogic: boolean) {
       return all
     },
     page, pages, run,
+    checkpoint: async (value: unknown, revision: string) => {
+      await request('draft?revision=' + hash.parse(revision), { method: 'POST', body: JSON.stringify(value) })
+    },
+    restore: async () => snapshot.nullable().parse(await (await request('draft')).json()),
+    discard: async () => { await request('draft', { method: 'DELETE' }) },
+    observe(path: string, notify: (available: boolean) => void) {
+      let last: string | undefined, disposed = false
+      let timer: ReturnType<typeof setTimeout>
+      async function check() {
+        const stamp = await request('stamp?path=' + encodeURIComponent(path)).then(r => r.text()).catch(() => '')
+        if (disposed) return
+        if (last !== undefined && stamp !== last) notify(!!stamp)
+        last = stamp
+        timer = setTimeout(check, 2000)
+      }
+      void check()
+      return () => { disposed = true; clearTimeout(timer) }
+    },
     asset: (path = '') => '/asset?path=' + encodeURIComponent(path),
     save: async (marker: unknown, revision?: string) => {
       const query = revision === undefined ? '' : '?revision=' + hash.parse(revision)

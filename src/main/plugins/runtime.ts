@@ -1,3 +1,4 @@
+import { draftStore } from './drafts'
 /// <reference types="vite/client" />
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -83,10 +84,10 @@ function partition(win: BrowserWindow, role: Role) {
   }
 }
 
-export function pluginRuntime(win: BrowserWindow) {
+export function pluginRuntime(win: BrowserWindow, data: string) {
   const createView = partition(win, 'view')
   const createLogic = partition(win, 'logic')
-  return (root: string, target: string, pkg: Package, current: () => boolean, onError: (reason: string) => void) => {
+  return (root: string, target: string, pkg: Package, current: () => boolean, onError: (reason: string) => void, changed: (dirty: boolean) => void) => {
     let closed = false
     const stop = (reason: string) => { if (!closed && current()) onError(reason) }
     const fail = () => stop('Plugin process stopped responding')
@@ -97,7 +98,7 @@ export function pluginRuntime(win: BrowserWindow) {
         detail: pkg.manifest.name + '\n' + path, buttons: ['Cancel', 'Save'], defaultId: 0, cancelId: 0,
       })
       return result.response === 1
-    })
+    }, draftStore(data, root, target, pkg.digest), changed)
     const tab = createView(pkg, access, fail)
     let logic: ReturnType<typeof createLogic> | undefined
     try {
