@@ -1,3 +1,4 @@
+import { observe, type WebTask } from './web/navigation'
 import { OriginalCollector } from './ipvise/originals'
 import { ipviseProject, type IpScope } from '@core/ipviseRoute'
 import { exportPage } from './ipvise/browser'
@@ -13,7 +14,7 @@ import { WebContentsView, session, type BrowserWindow } from 'electron'
 import { webAddress, type BrowserAction, type BrowserState } from '@core/browser'
 
 /** A single remote tab per window. Only the shell's own main frame can drive it. */
-export function attachBrowser(win: BrowserWindow, root: () => string | null): BrowserTask {
+export function attachBrowser(win: BrowserWindow, root: () => string | null): BrowserTask & { web: WebTask } {
   let view: WebContentsView | null = null
   const shell = win.webContents
   const close = () => {
@@ -241,5 +242,26 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
         break
     }
   })
-  return invoke
+  const web: WebTask = async (target, direction, cwd, agentSignal, expected) => {
+    if (opening || capture.busy) throw Error('浏览器任务进行中')
+    if (target && !webAddress(target)) throw Error('无效的网页链接')
+    if (!view && !target) throw Error('请先打开网页')
+    opening = new AbortController()
+    const signal = AbortSignal.any([agentSignal, opening.signal])
+    try {
+      const current = root()
+      if (!current || !pathWithin(await realpath(current), await realpath(cwd)) || root() !== current)
+        throw Error('请先打开会话对应的项目')
+      signal.throwIfAborted()
+      const page = (view ?? create()).webContents
+      latest = undefined
+      shell.send('browser:focus')
+      const result = await observe(page, target, direction, signal, expected)
+      signal.throwIfAborted()
+      if (page.isDestroyed() || view?.webContents !== page || root() !== current)
+        throw Error('项目或网页已切换')
+      return result
+    } finally { opening = undefined }
+  }
+  return Object.assign(invoke, { web })
 }

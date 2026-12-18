@@ -34,14 +34,18 @@ export interface AgentMessage {
 }
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
 export interface AgentQuestion { id: string; question: string; options?: string[]; secret?: boolean; multiple?: boolean }
+export type ApprovalMode = 'ask' | 'turn' | 'session'
 export interface AgentRequest {
   id: string
   kind: 'approval' | 'question'
   title: string
   detail: string
+  autoEligible?: boolean
+  turnApproval?: 'command' | 'files'
+  cancelOnDeny?: boolean
   questions?: AgentQuestion[]
 }
-export interface AgentAnswer { approved: boolean; answers?: Record<string, string[]> }
+export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
 export interface AgentSession {
   projectRoot?: string
   id: string
@@ -73,8 +77,8 @@ export function retryableModelMessage(session: AgentSession) {
   const last = session.messages.at(-1)
   if (unsupportedCodexModel(session) && last?.role === 'user' && !session.changes.length && !session.changesNote) return last
 }
-export interface AgentSnapshot { sessions: AgentSession[]; installations: AgentInstallation[]; warning?: string }
-export type AgentEvent = { type: 'session'; session: AgentSession }
+export interface AgentSnapshot { approvalModes?: Record<string, ApprovalMode>; sessions: AgentSession[]; installations: AgentInstallation[]; warning?: string }
+export type AgentEvent = { type: 'session'; session: AgentSession; approvalMode?: ApprovalMode }
 
 export interface ToolFiles { cwd?: string; paths?: string[]; command?: string }
 /** Runtime events are provider-independent; only adapters understand CLI protocols. */

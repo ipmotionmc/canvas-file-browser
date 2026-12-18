@@ -7,7 +7,6 @@ import { ReplayJournal } from './recording/journal'
 import { registerHistoryIpc } from './recording/historyIpc'
 import { localSearch } from './projectSearch'
 import { SearchIndex } from '@core/searchIndex'
-import type { BrowserTask } from './douyin/agent'
 import { attachBrowser } from './browser'
 import { attachWindowResize } from './windowResize'
 import { readProjectLayout, saveProjectLayouts } from './projectLayout'
@@ -50,7 +49,7 @@ protocol.registerSchemesAsPrivileged([
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
 let agents: AgentService | undefined
-let browserTask: BrowserTask | undefined
+let browserTask: ReturnType<typeof attachBrowser> | undefined
 let automatic: ProjectHistoryService | undefined
 function historyStatus() {
   const active = !!rootPath && !!automatic?.observing(rootPath)
@@ -351,6 +350,9 @@ async function startWorkspace() {
   agents = await registerAgentIpc(() => rootPath,media, async (...args) => {
     if (!browserTask) throw Error('请打开客户端工作区')
     return browserTask(...args)
+  }, async (...args) => {
+    if (!browserTask) throw Error('请打开客户端工作区')
+    return browserTask.web(...args)
   })
   agents.subscribe(session => capture.observeSession(session))
   agents.subscribe(session => automatic?.session(session))

@@ -1,11 +1,14 @@
+import { webBridge } from '../web/agent'
+import type { WebTask } from '../web/navigation'
 import { sourceReferences } from './toolFiles'
 import { deliveryContext } from './conversation'
 import { locales, replyInstruction } from '@core/preferences'
-import {browserBridge,type BrowserTask,type BrowserBridge} from '../douyin/agent'
+import { browserBridge, type BrowserTask } from '../douyin/agent'
+import type { AgentBrowser } from './browserTools'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { agentBusy, retryableModelMessage, type AgentModelRetry, AGENT_LABELS, type AgentReference, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink } from '@core/agent'
+import { agentBusy, retryableModelMessage, type AgentModelRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink } from '@core/agent'
 import { detectAgents } from './discovery'
 import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
@@ -17,7 +20,7 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 
-type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:BrowserBridge, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, compatibility?: boolean) => Promise<void>
+type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, compatibility?: boolean) => Promise<void>
 interface Dependencies {
   directory: string
   currentRoot: () => string | null
@@ -25,6 +28,7 @@ interface Dependencies {
   runners?: Record<AgentProvider, Runner>
   detect?: () => Promise<AgentInstallation[]>
   browser?: BrowserTask
+  web?: WebTask
   media?: MediaService
 }
 interface ActiveRun { controller: AbortController; done: Promise<void>; answers: Map<string, (answer: AgentAnswer) => void> }
@@ -36,6 +40,9 @@ export class AgentService {
     return () => { this.observers.delete(listener) }
   }
   private sessions = new Map<string, AgentSession>()
+  // Runtime consent belongs to this exact session instance. Project files and
+  // restored histories must never be able to turn automatic approvals on.
+  private approvalModes = new WeakMap<AgentSession, ApprovalMode>()
   private active = new Map<string, ActiveRun>()
   get hasActiveRuns() { return this.active.size > 0 }
   private repository: ProjectSessions
@@ -94,7 +101,24 @@ export class AgentService {
     await this.persist()
     return this.repository.location(id)
   }
-  snapshot() { return { sessions: [...this.sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt), installations: this.installations, warning: this.warning } }
+  private mode(session: AgentSession) { return this.approvalModes.get(session) ?? 'ask' }
+  setApprovalMode(sessionId: string, mode: ApprovalMode) {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (!['ask', 'turn', 'session'].includes(mode)) throw Error('无效的授权范围')
+    if (mode !== 'ask' && session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    this.approvalModes.set(session, mode)
+    const run = this.active.get(sessionId)
+    if (mode !== 'ask' && run && !run.controller.signal.aborted) {
+      for (const request of [...session.requests]) {
+        if (request.kind === 'approval' && request.autoEligible && run.answers.has(request.id))
+          this.answer(sessionId, request.id, { approved: true })
+      }
+    }
+    this.deps.emit({ type: 'session', session, approvalMode: mode })
+  }
+  snapshot() { return { approvalModes: Object.fromEntries([...this.sessions.values()]
+    .filter(s => this.mode(s) !== 'ask').map(s => [s.id, this.mode(s)])), sessions: [...this.sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt), installations: this.installations, warning: this.warning } }
   async detect() { this.installations = await (this.deps.detect ?? detectAgents)(); return this.installations }
   private get(id: string) { const session = this.sessions.get(id); if (!session) throw new Error('会话不存在'); return session }
   private mutable() { if (this.readOnly) throw new Error(this.warning); if (this.closing) throw new Error('客户端正在关闭') }
@@ -195,6 +219,8 @@ export class AgentService {
         activity: text => { if (signal.aborted) return; session.activity = text; this.publish(session) },
         request: request => {
           if (signal.aborted) return Promise.resolve({ approved: false })
+          if (request.kind === 'approval' && request.autoEligible && this.mode(session) !== 'ask')
+            return Promise.resolve({ approved: true })
           const id = randomUUID()
           session.requests.push({ ...request, id })
           session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : '等待你补充信息'
@@ -232,12 +258,18 @@ export class AgentService {
           if (session.status === 'running') sink.activity(state === 'running' ? text : '正在核对剪辑结果')
         },
       })
-      const browser = this.deps.browser ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
+      const browser: AgentBrowser | undefined = this.deps.browser ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
         if (step.state === 'failed') browserError = step.text
         else if (step.state === 'completed' && step.browserStep?.file) browserError = undefined
         upsert(id, { role: 'tool', ...step })
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
+      if (browser && this.deps.web) {
+        browser.web = webBridge(this.deps.web, session.cwd, signal, input.text, sink, (id, step) => {
+          upsert(id, { role: 'tool', ...step })
+          if (session.status === 'running') sink.activity(step.state === 'running' ? step.title ?? '查看网页' : '正在整理网页内容')
+        })
+      }
       const invoke = (env?: NodeJS.ProcessEnv) =>
         runner(executable, session, prompt, sink, signal, references, media, browser, retry, env, this.verifiedTransport)
       if (media) await withMediaCommands(executable, invoke)
@@ -283,6 +315,7 @@ export class AgentService {
       }
       Object.assign(session, { status, activity, updatedAt })
       this.active.delete(session.id)
+      if (this.mode(session) === 'turn') this.approvalModes.delete(session)
       this.publish(session, true, false)
     }
   }
@@ -290,6 +323,9 @@ export class AgentService {
     const session = this.get(sessionId), run = this.active.get(sessionId), resolve = run?.answers.get(requestId)
     if (!resolve || !run || typeof answer?.approved !== 'boolean') throw new Error('这条请求已结束')
     const request = session.requests.find(request => request.id === requestId)!
+    if (answer.allowForTurn && (answer.allowForTurn !== true || !answer.approved ||
+        session.provider !== 'codex' || request.kind !== 'approval' || !request.turnApproval))
+      throw new Error('这条请求不支持本轮授权')
     if (answer.approved && request.kind === 'question') {
       for (const question of request.questions ?? []) {
         const values = answer.answers?.[question.id]
@@ -344,8 +380,8 @@ export class AgentService {
     for (const observer of this.observers) {
       try { observer(session) } catch (error) { console.warn('Agent session observer failed', error) }
     }
-    if (immediate) { clearTimeout(this.broadcastTimers.get(session.id)); this.broadcastTimers.delete(session.id); this.deps.emit({ type: 'session', session }) }
-    else if (!this.broadcastTimers.has(session.id)) this.broadcastTimers.set(session.id, setTimeout(() => { this.broadcastTimers.delete(session.id); this.deps.emit({ type: 'session', session }) }, 80))
+    if (immediate) { clearTimeout(this.broadcastTimers.get(session.id)); this.broadcastTimers.delete(session.id); this.deps.emit({ type: 'session', session, approvalMode: this.mode(session) }) }
+    else if (!this.broadcastTimers.has(session.id)) this.broadcastTimers.set(session.id, setTimeout(() => { this.broadcastTimers.delete(session.id); this.deps.emit({ type: 'session', session, approvalMode: this.mode(session) }) }, 80))
     if (this.dirty.size && !this.saveTimer) this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined
       void this.persist().catch(error => { this.warning = String(error) })

@@ -1,3 +1,4 @@
+import { ApprovalPicker } from './ApprovalPicker'
 import { useT } from '../preferences/i18n'
 import { ArrowUp, ChevronDown, Folder, Paperclip, AtSign, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
@@ -212,6 +213,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
             title={cwd ? tr('本机 ·') + ' ' + cwd : tr('先打开一个文件夹')} onClick={pickDirectory}>
             <Folder /><span>{cwd ? basename(cwd) : tr('未选择目录')}</span>{!session && <ChevronDown />}
           </button>
+          {cwd && state.loaded && <ApprovalPicker key={JSON.stringify([session?.id, provider, cwd])} id={session?.id} cwd={cwd} />}
           <button className="agent-choice" aria-haspopup="menu" onClick={chooseAgent} disabled={!state.loaded || detecting}
             aria-label={`${AGENT_LABELS[provider]} · 选择 Agent 与检测版本`}
             title={[install?.version ?? install?.error, install?.executable, session ? tr('新建会话可切换 Agent') : tr('选择 Agent')].filter(Boolean).join('\n')}>
@@ -272,10 +274,24 @@ function MessageText({ text, cwd, files }: { text: string; cwd: string; files?: 
 function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
   const tr = useT()
   const [answers, setAnswers] = useState<Record<string, string[]>>({}), [sending, setSending] = useState(false), [error, setError] = useState('')
-  const respond = async (approved: boolean) => {
+  const respond = async (approved: boolean, allowForTurn = false) => {
     setSending(true); setError('')
-    try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers } satisfies AgentAnswer) }
+    try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers, allowForTurn } satisfies AgentAnswer) }
     catch (error) { setError(String(error)); setSending(false) }
   }
-  return <section className="agent-request" role="group" aria-label={request.title}><h3>{request.title}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}{error && <p className="agent-request-error">{error}</p>}<div className="agent-request-actions"><button disabled={sending} onClick={() => void respond(false)}>{request.kind === 'approval' ? tr('拒绝') : tr('跳过')}</button><button className="primary" disabled={sending} onClick={() => void respond(true)}>{request.kind === 'approval' ? tr('允许这一次') : tr('提交回答')}</button></div></section>
+  return <section className="agent-request" role="group" aria-label={tr(request.title)}><h3>{tr(request.title)}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}
+    {request.turnApproval && <p className="agent-approval-scope">
+      {request.turnApproval === 'command'
+        ? tr('本轮允许后，命令、目录和申请理由相同时不再询问。')
+        : tr('本轮允许后，Codex 可继续修改上述文件，任务结束后失效。')}
+    </p>}
+    {error && <p className="agent-request-error">{error}</p>}
+    <div className="agent-request-actions">
+      <button disabled={sending} onClick={() => void respond(false)}>{request.cancelOnDeny ? tr('停止任务') : request.kind === 'approval' ? tr('拒绝') : tr('跳过')}</button>
+      {request.turnApproval && <button className="agent-allow-turn" disabled={sending}
+        onClick={() => void respond(true, true)}>{tr('本轮允许')}</button>}
+      <button className="primary" disabled={sending}
+        onClick={() => void respond(true)}>{request.kind === 'approval' ? tr('允许这一次') : tr('提交回答')}</button>
+    </div>
+  </section>
 }

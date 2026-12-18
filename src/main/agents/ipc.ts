@@ -1,6 +1,7 @@
+import type { WebTask } from '../web/navigation'
 import type {BrowserTask} from '../douyin/agent'
 import { app, BrowserWindow, ipcMain, dialog, shell, type IpcMainInvokeEvent } from 'electron'
-import type { AgentAnswer, AgentProvider, AgentSendInput, AgentModelRetry } from '@core/agent'
+import type { ApprovalMode, AgentAnswer, AgentProvider, AgentSendInput, AgentModelRetry } from '@core/agent'
 import { promises as fs } from 'node:fs'
 import { join, basename, extname, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -12,8 +13,8 @@ import { AgentService } from './service'
 import type {MediaService} from '../media/service'
 import {registerSeedIpc} from '../media/ipc'
 
-export async function registerAgentIpc(currentRoot: () => string | null, media:MediaService, browser?:BrowserTask) {
-  const service = new AgentService({ directory: app.getPath('userData'), currentRoot, media, browser, emit: event => {
+export async function registerAgentIpc(currentRoot: () => string | null, media:MediaService, browser?:BrowserTask, web?:WebTask) {
+  const service = new AgentService({ directory: app.getPath('userData'), currentRoot, media, browser, web, emit: event => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send('agent:event', event)
   } })
   await service.initialize()
@@ -109,6 +110,10 @@ export async function registerAgentIpc(currentRoot: () => string | null, media:M
   ipcMain.handle('agent:send', (event, input: AgentSendInput | AgentModelRetry) => { trusted(event); return service.send(input) })
   ipcMain.handle('agent:stopSequence', (event, sessionId: string, id: string) => { trusted(event); return service.stopSequence(sessionId,id) })
   ipcMain.handle('agent:stop', (event, sessionId: string) => { trusted(event); service.stop(sessionId) })
+  ipcMain.handle('agent:approvalMode', (event, sessionId: string, mode: ApprovalMode) => {
+    trusted(event)
+    service.setApprovalMode(sessionId, mode)
+  })
   ipcMain.handle('agent:answer', (event, sessionId: string, requestId: string, answer: AgentAnswer) => { trusted(event); service.answer(sessionId, requestId, answer) })
   return service
 }

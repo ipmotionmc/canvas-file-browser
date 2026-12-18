@@ -4,7 +4,7 @@ import { installWindowResize } from './windowResize'
 import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
-import type { AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSendInput, AgentModelRetry, AgentSession, AgentSnapshot } from '@core/agent'
+import type { ApprovalMode, AgentAnswer, AgentEvent, AgentInstallation, AgentProvider, AgentSendInput, AgentModelRetry, AgentSession, AgentSnapshot } from '@core/agent'
 import type { CsvAttachment, CsvSchema, CsvSchemaResult, CsvSnapshot } from '@core/csvTable'
 
 import type {Seed,SeedHistory} from '@core/seed'
@@ -111,6 +111,7 @@ const api = {
     send: (input: AgentSendInput | AgentModelRetry): Promise<AgentSession> => ipcRenderer.invoke('agent:send', input),
     stopSequence: (sessionId: string, id: string): Promise<void> => ipcRenderer.invoke('agent:stopSequence', sessionId, id),
     stop: (sessionId: string): Promise<void> => ipcRenderer.invoke('agent:stop', sessionId),
+    setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipcRenderer.invoke('agent:approvalMode', sessionId, mode),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipcRenderer.invoke('agent:answer', sessionId, requestId, answer),
     onEvent: (listener: (event: AgentEvent) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, event: AgentEvent) => listener(event)

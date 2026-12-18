@@ -53,3 +53,29 @@
   .wb .agent-tools .recording-controls { max-width:24%; }
   .wb .agent-tools button.agent-choice { min-width:0; flex-shrink:1; white-space:nowrap; overflow:hidden; }
 }
+
+.wb .agent-tools .ui-select.agent-approval {
+  width:auto; margin-left:auto; gap:3px; white-space:nowrap;
+}
+.wb .agent-tools .ui-select.agent-approval:not([data-value=ask]) {
+  color:var(--night-warm,#925317); background:var(--night-warm-wash,#fff2dc);
+}
+.wb .agent-tools .agent-approval ~ button.agent-choice { margin-left:0; }
+@container (max-width: 360px) {
+  .wb .agent-approval[data-value=ask] span, .wb .agent-approval .lucide-chevron-down { display:none; }
+  .wb .agent-tools button.agent-directory { min-width:24px; }
+}
+.wb dialog.agent-approval-confirm {
+  box-sizing:border-box; width:min(380px,92vw); margin:auto; padding:22px; border-radius:17px;
+  background:var(--ui-panel,#fff); color:var(--ui-ink,#182222); border:1px solid var(--ui-line,#ddd);
+  box-shadow:0 14px 60px #14253624; font:14px/1.6 var(--font-ui);
+}
+.agent-approval-confirm::backdrop { background:#10192740; }
+.agent-approval-confirm h3 { font-size:16px; margin:0; }
+.agent-approval-confirm > div { font-size:12px; margin-top:3px; overflow-wrap:anywhere; opacity:.7; }
+.agent-approval-confirm p { font-size:13px; margin:12px 0 0; }
+.agent-approval-confirm footer { display:flex; justify-content:flex-end; gap:12px; margin-top:20px; }
+.wb .agent-tools .agent-approval-confirm footer button { padding:0 12px; width:auto; height:33px; }
+.wb .agent-tools .agent-approval-confirm footer button:last-child {
+  color:var(--ui-panel,#fff); background:var(--ui-ink,#192322);
+}

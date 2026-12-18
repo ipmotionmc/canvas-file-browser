@@ -1,4 +1,4 @@
-import {schema,browserSpec,browserInstructions,type BrowserBridge} from '../douyin/agent'
+import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
@@ -8,7 +8,7 @@ import { ClaudeTextMessages } from './claudeText'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:BrowserBridge, _retry = false, env?: NodeJS.ProcessEnv): Promise<void> {
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv): Promise<void> {
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
@@ -20,10 +20,18 @@ export async function runClaude(executable: string, session: AgentSession, promp
   const tools = new Map<string, { title: string; input: string }>()
   const message = await claudeInput(prompt, references)
   const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],inputSchema:schema.shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
-  const browserServer = browser ? createSdkMcpServer({name:'canvas_browser',version:'1.0.0',tools:[{
-    name:browserSpec.name,description:browserSpec.description,inputSchema:schema.shape,
-    handler:async (args:unknown)=>{const result=await browser(args); return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}
-  }]}) : undefined
+  const webTools = browserTools(browser)
+  const isBrowserTool = (name?: string) => webTools.some(({ spec }) => name === 'mcp__canvas_browser__' + spec.name)
+  const browserServer = webTools.length ? createSdkMcpServer({
+    name: 'canvas_browser', version: '1.0.0',
+    tools: webTools.map(({ spec, shape, call }) => ({
+      name: spec.name, description: spec.description, inputSchema: shape,
+      handler: async (args: unknown) => {
+        const result = await call(args)
+        return { content: [{ type: 'text' as const, text: result.text }], isError: !result.success }
+      },
+    })),
+  }) : undefined
   async function* messages(): AsyncGenerator<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage> { yield { type:'user', session_id:session.providerSessionId ?? '', parent_tool_use_id:null, message:{ role:'user', content:message } } }
   const run = query({ prompt: browserServer || mediaServer || imageReferences(references).length ? messages() : prompt, options: {
     pathToClaudeCodeExecutable: executable,
@@ -34,12 +42,13 @@ export async function runClaude(executable: string, session: AgentSession, promp
     settingSources: ['user', 'project', 'local'],
     permissionMode: 'default',
     includePartialMessages: true,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+MEDIA_INSTRUCTIONS:'') + (browser?'\n\n'+browserInstructions:'') },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+MEDIA_INSTRUCTIONS:'') + browserPrompt(browser) },
     mcpServers:{...(mediaServer?{canvas_media:mediaServer}:{}),...(browserServer?{canvas_browser:browserServer}:{})},
     stderr: data => { stderr = (stderr + data).slice(-4000) },
     canUseTool: async (name, input) => {
       if (signal.aborted) return { behavior: 'deny', message: '用户已停止任务' }
-      if (browser && name === 'mcp__canvas_browser__'+browserSpec.name) return {behavior:'allow',updatedInput:input}
+      if (isBrowserTool(name))
+        return { behavior: 'allow', updatedInput: input }
       if (media && name.startsWith('mcp__canvas_media__') && Object.hasOwn(schemas,name.slice('mcp__canvas_media__'.length))) return {behavior:'allow',updatedInput:input}
       // Normal file creation/editing is the user's request. Resolve symlinks before
       // auto-accepting; commands and changes outside cwd still get a visible decision.
@@ -53,7 +62,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
         if (!response.approved) return { behavior: 'deny', message: '用户跳过了问题，请根据现有信息继续或在对话里说明限制。' }
         return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(questions.map(q => [q.question, (response.answers?.[q.id] ?? []).join(', ')])) } }
       }
-      const response = await sink.request({ kind: 'approval', title: `Claude Code 请求使用 ${name}`, detail: JSON.stringify(input, null, 2).slice(0, 30000) })
+      const response = await sink.request({ kind: 'approval', autoEligible: name === 'Bash', title: `Claude Code 请求使用 ${name}`, detail: JSON.stringify(input, null, 2).slice(0, 30000) })
       return response.approved ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: '用户拒绝了本次操作。' }
     },
   } })
@@ -74,7 +83,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
             const title = block.name
             const input = JSON.stringify(block.input, null, 2)
             tools.set(block.id, { title, input })
-            if (browser && title === 'mcp__canvas_browser__' + browserSpec.name) continue
+            if (isBrowserTool(title)) continue
             sink.tool(block.id, title, input, 'running', {
               paths: block.input?.file_path ? [block.input.file_path] : [],
               command: title === 'Bash' ? block.input?.command : undefined
@@ -86,7 +95,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
       if (data.type === 'user') for (const block of data.message?.content ?? []) {
         if (block.type !== 'tool_result') continue
         const tool = tools.get(block.tool_use_id)
-        if (browser && tool?.title === 'mcp__canvas_browser__' + browserSpec.name) continue
+        if (isBrowserTool(tool?.title)) continue
         const output = typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
         sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed')
       }

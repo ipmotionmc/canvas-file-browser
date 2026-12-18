@@ -3,7 +3,7 @@ import { mergeReferences } from './draftReferences'
 import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
 import { create } from 'zustand'
-import { agentBusy, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
+import { agentBusy, type ApprovalMode, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
 
 const read = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Keep working if browser storage is full. */ } }
@@ -12,6 +12,8 @@ interface AgentUi {
   loaded: boolean
   sessions: AgentSession[]
   installations: AgentInstallation[]
+  approvalModes: Record<string, ApprovalMode>
+  newApproval: ApprovalMode
   activeId: string | null
   projectRoot: string | null
   view: WorkspaceView
@@ -53,13 +55,13 @@ function activateProject(path: string | null, initial = false) {
     delete drafts.new
     save('agent-drafts', drafts)
   }
-  useAgent.setState({ projectRoot: path, activeId, drafts, pendingDirectory: null, error: initial ? state.error : null })
+  useAgent.setState({ projectRoot: path, activeId, drafts, newApproval: 'ask', pendingDirectory: null, error: initial ? state.error : null })
 }
 
 const storedView = read<WorkspaceView | 'canvas'>('agent-view', 'split')
 const storedProvider = read<AgentProvider>('agent-provider', 'codex')
 export const useAgent = create<AgentUi>((set, get) => ({
-  loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
+  approvalModes: {}, newApproval: 'ask', loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
   view: storedView === 'canvas' || storedView === 'workspace' ? 'workspace' : storedView === 'conversation' ? 'conversation' : 'split',
   sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 425)) || 380)),
   provider: storedProvider === 'claude' ? 'claude' : 'codex', pendingDirectory: null,
@@ -71,13 +73,13 @@ export const useAgent = create<AgentUi>((set, get) => ({
   }),
   setView: view => { save('agent-view', view); set({ view }) },
   setWidth: width => { save('agent-width', width); set({ sidebarWidth: width }) },
-  setProvider: provider => { save('agent-provider', provider); set({ provider }) },
-  setDirectory: pendingDirectory => set({ pendingDirectory }),
+  setProvider: provider => { save('agent-provider', provider); set({ provider, newApproval: 'ask' }) },
+  setDirectory: pendingDirectory => set({ pendingDirectory, newApproval: 'ask' }),
   select: activeId => {
     const { sessions, projectRoot } = get()
     if (activeId && !sessions.some(s => s.id === activeId && s.projectRoot === projectRoot)) return
     save('agent-active:' + projectRoot, activeId ?? '')
-    set({ activeId, error: null, pendingDirectory: null })
+    set({ activeId, error: null, pendingDirectory: null, newApproval: 'ask' })
   },
   draft: text => {
     const key = draftKey(get()), current = get().drafts[key] ?? { references: [] }
@@ -127,7 +129,10 @@ export const useAgent = create<AgentUi>((set, get) => ({
     set({ sending: true, error: null })
     try {
       if (!session) {
+        const mode = get().newApproval
         session = await window.desktop.agent.create(get().provider, directory!)
+        if (mode !== 'ask' && draftKey(get()) === key && get().newApproval === mode)
+          await window.desktop.agent.setApprovalMode(session.id, mode)
         get().upsert(session)
         const drafts = { ...get().drafts, [session.id]: draft }
         if (drafts[key] === draft) delete drafts[key]
@@ -156,7 +161,13 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
   })
   activateProject(useUi.getState().root?.path ?? null)
   const buffered = new Map<string, AgentSession>()
+  const bufferedModes: Record<string, ApprovalMode> = {}
   const unsubscribe = window.desktop.agent.onEvent(event => {
+    const mode = event.approvalMode ?? 'ask'
+    if (hydrating) bufferedModes[event.session.id] = mode
+    const modes = useAgent.getState().approvalModes
+    if ((modes[event.session.id] ?? 'ask') !== mode)
+      useAgent.setState({ approvalModes: { ...modes, [event.session.id]: mode } })
     if (hydrating) buffered.set(event.session.id, event.session)
     const previous = useAgent.getState().sessions.find(session => session.id === event.session.id)
     useAgent.getState().upsert(event.session)
@@ -171,7 +182,7 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
     const path = useUi.getState().root?.path
     if (path) roots.push(path)
     const restored = Array.from(sessions.values(), session => ({ ...session, projectRoot: sessionProject(session, roots) }))
-    useAgent.setState({ loaded: true, sessions: restored.sort((a,b) => b.updatedAt - a.updatedAt), installations: snapshot.installations, error: snapshot.warning ?? null })
+    useAgent.setState({ approvalModes: { ...snapshot.approvalModes, ...bufferedModes }, loaded: true, sessions: restored.sort((a,b) => b.updatedAt - a.updatedAt), installations: snapshot.installations, error: snapshot.warning ?? null })
     activateProject(path ?? null, true)
   }).catch(error => { if (alive) useAgent.setState({ loaded: true, error: '无法连接 Agent 服务：' + String(error) }) })
   return () => { alive = false; stopProject(); unsubscribe() }

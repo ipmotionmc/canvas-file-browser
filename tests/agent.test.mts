@@ -108,6 +108,8 @@ test('service binds cwd, streams and persists native session identity, gates app
   await assert.rejects(service.send({ sessionId: session.id, text: 'duplicate', references: [] }), /尚未结束/)
   await eventually(() => session.status === 'waiting')
   assert.equal(accepted, false)
+  assert.throws(() => service.answer(session.id, session.requests[0].id,
+    { approved: true, allowForTurn: true }), /不支持本轮授权/)
   service.answer(session.id, session.requests[0].id, { approved: true })
   await eventually(() => session.status === 'completed')
   assert.equal(accepted, true); assert.equal(nativeResume, undefined)
@@ -239,4 +241,64 @@ test('canvas batch references preserve order, deduplicate, and reject whole inva
   assert.match(mergeReferences(current, files, '/art').error!, /24/)
   assert.match(mergeReferences(current, [files[1], { ...files[2], path: '/artist/2' }], '/art').error!, /工作目录/)
   assert.deepEqual(current, [files[0]])
+})
+
+test('composer consent handles a pending command, isolates sessions and expires after one turn or restart', async t => {
+  const root = await fixture(t, async () => { await service.dispose() })
+  const work = join(root, 'work')
+  await fs.mkdir(work)
+  const run = async (_path: string, _session: AgentSession, _prompt: string, sink: AgentSink) => {
+    for (const title of ['one','two']) {
+      const result = await sink.request({ kind: 'approval', title, detail: '', autoEligible: true })
+      if (!result.approved) return
+    }
+    await sink.request({ kind: 'question', title: 'choose', detail: '', questions: [] })
+    await sink.request({ kind: 'approval', title: 'external', detail: '' })
+    await sink.request({ kind: 'approval', title: 'three', detail: '', autoEligible: true })
+  }
+  const make = () => new AgentService({
+    directory: join(root, 'store'), currentRoot: () => work, emit: () => {},
+    detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }],
+    runners: { codex: run, claude: run },
+  })
+  let service = make()
+  await service.initialize()
+  const a = await service.create('codex', work), b = await service.create('codex', work)
+  const start = () => service.send({ sessionId: a.id, text: 'work', references: [] })
+  const wait = (label: string) => eventually(() => a.requests[0]?.title === label)
+  const answer = () => service.answer(a.id, a.requests[0].id, { approved: true })
+  assert.throws(() => service.setApprovalMode(a.id, 'unknown' as never))
+  await start()
+  await wait('one')
+  service.setApprovalMode(a.id, 'turn')
+  await wait('choose')
+  answer()
+  await wait('external')
+  answer()
+  await eventually(() => a.status === 'completed')
+  assert.deepEqual(service.snapshot().approvalModes, {})
+  await start()
+  await wait('one')
+  service.setApprovalMode(a.id, 'session')
+  await wait('choose')
+  assert.deepEqual(service.snapshot().approvalModes, { [a.id]: 'session' })
+  answer()
+  await wait('external')
+  answer()
+  await eventually(() => a.status === 'completed')
+  await start()
+  await wait('choose')
+  service.setApprovalMode(a.id, 'ask')
+  answer()
+  await wait('external')
+  answer()
+  await wait('three')
+  service.stop(a.id)
+  await eventually(() => a.status === 'stopped')
+  service.setApprovalMode(b.id, 'session')
+  await service.dispose()
+  service = make()
+  await service.initialize()
+  assert.ok(service.snapshot().sessions.some(s => s.id === b.id))
+  assert.deepEqual(service.snapshot().approvalModes, {})
 })
