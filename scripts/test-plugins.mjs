@@ -28,7 +28,7 @@ try {
     }],
   })
   const result = spawnSync(electron, ['--user-data-dir=' + join(directory, 'profile'), outfile], {
-    stdio: 'inherit', timeout: 45000,
+    stdio: 'inherit', timeout: 90000,
   })
   if (result.error) throw result.error
   process.exitCode = result.status ?? 1

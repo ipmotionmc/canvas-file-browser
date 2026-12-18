@@ -12,3 +12,16 @@ test('private RPC rejects missing results, unbounded graphs and orphan calls', (
   loop.push(loop)
   assert.equal(bounded(loop), false)
 })
+
+import { healthCheck } from '../src/main/plugins/health.ts'
+
+test('resource supervision allows spikes and trips on sustained pressure', () => {
+  const memory = healthCheck()
+  assert.equal(memory(0, 800 * 1024), undefined)
+  assert.equal(memory(2000, 200 * 1024), undefined)
+  assert.equal(memory(4000, 800 * 1024), undefined)
+  assert.match(memory(6000, 800 * 1024)!, /memory/)
+  const cpu = healthCheck()
+  for (let i = 0; i < 30; i += 2) assert.equal(cpu(i * 1000, 500, i), undefined)
+  assert.match(cpu(30000, 500, 30)!, /CPU/)
+})

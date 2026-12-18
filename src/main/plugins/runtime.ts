@@ -1,8 +1,9 @@
+import { healthCheck } from './health'
 import { draftStore } from './drafts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { dialog, session, WebContentsView, type BrowserWindow } from 'electron'
-import type { PluginAction } from '@core/plugins'
+import { app, dialog, session, WebContentsView, type BrowserWindow } from 'electron'
+import type { PluginAction, Health } from '@core/plugins'
 import type { Package } from './catalog'
 import { pluginAccess } from './access'
 import sdk from './guest.ts?guest'
@@ -86,7 +87,8 @@ export function partition(win: BrowserWindow, role: Role | 'thumbnail') {
 export function pluginRuntime(win: BrowserWindow, data: string) {
   const createView = partition(win, 'view')
   const createLogic = partition(win, 'logic')
-  return (root: string, target: string, pkg: Package, current: () => boolean, onError: (reason: string) => void, changed: (dirty: boolean) => void) => {
+  return (root: string, target: string, pkg: Package, current: () => boolean, onError: (reason: string) => void, changed: (dirty: boolean) => void,
+    status: (health: Omit<Health, 'key'>) => void) => {
     let closed = false
     const stop = (reason: string) => { if (!closed && current()) onError(reason) }
     const fail = () => stop('Plugin process stopped responding')
@@ -109,7 +111,29 @@ export function pluginRuntime(win: BrowserWindow, data: string) {
       logic?.close()
       throw error
     }
-    const timer = setTimeout(fail, 15000)
+    let warning = ''
+    const roles = [tab.view.webContents, ...(logic ? [logic.view.webContents] : [])].map(page => {
+      page.on('console-message', event => {
+        if (event.level === 'error' || event.level === 'warning') warning = event.message.slice(0, 220)
+      })
+      return { page, check: healthCheck() }
+    })
+    const monitor = setInterval(() => {
+      if (!current() || closed) return
+      const metrics = app.getAppMetrics()
+      let memory = 0, cpu = 0
+      for (const { page, check } of roles) {
+        if (page.isDestroyed()) return fail()
+        const item = metrics.find(m => m.pid === page.getOSProcessId())
+        if (!item) continue
+        const reason = check(Date.now(), item.memory.workingSetSize, item.cpu.cumulativeCPUUsage)
+        if (reason) return stop(reason)
+        memory += item.memory.workingSetSize
+        cpu += Math.max(0, item.cpu.percentCPUUsage)
+      }
+      status({ memory: Math.round(memory / 1024), cpu: Math.round(cpu), roles: roles.length, warning })
+    }, 2000)
+    const timer = setTimeout(() => stop('Plugin startup timed out'), 15000)
     Promise.all([tab.load(), logic?.load()]).then(() => {
       clearTimeout(timer)
       if (!logic || closed || !current()) return
@@ -119,6 +143,7 @@ export function pluginRuntime(win: BrowserWindow, data: string) {
       close() {
         if (closed) return
         closed = true
+        clearInterval(monitor)
         disconnect?.()
         access.close()
         clearTimeout(timer)

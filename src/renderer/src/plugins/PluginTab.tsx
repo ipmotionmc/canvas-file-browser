@@ -1,7 +1,8 @@
+import type { Health } from '@core/plugins'
 import { useUi } from '../ui/store'
 import { engine } from '../App'
 import { jumpToPath, toast } from '../ui/ops'
-import { Puzzle, RotateCw } from 'lucide-react'
+import { Puzzle, RotateCw, Square } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Entry } from '@core/types'
 import { usePluginText } from './messages'
@@ -26,6 +27,7 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
   const t = usePluginText()
   const area = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState('')
+  const [health, setHealth] = useState<Health>()
   const [dirty, setDirty] = useState(false)
   const [attempt, restart] = useState(0)
   const key = useRef('')
@@ -52,10 +54,13 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
   }
   useLayoutEffect(() => {
     const id = key.current = crypto.randomUUID()
+    setHealth(undefined)
+    const offHealth = bridge.onHealth(result => { if (result.key === id) setHealth(result) })
     const offDirty = bridge.onDirty((value, dirty) => { if (value === id) { setDirty(dirty); if (!dirty) invalidatePreviews() } })
     const off = bridge.onError((value, reason) => { if (value === id) setFailed(reason) })
     bridge.action({ action: 'open', key: id, path: entry.path, digest })
     return () => {
+      offHealth()
       offDirty()
       off()
       bridge.action({ action: 'close', key: id })
@@ -93,6 +98,13 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
       <span>{entry.name}</span>
       <button className="plugin-native" onClick={() => void useNative()}>{t(entry.kind === 'dir' ? 'openFolder' : 'native')}</button>
       {dirty && <small>{t('draft')}</small>}
+      {health && !failed && <small className="plugin-health" title={health.warning || t('health')}>
+        {health.warning && '⚠ '}{health.roles} · {health.memory} MB · {health.cpu}% CPU
+      </small>}
+      {!failed && <button title={t('stop')} aria-label={t('stop')} onClick={() => {
+        bridge.action({ action: 'close', key: key.current })
+        setFailed(t('stopped'))
+      }}><Square size={13} /></button>}
       <button aria-label={t('reload')} title={t('reload')} onClick={() => {
         setFailed('')
         restart(n => n + 1)

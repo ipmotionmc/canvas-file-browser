@@ -2,6 +2,9 @@ import { usePreferences } from '../preferences/store'
 
 const labels = {
   plugins: ['插件', 'Plugins', '外掛'],
+  stop: ['停止插件进程', 'Stop plugin processes', '停止外掛程序'],
+  stopped: ['已手动停止。', 'Stopped by user.', '已手動停止。'],
+  health: ['进程数、内存与 CPU 占用', 'Processes, memory and CPU usage', '程序數、記憶體與 CPU 用量'],
   draft: ['已保留本地草稿', 'Local draft retained', '已保留本機草稿'],
   reload: ['重新加载插件', 'Reload plugin', '重新載入外掛'],
   failed: ['插件未能启动或已停止，请重新加载或检查插件设置。', 'The plugin stopped. Reload it or check plugin settings.', '外掛已停止，請重新載入或檢查外掛設定。'],

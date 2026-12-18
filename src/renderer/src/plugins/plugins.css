@@ -37,3 +37,8 @@
   .plugin-catalog article > .plugin-actions { width:100%; display:flex; justify-content:flex-end; }
   .plugin-center header { flex-wrap:wrap; }
 }
+.plugin-tab { container-type:inline-size; }
+.plugin-tab header small { color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.plugin-tab header button { flex:none; }
+@container (max-width:600px) { .plugin-health { display:none; } }
+@container (max-width:420px) { .plugin-tab header strong { display:none; } .plugin-tab header { padding:0 6px; gap:3px; } }

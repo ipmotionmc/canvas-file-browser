@@ -48,7 +48,7 @@ async function smoke() {
       thumbnail: { label: 'Note', color: '#336699' }, logic,
     }))
     await writeFile(join(folder, 'view.html'), '<p>ready</p><script>window.postMessage("initializing", "*")</script>')
-    await writeFile(join(folder, 'logic.js'), 'window.run = input => input.toUpperCase()')
+    await writeFile(join(folder, 'logic.js'), 'window.run = (input, {signal,progress}) => { progress(0.5); if(input === "wait") return new Promise(resolve => signal.addEventListener("abort",()=>resolve(null))); if(input === "timeout") return new Promise(()=>{}); return input.toUpperCase() }')
     const key = randomUUID()
     const result = await evaluate('manage', { action: 'scan', root })
     const digest = result.items[0].digest
@@ -68,11 +68,19 @@ async function smoke() {
       assert.equal(await page.executeJavaScript("bohu.run('hello')"), 'HELLO')
       assert.equal(await page.executeJavaScript("bohu.run('x'.repeat(2100000)).then(()=>false,()=>true)"), true)
       assert.equal(await page.executeJavaScript("bohu.run('retry')"), 'RETRY')
+      assert.equal(await page.executeJavaScript(`(async () => {
+        const controller = new AbortController()
+        return bohu.run('wait', {signal:controller.signal,progress:n=>{ if(n===0.5)controller.abort() }}).catch(e=>e.name)
+      })()`), 'AbortError')
+      await page.executeJavaScript("void bohu.run('timeout')")
+      await delay(16000)
+      await waitFor(() => guests().length === 0)
+      host.reset()
+      continue
     }
     await evaluate('action', { action: 'hide', key })
     await waitFor(() => !view.getVisible())
-    if (logic) host.reset()
-    else await evaluate('action', { action: 'close', key })
+    await evaluate('action', { action: 'close', key })
     await waitFor(() => guests().length === 0)
   }
   await cp('demo/plugin-workspace', join(root, 'demo'), { recursive: true })

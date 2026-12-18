@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import '@core/pluginCsp'
-import { artwork, catalogSchema, pluginError } from '@core/plugins'
+import { healthSchema, type Health, artwork, catalogSchema, pluginError } from '@core/plugins'
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
 import { installWindowResize } from './windowResize'
@@ -23,6 +23,14 @@ const api = {
     manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>
       ipcRenderer.invoke('plugin:manage', request).then(value => catalogSchema.parse(value)),
     action: (action: import('@core/plugins').PluginAction) => ipcRenderer.send('plugin:action', action),
+    onHealth: (notify: (health: Health) => void) => {
+      const handle = (_: Electron.IpcRendererEvent, raw: unknown) => {
+        const parsed = healthSchema.safeParse(raw)
+        if (parsed.success) notify(parsed.data)
+      }
+      ipcRenderer.on('plugin:health', handle)
+      return () => { ipcRenderer.removeListener('plugin:health', handle) }
+    },
     onDirty: (notify: (key: string, dirty: boolean) => void) => {
       const message = z.tuple([z.uuid(), z.boolean()])
       const handle = (_: Electron.IpcRendererEvent, ...values: unknown[]) => {

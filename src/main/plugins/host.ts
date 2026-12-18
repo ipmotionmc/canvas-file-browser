@@ -167,6 +167,8 @@ export class PluginHost {
         }
         next.running = launch(root, action.path, pkg, current, fail, dirty => {
           if (current()) shell.send('plugin:dirty', next.key, dirty)
+        }, health => {
+          if (current()) shell.send('plugin:health', { key: next.key, ...health })
         })
         if (next.display) next.running.display(next.display)
       }

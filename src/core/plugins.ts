@@ -100,3 +100,9 @@ export const artwork = z.strictObject({
   pixels: z.instanceof(Uint8ClampedArray).refine(data => data.length === 256 * 160 * 4).optional(),
 })
 export type Artwork = z.infer<typeof artwork>
+
+export const healthSchema = z.strictObject({
+  key: z.uuid(), memory: z.number().nonnegative(), cpu: z.number().nonnegative(),
+  roles: z.number().int().min(1).max(2), warning: z.string().max(220),
+})
+export type Health = z.infer<typeof healthSchema>
