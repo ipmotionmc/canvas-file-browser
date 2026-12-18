@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canvasKind, manifestSchema } from '../src/core/plugins.ts'
-import { decorate, discover, approve } from '../src/main/plugins/catalog.ts'
-import { statEntry } from '../src/main/localSource.ts'
+import { decorate, discover, approve, folderCards } from '../src/main/plugins/catalog.ts'
+import { listDir, statEntry } from '../src/main/localSource.ts'
 
 const manifest = {
   apiVersion: 1, id: 'notes', name: 'Notes', match: { extensions: ['.note'] },
@@ -13,7 +13,7 @@ const manifest = {
 }
 
 async function fixture(t: TestContext) {
-  const data = await mkdtemp(join(tmpdir(), 'bohu-plugin-'))
+  const data = await realpath(await mkdtemp(join(tmpdir(), 'bohu-plugin-')))
   t.after(() => rm(data, { recursive: true, force: true }))
   const root = join(data, 'project')
   const dir = join(root, '.canvas', 'plugins', 'notes')
@@ -67,4 +67,27 @@ test('folder plugins require a real marker and stay directories for file operati
   const entries = await decorate(active, await Promise.all(paths.map(async path => (await statEntry(path))!)))
   assert.deepEqual(entries.map(canvasKind), ['dir', 'file', 'dir', 'dir'])
   assert.equal(entries[1].kind, 'dir')
+})
+
+test('local listings skip counting project contents and limit marker previews', async t => {
+  const { root, data } = await fixture(t)
+  const spec = { ...manifest, id: 'film', match: { marker: 'edit.json' },
+    thumbnail: { ...manifest.thumbnail, titleField: 'title' } }
+  const examples = [{ manifest: JSON.stringify(spec), view: '<p>Film</p>' }]
+  const { catalog } = await discover(root, data, examples)
+  await approve(data, catalog.items.find(item => item.id === 'film')!.digest!, true)
+  const { active } = await discover(root, data, examples)
+  const film = join(root, 'project')
+  await mkdir(film)
+  await mkdir(join(root, 'ordinary'))
+  await writeFile(join(film, 'edit.json'), '{"title":"Sunset"}')
+  const folders = folderCards(root, active)
+  const [ordinary, project] = await listDir(root, folders)
+  assert.equal(ordinary.childCount, 0)
+  assert.equal(project.childCount, undefined)
+  assert.equal(project.plugin?.title, 'Sunset')
+  await writeFile(join(film, 'edit.json'), JSON.stringify({ title: 'A'.repeat(65536) }))
+  const [, large] = await listDir(root, folders)
+  assert.equal(large.plugin?.id, 'film')
+  assert.equal(large.plugin?.title, undefined)
 })

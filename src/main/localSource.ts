@@ -23,21 +23,25 @@ async function countChildren(dir: string): Promise<number> {
   } catch { return 0 }
 }
 
-export async function statEntry(path: string, withCount = true): Promise<Entry | null> {
+type FolderCard = (entry: Entry) => Promise<Entry['plugin']>
+
+export async function statEntry(path: string, withCount = true, folderCard?: FolderCard): Promise<Entry | null> {
   try {
     const st = await fs.stat(path)
     const name = basename(path) || path
     const isDir = st.isDirectory()
-    return {
+    const entry: Entry = {
       id: `${st.dev}-${st.ino}`,
       path, name,
       kind: isDir ? 'dir' : 'file',
-      childCount: isDir ? (withCount ? await countChildren(path) : undefined) : undefined,
       size: st.size,
       mtime: st.mtimeMs,
       fileType: isDir ? undefined : fileTypeOf(name),
       ignored: isDir && IGNORED_DIRS.has(name) ? true : undefined,
     }
+    if (isDir && folderCard) entry.plugin = await folderCard(entry)
+    if (isDir && withCount && !entry.plugin) entry.childCount = await countChildren(path)
+    return entry
   } catch { return null }
 }
 
@@ -52,9 +56,9 @@ export async function listUpdates(dir: string, changed: string[]) {
   return { names: names.sort(compareNames), changed: files }
 }
 
-export async function listDir(dir: string): Promise<Entry[]> {
+export async function listDir(dir: string, folderCard?: FolderCard): Promise<Entry[]> {
   const names = (await fs.readdir(dir)).filter(n => !HIDDEN(n))
-  const entries = await mapLimit(names, 32, n => statEntry(join(dir, n)))
+  const entries = await mapLimit(names, 32, n => statEntry(join(dir, n), true, folderCard))
   const ok = entries.filter((e): e is Entry => !!e)
   // 目录在前，然后按名字自然排序
   ok.sort(compareEntries)
@@ -78,7 +82,7 @@ function inside(root: string, p: string) {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-export async function resolveInput(input: string, root: string | null): Promise<Resolved> {
+export async function resolveInput(input: string, root: string | null, folderCard?: FolderCard): Promise<Resolved> {
   const abs = expand(input, root)
   if (!abs) return { path: '', exists: false, inRoot: false, hidden: false }
   let path = abs, inRoot = !!root && inside(root, abs)
@@ -90,7 +94,7 @@ export async function resolveInput(input: string, root: string | null): Promise<
     } catch { /* 不存在，下面 stat 会报 */ }
   }
   const hidden = inRoot && relative(root!, path).split(sep).some(seg => HIDDEN(seg))
-  const entry = await statEntry(path)
+  const entry = await statEntry(path, true, inRoot && !hidden && path !== root ? folderCard : undefined)
   return { path, exists: !!entry, inRoot, hidden, entry: entry ?? undefined }
 }
 

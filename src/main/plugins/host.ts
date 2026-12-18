@@ -2,7 +2,7 @@ import type { BrowserWindow } from 'electron'
 import { managementSchema, pluginActionSchema, type PluginAction } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { statEntry } from '../localSource'
-import { approve, decorate, discover, matchPlugin, type PackageFiles, type Registry } from './catalog'
+import { approve, decorate, discover, folderCards, matchPlugin, type PackageFiles, type Registry } from './catalog'
 import { checkedPath } from './access'
 import { pluginRuntime } from './runtime'
 
@@ -28,10 +28,16 @@ export class PluginHost {
     return result
   }
 
-  async cards(root: string, entries: Entry[]) {
+  async folders(root: string) {
+    const registry = await this.scan(root).catch(() => null)
+    return registry ? folderCards(root, registry.active) : undefined
+  }
+
+  async files(root: string, entries: Entry[]) {
     // A damaged local approvals file must not prevent normal file browsing.
     const registry = await this.scan(root).catch(() => null)
-    return registry ? decorate(registry.active, entries) : entries
+    if (registry?.active.length) await decorate(registry.active, entries.filter(entry => entry.kind === 'file'))
+    return entries
   }
 
   attach(win: BrowserWindow) {

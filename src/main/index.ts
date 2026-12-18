@@ -173,9 +173,9 @@ function registerIpc(media:MediaService) {
   })
   ipcMain.handle('fs:resolve', async (_e, input: string) => {
     const root = rootPath
-    const result = await resolveInput(input, root)
+    const result = await resolveInput(input, root, root ? await plugins.folders(root) : undefined)
     if (root && result.inRoot && !result.hidden && result.entry && result.path !== root)
-      await plugins.cards(root, [result.entry])
+      await plugins.files(root, [result.entry])
     return result
   })
   ipcMain.handle('fs:complete', (_e, input: string) => complete(input, rootPath))
@@ -250,15 +250,15 @@ function registerIpc(media:MediaService) {
   ipcMain.handle('fs:list', async (_e, p: string) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
     const root=rootPath!
-    const items=await listDir(p)
-    return plugins.cards(root, await media.cards(root,items))
+    const items=await listDir(p, await plugins.folders(root))
+    return plugins.files(root, await media.cards(root,items))
   })
   ipcMain.handle('fs:listUpdates', async (_e, p: string, names: string[]) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
     const root = rootPath!
     const update = await listUpdates(p, names)
     if (!update || root !== rootPath) return null
-    return { names: update.names, changed: await plugins.cards(root, await media.cards(root, update.changed)) }
+    return { names: update.names, changed: await plugins.files(root, await media.cards(root, update.changed)) }
   })
   ipcMain.handle('fs:watch', (e, root: string, paths: string[]) => {
     if (!rootPath || root !== rootPath || !Array.isArray(paths)) return

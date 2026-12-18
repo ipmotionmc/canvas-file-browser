@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { candidate, manifestSchema, type Catalog, type Manifest, type PluginScope } from '@core/plugins'
 import type { Entry } from '@core/types'
+import { checkedPath, markerTitle } from './access'
 import { atomicFile, missing, projectDir, readPrivate } from '../projectStorage'
 
 export type PackageFiles = { manifest: string; view: string; logic?: string }
@@ -88,7 +89,24 @@ export async function matchPlugin(active: Package[], entry: Entry) {
   }
 }
 
-// Do not run scripts, read project contents or fan out unbounded marker I/O
+// Match projects before the local source tries to count their children.
+export function folderCards(root: string, active: Package[]) {
+  const folders = active.filter(pkg => 'marker' in pkg.manifest.match)
+  if (!folders.length) return
+  return async (entry: Entry) => {
+    if (!folders.some(pkg => candidate(pkg.manifest.match, entry))) return
+    if (!await checkedPath(root, entry.path).catch(() => null)) return
+    const pkg = await matchPlugin(folders, entry)
+    if (!pkg) return
+    const { id, name, thumbnail, match } = pkg.manifest
+    const title = thumbnail.titleField && 'marker' in match
+      ? await markerTitle(root, join(entry.path, match.marker), thumbnail.titleField).catch(() => undefined)
+      : undefined
+    return { id, name, thumbnail, digest: pkg.digest, title }
+  }
+}
+
+// Do not run scripts or fan out unbounded marker I/O
 // while listing. Rendering code is only sent to the isolated tab on open.
 export async function decorate(active: Package[], entries: Entry[]) {
   if (!active.length) return entries

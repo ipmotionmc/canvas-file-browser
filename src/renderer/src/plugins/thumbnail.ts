@@ -44,7 +44,7 @@ export function paintPlugin(ctx: CanvasRenderingContext2D, entry: Entry, { x, y,
       row(0, .72, 1, .28)
       ctx.font = '500 ' + size + 'px system-ui'
       ctx.fillStyle = '#fff'
-      ctx.fillText(entry.name, w * .08, h * .86, w * .84)
+      ctx.fillText(entry.plugin?.title ?? entry.name, w * .08, h * .86, w * .84)
     }
   }
   ctx.restore()

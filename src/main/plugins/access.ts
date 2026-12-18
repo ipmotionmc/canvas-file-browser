@@ -44,15 +44,21 @@ async function openFile(path: string) {
   }
 }
 
-async function readText(path: string) {
+async function readText(path: string, maxBytes = limit) {
   const { handle, size } = await openFile(path)
   try {
-    if (size > limit) throw Error('Use the streaming URL for large files')
+    if (size > maxBytes) throw Error('Use the streaming URL for large files')
     const bytes = Buffer.alloc(size)
     const { bytesRead } = await handle.read(bytes, 0, size, 0)
     if (bytesRead !== size) throw Error('Incomplete file')
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } finally { await handle.close() }
+}
+
+export async function markerTitle(root: string, path: string, key: string) {
+  const text = await readText(await checkedPath(root, path), 64 * 1024)
+  const value = z.record(z.string(), z.unknown()).parse(JSON.parse(text))[key]
+  return typeof value === 'string' ? value.trim().slice(0, 80) || undefined : undefined
 }
 
 async function readBody(request: Request) {

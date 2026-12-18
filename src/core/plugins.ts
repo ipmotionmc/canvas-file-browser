@@ -17,13 +17,14 @@ export const manifestSchema = z.strictObject({
     label: z.string().trim().min(1).max(18),
     color: z.string().regex(/^#[\da-f]{6}$/i),
     layout: z.enum(['document', 'table', 'timeline']).default('document'),
+    titleField: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/).optional(),
   }),
   logic: z.boolean().default(false),
   writeMarker: z.boolean().default(false),
 }).refine(m => !m.writeMarker || 'marker' in m.match, 'Only folder plugins can save a marker')
 
 export type Manifest = z.infer<typeof manifestSchema>
-export type PluginCard = Pick<Manifest, 'id' | 'name' | 'thumbnail'> & { digest: string }
+export type PluginCard = Pick<Manifest, 'id' | 'name' | 'thumbnail'> & { digest: string; title?: string }
 export type PluginScope = 'project' | 'user' | 'example'
 export type PluginItem = {
   scope: PluginScope

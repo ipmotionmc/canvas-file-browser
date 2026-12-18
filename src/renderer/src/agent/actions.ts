@@ -55,7 +55,7 @@ export async function previewAgentFile(path: string) {
     const current = useUi.getState()
     if (request !== fileRequest || root !== current.root || preview !== current.preview || session !== useAgent.getState().activeId) return
     if (!result.inRoot) return toast('请先切换到原项目')
-    if (result.exists && !result.hidden && result.entry?.kind === 'file') {
+    if (result.exists && !result.hidden && result.entry && (result.entry.kind === 'file' || result.entry.plugin)) {
       if (useAgent.getState().view === 'conversation') useAgent.getState().setView('split')
       return current.open([result.entry], 0)
     }
