@@ -14,6 +14,16 @@ if (process.platform === 'darwin' && process.isMainFrame) {
 import type { UpdateAction, UpdateState } from '@core/updates'
 
 const api = {
+  plugins: {
+    manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>
+      ipcRenderer.invoke('plugin:manage', request),
+    action: (action: import('@core/plugins').PluginAction) => ipcRenderer.send('plugin:action', action),
+    onError: (notify: (key: string) => void) => {
+      const handle = (_: Electron.IpcRendererEvent, key: string) => notify(key)
+      ipcRenderer.on('plugin:error', handle)
+      return () => { ipcRenderer.removeListener('plugin:error', handle) }
+    },
+  },
   updates: {
     mounted: () => ipcRenderer.send('updates:mounted'),
     action: (action?: UpdateAction): Promise<UpdateState> => ipcRenderer.invoke('updates:action', action),

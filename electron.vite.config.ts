@@ -16,6 +16,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
           history: resolve(__dirname, 'src/preload/history.ts'),
+          plugin: resolve(__dirname, 'src/preload/plugin.ts'),
           browser: resolve(__dirname, 'src/preload/browser.ts'),
         },
         output: { format: 'cjs' },
