@@ -1,0 +1,136 @@
+import { constants } from 'node:fs'
+import { lstat, open, opendir, realpath } from 'node:fs/promises'
+import { basename, extname, join, relative, sep } from 'node:path'
+import { z } from 'zod'
+import type { Manifest } from '@core/plugins'
+import { atomicFile } from '../projectStorage'
+import { pathWithin } from '../pathWithin'
+import { streamFile } from '../streamFile'
+
+const limit = 2 * 1024 * 1024
+const media = new Map(Object.entries({
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg',
+  wav: 'audio/wav', m4a: 'audio/mp4', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+}))
+
+// Never accept a host path from the guest. Even paths inside a folder can't
+// traverse hidden storage, Windows streams, symlinks or hard links.
+export async function checkedPath(root: string, path: string) {
+  if (!pathWithin(root, path) || path === root) throw Error('Outside workspace')
+  let part = root
+  for (const name of relative(root, path).split(sep)) {
+    if (!name || name.startsWith('.') || /[\\:\0]/.test(name) || /[. ]$/.test(name)) throw Error('Invalid path')
+    part = join(part, name)
+    if ((await lstat(part)).isSymbolicLink()) throw Error('Linked path')
+  }
+  if (await realpath(part) !== part) throw Error('Redirected path')
+  return part
+}
+
+async function openFile(path: string) {
+  const before = await lstat(path)
+  if (!before.isFile() || before.nlink !== 1) throw Error('Expected an unlinked regular file')
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const stat = await handle.stat()
+    if (stat.dev !== before.dev || stat.ino !== before.ino || stat.nlink !== 1 || await realpath(path) !== path)
+      throw Error('File changed')
+    return { handle, size: stat.size }
+  } catch (error) {
+    await handle.close()
+    throw error
+  }
+}
+
+async function readText(path: string) {
+  const { handle, size } = await openFile(path)
+  try {
+    if (size > limit) throw Error('Use the streaming URL for large files')
+    const bytes = Buffer.alloc(size)
+    const { bytesRead } = await handle.read(bytes, 0, size, 0)
+    if (bytesRead !== size) throw Error('Incomplete file')
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } finally { await handle.close() }
+}
+
+async function readBody(request: Request) {
+  const reader = request.body?.getReader()
+  if (!reader) throw Error('Empty body')
+  const chunks: Uint8Array[] = []
+  let length = 0
+  for (;;) {
+    const next = await reader.read()
+    if (next.done) break
+    length += next.value.length
+    if (length > limit) {
+      await reader.cancel()
+      throw Error('Marker too large')
+    }
+    chunks.push(next.value)
+  }
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
+  z.record(z.string(), z.unknown()).parse(JSON.parse(text))
+  return text
+}
+
+export function pluginAccess(root: string, target: string, manifest: Manifest, current: () => boolean,
+  confirmSave: (path: string) => Promise<boolean>) {
+  const marker = 'marker' in manifest.match ? manifest.match.marker : undefined
+  const primary = marker ? join(target, marker) : target
+  let original: string | undefined
+  let saving = false
+  async function scoped(name: string) {
+    if (!name) return checkedPath(root, primary)
+    if (!marker || name.length > 2048 || name.split('/').some(p => !p || p.startsWith('.') || /[\\:\0]/.test(p)))
+      throw Error('Invalid resource')
+    return checkedPath(root, join(target, name))
+  }
+  return async (request: Request) => {
+    if (!current()) return new Response(null, { status: 410 })
+    const { pathname, searchParams } = new URL(request.url)
+    const name = searchParams.get('path') ?? ''
+    try {
+      if (request.method === 'GET') {
+        if (pathname === '/info') return Response.json({ name: basename(target), marker: marker ?? null })
+        if (pathname === '/list' && marker) {
+          const path = name ? await scoped(name) : await checkedPath(root, target)
+          const items = []
+          for await (const item of await opendir(path)) {
+            if (item.name.startsWith('.') || !(item.isDirectory() || item.isFile())) continue
+            items.push({ name: item.name, kind: item.isDirectory() ? 'dir' : 'file' })
+            if (items.length === 4096) break
+          }
+          return Response.json(items)
+        }
+        if (pathname === '/text') {
+          const text = await readText(await scoped(name))
+          if (!name && !saving) original = text
+          return new Response(text, { headers: { 'Content-Type': 'text/plain;charset=utf-8' } })
+        }
+        if (pathname === '/asset') {
+          const path = await scoped(name)
+          const { handle, size } = await openFile(path)
+          const type = media.get(extname(path).slice(1).toLowerCase()) ?? 'application/octet-stream'
+          const result = streamFile(request, handle, type, size)
+          result.headers.set('X-Content-Type-Options', 'nosniff')
+          return result
+        }
+      }
+      if (request.method === 'POST' && pathname === '/save' && marker && manifest.writeMarker && !name) {
+        if (saving || original === undefined) return new Response(null, { status: 409 })
+        saving = true
+        try {
+          const next = await readBody(request)
+          if (!current() || !await confirmSave(primary)) return new Response(null, { status: 403 })
+          if (await readText(await scoped('')) !== original || !current())
+            return new Response(null, { status: 409 })
+          await atomicFile(primary, next)
+          original = next
+          return new Response(null, { status: 204 })
+        } finally { saving = false }
+      }
+    } catch { /* Do not expose native paths or system errors to a plugin. */ }
+    return new Response(null, { status: 403 })
+  }
+}
