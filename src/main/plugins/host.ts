@@ -8,7 +8,7 @@ import { pluginRuntime } from './runtime'
 
 type Display = Extract<PluginAction, { action: 'show' | 'hide' }>
 type Running = ReturnType<ReturnType<typeof pluginRuntime>>
-type Tab = { key: string; root: string; digest: string; running?: Running; display?: Display }
+type Tab = { key: string; digest: string; running?: Running; display?: Display }
 
 export class PluginHost {
   private registry?: { root: string; result: Promise<Registry> }
@@ -86,7 +86,7 @@ export class PluginHost {
       close()
       const root = this.root()
       if (!root) return
-      const next: Tab = { key: action.key, digest: action.digest, root }
+      const next: Tab = { key: action.key, digest: action.digest }
       tab = next
       const current = () => tab === next && this.root() === root && !shell.isDestroyed()
       const fail = () => {
@@ -98,10 +98,11 @@ export class PluginHost {
         await checkedPath(root, action.path)
         const entry = await statEntry(action.path, false)
         if (!entry) return fail()
-        const registry = await this.scan(root)
+        const snapshot = this.scan(root)
+        const registry = await snapshot
         const pkg = await matchPlugin(registry.active, entry)
-        if (!pkg || pkg.digest !== next.digest || !current() || await this.scan(root) !== registry) return fail()
         if (!current()) return
+        if (!pkg || pkg.digest !== next.digest || this.registry?.result !== snapshot) return fail()
         next.running = launch(root, action.path, pkg, current, fail)
         if (next.display) next.running.display(next.display)
       }

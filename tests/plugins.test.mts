@@ -91,3 +91,22 @@ test('local listings skip counting project contents and limit marker previews', 
   assert.equal(large.plugin?.id, 'film')
   assert.equal(large.plugin?.title, undefined)
 })
+
+test('enabled project packages precede user packages and built-in examples', async t => {
+  const { root, data } = await fixture(t)
+  const user = join(data, 'plugins', manifest.id)
+  await mkdir(user, { recursive: true })
+  await writeFile(join(user, 'plugin.json'), JSON.stringify(manifest))
+  await writeFile(join(user, 'view.html'), 'user')
+  const examples = [{ manifest: JSON.stringify(manifest), view: 'example' }]
+  const { catalog } = await discover(root, data, examples)
+  assert.deepEqual(catalog.items.map(item => item.scope), ['project', 'user', 'example'])
+  for (const item of catalog.items) await approve(data, item.digest!, true)
+  const path = join(root, 'document.note')
+  await writeFile(path, 'sample')
+  for (const item of catalog.items) {
+    const { active } = await discover(root, data, examples)
+    assert.equal((await decorate(active, [(await statEntry(path))!]))[0].plugin?.digest, item.digest)
+    await approve(data, item.digest!, false)
+  }
+})

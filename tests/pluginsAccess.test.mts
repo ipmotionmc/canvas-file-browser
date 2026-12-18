@@ -63,3 +63,27 @@ test('marker saves require a snapshot, explicit capability, valid JSON and host 
   assert.equal((await readOnly(save())).status, 403)
   assert.equal(await readFile(marker, 'utf8'), '{"changed":true}')
 })
+
+test('CSV previews share native quoting and reject excessive rectangular expansion', async t => {
+  const { root } = await fixture(t)
+  const path = join(root, 'sample.csv')
+  const manifest = manifestSchema.parse({ ...defaults, match: { extensions: ['.csv'] } })
+  const view = pluginAccess(root, path, manifest, () => true, async () => false)
+  await writeFile(path, 'a,b\n"one,two",three')
+  const result = await view(req('table'))
+  assert.equal(await result.text(), JSON.stringify({ headers: ['a','b'], rows: [['one,two','three']] }))
+  await writeFile(path, ','.repeat(1000) + '\nx'.repeat(1000))
+  assert.equal((await view(req('table'))).status, 403)
+})
+
+test('changing the root while native confirmation is open cancels a save', async t => {
+  const { root, target, marker } = await fixture(t)
+  let active = true
+  const view = pluginAccess(root, target, project, () => active, async () => {
+    active = false
+    return true
+  })
+  assert.equal((await view(req('marker'))).status, 200)
+  assert.equal((await view(req('save', { method: 'POST', body: '{"clips":[]}' }))).status, 410)
+  assert.equal(await readFile(marker, 'utf8'), '{}')
+})

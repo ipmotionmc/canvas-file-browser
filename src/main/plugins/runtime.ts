@@ -47,6 +47,10 @@ function partition(win: BrowserWindow, role: Role) {
             headers: { 'Content-Type': 'text/html;charset=utf-8', 'Content-Security-Policy': policy, 'Cache-Control': 'no-store' },
           })
         }
+        if (role === 'view' && request.url === origin + '/logic-timeout' && request.method === 'POST') {
+          setImmediate(fail)
+          return new Response(null, { status: 204 })
+        }
         if (role === 'view') return access(request)
         if (request.url === origin + '/logic.js') return new Response(pkg.logic, { headers: { 'Content-Type': 'text/javascript' } })
         return new Response(null, { status: 403 })
@@ -63,6 +67,8 @@ function partition(win: BrowserWindow, role: Role) {
     page.setWindowOpenHandler(() => ({ action: 'deny' }))
     page.on('will-navigate', event => event.preventDefault())
     page.on('will-redirect', event => event.preventDefault())
+    if (role === 'logic') page.setAudioMuted(true)
+    page.on('destroyed', fail)
     page.on('render-process-gone', fail)
     page.on('unresponsive', fail)
     return {
@@ -70,6 +76,7 @@ function partition(win: BrowserWindow, role: Role) {
       load: () => page.loadURL(origin + '/'),
       close() {
         if (route?.origin === origin) route = undefined
+        page.off('destroyed', fail)
         page.off('render-process-gone', fail)
         page.off('unresponsive', fail)
         if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false })

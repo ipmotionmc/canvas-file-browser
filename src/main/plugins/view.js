@@ -30,7 +30,10 @@
     run: input => new Promise((resolve, reject) => {
       if (!window.bohuHasLogic) return reject(Error('No logic process declared'))
       const id = ++serial
-      const timer = setTimeout(() => finish({ error: 'Logic timed out' }), 15000)
+      const timer = setTimeout(() => {
+        finish({ error: 'Logic timed out' })
+        void request('logic-timeout', { method: 'POST' }).catch(() => {})
+      }, 15000)
       function finish({ error, value }) {
         waiting.delete(id)
         clearTimeout(timer)

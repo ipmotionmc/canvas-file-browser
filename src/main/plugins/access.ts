@@ -31,7 +31,7 @@ export async function checkedPath(root: string, path: string) {
 
 async function openFile(path: string) {
   const before = await lstat(path)
-  if (!before.isFile() || before.nlink !== 1) throw Error('Expected an unlinked regular file')
+  if (!before.isFile() || before.nlink !== 1) throw Error('Expected a regular file with a single link')
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const stat = await handle.stat()
@@ -146,9 +146,12 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
         saving = true
         try {
           const next = await readBody(request)
-          if (!current() || !await confirmSave(primary)) return new Response(null, { status: 403 })
-          if (await readText(await scoped('')) !== original || !current())
-            return new Response(null, { status: 409 })
+          if (!current()) return new Response(null, { status: 410 })
+          if (!await confirmSave(primary)) return new Response(null, { status: 403 })
+          if (!current()) return new Response(null, { status: 410 })
+          const latest = await readText(await scoped(''))
+          if (!current()) return new Response(null, { status: 410 })
+          if (latest !== original) return new Response(null, { status: 409 })
           await atomicFile(primary, next)
           original = next
           return new Response(null, { status: 204 })

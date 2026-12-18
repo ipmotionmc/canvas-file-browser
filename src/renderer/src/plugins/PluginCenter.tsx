@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Puzzle, RotateCw, X, WandSparkles } from 'lucide-react'
-import type { Catalog, Management } from '@core/plugins'
+import { candidate, type Catalog, type Management } from '@core/plugins'
 import { buildPlugin } from '@core/pluginBuilder'
 import { useAgent } from '../agent/store'
 import { useUi } from '../ui/store'
@@ -9,14 +9,25 @@ import { resolveTabs } from '../workbench/projectMemory'
 import { usePluginText } from './messages'
 import './plugins.css'
 
-async function reconcile(root: string) {
+async function reconcile(root: string, catalog: Catalog) {
   const state = useUi.getState()
   if (state.root?.path !== root) return
   state.set({ refresh: state.refresh + 1 })
   await engine?.refreshLoaded()
   const before = useUi.getState()
   if (before.root?.path !== root || !before.tabs.length) return
-  const tabs = await resolveTabs(before.tabs.map(entry => entry.path), path => window.desktop.resolve(path))
+  const affected = before.tabs.filter(entry => entry.plugin || catalog.items.some(item =>
+    item.enabled && item.manifest && candidate(item.manifest.match, entry)))
+  if (!affected.length) return
+  const resolved = await resolveTabs(affected.map(entry => entry.path), path => window.desktop.resolve(path))
+  const matches = new Map(resolved.map(entry => [entry.path, entry]))
+  // Keep the host's rich media and seed metadata on unrelated tabs.
+  const tabs = before.tabs.flatMap(entry => {
+    if (!affected.includes(entry)) return [entry]
+    const current = matches.get(entry.path)
+    if (!current) return entry.plugin ? [] : [entry]
+    return [current.plugin?.digest === entry.plugin?.digest ? entry : current]
+  })
   const after = useUi.getState()
   if (after.root !== before.root || after.tabs !== before.tabs || after.preview !== before.preview) return
   const active = before.preview?.files[before.preview.index]
@@ -38,8 +49,9 @@ export function PluginCenter({ root }: { root: string }) {
     setFailed(false)
     setBusy(true)
     try {
-      setCatalog(await window.desktop.plugins.manage(request))
-      await reconcile(root)
+      const next = await window.desktop.plugins.manage(request)
+      setCatalog(next)
+      await reconcile(root, next)
     } catch { setFailed(true) }
     finally { setBusy(false) }
   }
