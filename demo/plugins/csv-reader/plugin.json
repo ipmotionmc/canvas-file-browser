@@ -3,5 +3,5 @@
   "id": "csv-reader",
   "name": "CSV reader",
   "match": { "extensions": [".csv", ".tsv"] },
-  "thumbnail": { "label": "CSV", "layout": "table", "color": "#127462" }
+  "thumbnail": { "provider": true, "label": "CSV", "layout": "table", "color": "#127462" }
 }

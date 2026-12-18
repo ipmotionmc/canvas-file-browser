@@ -17,6 +17,7 @@ export const manifestSchema = z.strictObject({
     label: z.string().trim().min(1).max(18),
     color: z.string().regex(/^#[\da-f]{6}$/i),
     layout: z.enum(['document', 'table', 'timeline']).default('document'),
+    provider: z.boolean().optional(),
     titleField: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/).optional(),
   }),
   logic: z.boolean().default(false),
@@ -24,7 +25,7 @@ export const manifestSchema = z.strictObject({
 }).refine(m => !m.writeMarker || 'marker' in m.match, 'Only folder plugins can save a marker')
 
 export type Manifest = z.infer<typeof manifestSchema>
-export type PluginCard = Pick<Manifest, 'id' | 'name' | 'thumbnail'> & { digest: string; title?: string }
+export type PluginCard = Pick<Manifest, 'id' | 'name' | 'thumbnail'> & { digest: string; title?: string; stamp?: string }
 const item = z.strictObject({
   scope: z.enum(['project', 'user', 'example']), id: z.string(),
   error: z.string().optional(), manifest: manifestSchema.optional(),
@@ -68,3 +69,16 @@ export function candidate(match: Manifest['match'], entry: Entry) {
     ? entry.kind === 'dir' && (!match.suffix || name.endsWith(match.suffix))
     : entry.kind === 'file' && match.extensions.some(ext => name.endsWith(ext))
 }
+
+export const thumbnailRequest = z.strictObject({
+  path: z.string().max(4096), digest: z.string().regex(/^[0-9a-f]{64}$/),
+})
+export const artwork = z.strictObject({
+  title: z.string().max(100).optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  lines: z.array(z.string().max(120)).max(4).optional(),
+  bars: z.array(z.number().nonnegative().max(1e9)).max(64).optional(),
+  // Optional RGBA pixels from a canvas. Fixed dimensions cap decoded memory.
+  pixels: z.instanceof(Uint8ClampedArray).refine(data => data.length === 256 * 160 * 4).optional(),
+})
+export type Artwork = z.infer<typeof artwork>

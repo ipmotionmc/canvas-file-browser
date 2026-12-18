@@ -7,8 +7,8 @@ import type { Entry } from '@core/types'
 import { checkedPath, markerTitle } from './access'
 import { atomicFile, missing, projectDir, readPrivate } from '../projectStorage'
 
-export type PackageFiles = { manifest: string; view: string; logic?: string }
-export type Package = { manifest: Manifest; digest: string; view: string; logic?: string }
+export type PackageFiles = { manifest: string; view: string; logic?: string; preview?: string }
+export type Package = { manifest: Manifest; digest: string; view: string; logic?: string; preview?: string }
 export type Registry = { catalog: Catalog; active: Package[] }
 
 const permissions = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(4096)
@@ -35,7 +35,8 @@ async function diskPackage(path: string): Promise<PackageFiles> {
   const manifest = (await readPrivate(join(path, 'plugin.json'), 8192)).toString()
   const spec = manifestSchema.parse(JSON.parse(manifest))
   const read = async (name: string) => (await readPrivate(join(path, name), 512 * 1024)).toString()
-  return { manifest, view: await read('view.html'), logic: spec.logic ? await read('logic.js') : undefined }
+  return { manifest, view: await read('view.html'), logic: spec.logic ? await read('logic.js') : undefined,
+    preview: spec.thumbnail.provider ? await read('thumbnail.js') : undefined }
 }
 
 // A grant covers an immutable snapshot at one installation location. Project
@@ -48,10 +49,11 @@ export async function discover(root: string, data: string, examples: PackageFile
     const manifest = manifestSchema.parse(JSON.parse(files.manifest))
     if (id && id !== manifest.id) throw Error('Plugin id must match the package directory')
     if (!files.view.trim() || (manifest.logic && !files.logic?.trim())) throw Error('Empty plugin entry point')
+    if (manifest.thumbnail.provider && !files.preview?.trim()) throw Error('Missing thumbnail.js')
     const digest = createHash('sha256').update(JSON.stringify([scope, location, files])).digest('hex')
     const enabled = saved.has(digest)
     catalog.items.push({ scope, id: manifest.id, manifest, digest, enabled })
-    if (enabled) active.push({ manifest, digest, view: files.view, logic: files.logic })
+    if (enabled) active.push({ manifest, digest, view: files.view, logic: files.logic, preview: files.preview })
   }
   function invalid(scope: PluginScope, id: string, error: unknown) {
     const message = error instanceof Error ? error.message : 'Invalid package'
@@ -102,7 +104,10 @@ export function folderCards(root: string, active: Package[]) {
     const title = thumbnail.titleField && 'marker' in match
       ? await markerTitle(root, join(entry.path, match.marker), thumbnail.titleField).catch(() => undefined)
       : undefined
-    return { id, name, thumbnail, digest: pkg.digest, title }
+    const st = thumbnail.provider && 'marker' in match
+      ? await lstat(join(entry.path, match.marker)).catch(() => null) : undefined
+    const stamp = st ? [st.ino, st.size, st.mtimeMs].join('-') : undefined
+    return { id, name, thumbnail, digest: pkg.digest, title, stamp }
   }
 }
 

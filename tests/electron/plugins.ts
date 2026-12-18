@@ -80,6 +80,9 @@ async function smoke() {
     const digest = result.items.find((item: { id: string }) => item.id === id).digest
     const key = randomUUID()
     await evaluate('manage', { action: 'enable', root, digest, enabled: true })
+    const card = await shell.executeJavaScript('window.desktop.plugins.preview(' + JSON.stringify(join(root,'demo',name)) + ',' + JSON.stringify(digest) + ')')
+    if (id === 'cut-editor') assert.deepEqual(card.bars, [3, 3.25])
+    else assert.match(card.lines[0], /[A-Za-z]/)
     await evaluate('action', { action: 'open', key, digest, path: join(root, 'demo', name) })
     await evaluate('action', { action: 'show', key, x: 0, y: 0, width: 700, height: 520 })
     await waitFor(() => win.contentView.children.length > 0)

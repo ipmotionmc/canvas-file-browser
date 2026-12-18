@@ -46,6 +46,15 @@ async function openFile(path: string) {
   }
 }
 
+export async function previewBytes(root: string, path: string) {
+  const { handle, size } = await openFile(await checkedPath(root, path))
+  try {
+    const bytes = new Uint8Array(Math.min(size, 256 * 1024))
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0)
+    return { bytes: bytes.subarray(0, bytesRead), size }
+  } finally { await handle.close() }
+}
+
 export async function readText(path: string, maxBytes = limit) {
   const { handle, size } = await openFile(path)
   try {

@@ -2,14 +2,19 @@ import { Puzzle, RotateCw } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Entry } from '@core/types'
 import { usePluginText } from './messages'
-import { paintPlugin } from './thumbnail'
+import { paintPlugin, invalidatePreviews } from './thumbnail'
 import './plugins.css'
 
 export function PluginThumbnail({ entry }: { entry: Entry }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
-    if (ctx) paintPlugin(ctx, entry, { x: 0, y: 0, w: 256, h: 160 })
+    let active = true
+    function paint() {
+      if (active && ctx) paintPlugin(ctx, entry, { x: 0, y: 0, w: 256, h: 160 }, paint)
+    }
+    paint()
+    return () => { active = false }
   }, [entry])
   return <canvas className="plugin-thumbnail" width={256} height={160} ref={ref} aria-hidden />
 }
@@ -25,7 +30,7 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
   const digest = entry.plugin!.digest
   useLayoutEffect(() => {
     const id = key.current = crypto.randomUUID()
-    const offDirty = bridge.onDirty((value, dirty) => { if (value === id) setDirty(dirty) })
+    const offDirty = bridge.onDirty((value, dirty) => { if (value === id) { setDirty(dirty); if (!dirty) invalidatePreviews() } })
     const off = bridge.onError((value, reason) => { if (value === id) setFailed(reason) })
     bridge.action({ action: 'open', key: id, path: entry.path, digest })
     return () => {

@@ -3,7 +3,7 @@
   "id": "cut-editor",
   "name": "Cut editor",
   "match": { "suffix": ".cut", "marker": "timeline.json" },
-  "thumbnail": { "label": "CUT", "layout": "timeline", "titleField": "title", "color": "#5945a7" },
+  "thumbnail": { "provider": true, "label": "CUT", "layout": "timeline", "titleField": "title", "color": "#5945a7" },
   "logic": true,
   "writeMarker": true
 }

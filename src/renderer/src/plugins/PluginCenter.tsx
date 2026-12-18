@@ -1,3 +1,4 @@
+import { invalidatePreviews } from './thumbnail'
 import { useEffect, useRef, useState } from 'react'
 import { Puzzle, RotateCw, X, WandSparkles } from 'lucide-react'
 import { candidate, type Catalog, type Management } from '@core/plugins'
@@ -12,6 +13,7 @@ import './plugins.css'
 async function reconcile(root: string, catalog: Catalog) {
   const state = useUi.getState()
   if (state.root?.path !== root) return
+  invalidatePreviews()
   state.set({ refresh: state.refresh + 1 })
   await engine?.refreshLoaded()
   const before = useUi.getState()

@@ -1,5 +1,6 @@
+import { previewWorker } from './preview'
 import type { BrowserWindow } from 'electron'
-import { managementSchema, pluginActionSchema, type PluginAction } from '@core/plugins'
+import { thumbnailRequest, managementSchema, pluginActionSchema, type PluginAction } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { statEntry } from '../localSource'
 import { approve, decorate, discover, folderCards, matchPlugin, type PackageFiles, type Registry } from './catalog'
@@ -42,6 +43,7 @@ export class PluginHost {
 
   attach(win: BrowserWindow) {
     const shell = win.webContents
+    const worker = previewWorker(win)
     const launch = pluginRuntime(win, this.data)
     let tab: Tab | undefined
     const close = () => {
@@ -49,16 +51,32 @@ export class PluginHost {
       tab = undefined
       previous?.running?.close()
     }
-    this.sessions.add(close)
-    win.once('closed', () => { this.sessions.delete(close); close() })
-    shell.on('render-process-gone', close)
-    shell.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) close() })
+    const reset = () => { worker.reset(); close() }
+    this.sessions.add(reset)
+    win.once('closed', () => { this.sessions.delete(reset); reset() })
+    shell.on('render-process-gone', reset)
+    shell.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) reset() })
+
+    shell.ipc.handle('plugin:preview', async (event, raw: unknown) => {
+      const root = this.root()
+      if (!root || event.senderFrame !== shell.mainFrame) return null
+      const { path, digest } = thumbnailRequest.parse(raw)
+      const snapshot = this.scan(root)
+      const registry = await snapshot
+      const valid = () => this.root() === root && this.registry?.result === snapshot && !shell.isDestroyed()
+      const entry = await statEntry(await checkedPath(root, path), false)
+      if (!entry) return null
+      const pkg = await matchPlugin(registry.active, entry)
+      if (!pkg || pkg.digest !== digest || !pkg.manifest.thumbnail.provider || !valid()) return null
+      return worker.request(root, path, pkg, valid)
+    })
 
     shell.ipc.handle('plugin:manage', async (event, raw: unknown) => {
       if (event.senderFrame !== shell.mainFrame) throw Error('Invalid frame')
       const request = managementSchema.parse(raw)
       const { root } = request
       if (root !== this.root()) throw Error('Workspace changed')
+      worker.reset()
       let registry = await this.scan(root, true)
       if (request.action === 'enable') {
         if (root !== this.root() || !registry.catalog.items.some(item => item.digest === request.digest))
@@ -83,6 +101,7 @@ export class PluginHost {
         tab.running?.display(action)
         return
       }
+      worker.reset()
       close()
       const root = this.root()
       if (!root) return

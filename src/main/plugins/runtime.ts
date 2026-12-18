@@ -1,5 +1,4 @@
 import { draftStore } from './drafts'
-/// <reference types="vite/client" />
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dialog, session, WebContentsView, type BrowserWindow } from 'electron'
@@ -18,9 +17,9 @@ const policy = [
 
 type Role = 'view' | 'logic'
 
-// Each role has its own in-memory Chromium partition. Reuse the two partitions
+// Each role has its own in-memory Chromium partition. Reuse the partitions
 // across opens, but issue a fresh origin and revoke the old routes on close.
-function partition(win: BrowserWindow, role: Role) {
+export function partition(win: BrowserWindow, role: Role | 'thumbnail') {
   const isolated = session.fromPartition('plugin-' + win.id + '-' + role, { cache: false })
   isolated.setPermissionCheckHandler(() => false)
   isolated.setPermissionRequestHandler((_page, _name, answer) => answer(false))
@@ -35,11 +34,11 @@ function partition(win: BrowserWindow, role: Role) {
   })
   win.once('closed', () => isolated.protocol.unhandle(pluginScheme))
 
-  return (pkg: Package, access: ReturnType<typeof pluginAccess>, fail: () => void) => {
+  return (pkg: Package, access: ReturnType<typeof pluginAccess> | null, fail: () => void) => {
     const origin = pluginScheme + '://' + randomUUID() + '.local'
-    const mode = role === 'logic' ? 'logic' : pkg.logic ? 'paired' : 'view'
+    const mode = role !== 'view' ? 'logic' : pkg.logic ? 'paired' : 'view'
     const content = '<script>window.bohuRole="' + mode + '"</script><script src="/sdk.js"></script>' +
-      (role === 'logic' ? '<script src="/logic.js"></script>' : pkg.view)
+      (role !== 'view' ? '<script src="/logic.js"></script>' : pkg.view)
     route = {
       origin,
       async serve(request) {
@@ -49,7 +48,7 @@ function partition(win: BrowserWindow, role: Role) {
           })
         }
         if (request.url === origin + '/sdk.js') return new Response(sdk, { headers: { 'Content-Type': 'text/javascript' } })
-        if (role === 'view') return access(request)
+        if (role === 'view' && access) return access(request)
         if (request.url === origin + '/logic.js') return new Response(pkg.logic, { headers: { 'Content-Type': 'text/javascript' } })
         return new Response(null, { status: 403 })
       },
@@ -65,7 +64,7 @@ function partition(win: BrowserWindow, role: Role) {
     page.setWindowOpenHandler(() => ({ action: 'deny' }))
     page.on('will-navigate', event => event.preventDefault())
     page.on('will-redirect', event => event.preventDefault())
-    if (role === 'logic') page.setAudioMuted(true)
+    if (role !== 'view') page.setAudioMuted(true)
     page.on('destroyed', fail)
     page.on('render-process-gone', fail)
     page.on('unresponsive', fail)

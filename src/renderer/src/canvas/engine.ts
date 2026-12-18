@@ -216,7 +216,7 @@ interface Hit { play?: PlayButton; header?: ReturnType<typeof folderHeader>; sta
 // entry, including seed metadata that may change independently of media bytes.
 function sameEntry(a: Entry | null, b: Entry) {
   return !!a && a.id === b.id && a.path === b.path && a.name === b.name &&
-    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision && a.plugin?.digest === b.plugin?.digest && a.plugin?.title === b.plugin?.title &&
+    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision && a.plugin?.digest === b.plugin?.digest && a.plugin?.title === b.plugin?.title && a.plugin?.stamp === b.plugin?.stamp &&
     a.childCount === b.childCount && a.fileType === b.fileType && a.ignored === b.ignored &&
     (a.seed === b.seed || JSON.stringify(a.seed) === JSON.stringify(b.seed)) &&
     (a.seedSlot === b.seedSlot || JSON.stringify(a.seedSlot) === JSON.stringify(b.seedSlot)) &&
@@ -922,7 +922,7 @@ export class CanvasEngine {
         old.delete('e' + r.entry!.id)
         const previous = r.entry!
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
-        const revised = entryRevision(previous) !== entryRevision(e) || previous.plugin?.digest !== e.plugin?.digest || previous.plugin?.title !== e.plugin?.title
+        const revised = entryRevision(previous) !== entryRevision(e) || previous.plugin?.digest !== e.plugin?.digest || previous.plugin?.title !== e.plugin?.title || previous.plugin?.stamp !== e.plugin?.stamp
         if (revised) { trackDependency(previous); trackDependency(e) }
         if (!e.seedSlot || previous.seedSlot?.id !== e.seedSlot.id || revised) {
           r.seedReveal = undefined
@@ -1894,9 +1894,9 @@ export class CanvasEngine {
     if (entry.plugin) {
       register(frame)
       const preview = entry.kind === 'file' && sw >= 180 && sh >= 100 &&
-        entry.plugin.thumbnail.layout === 'table' && isCsv(entry.name) ? this.texts.get(entry) : null
+        !entry.plugin.thumbnail.provider && entry.plugin.thumbnail.layout === 'table' && isCsv(entry.name) ? this.texts.get(entry) : null
       if (preview instanceof TextDoc && preview.table) this.drawSheet(node, preview, sx, sy, sw, sh)
-      else paintPlugin(ctx, entry, frame)
+      else paintPlugin(ctx, entry, frame, this.frames.request)
       this.drawSelection(node, sx, sy, sw, sh)
       return
     }

@@ -1,25 +1,115 @@
 import type { Entry } from '@core/types'
 import type { MediaRect } from '../canvas/mediaGeometry'
 
-// Canvas and directory tiles share the same cheap, host-painted thumbnail.
-// A zoom or scroll must never launch guest code.
-export function paintPlugin(ctx: CanvasRenderingContext2D, entry: Entry, { x, y, w, h }: MediaRect) {
+import type { Artwork } from '@core/plugins'
+
+type Provider = (path: string, digest: string) => Promise<Artwork | null>
+let provider: Provider | undefined
+export function connectPreviews(load: Provider) {
+  provider = load
+  return () => { provider = undefined; invalidatePreviews() }
+}
+
+type Preview = Artwork & { bitmap?: HTMLCanvasElement }
+type Job = { entry: Entry; notify: Set<() => void> }
+const cache = new Map<string, Preview | null>()
+const pending = new Map<string, Job>()
+const queue = new Set<string>()
+let running = 0
+
+function drain() {
+  while (provider && running < 4 && queue.size) {
+    const key = queue.values().next().value!
+    queue.delete(key)
+    const job = pending.get(key)
+    if (!job) continue
+    running++
+    const { entry } = job
+    void provider(entry.path, entry.plugin!.digest).then(value => {
+      if (!value) return null
+      const result: Preview = { ...value }
+      if (value.pixels) {
+        const canvas = document.createElement('canvas')
+        canvas.width = 256
+        canvas.height = 160
+        canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(value.pixels), 256, 160), 0, 0)
+        result.bitmap = canvas
+        delete result.pixels
+      }
+      return result
+    }).catch(() => null).then(result => {
+      running--
+      if (pending.get(key) === job) {
+        pending.delete(key)
+        if (cache.size >= 128) cache.delete(cache.keys().next().value!)
+        cache.set(key, result)
+        job.notify.forEach(fn => fn())
+      }
+      drain()
+    })
+  }
+}
+
+export function invalidatePreviews() {
+  cache.clear()
+  pending.clear()
+  queue.clear()
+}
+
+function preview(entry: Entry, repaint: () => void) {
+  if (!provider) return
+  const key = JSON.stringify([entry.plugin!.digest, entry.path, entry.id, entry.size, entry.mtime, entry.plugin?.stamp])
+  if (cache.has(key)) {
+    const hit = cache.get(key)
+    cache.delete(key)
+    cache.set(key, hit ?? null)
+    return hit
+  }
+  const job = pending.get(key)
+  if (job) job.notify.add(repaint)
+  else if (queue.size < 128) {
+    pending.set(key, { entry, notify: new Set([repaint]) })
+    queue.add(key)
+    drain()
+  }
+}
+
+// The host paints a static placeholder immediately. Grid and canvas share
+// fixed-size results and request script providers only for visible cards.
+export function paintPlugin(ctx: CanvasRenderingContext2D, entry: Entry, { x, y, w, h }: MediaRect, repaint: () => void) {
   const card = entry.plugin?.thumbnail
   if (!card || w <= 0 || h <= 0) return
+  const art = card.provider && w >= 58 && h >= 42 ? preview(entry, repaint) : undefined
   ctx.save()
   ctx.translate(x, y)
   ctx.beginPath()
   ctx.roundRect(0, 0, w, h, Math.min(12, w / 14, h / 14))
   ctx.clip()
-  ctx.fillStyle = card.color
+  ctx.fillStyle = art?.color ?? card.color
   ctx.fillRect(0, 0, w, h)
-  if (w >= 18 && h >= 15) {
+  if (art?.bitmap) ctx.drawImage(art.bitmap, 0, 0, w, h)
+  else if (w >= 18 && h >= 15) {
     ctx.fillStyle = '#00000035'
     ctx.fillRect(0, 0, w, h)
     ctx.fillStyle = '#ffffffc0'
     const row = (left: number, top: number, width: number, height: number) =>
       ctx.fillRect(w * left, h * top, w * width, h * height)
-    if (card.layout === 'timeline') {
+    if (art?.lines?.length || art?.bars?.length) {
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.font = Math.min(14, h * .092, w * .06) + 'px system-ui'
+      const bars = art.bars ?? []
+      art.lines?.slice(0, bars.length ? 1 : 4).forEach((line, i) =>
+        ctx.fillText(line, w * .08, h * (.315 + .105 * i), w * .84))
+      const sum = bars.reduce((n, v) => n + v, 0) || 1
+      let x = .08
+      bars.forEach((v, i) => {
+        ctx.fillStyle = i % 2 ? '#e6dcff' : '#ffcf77'
+        const width = .84 * v / sum
+        row(x, .46, width * .94, .14)
+        x += width
+      })
+    } else if (card.layout === 'timeline') {
       row(.08, .36, .26, .1)
       row(.36, .36, .42, .1)
       row(.24, .5, .35, .1)
@@ -44,7 +134,7 @@ export function paintPlugin(ctx: CanvasRenderingContext2D, entry: Entry, { x, y,
       row(0, .72, 1, .28)
       ctx.font = '500 ' + size + 'px system-ui'
       ctx.fillStyle = '#fff'
-      ctx.fillText(entry.plugin?.title ?? entry.name, w * .08, h * .86, w * .84)
+      ctx.fillText(art?.title ?? entry.plugin?.title ?? entry.name, w * .08, h * .86, w * .84)
     }
   }
   ctx.restore()

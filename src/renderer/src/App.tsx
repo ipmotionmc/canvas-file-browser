@@ -1,3 +1,4 @@
+import { connectPreviews } from './plugins/thumbnail'
 import { useT } from './preferences/i18n'
 import { usePreferences } from './preferences/store'
 import { useEffect, useCallback, useState, useRef } from 'react'
@@ -49,6 +50,7 @@ export function App() {
   const mediaSelected = ['image', 'video', 'audio'].includes(canvasSelection?.fileType ?? '')
   useEffect(() => { if (!showRecipe) setSeedPath(null) }, [showRecipe, seedPath])
 
+  useEffect(() => desktop ? connectPreviews(window.desktop.plugins.preview) : undefined, [])
   useEffect(() => desktop ? connectAgentStore(session => {
     const project = useUi.getState().root?.path
     if (project && sessionProject(session, [project]) === project) {

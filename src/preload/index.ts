@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import '@core/pluginCsp'
-import { catalogSchema, pluginError } from '@core/plugins'
+import { artwork, catalogSchema, pluginError } from '@core/plugins'
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
 import { installWindowResize } from './windowResize'
@@ -18,6 +18,8 @@ import type { UpdateAction, UpdateState } from '@core/updates'
 
 const api = {
   plugins: {
+    preview: async (path: string, digest: string) =>
+      artwork.nullable().parse(await ipcRenderer.invoke('plugin:preview', { path, digest })),
     manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>
       ipcRenderer.invoke('plugin:manage', request).then(value => catalogSchema.parse(value)),
     action: (action: import('@core/plugins').PluginAction) => ipcRenderer.send('plugin:action', action),
