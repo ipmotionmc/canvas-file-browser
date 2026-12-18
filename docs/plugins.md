@@ -1,52 +1,61 @@
 # Desktop plugins
 
-Bohu resolves file viewers and project folders in the Electron desktop application. The web workspace and replay viewer do not load packages from disk.
+A Bohu desktop plugin can claim a file extension or a project folder, draw a preview, open a dedicated tab and optionally start an isolated logic process. Disk plugins run in Electron. Web workspaces and replay pages do not start them.
 
-## Try the two examples
+## Try the examples
 
-1. Run `npm ci` and `npm run dev` from the repository root. Open [demo/plugin-workspace](../demo/plugin-workspace) as the workspace. Choose the parent of `Coast.cut` so the project appears as a card.
-2. Open the workspace menu (•••) and select **Plugins**. Review the permissions. Choose **Trust and enable** on **CSV reader** and **Cut editor**. Both examples start disabled.
-3. Open `Clips.csv` to filter rows. Disable CSV reader to return to the native CSV/TSV editor, including field settings and attachments.
-4. Double-click `Coast.cut` or select it and press Enter. A single timeline card replaces the nested directory on the canvas. The actual directory stays intact for file operations. Paths inside the project locate the card.
-5. Choose a clip, change the in/out points in seconds, reorder, duplicate or remove clips and select **Play cut**. The two included WebM clips were generated for the demo. Choose **Save timeline** and confirm the exact marker path in the native dialog. Saving changes the sample JSON in your checkout. Use a copy of the demo to keep the checkout clean.
+1. Run `npm ci` and `npm run dev`. Open [demo/plugin-workspace](../demo/plugin-workspace) as the workspace. Choose the parent of `Coast.cut` so the project appears on the canvas.
+2. In **Workspace menu → Plugins**, inspect the requested access. Choose **Trust and enable** for **CSV reader** and **Cut editor**. Both start disabled.
+3. Open `Clips.csv` to see a read-only searchable table. Its preview uses real file content. Choose **Use built-in viewer** to edit this file with the native table editor.
+4. Double-click `Coast.cut` or select it and press Enter. The timeline replaces the folder on the canvas. The actual directory stays intact for moves, references and file operations. The preview shows actual clip durations.
+5. Try changing in and out points, reordering, duplicating and playing clips. Under **Project media**, open `media/`, select a video and choose **Add clip** or **Relink selected clip**. Use **Load more** to page through large directories.
+6. Switch to the grid and reopen the editor. Accepted edits are restored from a private local draft. **Discard draft** asks for a second click. **Save timeline** requests confirmation of the exact path and updates `timeline.json`. Work on a copy to avoid modifying this checkout.
 
-The editor demonstrates non-destructive timeline edits and sequential playback. It does not encode a final movie. Save before switching tabs, reloading, disabling the plugin or leaving the project. These actions unload the active plugin.
+The [cut editor](../demo/plugins/cut-editor) demonstrates timeline editing and sequential playback of existing files. It does not transcode or export a movie. The example accepts 1–1,000 clips. Its viewport displays a single source player. Playback timing follows browser media events.
 
-## Ask the agent to build a plugin
+## Build with the local agent
 
-Choose **Plugins → Build a plugin**. The app prepares a root-level draft using the selected local agent. Describe the extensions or required project marker, thumbnail and interactions. For example, ask for a viewer for `.note` files with live search and a sample file. The build skill provides the package contract to both Codex and Claude Code. It stays selected across turns until removed or replaced. Normal agent approval and filesystem rules still apply.
+Open **Plugins → Build a plugin**. A separate draft opens at the workspace root. The original composer text, references, task and working directory are preserved. Choose an installed local Codex or Claude provider. For example, try this request.
 
-After the agent writes the package, inspect the files and open **Plugins** from the composer. The panel scans again on open. Use **Rescan** after editing a package by hand. Inspect errors and verify the requested access before enabling it. Agent creation never implies user approval.
+> Create a .note reader with live search. Show the first three lines in a thumbnail. Include a sample named Start.note.
 
-## Installation and matching
+The build mode supplies the directory layout, API and sandbox constraints to the agent. It stays selected for follow-up turns. Normal CLI permissions and approval settings apply. Removing the build chip exits the mode. A build is a scoped authoring workflow, not an extra filesystem sandbox for the CLI.
 
-| Scope | Location | Approval applies to |
+The workbench compares project packages before and after a turn. It checks the manifest, file sizes, requested entry points and script syntax without executing package code. **Add errors to draft** inserts diagnostics for a follow-up request. Inspect generated files before enabling them. A successful check does not grant execution rights. Use **Plugins → Trust and enable → Open sample** to test the resulting package. The optional sample must be a visible direct child of the root and resolve to the approved package.
+
+## Installation and upgrades
+
+| Scope | Directory | Approval covers |
 | --- | --- | --- |
-| Project | `<workspace>/.canvas/plugins/<id>/` | This installation in this project |
-| User | `<Electron userData>/plugins/<id>/` | This installation across projects on this profile |
-| Bundled examples | [demo/plugins](../demo/plugins) at build time | The included example on this profile |
+| Project | `<workspace>/.canvas/plugins/<id>/` | One location in this project |
+| User | `<Electron userData>/plugins/<id>/` | This installation across projects on the current profile |
+| Examples | [demo/plugins](../demo/plugins) | A bundled snapshot in the current profile |
 
-The panel displays both absolute installation paths. Create missing directories when installing manually. Project metadata may be ignored by Git. Keep a separate copy of the package source if you share or version it.
+The manager displays the absolute project and user directories. Create missing directories for manual installations. The application may exclude project metadata from Git. Export a package or keep its source separately when sharing it.
 
-Bohu checks up to 64 package directories per disk location in lexical order. The first enabled match wins, with project packages before user packages and examples last. Unmatched entries keep their normal viewer. Seed cards and seed slots keep their specialized behavior. The workspace root remains a container. Invalid packages are listed separately and skipped.
+**Export** writes a portable `.bohu-plugin` JSON bundle to a new file. It includes the declared package entry points. Project data, samples, drafts and permissions stay local. **Install or restore** accepts that file or a directory's `plugin.json` and installs the package into the user scope. Replacements require confirmation. The previous directory is archived in `<userData>/plugin-versions/`. Select its `plugin.json` to restore the prior version. **Move to Trash** removes a user installation after confirmation. Project packages remain under the workspace owner's control.
 
-The host validates [the v1 manifest](../src/core/plugins.ts) with Zod. It hashes the location, manifest, view and optional logic and keeps approved digests under `<userData>/plugin-approvals.json`. A scan loads a snapshot. Edits on disk do not change the running code. A different digest requires a fresh approval. Disable a package in the panel to revoke its current digest. To remove a package, disable it, remove its directory and rescan.
+The host scans up to 64 visible package directories per disk scope. The first enabled match wins, in project, user and example order, then in lexical directory order. The workspace root remains a container. Seed cards and paired outputs retain native routing. **Open as folder** and **Use built-in viewer** bypass a single association until **Restore plugin associations** or a workspace reset. These actions also allow recovery from a broken project marker.
 
-## Write a package by hand
+The host binds grants to the scope, installation location and entry point bytes. Approved snapshots remain unchanged until a rescan. Edited bytes need fresh approval. Disabling an installation revokes earlier versions at that location. After editing files manually, reopen the manager or choose **Rescan**. Invalid packages appear with diagnostics. The manager does not run package code during discovery.
 
-Create `.canvas/plugins/note-reader/plugin.json` in the workspace.
+## Write a viewer by hand
+
+Create `.canvas/plugins/note-reader/plugin.json` and save a matching `Start.note` at the workspace root.
 
 ```json
 {
   "apiVersion": 1,
   "id": "note-reader",
+  "version": "1.0.0",
   "name": "Note reader",
+  "sample": "Start.note",
   "match": { "extensions": [".note"] },
-  "thumbnail": { "label": "NOTE", "color": "#186854", "layout": "document" }
+  "thumbnail": { "label": "NOTE", "color": "#186854", "provider": true }
 }
 ```
 
-Create `view.html` in that same directory.
+Create `view.html` in the package directory.
 
 ```html
 <style>body { font: 16px system-ui; margin: 24px } pre { white-space: pre-wrap }</style>
@@ -58,44 +67,96 @@ Create `view.html` in that same directory.
 </script>
 ```
 
-The view is a self-contained HTML fragment with inline scripts and styles. Bundle library code locally into the entry point. Treat files and messages as untrusted data. Insert plain text using `textContent`. Never interpolate asset paths or file contents into scripts or HTML.
+Add `thumbnail.js` alongside it.
 
-| Field | Contract |
-| --- | --- |
-| `apiVersion`, `id`, `name` | Version 1, lowercase ASCII id matching the directory (letter then letters, digits or hyphens, up to 48 characters), display name of 1–60 characters |
-| `match.extensions` | 1–16 lowercase suffixes beginning with a dot. Matching ignores filename case. Compound suffixes such as `.story.json` work. |
-| `match.marker`, optional `match.suffix` | Use instead of extensions. Require an immediate regular JSON file, optionally restrict the folder suffix. The editor uses `{"marker":"timeline.json","suffix":".cut"}`. |
-| `thumbnail` | Label of 1–18 characters and six-digit hex color. Layout is `document`, `table` or `timeline`. The table layout uses native CSV previews at readable canvas zoom. Optional `titleField` names a top-level string from a marker up to 64 KiB. |
-| `logic` | Defaults to false. Set true to run `logic.js` in its own sandboxed renderer. |
-| `writeMarker` | Defaults to false. Only folder plugins may request saves to their marker. Each save prompts separately. |
+```js
+window.run = ({ name, text }) => ({
+  title: name.slice(0, 100),
+  lines: text.split(/\r?\n/, 3).map(line => line.slice(0, 120))
+})
+```
 
-Keep `plugin.json` within 8 KiB and each entry point within 512 KiB. Only these files are packaged. Extra keys are rejected. Directory listings never execute plugin code. Matched project directories skip child counting and recursive canvas expansion.
+For a static preview, omit `provider` and `thumbnail.js`. The package can consist of just the manifest and the HTML fragment. Inline scripts and styles must be self-contained. Bundle external dependencies locally. Use `textContent` to display untrusted text. The host supplies [TypeScript declarations](plugin-api.d.ts) for the SDK and makes Zod available at `window.bohuZod` for runtime validation of application data.
 
-## View API
+## Manifest and extension points
 
-Only the guest view receives `window.bohu`. Methods return promises except `asset`.
+The [v1 manifest](../src/core/plugins.ts) uses strict Zod schemas. Unknown keys are rejected. Use a lowercase id matching the directory name with 1–48 letters, digits or hyphens and a letter first. Use a display name up to 60 characters. The optional package `version` is a numeric major.minor.patch string. The host checks `apiVersion` independently. Keep `plugin.json` within 8 KiB and each entry point within 512 KiB.
 
-| Method | Result |
+For a file, specify 1–16 lowercase dot suffixes under `match.extensions`. Matching is case insensitive and supports compound extensions. For a folder, replace the entire `match` object with a marker rule. The following example includes optional constraints.
+
+```json
+{
+  "marker": "timeline.json",
+  "suffix": ".cut",
+  "requires": [{ "name": "media", "kind": "dir" }],
+  "where": { "field": "format", "equals": "cut/v1" }
+}
+```
+
+The marker must be a direct regular JSON file. A suffix can limit eligible folders. Up to eight direct children can be required by name and kind. An optional `where` predicate compares a top-level scalar in a marker up to 256 KiB. Plain marker rules check presence cheaply. A malformed marker can still match a plain rule. Provide a readable error in the tab. A matched folder skips child counting and recursive expansion. The host never needs to index all its assets to show the card.
+
+### Thumbnail provider
+
+`thumbnail` requires a label of 1–18 characters and a six-digit hex color. Choose a `layout` of `document`, `table` or `timeline`. Optional `titleField` reads a string from a marker up to 64 KiB. For custom rendering set `provider: true` and supply `thumbnail.js` implementing `window.run(input)`.
+
+A separate preview sandbox receives `{ name, size, bytes, text, truncated }`. The host supplies at most the first 256 KiB of the file or marker. The provider has no filesystem or view API. A result may include a title of up to 100 characters, color, up to four lines of 120 characters, or up to 64 nonnegative bar values. For full artwork, return `{ pixels: context.getImageData(0, 0, 256, 160).data }` from a 256 × 160 canvas. Fixed-size RGBA pixels take precedence over the host layout.
+
+Visible cards request previews on demand. The grid and canvas share up to 128 cached results keyed by package digest, path and resource revision. A window reuses one preview renderer for a package and retires it on package change, idle, revocation or timeout. Failed previews fall back to the manifest design.
+
+### View API
+
+Only `view.html` receives `window.bohu`.
+
+| Method | Contract |
 | --- | --- |
 | `info()` | Selected name and marker basename, or a null marker for files |
-| `text(path?)` | UTF-8 text up to 2 MiB. No argument reads the selected file or project marker. |
-| `asset(path?)` | A scoped URL for media elements or fetch. Supports byte ranges and video seeking. |
-| `table()` | Parsed CSV/TSV headers, rows and optional warning. Limited to 262,144 characters and 250,000 padded cells. |
-| `marker()` | The project marker as a JSON object. Validate its application-specific fields. |
-| `list(directory?)` | Up to 4,096 visible direct children with name and kind (`file` or `dir`). |
-| `save(object)` | Replace the marker with JSON up to 2 MiB after reading it with `marker()` or `text()`. Preserve unknown fields. A refusal returns 403, a conflicting save 409, a revoked view 410. Reload and reconcile conflicts before retrying. |
-| `run(input)` | Send structured-cloneable data to the dedicated logic process. A call timeout after 15 seconds stops the plugin. |
+| `text(path?)` | UTF-8 up to 2 MiB. Omitting the path reads the file or marker. |
+| `asset(path?)` | Scoped URL for fetch or a media element. Byte ranges support seeking. |
+| `table()` | CSV/TSV headers, rows and optional warning, limited to 262,144 characters and 250,000 padded cells |
+| `page(dir?, cursor?)` | Up to 256 direct visible children, a directory revision and a single-use next cursor or null |
+| `pages(dir?)` | Async iterable of batches for large directories |
+| `list(dir?)` | Collect all pages in memory for small directories |
+| `observe(path, callback)` | Poll a selected resource every two seconds and return an unsubscribe function. Use an empty string for the primary file or marker, and / for the project directory. |
+| `onVisibility(callback)` | Receive a boolean when the active tab is covered or revealed. Returns an unsubscribe function. |
+| `snapshot()` | Read a JSON object marker plus an immutable revision |
+| `checkpoint(value, revision)` | Save a private local draft after validating an edit |
+| `restore()` and `discard()` | Read or remove the local draft for this resource and package |
+| `save(value, revision)` | Request native confirmation to replace the marker, returning the new revision |
+| `run(input, options?)` | Invoke the optional logic process with cancellation and progress |
 
-Only folder plugins can supply descendant paths. Use forward slashes relative to the selected folder. Hidden segments, parent traversal, symlinks and multiply linked files are blocked. This API does not grant arbitrary external filesystem access.
+Only folder plugins can read descendant paths. Use slash-separated relative paths. Hidden segments, parent traversal, symlinks and multiply linked files are blocked for file access. Directory cursors expire after 60 seconds idle. Four cursors are retained per guest. Restart on 409 after a directory change. A 429 means the request budget was reached.
 
-## Isolation and lifecycle
+### Edits and recovery
 
-A presentation plugin uses one sandboxed Electron `WebContentsView`. With `logic: true`, add `logic.js` implementing `window.run = async input => result`. The second renderer receives only a private message port. It has no view API. See [the timeline logic](../demo/plugins/cut-editor/logic.js).
+Declare `writeMarker: true` to use drafts and saves. The marker must remain a JSON object within 2 MiB. Preserve unknown application fields. Keep the revision associated with each specific draft.
 
-The shell, view and logic run in separate processes. The two guests use separate in-memory sessions and fresh origins, context isolation, no Node integration and a preload that transfers only the port. The host restricts requests to the active private protocol origin and denies navigation, popups, permissions and downloads. Treat enablement as a trust decision. The sandbox does not impose hard CPU or memory quotas.
+```js
+const disk = await bohu.snapshot()
+const local = await bohu.restore()
+let { value, revision } = local ?? disk
+if (revision !== disk.revision) showConflict(local, disk)
 
-Only one plugin tab runs per window. Covering it with the manager hides and mutes the view. Switching tabs, closing, disabling, changing roots or losing the shell tears down the guest processes. A crash, unresponsive renderer or startup timeout stops the pair. Use the reload control to retry. Stored workspace tabs retain paths only and are resolved against current approvals on restore.
+async function acceptEdit(next) {
+  await bohu.checkpoint(next, revision)
+  value = next
+}
+async function saveFromUserGesture() {
+  revision = await bohu.save(value, revision)
+}
+```
+
+Serialize commands and finish validation before saving. A rejected save leaves the local draft intact. A conflict returns 409, denied access or confirmation returns 403, revocation returns 410 and malformed marker JSON returns 422. Expose reload, comparison or manual reconciliation. The legacy `marker()` or argument-free `text()` plus `save(value)` flow pins the first read. Prefer explicit revisions.
+
+Switching tabs retires the active processes. Checkpoint before acknowledging an edit. The host retains acknowledged drafts under `<userData>/plugin-drafts/`, keyed to the root, resource path and package digest. A new package cannot read another version's draft. Closing the active dirty tab offers keep, save, discard and cancel. A confirmed save clears its draft. Explicit stops, crashes and navigation can interrupt unacknowledged work.
+
+### Logic and process supervision
+
+Set `logic: true` and add `logic.js` implementing `window.run = async (input, { signal, progress }) => result`. The view uses `await bohu.run(input, { signal, progress })`. Use simple objects, arrays and binary buffers. The host relays private messages between isolated renderers. Calls have a four MiB budget including overhead, at most eight in flight and a 15-second execution deadline. Honor `signal.aborted` in long jobs. Progress is a fraction from 0 to 1.
+
+Each role uses an in-memory session, fresh origin, Chromium sandbox, context isolation and no Node integration. The host restricts requests to the active private protocol and denies popups, navigation, downloads and permission requests. The tab header shows resource samples and offers stop and reload. Two consecutive samples above 768 MiB for one editor renderer or 30 seconds of sustained CPU saturation where measurable stop the pair. These are sampled safeguards. They do not impose hard OS quotas. Enabling a package remains a trust decision.
 
 ## Verification
 
-Run `npm test`, `npm run typecheck` and `npm run build`. Then run `node scripts/test-plugins.mjs` on a machine with a display. It uses a temporary Electron profile and sample workspace, checks process IDs, reads and messaging, opens the built workbench, exercises the manager and build-mode controls, decodes video and verifies cleanup. The test supplies a local agent stub and does not send a prompt to a live provider.
+Run `npm run typecheck`, `npm test`, `npm run build` and `npm run saas:build`. Then run `node scripts/test-plugins.mjs` on a machine with a display. The smoke test uses a disposable profile, a local Agent fixture and simulated native close choices. It checks real Electron PIDs, communication, timeouts, artwork, editing, draft recovery, sample generation and explicit activation. It does not send a prompt to a live provider.
+
+Run `node --experimental-transform-types --import ./tests/register.mjs scripts/benchmark-plugins.mts` to validate paging across 4,095, 4,096, 4,097 and 50,000 empty assets. The benchmark checks unique entries and cleans up its temporary directory.
