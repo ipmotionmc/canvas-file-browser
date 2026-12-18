@@ -1,0 +1,35 @@
+/* Trigger sizes adapt to toolbars and forms. The popup keeps the same metrics everywhere. */
+button.ui-select {
+  display:inline-flex; align-items:center; justify-content:space-between; gap:8px;
+  min-width:0; max-width:100%; box-sizing:border-box; padding:6px 9px; border-radius:8px;
+  background:var(--ui-surface,#263427); color:var(--ui-body,#d4dfce); cursor:pointer;
+  font:inherit; text-align:left; border:1px solid var(--ui-line,#ffffff1a);
+}
+button.ui-select > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+button.ui-select > svg.lucide { width:13px; height:13px; flex:none; opacity:.7; stroke-width:1.8; }
+button.ui-select[aria-expanded=true] > svg.lucide-chevron-down { transform:rotate(180deg); }
+button.ui-select:disabled { opacity:.48; cursor:default; }
+:is(.wb,.site) button.ui-select:focus-visible,:is(.wb,.site) button.ui-select[aria-expanded=true] {
+  outline:2px solid color-mix(in srgb,var(--ui-accent,#b1ca9b) 30%,transparent); outline-offset:1px;
+}
+div.ui-select-list {
+  position:fixed; inset:auto; margin:0; z-index:1000; padding:4px; box-sizing:border-box;
+  width:max-content; max-width:min(380px,100vw - 16px); overflow-y:auto; overflow-x:hidden;
+  border-radius:12px; background:var(--ui-panel,#1b271f); color:var(--ui-ink,#e3ebdc);
+  border:1px solid var(--ui-line,#ffffff20); box-shadow:0 3px 9px #121c2e0a,0 10px 32px #101a2b1c;
+  font:400 13px/1.45 var(--font-ui,system-ui,sans-serif); text-align:left; letter-spacing:normal;
+  user-select:none; overscroll-behavior:contain; scrollbar-width:thin; -webkit-app-region:no-drag;
+}
+[data-theme=dark] div.ui-select-list { box-shadow:0 5px 12px #0002,0 14px 36px #0004; }
+.ui-select-list [role=option] {
+  position:relative; display:flex; align-items:center; min-height:32px; box-sizing:border-box;
+  padding:6px 32px 6px 10px; border-radius:7px; white-space:normal; overflow-wrap:anywhere;
+  color:inherit; cursor:pointer;
+}
+.ui-select-list [role=option][data-active=true] { background:var(--ui-hover,#ffffff0f); }
+.ui-select-list [role=option][aria-selected=true] { color:var(--ui-accent,#b8d5a1); font-weight:550; }
+.ui-select-list [role=option][aria-selected=true][data-active=true] { background:var(--ui-wash,#b8d5a116); }
+.ui-select-list [aria-selected=true]::after {
+  content:''; position:absolute; top:50%; right:13px; width:5px; height:10px;
+  border:solid currentColor; border-width:0 1.6px 1.6px 0; transform:translateY(-62%) rotate(45deg);
+}

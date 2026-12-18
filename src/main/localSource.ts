@@ -1,3 +1,4 @@
+import { changeLimit, compareEntries, compareNames } from '@core/directoryUpdates'
 import { promises as fs, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -40,13 +41,23 @@ export async function statEntry(path: string, withCount = true): Promise<Entry |
   } catch { return null }
 }
 
+export async function listUpdates(dir: string, changed: string[]) {
+  if (!Array.isArray(changed) || !changed.length || changed.length > changeLimit) return null
+  const names = (await fs.readdir(dir)).filter(n => !HIDDEN(n))
+  const requested = new Set(changed)
+  // Only stat actual directory members, never paths supplied by the caller.
+  const entries = await mapLimit(names.filter(n => requested.has(n)), 16, name => statEntry(join(dir, name), false))
+  const files = entries.filter((e): e is Entry => e?.kind === 'file')
+  if (files.length !== entries.length) return null
+  return { names: names.sort(compareNames), changed: files }
+}
+
 export async function listDir(dir: string): Promise<Entry[]> {
   const names = (await fs.readdir(dir)).filter(n => !HIDDEN(n))
   const entries = await mapLimit(names, 32, n => statEntry(join(dir, n)))
   const ok = entries.filter((e): e is Entry => !!e)
   // 目录在前，然后按名字自然排序
-  const coll = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
-  ok.sort((a, b) => (a.kind === b.kind ? coll.compare(a.name, b.name) : a.kind === 'dir' ? -1 : 1))
+  ok.sort(compareEntries)
   return ok
 }
 

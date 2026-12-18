@@ -1,0 +1,36 @@
+// Promote immutable artifacts only after validating the signed Mac feed or the CI checksum.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { basename, resolve, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { indexName, newer, origin, verified, validVersion, sha256 } from '../../src/main/updates/protocol.ts'
+import { publicFile } from './keys.mjs'
+
+const read = url => execFileSync('curl', ['-fsS', '--max-time', '30', '--retry', '2', url + '?t=' + Date.now()], { maxBuffer: 32768 })
+const platform = process.argv[2] === 'windows' ? 'windows' : 'mac'
+const file = new URL('../../website/' + platform + '-release.json', import.meta.url)
+const current = JSON.parse(readFileSync(file))
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url)))
+if (!validVersion(version) || newer(current.version, version)) throw Error('Invalid website version')
+const winName = 'Bohu-win-' + version + '-x64.exe'
+const m = platform === 'mac' ? verified(JSON.parse(read(origin + indexName)), readFileSync(publicFile, 'utf8')) : null
+const binary = m ? resolve('dist/releases', version, m.fullFile.fileName) : resolve(process.argv[3] || 'dist/installers/' + winName)
+const bytes = readFileSync(binary)
+const size = bytes.length
+const hash = sha256(bytes)
+if (m) {
+  if (version !== m.version || size !== m.fullFile.size || createHash('sha512').update(bytes).digest('base64') !== m.fullFile.sha512)
+    throw Error('Mac installer does not match the signed feed')
+} else {
+  const sums = readFileSync(join(dirname(binary), 'SHA256SUMS'), 'utf8').trim().split(/\s+\*?/)
+  if (basename(binary) !== winName || size < 1024 || bytes.toString('ascii', 0, 2) !== 'MZ' ||
+      sums.length !== 2 || sums[0] !== hash || sums[1] !== winName) throw Error('Expected Windows CI artifact with SHA256SUMS')
+}
+if (version === current.version && current.sha256 && current.sha256 !== hash) throw Error('Use a new version for a different binary')
+const data = JSON.stringify({ version, size, sha256: hash }) + '\n'
+execFileSync('/bin/bash', [fileURLToPath(new URL('./sync-site.sh', import.meta.url)), platform, version, binary, hash], { input: data })
+if (read('https://www.shinghan.com/canvas/' + platform + '-release.json').toString() !== data)
+  throw Error('Published website release mismatch. Retry sync.')
+writeFileSync(file, data)
+console.log('Website download updated', platform, version)

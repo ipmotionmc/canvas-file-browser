@@ -43,6 +43,30 @@ test('native capture records files, stable identity, versions, actual geometry a
   } finally { await rm(dir,{recursive:true,force:true}); await rm(output,{recursive:true,force:true}) }
 })
 
+test('scanned folders use native packing until a layout arrives, including after a backward seek', async () => {
+  const recorder = new OperationRecorder(createReplayState(), {}, () => 0)
+  const rect = { x: 40, y: 104, width: 600, height: 380 }
+  for (const [index, actor] of ['filesystem', 'project-changes'].entries()) {
+    recorder.append('fs.committed', {
+      transactionId: 'scan-' + index,
+      changes: [{ type: 'directory.created', id: 'dir-' + index, parentId: 'root', name: actor, rect }],
+    }, { kind: 'external', id: actor })
+  }
+  const scanned = recorder.snapshot()
+  const source = new ReplaySource(scanned, {}, () => '')
+  assert.equal((await source.list('root')).length, 2)
+  assert.deepEqual((await source.readLayout('root')).document?.items, {})
+  assert.equal((await source.readLayout('dir-0')).document?.canvas, undefined)
+  recorder.append('layout.changed', { changes: [{ nodeId: 'dir-0', rect: { ...rect, x: 75 } }] },
+    { kind: 'user', id: 'canvas' })
+  source.update(recorder.snapshot())
+  const placed = (await source.readLayout('root')).document?.items
+  assert.equal(placed?.filesystem.x, 75)
+  assert.equal(placed?.['project-changes'], undefined)
+  source.update(scanned)
+  assert.deepEqual((await source.readLayout('root')).document?.items, {})
+})
+
 test('shared source resolves typed CSV and contained image references from the recorded version', async () => {
   const dir = await mkdtemp(join(tmpdir(),'cfb-csv-')), output = await mkdtemp(join(tmpdir(),'cfb-output-'))
   try {
@@ -55,6 +79,7 @@ test('shared source resolves typed CSV and contained image references from the r
     const result = await capture.stop(), bundle = parseReplay(JSON.parse(await readFile(result.path,'utf8')))
     const state = new ReplayTimeline(bundle).atSource(bundle.sourceDuration), source = new ReplaySource(state,bundle.resources,id=>'blob:'+id)
     const files = await source.list('root')
+    assert.deepEqual((await source.readLayout('root')).document?.items, {})
     assert.ok(files.some(n=>n.name==='finalize.mjs'))
     await verifyResources(bundle.resources)
     const csv = files.find(n=>n.name==='table.csv')!
@@ -83,4 +108,57 @@ test('message corrections are revisioned, reject stale replacement, and keep inp
   recorder.append('message.text.replaced',{id:'m',expectedRevision:0,text:'final'},actor)
   assert.throws(()=>recorder.append('message.text.replaced',{id:'m',expectedRevision:0,text:'stale'},actor))
   assert.equal(recorder.snapshot().messages[0].text,'final')
+})
+
+test('only observed pending generations appear as read-only canvas seed cards, including on rewind',async()=>{
+  const empty=createReplayState()
+  const job={jobId:'image-01',kind:'image',state:'running',outputPath:'灯.png',phase:'正在生成图片',recipe:{prompt:'铜灯',ratio:'16:9',model:'demo',size:'2K',references:[]}} as const
+  const rec=new OperationRecorder(empty,{},()=>0)
+  const actor={kind:'system' as const,id:'generation'}
+  rec.append('generation.updated',job,actor)
+  const active=rec.snapshot()
+  const source=new ReplaySource(empty,{},()=>{throw Error('no network')})
+  assert.deepEqual(await source.list('root'),[])
+  const updates=[]
+  source.onDirectoryChange(change=>updates.push(change.paths))
+  source.update(active)
+  const seed=(await source.list('root'))[0]
+  assert.equal(seed.seed?.state,'running')
+  assert.equal(seed.seed?.aspectRatio,'16:9')
+  assert.equal(seed.name,'灯.seed.json')
+  assert.equal(source.contentUrl(seed),'')
+  assert.equal(Object.keys(active.nodes).length,1)
+  rec.append('generation.updated',{...job,state:'succeeded',phase:'生成成功'},actor)
+  source.update(rec.snapshot())
+  assert.deepEqual(await source.list('root'),[])
+  source.update(active)
+  assert.equal((await source.list('root'))[0].seed?.promptPreview,'铜灯')
+  assert.deepEqual(updates,[['root'],['root'],['root']])
+})
+
+test('a transient truncation is skipped but a file left empty is captured when stopping', async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'capture-save-')))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, '分镜.csv')
+  await writeFile(file, '第一稿')
+  const recording = new RecordingService(join(dir, '.canvas'))
+  await recording.start(dir)
+  try {
+    const session: AgentSession = {
+      id: 'save', title: '保存', provider: 'codex', cwd: dir, createdAt: 1, updatedAt: 1,
+      status: 'running', activity: '创作中', messages: [], requests: [], changes: [],
+    }
+    for (const text of ['', '第二稿', '']) {
+      await writeFile(file, text)
+      recording.observeSession(session)
+      await recording.checkpoint()
+    }
+    const { path } = await recording.stop()
+    const b = parseReplay(JSON.parse(await readFile(path, 'utf8')))
+    const state = new ReplayTimeline(b).atSequence(b.operations.length)
+    const node = Object.values(state.nodes).find(n => n.name === '分镜.csv')!
+    assert.deepEqual(node.versionIds.map(id => b.resources[state.versions[id].resourceId].data), ['第一稿','第二稿',''])
+  } finally {
+    await recording.flush()
+  }
 })

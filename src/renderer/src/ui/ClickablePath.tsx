@@ -1,3 +1,5 @@
+import { useT } from '../preferences/i18n'
+import { host } from '../sources/runtime'
 import { Fragment, useLayoutEffect, useRef } from 'react'
 import { useUi, type Crumb } from './store'
 import { jumpToPath, toast } from './ops'
@@ -11,15 +13,16 @@ export function ClickablePath({ path, kind = 'dir', label, compact = false, crum
   compact?: boolean
   crumbs?: Crumb[]
 }) {
+  const tr = useT()
   const jumping = useUi(s => s.pathJumping)
   const renaming = useUi(s => s.renaming)
   const track = useRef<HTMLElement>(null)
-  const parts = splitFilePath(path, window.desktop.platform === 'win32')
+  const parts = splitFilePath(path, host.platform === 'win32')
   useLayoutEffect(() => {
     if (compact && track.current) track.current.scrollLeft = track.current.scrollWidth
   }, [path, compact])
   const copy = async () => {
-    try { await window.desktop.copyText(path); toast('已复制完整路径', { kind: 'ok' }) }
+    try { await host.copyText(path); toast(tr('已复制完整路径'), { kind: 'ok' }) }
     catch { toast('复制路径失败，请重试', { kind: 'bad' }) }
   }
   return (
@@ -31,7 +34,7 @@ export function ClickablePath({ path, kind = 'dir', label, compact = false, crum
             const isFile = kind === 'file' && i === parts.length - 1
             const crumb = crumbs.find(c => c.path === part.path)
             return <Fragment key={part.path}>
-              {i > 0 && parts[i - 1].path !== parts[0].path && <span className="path-separator" aria-hidden="true">{window.desktop.platform === 'win32' ? '\\' : '/'}</span>}
+              {i > 0 && parts[i - 1].path !== parts[0].path && <span className="path-separator" aria-hidden="true">{host.platform === 'win32' ? '\\' : '/'}</span>}
               <button type="button" disabled={jumping || !!renaming} className={i === parts.length - 1 ? 'path-leaf' : ''}
                 data-crumb-id={crumb?.id} title={isFile ? `在画布中定位文件：${part.path}` : `跳转到：${part.path}`}
                 aria-label={`${isFile ? '定位文件' : '跳转到'} ${part.path}`}
@@ -39,7 +42,7 @@ export function ClickablePath({ path, kind = 'dir', label, compact = false, crum
             </Fragment>
           })}
         </nav>
-        <button className="path-copy" type="button" aria-label={`复制${label}`} title="复制完整路径" onClick={() => void copy()}><Icon name="copy" size={13} /></button>
+        <button className="path-copy" type="button" aria-label={`复制${label}`} title={tr('复制完整路径')} onClick={() => void copy()}><Icon name="copy" size={13} /></button>
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { useT } from '../preferences/i18n'
 import { useEffect, useState } from 'react'
 import { taskFinished, taskPercent, type FileTaskProgress } from '@core/fileTask'
 import { useUi } from './store'
@@ -27,6 +28,7 @@ export function FileTask() {
 }
 
 function TaskCard({ task }: { task: FileTaskProgress }) {
+  const tr = useT()
   const [visible, setVisible] = useState(Date.now() - task.startedAt >= 300)
   const [collapsed, setCollapsed] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -56,8 +58,8 @@ function TaskCard({ task }: { task: FileTaskProgress }) {
   }, [visible, finished])
 
   if (!visible) return null
-  const bin = window.desktop.platform === 'darwin' ? '废纸篓' : '回收站'
-  const verb = task.kind === 'copy' ? '复制' : task.kind === 'move' ? '移动' : `移到${bin}`
+  const bin = window.desktop.platform === 'darwin' ? '废纸篓' : tr('回收站')
+  const verb = task.kind === 'copy' ? tr('复制') : task.kind === 'move' ? '移动' : `移到${bin}`
   const title = task.phase === 'done' ? (task.kind === 'trash' ? `已移到${bin}` : `${verb}完成`)
     : task.phase === 'partial' ? `${task.completed} 项完成，${task.failed} 项未完成`
     : task.phase === 'failed' ? `${verb}未完成`
@@ -83,7 +85,7 @@ function TaskCard({ task }: { task: FileTaskProgress }) {
     </div>
     {!problem && <>
       <div className="task-progress-label"><span>{task.phase === 'preparing' ? `已发现 ${task.itemsTotal.toLocaleString()} 项` : `${task.itemsDone.toLocaleString()} / ${task.itemsTotal.toLocaleString()} 项`}</span>
-        <strong>{percent !== null ? `${percent}%` : task.phase === 'preparing' ? '准备中' : '处理中'}</strong></div>
+        <strong>{percent !== null ? `${percent}%` : task.phase === 'preparing' ? tr('准备中') : '处理中'}</strong></div>
       <div className={'task-track' + (percent === null ? ' indeterminate' : '')} role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined} aria-valuetext={percent === null ? title : `${percent}%`}>
         <div className="task-fill" style={percent === null ? undefined : { width: `${percent}%` }} />
       </div>

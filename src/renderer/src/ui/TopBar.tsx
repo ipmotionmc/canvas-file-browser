@@ -1,22 +1,32 @@
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useT } from '../preferences/i18n'
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
-import { newFolder, newFile, toast } from './ops'
+import { newFolder, newFile, toast, importFiles, composeSeed } from './ops'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { taskFinished } from '@core/fileTask'
 import { Icon } from './Icon'
+import { NewSeed, OriginButton } from '../workbench/SeedStudio'
 import { LocationTrail } from './LocationTrail'
-import { WorkspaceControls } from '../agent/AgentWorkspace'
+import { CornerUpLeft, LayoutGrid, List, Images, Scan, ChevronDown, Upload } from 'lucide-react'
+import { desktop, host } from '../sources/runtime'
 
-export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Entry) => void }) {
+const modes = [['canvas', '画布', Scan], ['grid', '网格', LayoutGrid], ['list', '列表', List], ['gallery', '图片墙', Images]] as const
+
+export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPick: () => void; onRoot: (r: Entry) => void }) {
+  const tr = useT()
+  const view = useUi(s => s.mode)
   const layoutEdit = useUi(s => s.layoutEdit)
   const crumbs = useUi(s => s.crumbs)
   const root = useUi(s => s.root)
   const editing = useUi(s => s.pathEditing)
   const mode = useUi(s => s.pathMode)
   const preview = useUi(s => s.preview)
+  const browsing = useUi(s => s.browser === 'visible')
+  const active = preview?.files[preview.index]
+  const media = active && ['image', 'video', 'audio'].includes(active.fileType ?? '')
   const navigation = useUi(s => s.navigation)
   const renaming = useUi(s => s.renaming)
   const pathJumping = useUi(s => s.pathJumping)
@@ -24,11 +34,11 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
   const set = useUi(s => s.set)
   const [refreshing, setRefreshing] = useState(false)
 
-  const refresh = async () => {
+  const refresh = async (silent = false) => {
     if (!engine || refreshing) return
     setRefreshing(true)
-    try { if (await engine.refreshLoaded()) toast('已刷新文件，保留当前视野。', { kind: 'ok' }) }
-    finally { setRefreshing(false) }
+    try { if (await engine.refreshLoaded() && !silent) toast(tr('已刷新文件，保留当前视野。'), { kind: 'ok' }) }
+    finally { setRefreshing(false); set({refresh: useUi.getState().refresh+1}) }
   }
 
   const currentPath = () => {
@@ -37,8 +47,22 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
   }
 
   useEffect(() => {
+    if (browsing || preview) return
     const onKey = (e: KeyboardEvent) => {
+      if (!document.getElementById('directory-bar')?.clientWidth) return
       if (useUi.getState().codeFocus || useUi.getState().renaming) return
+      if (view !== 'canvas' && !e.defaultPrevented && !pathLocked && editing === null &&
+          !(e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"],[role="dialog"],[role="menu"]')) {
+        const mod = e.metaKey || e.ctrlKey
+        if ((mod && ['[', ']'].includes(e.key)) || (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
+          e.preventDefault()
+          if (e.key === '[' || e.key === 'ArrowLeft') engine?.back()
+          else engine?.forward()
+        } else if ((e.metaKey || e.altKey) && e.key === 'ArrowUp' && crumbs.length > 1) {
+          e.preventDefault()
+          engine?.flyToId(crumbs[crumbs.length - 2].id)
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && !useUi.getState().preview) {
         e.preventDefault(); if (useUi.getState().root) set({ pathEditing: currentPath(), pathMode: 'go' })
       }
@@ -60,56 +84,99 @@ export function TopBar({ onPick, onRoot }: { onPick: () => void; onRoot: (r: Ent
 
   const dir = navigation.dir ?? root
   const path = dir?.path ?? ''
-  const pathLocked = pathJumping || !!renaming
+  const tabEditing = useUi(s=>!!s.editingTab)
+  const pathLocked = pathJumping || !!renaming || tabEditing
   const operationLocked = fileBusy || layoutEdit.busy || navigation.moving || pathLocked || editing !== null
-  const editPath = () => set({ pathEditing: currentPath(), pathMode: 'go' })
+  const editPath = () => set({ preview: null, pathEditing: currentPath(), pathMode: 'go' })
   const create = async (event: MouseEvent<HTMLButtonElement>) => {
     if (!dir || operationLocked) return
     const rect = event.currentTarget.getBoundingClientRect(), active = engine, originalRoot = root
     try {
-      const id = await window.desktop.popupMenu([
-        { id: 'destination', label: `新建到「${dir.name}」`, enabled: false },
+      const id = await host.popupMenu([
+        { id: 'destination', label: tr('新建到') + ' · ' + dir.name, enabled: false },
         { type: 'separator' },
-        { id: 'folder', label: '文件夹', accelerator: 'Shift+CmdOrCtrl+N' },
+        { id: 'seed', label: tr('新建创作种子') },
+        { id: 'folder', label: tr('文件夹'), accelerator: 'Shift+CmdOrCtrl+N' },
         { type: 'separator' },
-        ...FILE_TEMPLATES.map(template => ({ id: template.id, label: template.label,
+        ...FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label),
           ...(template.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) })),
       ], Math.round(rect.left), Math.round(rect.bottom + 5))
       if (engine !== active || useUi.getState().root !== originalRoot) return
-      if (id === 'folder') await newFolder(dir)
+      if (id && (preview || browsing)) set({ preview: null })
+      if (id === 'seed') composeSeed({ dir: dir.path })
+      else if (id === 'folder') await newFolder(dir)
       else {
         const template = FILE_TEMPLATES.find(template => template.id === id)
         if (template) await newFile(dir, template.id)
       }
-    } catch { toast('无法打开新建菜单，请重试', { kind: 'bad' }) }
+    } catch { toast(tr('无法打开新建菜单，请重试'), { kind: 'bad' }) }
   }
 
-  return (
-    <header id="topbar" className={(window.desktop.platform === 'darwin' ? 'mac ' : '') + (root ? 'has-root' : '')}>
-      <div className="app-brand" title="素材画布"><Icon name="map" size={20} /><span>素材画布</span></div>
-      {root && <>
-        <nav className="history-nav" aria-label="浏览历史">
-          <button className="icon-btn" aria-label="后退" title={`回到跳转前的位置（${window.desktop.platform === 'darwin' ? '⌘[' : 'Alt+←'}）`} disabled={!navigation.canBack || pathLocked} onClick={() => engine?.back()}><Icon name="back" size={17} /></button>
-          <button className="icon-btn" aria-label="前进" title={`前进（${window.desktop.platform === 'darwin' ? '⌘]' : 'Alt+→'}）`} disabled={!navigation.canForward || pathLocked} onClick={() => engine?.forward()}><Icon name="forward" size={17} /></button>
-        </nav>
-        <div className="location-slot">
-          {editing !== null && !preview ? (
-            <PathBar initial={editing} mode={mode} onClose={() => set({ pathEditing: null })} onRoot={onRoot}
-              onBrowse={mode === 'root' ? () => { set({ pathEditing: null }); onPick() } : undefined} />
-          ) : <LocationTrail crumbs={crumbs} path={path} rootPath={root.path} disabled={pathLocked}
-            onEdit={editPath} onRefresh={() => void refresh()} refreshing={refreshing} />}
-        </div>
-        <div className="top-actions">
-          <div className="drag-modes" role="group" aria-label="拖动方式">
-            <button type="button" className={layoutEdit.active ? 'active' : ''} disabled={operationLocked} aria-pressed={layoutEdit.active} title="拖动节点调整画布位置，文件路径不变" onClick={() => void engine?.setLayoutMode(true)}>自由摆放</button>
-            <button type="button" className={!layoutEdit.active ? 'active move-files' : ''} disabled={operationLocked} aria-pressed={!layoutEdit.active} title="拖进文件夹会移动磁盘里的文件" onClick={() => void engine?.setLayoutMode(false)}>移动文件</button>
-          </div>
-          <span className="toolbar-divider" />
-          <button type="button" className="toolbar-create" aria-label="新建文件或文件夹" aria-haspopup="menu" disabled={operationLocked} onClick={event => void create(event)} title={`新建文件或文件夹到「${path}」`}><Icon name="plus" size={16} /><span>新建</span><Icon name="down" size={10} /></button>
-          <button type="button" className="toolbar-open" aria-label="打开其他文件夹" disabled={pathJumping || !!renaming || fileBusy} title="选择其他文件夹，打开为新的文件地图" onClick={onPick}><Icon name="folder" size={16} /><span>打开文件夹</span></button>
-        </div>
+  const [, sourceLabel, ViewIcon] = modes.find(([key]) => key === view)!
+  const label = tr(sourceLabel)
+  const chooseView = async (event: MouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    try {
+      const choice = await host.popupMenu([
+        ...modes.map(([id, name]) => ({ id, label: tr(name) + (view === id ? '  ✓' : '') })),
+        ...(view === 'canvas' ? [
+          { type: 'separator' as const },
+          { id: 'settings', label: tr('浏览设置') },
+          { id: 'help', label: tr('浏览指南') },
+        ] : []),
+      ], Math.round(rect.left), Math.round(rect.bottom + 5))
+      if (!choice || useUi.getState().root !== root) return
+      engine?.closeReader()
+      if (choice === 'settings' || choice === 'help') set({ preview: null, canvasPanel: choice, inspectorOpen: false })
+      else {
+        const next = modes.find(([key]) => key === choice)
+        if (next) set({ preview: null, mode: next[0], canvasPanel: null })
+      }
+    } catch { toast('无法打开视图菜单，请重试', { kind: 'bad' }) }
+  }
+
+  if (!root || !dir) return null
+  const editingPath = editing !== null && !preview && !browsing
+  const showDirectory = () => { if (browsing || preview) set({ preview: null }) }
+  const hasHistory = navigation.canBack || navigation.canForward || navigation.canReturnToOrigin
+  return <>
+    <div id="directory-bar" className={editingPath ? 'editing-path' : ''}>
+      {editingPath ? (
+        <PathBar initial={editing} mode={mode} onClose={() => set({ pathEditing: null })} onRoot={onRoot}
+          onBrowse={mode === 'root' ? () => { set({ pathEditing: null }); onPick() } : undefined} />
+      ) : <>
+        {hasHistory && (
+          <nav className="history-nav" aria-label={tr('浏览历史')}>
+            <button className="icon-btn" aria-label={tr('后退')} title={`回到跳转前的位置（${host.platform === 'darwin' ? '⌘[' : 'Alt+←'}）`}
+              disabled={!navigation.canBack || pathLocked} onClick={() => { showDirectory(); engine?.back() }}>
+              <Icon name="back" size={17} />
+            </button>
+            <button className="icon-btn" aria-label={tr('前进')} title={`前进（${host.platform === 'darwin' ? '⌘]' : 'Alt+→'}）`}
+              disabled={!navigation.canForward || pathLocked} onClick={() => { showDirectory(); engine?.forward() }}>
+              <Icon name="forward" size={17} />
+            </button>
+            {navigation.canReturnToOrigin && view === 'canvas' && <button className="return-origin"
+              title={tr('回到查看第一份成果前的画布位置')} aria-label={tr('返回原位')} disabled={pathLocked}
+              onClick={() => { showDirectory(); engine?.endDeliveryReview() }}><CornerUpLeft /></button>}
+          </nav>
+        )}
+        <LocationTrail crumbs={crumbs} path={path} rootPath={root.path} disabled={pathLocked}
+          onEdit={editPath} onRefresh={() => void refresh()} refreshing={refreshing} />
       </>}
-      <WorkspaceControls />
-    </header>
-  )
+    </div>
+    {children}
+    <span className="tab-divider" aria-hidden="true" />
+    <button className="view-choice" title={label + ' ' + tr('· 切换视图与浏览设置')} aria-label={tr('当前视图 ·') + ' ' + label}
+      aria-haspopup="menu" disabled={pathLocked || layoutEdit.busy} onClick={chooseView}>
+      <ViewIcon /><span>{label}</span><ChevronDown />
+    </button>
+    {!desktop && <label className="upload" title={tr('上传文件')}><Upload/><input id="workspace-upload" hidden type="file" multiple aria-label={tr('上传文件')}
+          disabled={operationLocked} onChange={e => { if (dir) void importFiles(dir, Array.from(e.target.files ?? [])); e.target.value = '' }}/></label>}
+    <div className="create-actions">
+      {media ? <OriginButton key={active.path} entry={active} /> : <NewSeed dir={dir.path} />}
+      <button title={tr('新建文件或文件夹')} aria-label={tr('新建文件或文件夹')} aria-haspopup="menu" disabled={operationLocked} onClick={create}>
+        <ChevronDown />
+      </button>
+    </div>
+  </>
 }

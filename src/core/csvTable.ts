@@ -6,7 +6,7 @@ export interface CsvField { name: string; occurrence?: number; type: CsvFieldTyp
 export interface CsvSchema { version: 1; columns: CsvField[] }
 export interface CsvData { headers: string[]; rows: string[][]; warning?: string }
 export interface CsvColumn extends CsvField { index: number; label: string; inferred: boolean }
-export interface CsvSnapshot { text: string; data: CsvData; schema: CsvSchema; revision: string | null; schemaError?: string }
+export interface CsvSnapshot { contentRevision?: string; text: string; data: CsvData; schema: CsvSchema; revision: string | null; schemaError?: string }
 export type CsvSchemaResult = { ok: true; revision: string } | { ok: false; error: string }
 export interface CsvAttachment { reference: string; path?: string; url?: string; error?: string }
 
@@ -14,14 +14,15 @@ export const isCsv = (name: string) => /\.(csv|tsv)$/i.test(name)
 export const csvDelimiter = (name: string) => /\.tsv$/i.test(name) ? '\t' : ','
 
 /** RFC-style quotes, embedded newlines, BOM, CRLF and trailing empty fields. */
-export function parseCsv(text: string, delimiter = ','): CsvData {
+export function parseCsv(text: string, delimiter = ',', visit?: (row: number, column: number, from: number, to: number) => void): CsvData {
   text = text.replace(/^\uFEFF/, '')
   if (!text.length) return { headers: [], rows: [] }
   const records: string[][] = []
   let row: string[] = [], field = '', quoted = false, closed = false, recordStarted = false
-  const cell = () => { row.push(field); field = ''; closed = false }
+  let start = 0, i = 0
+  const cell = () => { visit?.(records.length - 1, row.length, start, i); start = i + 1; row.push(field); field = ''; closed = false }
   const record = () => { cell(); records.push(row); row = []; recordStarted = false }
-  for (let i = 0; i < text.length; i++) {
+  for (; i < text.length; i++) {
     const c = text[i]
     if (quoted) {
       if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++ } else { quoted = false; closed = true } }
@@ -29,7 +30,7 @@ export function parseCsv(text: string, delimiter = ','): CsvData {
       continue
     }
     if (c === delimiter) { cell(); recordStarted = true; continue }
-    if (c === '\r' || c === '\n') { if (c === '\r' && text[i + 1] === '\n') i++; record(); continue }
+    if (c === '\r' || c === '\n') { record(); if (c === '\r' && text[i + 1] === '\n') { i++; start++ } continue }
     if (closed) { if (c === ' ' || c === '\t') continue; throw new Error(`第 ${records.length + 1} 条记录的引号后有无效字符`) }
     if (c === '"' && !field) { quoted = true; recordStarted = true; continue }
     field += c; recordStarted = true

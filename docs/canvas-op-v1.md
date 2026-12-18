@@ -2,6 +2,18 @@
 
 状态：v1 已接入 Electron 的真实 AgentService、文件内容观察和 CanvasEngine。客户端与官网共用 FileCanvas / CanvasEngine；官网仅回放，不执行工具。
 
+## 变更摘要和回放日志
+
+会话的 `changes` 只对比本轮执行前后的文件快照，最多展示 300 项。下一轮会重置该列表。同一文件被多次改写时，摘要无法重建中间版本。
+
+交互回放读取 `initial`、按序追加的 `operations` 和按内容指纹索引的 `resources`。一次 `fs.committed` 包含一组文件变化。消息增量、工具状态、画布视角和预览各自有事件类型，按同一时间轴排列。`ReplayTimeline` 在内存中创建检查点，定位时从最近检查点应用后续事件。回放不会调用模型、提交种子或修改工作目录。
+
+- 桌面主进程在 `src/main/index.ts` 中连接会话订阅与采集服务。采集器可独立订阅、取消订阅，Agent 不需要调用回放接口。
+- 渲染进程在应用层连接 `src/renderer/src/recording/controller.ts`。宿主实现负责读取目录、会话和画布上下文。会话面板和工作区顶栏共享状态与命令，界面卸载不会结束采集。正常退出应用时，主进程尝试将已采集事件保存到本地。
+- 桌面端默认启用[项目创作历史](project-history.md)，并保留「录制创作」用于指定起点和目录。两种方式均可导出到独立播放器。文件和视角为采样观察，两次观察之间的变化可能合并。采集跳过隐藏项和 `*.seed.json`，分享前仍需检查对话、工具输出、提示词及打包的资源。
+
+自动片段的 `initial` 包含序号 0 的项目目录树及文件版本。播放器从包内还原，缺少起始快照的旧自动记录按原始事件回放。可预览版本的 `resourceId` 必须对应资源表中的内容。仅保留文件信息的版本使用空 `resourceId` 和必填的 `unavailable` 对象，包含非负字节数 `size` 和原因 `size`、`format`、`budget` 或 `unreadable`。这种版本不提供下载，不能同时关联其他资源。
+
 ## 1. 产品定义
 
 回放重建**用户看见的聊天和画布变化**。一条消息出现、文字追加、工具状态完成、文件生成、版本变化、目录移动、镜头移动、打开某个版本，都是可记录的事实。
@@ -78,6 +90,7 @@ schema 版本放在回放包头 `format: canvas-replay, version: 1`。未知 OP 
 | `message.completed` | id, expectedRevision | 关闭消息流，revision +1；之后禁止继续追加 |
 | `tool.updated` | tool.id, sessionId, title, detail, status, references | 新增或更新工具展示卡片；已完成/失败的调用不能退回 running，重试使用新 ID |
 | `fs.committed` | transactionId, changes | 一次原子的文件状态事务，全部成功或全部拒绝 |
+| `generation.updated` | jobId, kind, state, phase, outputPath, outputHash?, recipe? | 图片或视频生成进度。首次记录配方，后续更新保留配方，完成后按内容哈希定位结果 |
 | `layout.changed` | changes: nodeId + rect | 只改空间布局，不改路径、父目录或内容版本 |
 | `canvas.camera.changed` | x, y, zoom | 相机中心的世界坐标与相对起始展示框的缩放；不是屏幕像素 |
 | `canvas.selection.changed` | nodeId 或 null | 改变选中项，不能指向不存在或已删除的节点 |
@@ -168,20 +181,20 @@ presentation 还可以用可选的 `featuredNodeIds` 指定官网推荐打开的
 canvas-replay v1
 ├── initial                 录制开始时的逻辑目录与文件版本
 ├── operations[]            单调、有序、可验证的状态变化
-├── resources[sha256:...]    MIME、字节长度、UTF-8 或 Base64 数据
+├── resources[sha256:...]    MIME、字节长度、UTF-8、Base64 或独立媒体标识
 └── presentation.segments[] source ↔ presentation 时间映射
 ```
 
-当前 Demo 使用单个 `.canvas-replay.json` 便于导出与导入；发布规模增大后可把相同结构分成 manifest、NDJSON OP 分片与独立的哈希资源文件。资源 URI 由受限资源解析器提供，不把本机 file:// 路径或任意 URL 当作回放资源。
+小回放使用单个 `.canvas-replay.json`。较大媒体采用 `encoding: "external"` 和空的 `data` 字段。文件名由 SHA-256 和允许的 MIME 类型推导为 `replay-media/<sha256>.<ext>`。清单不能指定本机路径或外部 URL。独立清单默认拒绝外置资源，目录导入、本机历史和官网案例显式开启解析。
 
 - 文本用只读 DOM 渲染；Markdown 使用受限文本排版；HTML、CSS、JS 作为源码查看，不执行。
-- 图片、音视频用校验后的 Blob URL，切换包和卸载时释放 URL。
+- 浏览器导入使用 Blob URL，切换包和卸载时释放。官网使用同源媒体，桌面历史使用独立会话和只读协议，支持 Range。
 - CSV 继续使用原有字段语义。相对路径从**该 CSV 版本捕获时的路径**出发，在**该版本 sequence 的目录快照**里解析；不能借用当前目录中的同名文件。
 - 旧版本查看始终绑定 versionId。文件后来移动、覆盖或删除，不改变以前的字节。
-- 哈希和字节长度在载入后、开始展示前校验；被篡改或不完整的包明确失败。
+- 目录导入、继续录制、导出和官网构建校验 SHA-256 和长度。本机历史在采集时计算摘要，回放时按大小检查副本，无需每次打开都读取全部视频。
 - 导出包含起始文件及全部已记录历史版本引用的资源，也保留后来删除的版本；未被引用的资源不会打入最终包。
 
-v1 原型限制：最多 50,000 OP、10,000 起始节点、500 资源、单资源 12 MB、总资源 64 MB、导入 JSON 96 MB。缺少 CSV 附件引用时显示“此版本的素材未打包”；文件版本本身缺少资源则整个包校验失败。大型视频应在未来的发布格式中使用同源哈希资源分片，而不是继续扩张 Base64。
+每段最多 50,000 OP、10,000 起始节点、500 资源。单项内嵌数据上限 12 MiB，总计 64 MiB，导入 JSON 上限 96 MiB。独立媒体单项上限 2 GiB，每段总计 4 GiB。未收录的文件版本使用显式缺失原因，不可引用不存在的资源。
 
 ## 8. 记录、整理、发布
 
@@ -234,12 +247,12 @@ core 不导入 React、Electron、供应商 SDK、DOM 或网络请求。网站�
 
 - `src/main/recording/service.ts`：选定项目目录内容观察、稳定节点身份、不可变内容版本、Agent 消息投影、录制结束导出。
 - `src/main/recording/ipc.ts`：可信主窗口 IPC；开始录制时约束到当前画布目录或子目录。
-- `src/renderer/src/agent/RecordingControls.tsx`：录制按钮、状态、最后一次画布采样、停止与导出。
+- `src/renderer/src/recording/RecordingControls.tsx` 提供项目创作历史及手动录制入口。
 - `src/renderer/src/components/FileCanvas.tsx`：客户端和官网共同拥有的引擎生命周期组件。
 - `src/renderer/src/sources/replaySource.ts`：历史文件源，支持目录、缩略图、原文、原生布局、CSV 字段与包内相对路径图片。没有写盘接口。
 - `CanvasEngine.captureScene()`：输出真实加载的目录布局、相机、选择项；虚拟分组通过原生 layout 文档保留，不创建假目录。
 
-录制使用内容观察：每 600ms 检查项目文件，消息更新也会触发检查。它保存实际观察到的版本，不承诺捕获两个采样之间的每一次磁盘写入。正在变化的大文件等待稳定后收录；单文件 12MB、总资源 64MB、项目 2000 项；隐藏文件、依赖与构建目录、符号链接跳过，其他不支持资源有显式提示。工具详情最多保留 10000 字符，仅作展示。录制结束后保存在应用数据的 recordings 目录，可另存为自包含 JSON 包。当前不提供进程崩溃后的自动续录。
+手动录制每 600ms 检查项目文件，消息更新也会触发检查。它保存实际观察到的版本，不承诺捕获两个采样之间的每一次磁盘写入。正在变化的大文件等待稳定后收录；项目最多 2000 项，媒体适用上面的独立资源限额；隐藏文件、依赖与构建目录、符号链接跳过，其他不支持资源有显式提示。工具详情最多保留 10000 字符，仅作展示。桌面端结束录制后保存在启动录制时所属项目的 `.canvas/changesets/` 目录，可另存为单个 JSON 或带素材的文件夹。当前不提供进程崩溃后的自动续录。
 
 Agent 图片输入走供应商的多模态协议：Codex 使用 `localImage`，Claude 使用 image 内容块。图片通过用户选择器引用；项目外图片复制到项目 attachments 目录，原图不改动。
 

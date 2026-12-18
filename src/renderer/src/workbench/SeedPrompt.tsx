@@ -1,0 +1,128 @@
+import { canReference, pathFrom } from '@core/seedSelection'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { Seed, SeedRef } from '@core/seed'
+import { referenceLabel, referenceName } from '@core/seed'
+import { PromptEditor, type PromptHandle } from './PromptEditor'
+import { ReferenceThumb } from './ReferencePreview'
+import type { Entry } from '@core/types'
+import { assetRoot } from '../sources/runtime'
+import { useEntries } from './Directory'
+
+// Store plain relative paths so both entry points and external editors see the same text.
+// The generator maps these paths to the attachment order before submitting.
+export function SeedPrompt({
+  editor,
+  active,
+  dir,
+  root,
+  attach,
+  preview,
+  images,
+  kind,
+  refs,
+  value,
+  change,
+}: {
+  editor: RefObject<PromptHandle | null>
+  active?: string
+  dir: string
+  root: string
+  attach: (ref: SeedRef, entry: Entry) => void
+  preview: (path: string) => void
+  images: Map<string, Entry>
+  kind: Seed['kind']
+  refs: SeedRef[]
+  value: string
+  change: (text: string) => void
+}) {
+  const menu = useRef<HTMLDivElement>(null)
+  const [cursor, move] = useState(-1)
+  const [index, select] = useState(0)
+  const query = cursor < 0 ? null : /@([^@\n「」]*)$/.exec(value.slice(0, cursor))
+  const entries = useEntries(query ? dir : undefined)
+  const matches: { ref: SeedRef; file?: Entry }[] = []
+  if (query) {
+    const text = query[1].toLowerCase()
+    refs.forEach((ref, i) => {
+      const label = referenceLabel(refs, i).replace(' ', '')
+      if (ref.path.toLowerCase().includes(text) || label.includes(text) || label.replace('图片', '图') === text)
+        matches.push({ ref })
+    })
+    if (refs.length < (kind === 'image' ? 4 : 15))
+      for (const file of entries ?? []) {
+        if (matches.length >= 15 && file.name.toLowerCase() !== text) continue
+        if (!canReference(kind, file) || !file.name.toLowerCase().includes(text)) continue
+        const path = pathFrom(assetRoot(root), file.path)
+        if (!refs.some((r) => r.path === path))
+          matches.push({ ref: { kind: file.fileType as Seed['kind'], path }, file })
+      }
+  }
+  // A fully typed name takes precedence over partial path matches on Enter.
+  const needle = query?.[1].toLowerCase()
+  const exact = (r: SeedRef) => r.path.split('/').at(-1)!.toLowerCase() === needle
+  if (needle) matches.sort((a, b) => Number(exact(b.ref)) - Number(exact(a.ref)))
+  const choices = matches.map(m => m.ref)
+  const current = Math.min(index, matches.length - 1)
+  useEffect(() => {
+    if (current === 0) {
+      if (menu.current) menu.current.scrollTop = 0
+      menu.current?.scrollIntoView({ block: 'nearest' })
+    } else menu.current?.querySelectorAll('button')[current]?.scrollIntoView({ block: 'nearest' })
+  }, [current, matches.length, query?.[1]])
+  const insert = ({ ref, file }: (typeof matches)[number]) => {
+    if (!query) return
+    if (!editor.current?.insert(ref, query.index)) return
+    if (file) attach(ref, file)
+    move(-1)
+  }
+  return (
+    <div className="seed-prompt">
+      <PromptEditor
+        ref={editor}
+        refs={refs}
+        images={images}
+        value={value}
+        change={change}
+        preview={preview}
+        active={active}
+        cursor={(n) => {
+          move(n)
+          select(0)
+        }}
+        hint={
+          (kind === 'image'
+            ? '描述画面、构图与光线'
+            : kind === 'video'
+              ? '描述镜头运动、节奏与声音'
+              : '描述声音、氛围与节奏') + '，输入 @文件名 或拖入素材…'
+        }
+        onKey={(e) => {
+          if (!matches.length || e.metaKey || e.ctrlKey) return false
+          if (e.key === 'Enter' || e.key === 'Tab') insert(matches[current])
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            const i = (current + (e.key === 'ArrowUp' ? -1 : 1) + matches.length) % matches.length
+            select(i)
+          } else return false
+          return true
+        }}
+      />
+      {!!matches.length && (
+        <div ref={menu} className="seed-mentions" aria-label="引用素材">
+          {matches.map(({ ref: r, file }, i) => (
+            <button
+              type="button"
+              key={r.path}
+              aria-pressed={current === i}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insert(matches[i])}
+            >
+              <ReferenceThumb item={r} known={file ?? images.get(r.path)} />
+              <span title={r.path}>@{referenceName(choices, i)}</span>
+              {file ? '＋' : '✓'}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

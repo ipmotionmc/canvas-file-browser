@@ -1,17 +1,23 @@
+import type { ReplayMedia } from './replayMedia'
 import { resourceBytes, nodePath, type ReplayBundle, type ReplayResource, type ReplayState } from '../../src/core/operations'
 export class ResourceUrls {
   private urls = new Map<string, string>()
-  constructor(readonly resources: ReplayBundle['resources']) {}
+  constructor(readonly resources: ReplayBundle['resources'],private media?:ReplayMedia) {}
+  download(resourceId: string) {
+    const resource = this.resources[resourceId]
+    if (resource?.encoding === 'external' && this.media?.originalUrl) return this.media.originalUrl(resource)
+    return this.get(resourceId)
+  }
   get(resourceId: string) {
     if (this.urls.has(resourceId)) return this.urls.get(resourceId)!
     const resource = this.resources[resourceId]
     if (!resource) return ''
-    const url = URL.createObjectURL(new Blob([resourceBytes(resource) as Uint8Array<ArrayBuffer>], { type: resource.mime }))
+    const url = resource.encoding === 'external' ? this.media?.url(resource) ?? '' : URL.createObjectURL(new Blob([resourceBytes(resource) as Uint8Array<ArrayBuffer>], { type: resource.mime }))
     this.urls.set(resourceId, url); return url
   }
-  dispose() { for (const url of this.urls.values()) URL.revokeObjectURL(url); this.urls.clear() }
+  dispose() { for (const url of this.urls.values()) if (url.startsWith('blob:')) URL.revokeObjectURL(url); this.urls.clear() }
 }
-export function textOf(resource?: ReplayResource) { return !resource ? '' : resource.encoding === 'utf8' ? resource.data : new TextDecoder().decode(resourceBytes(resource)) }
+export function textOf(resource?: ReplayResource) { return !resource || resource.encoding === 'external' ? '' : resource.encoding === 'utf8' ? resource.data : new TextDecoder().decode(resourceBytes(resource)) }
 export function attachmentInSnapshot(state: ReplayState, csvPath: string, reference: string) {
   if (!reference || /^[a-z][\w+.-]*:|^[\/\\]/i.test(reference)) return null
   const parts = csvPath.split('/').slice(0, -1)

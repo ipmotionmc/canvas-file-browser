@@ -1,0 +1,54 @@
+.wb .project-find {
+  position:absolute; top:12px; right:12px; z-index:15; display:flex; flex-direction:column;
+  width:min(488px,calc(100% - 24px)); max-height:min(460px,calc(100% - 28px));
+  text-align:left; overflow:hidden; border-radius:14px; border:1px solid var(--edge);
+  background:var(--panel); color:var(--ink); box-shadow:0 3px 8px #101a2b09,0 12px 34px #101a2b1a;
+  -webkit-app-region:no-drag;
+}
+.wb .project-find[data-expanded=false] {width:min(344px,calc(100% - 24px));border-radius:12px}
+.wb .project-find[data-expanded=false] > :not(.ps-input) {display:none}
+.ps-count {font-variant-numeric:tabular-nums;font-size:11px;white-space:nowrap;padding:0 6px}
+.ps-input,.ps-filters,.project-find footer,.project-find footer small {display:flex;align-items:center;gap:10px}
+.ps-input {padding:7px 8px 7px 14px;gap:2px;color:var(--dim)}
+.wb .ps-input>svg {width:16px;height:16px;margin-right:6px;color:var(--accent-ink)}
+.ps-input input {background:none;flex:1;min-width:0;border:none;outline:0;color:var(--ink);font:13px/1.5 var(--font-ui)}
+.ps-input input::placeholder {color:var(--dim)}
+.ps-input input::-webkit-search-cancel-button {display:none}
+.wb .project-find button {background:transparent;border:0;cursor:pointer;border-radius:7px}
+.wb .project-find button:disabled {cursor:default}
+.wb .project-find button:hover:enabled {background:var(--hover);color:var(--ink)}
+.wb .ps-input button {display:grid;place-items:center;flex:none;height:28px;width:27px;padding:0;color:var(--dim)}
+.wb .ps-input button[aria-expanded=true] {background:var(--accent-wash);color:var(--accent-ink)}
+
+.ps-filters {gap:6px;padding:4px 14px 12px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+.wb .ps-filters .ui-select {border:0;outline-offset:2px;background:var(--soft);color:var(--dim);font:12px var(--font-ui);padding:6px 8px;gap:4px;border-radius:7px;cursor:pointer;max-width:44%}
+.wb .ps-filters .ui-select[data-default=false]{background:var(--accent-wash);color:var(--accent-ink)}
+.ps-body {overflow:auto;flex:1 1 auto;padding:9px;scrollbar-width:thin;scroll-padding:9px}
+.ps-body p {text-align:center;color:var(--dim);margin:40px 0;font-size:13px}
+.ps-suggestions {padding:6px}
+.ps-suggestions small {display:block;font-size:12px;color:var(--dim);padding:3px 8px 10px}
+.wb .ps-suggestions button,.wb #ps-results button,.wb button.ps-more {display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:10px 12px;width:100%;height:auto;border:0;border-radius:10px;text-align:left;color:var(--ink);font:13px var(--font-ui);white-space:normal}
+.wb .ps-suggestions button svg,.wb #ps-results button>svg {color:var(--accent-ink);width:17px;height:17px}
+.wb #ps-results button[aria-selected=true] {background:var(--accent-wash)}
+.ps-copy {display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.ps-copy b,.ps-copy small,.ps-copy span,.project-find footer span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ps-copy b {font-weight:550}
+.ps-copy small,.ps-tag {font-size:11px;color:var(--dim)}
+.ps-copy span {color:var(--ui-body);font-size:12px}
+.ps-copy mark {background:none;color:var(--accent-ink);font-weight:650}
+.wb button.ps-more {justify-content:center;color:var(--accent-ink)}
+.project-find footer {border-top:1px solid var(--edge);padding:11px 18px;font-size:11px;color:var(--dim)}
+.project-find footer small {margin-left:auto;flex:none;gap:3px;font-size:inherit}
+.wb .project-find footer svg {width:13px;height:13px}
+.project-find footer svg:last-child {margin-left:8px}
+.ps-spin {animation:ps-spin .85s linear infinite}
+@keyframes ps-spin {to{transform:rotate(360deg)}}
+@container (max-width:435px) {.wb .wb-tab-row>.project-search-open {display:none}}
+@container (max-width:420px) {.project-find footer small {display:none}}
+
+@container (max-width:365px){.ps-input>svg {display:none}.wb .ps-filters .ui-select{max-width:46%}.wb .ps-input button{width:23px}.ps-input{padding-left:8px}.ps-count{padding:0 2px}}
+.wb-content:has(.project-find) .canvas-options {top:66px}
+.wb-content:has(.project-find) .file-inspector {top:101px}
+.wb-content:has(.project-find[data-expanded=true]) .canvas-options {visibility:hidden}
+.ps-input input:focus-visible {outline:none}
+.ps-input:focus-within > svg {color:var(--ui-accent)}

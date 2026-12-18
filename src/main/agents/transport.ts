@@ -1,4 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import spawn from 'cross-spawn'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 
 /** Each NDJSON document may span chunks, including in the middle of a UTF-8 character. */
@@ -28,7 +29,7 @@ export class StdioRpc {
   onMessage: (message: any) => void = () => {}
   onFailure: (error: Error) => void = () => {}
   constructor(executable: string, args: string[], env: NodeJS.ProcessEnv, cwd: string) {
-    this.process = spawn(executable, args, { env, cwd, stdio: 'pipe', detached: process.platform !== 'win32', windowsHide: true })
+    this.process = spawn(executable, args, { env, cwd, stdio: 'pipe', detached: process.platform !== 'win32', windowsHide: true }) as ChildProcessWithoutNullStreams
     const parser = new JsonLines(message => {
       const data = message as any
       const pending = this.pending.get(data.id)

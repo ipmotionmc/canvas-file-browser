@@ -20,3 +20,26 @@ test('mixed file and folder layouts stay inside their container without overlap'
     }
   }
 })
+
+test('group rows balance directory and file bands without changing source indexes', async () => {
+  const { planGroupRows, PAD } = await import('../src/renderer/src/canvas/layout.ts')
+  for (let count = 4; count <= 32; count++) for (let folders = 1; folders <= count; folders++) {
+    const kinds = Array.from({ length: count }, (_, i) => (i + 2) % count < folders)
+    const { cells } = planGroupRows(kinds)!
+    assert.equal(cells.length, count)
+    for (const [i, a] of cells.entries()) {
+      assert.ok(a.w > 0 && a.h > 0 && a.x >= PAD - 1e-6 && a.y >= HEAD - 1e-6)
+      assert.ok(a.x + a.w <= W0 - PAD + 1e-6 && a.y + a.h <= H0 - PAD + 1e-6)
+      for (const [j, b] of cells.entries()) {
+        if (i === j) continue
+        if (kinds[i] && !kinds[j]) assert.ok(a.y + a.h < b.y)
+        assert.ok(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y)
+      }
+    }
+  }
+  const { cells } = planGroupRows([true, true, true, true])!
+  assert.equal(cells[0].y, cells[1].y)
+  assert.equal(cells[0].x, cells[2].x)
+  assert.equal(cells[1].x, cells[3].x)
+  assert.equal(planGroupRows(Array(33).fill(true)), null)
+})

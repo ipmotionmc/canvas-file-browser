@@ -13,25 +13,48 @@ export interface Entry {
   size: number
   mtime: number
   fileType?: FileType
+  /** Cloud schema metadata can change independently of the table bytes. */
+  csvRevision?: string
+  seed?: import('./seed').SeedCard
+  /** Archived inputs of a known output, relative to the workspace asset root. */
+  generationRefs?: import('./seed').GenerationRef[]
+  seedSlot?: Pick<Entry,'id'|'name'|'path'> & Pick<import('./seed').SeedCard,'tableSource'|'seedId'|'aspectRatio'> & { manual?: true }
   ignored?: boolean   // node_modules 之类：默认折叠，不自动展开
 }
 
+export interface DirectorySnapshot {
+  path: string
+  entries: Entry[]
+  snapshot: LayoutSnapshot
+}
+
 export interface FileSource {
+  regions?: import('./canvasDirectory').CanvasRegionSource
+  readBranch?(from: string, target: string): Promise<DirectorySnapshot[]>
+  mediaHash?(path: string): Promise<string>
   readCsv?(path: string): Promise<CsvSnapshot>
   csvAttachments?(path: string, references: string[]): Promise<CsvAttachment[]>
   readLayout?(path: string): Promise<LayoutSnapshot>
   saveLayouts?(writes: LayoutWrite[]): Promise<LayoutSaveResult>
   root(): Promise<Entry | null>
   list(path: string): Promise<Entry[]>
-  /** 缩略图，返回可以直接交给 createImageBitmap 的数据；拿不到返回 null，由画布自己兜底 */
-  thumbnail(entry: Entry, size: number): Promise<Blob | null>
+  listUpdates?(path: string, names: string[]): Promise<DirectoryUpdate | null>
+  /** 网络数据源生成预览失败时，避免自动下载大型原件。 */
+  readonly remoteThumbnails?: boolean
+  /** 返回可直接交给 createImageBitmap 的数据，无法预览时返回 null。 */
+  thumbnail(entry: Entry, size: number, signal?: AbortSignal): Promise<Blob | null>
   /** 原文件的可访问 URL，用于大图和视频播放 */
   contentUrl(entry: Entry): string
   watchDirectories?(root: string, paths: string[]): Promise<void>
   onDirectoryChange?(listener: (event: DirectoryChange) => void): () => void
 }
 
-export interface DirectoryChange { root: string; paths: string[] }
+export interface DirectoryUpdate { names: string[]; changed: Entry[] }
+export interface DirectoryChange {
+  root: string
+  paths: string[]
+  members?: { path: string; names: string[] }[]
+}
 
 /** Cache identity also changes on replacement, rename and same-timestamp size changes. */
 export const entryRevision = (e: Entry) => [e.id, e.path, e.mtime, e.size].join(':')

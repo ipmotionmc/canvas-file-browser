@@ -1,0 +1,54 @@
+.wb .tool-steps { margin:10px 0; color:var(--night-muted,#647185); font-size:12px; line-height:1.55; }
+.wb .tool-steps button, .wb .result-files button {
+  display:flex; align-items:center; gap:7px; padding:0; border:0; background:transparent;
+  text-align:left; cursor:pointer; font:inherit; color:inherit; border-radius:7px;
+}
+.wb .tool-steps button { padding:5px 6px; margin-left:-6px; max-width:100%; }
+.wb .tool-steps button:hover, .wb .result-files button:hover:not(:disabled) { background:var(--night-inset,#eef2f7); color:var(--night-text,#243349); }
+.wb .tool-steps button>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb .tool-steps small { flex:none; font-size:11px; }
+.wb .tool-steps svg, .wb .result-more svg { width:14px; height:14px; }
+.wb .tool-steps button[aria-expanded=true] svg:last-child { transform:rotate(90deg); }
+.wb .tool-steps .step-done { color:var(--night-green,#238068); }
+.wb .tool-steps .step-error, .wb .result-files [data-phase=error] small { color:var(--night-warm,#aa4b27); }
+.wb .tool-children { margin:3px 0 6px 7px; padding-left:15px; border-left:1px solid var(--edge); }
+.wb .tool-detail pre {
+  color:var(--night-body,#3e4a5d); background:var(--night-surface,#f6f8fa); margin:4px 0 9px; padding:10px 12px;
+  max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+  font:11px/1.65 var(--font-mono); border-radius:8px;
+}
+.wb .background-jobs { display:flex; align-items:center; gap:8px; color:var(--night-blue,#416695); font-size:12px; margin:14px 0; }
+.wb .step-spin { animation:agent-spin 1s linear infinite; color:var(--night-blue,#3978ce); }
+.wb .result-files {
+  margin:18px 0 12px; border:1px solid var(--edge); background:var(--night-panel,#fff); border-radius:13px;
+  color:var(--night-text,#243043); font-size:12px; line-height:1.5; padding:0 6px 6px; overflow:hidden;
+}
+.wb .result-files header { display:flex; align-items:baseline; gap:8px; padding:11px 7px 7px; flex-wrap:wrap; }
+.wb .result-files header strong { font-weight:600; }
+.wb .result-files header span { color:var(--dim); margin-left:auto; font-size:11px; }
+.wb .result-list { max-height:310px; overflow:auto; scrollbar-width:thin; }
+.wb .result-row { display:flex; align-items:center; gap:2px; }
+.wb .result-files .result-main { padding:6px 7px; min-width:0; flex:1; gap:10px; }
+.wb .result-main:disabled { cursor:default; opacity:.63; }
+.wb .result-mark {
+  position:relative; display:grid; place-items:center; flex:none; width:42px; height:34px;
+  border-radius:6px; color:var(--night-blue,#4f6a98); background:var(--night-surface,#f0f4fa); overflow:hidden;
+}
+.wb .result-mark[data-kind=video] { color:var(--night-blue,#7556ae); background:var(--night-surface,#f3effd); }
+.wb .result-mark[data-kind=table] { color:var(--night-green,#1f8060); background:var(--night-green-wash,#eaf6ef); }
+.wb .result-mark img { width:100%; height:100%; object-fit:cover; position:absolute; }
+.wb .result-mark img+svg { width:12px; height:12px; position:relative; color:white; filter:drop-shadow(0 1px 3px #000b); }
+.wb .result-label { display:grid; min-width:0; gap:1px; }
+.wb .result-label strong, .wb .result-label small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.wb .result-label small { color:var(--night-muted,#6b7687); font-size:11px; font-weight:400; }
+.wb .result-label small svg { width:12px; height:12px; margin-right:4px; vertical-align:-2px; }
+.wb .result-files .result-action { color:var(--night-muted,#677589); padding:7px; flex:none; }
+.wb .result-files .result-more { justify-content:center; font-size:11px; color:var(--night-blue,#51647c); width:100%; padding:7px 0; margin-top:3px; }
+.wb .result-more[aria-expanded=true] svg { transform:rotate(180deg); }
+.wb .result-files p { color:var(--dim); margin:5px 7px; font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
+.wb .result-files p[role=alert] { color:var(--night-warm,#aa4b27); }
+.wb .agent-turn-state, .wb .agent-running, .wb .agent-running button { font-size:12px; }
+.wb .agent-running button { color:var(--night-body,#55657a); cursor:pointer; }
+@media (prefers-reduced-motion:reduce) { .wb .step-spin, .wb .agent-spinner { animation:none; } }
+.wb .background-jobs[data-error=true] { color:var(--night-warm,#aa4b27); }
+.wb .agent-md .agent-file-link { color:var(--night-blue,#275ea6); background:var(--night-blue-wash,#edf4ff); cursor:pointer; font-size:.94em; }

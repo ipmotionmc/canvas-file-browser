@@ -29,6 +29,8 @@
     "src/core/operations.ts",
     "src/core/csvTable.ts",
     "scripts/build-replay-demo.mts",
+    "scripts/build-replay-folder.mts",
+    "scripts/build-showcase-site.mts",
     "vite.website.config.ts"
   ]
 }

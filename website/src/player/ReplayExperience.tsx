@@ -1,49 +1,419 @@
-import { Icon, type IconName } from '../icons'
-import { formatTime, viewerFile } from './format'
+import { jobActive } from '@core/media'
+import type { ReplayMedia } from '../replayMedia'
+import { fileTypeOf } from '@core/types'
+import { GenerationHistory } from './GenerationHistory'
+import { usePreferences } from '../../../src/renderer/src/preferences/store'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  Check,
+  CodeXml,
+  Download,
+  Folder,
+  FolderOpen,
+  MessagesSquare,
+  Play,
+  RectangleHorizontal,
+  X,
+} from 'lucide-react'
+import { presentationAt, type ReplayBundle } from '@core/operations'
+import type { StartMode } from '../App'
+import { shareOnly, type ReplayCase } from '../cases'
+import { ShareLink } from '../ShareLink'
+import { Cover } from '../Gallery'
 import { embedded } from '../config'
-import type { ReplayBundle } from '../../../src/core/operations'
-import { sourceAt, presentationAt } from '../../../src/core/operations'
-import { CASES } from '../cases'
-import { useReplayController } from './useReplayController'
-import { Canvas } from './Canvas'
+import { viewerFile } from './format'
+import { useReplayController, type Controller } from './useReplayController'
+import { Canvas, type CanvasSurface } from './Canvas'
+import { Closing, FilmLead, Opening } from './StudioTitles'
 import { worldRect } from './geometry'
 import { Chat } from './Chat'
 import { FileViewer } from './FileViewer'
-import { Pacing } from './Pacing'
-import { opIcon, opLabel } from './operationLabels'
+import { FileInspection } from './FileInspection'
+import { AssetPreview } from './AssetPreview'
+import { framingCue } from './cameraDirection'
+import { videoPosterLoader } from './videoPosters'
+import { useWatchPosition } from './watchPosition'
+import { useReplayScreen } from './useReplayScreen'
+import { Transport } from './Transport'
+import { PlayerPanels } from './PlayerPanels'
+import '../styles/player.css'
+import '../styles/content.css'
 
-export function Experience({ initialBundle, onCase, switching, loadError }: { initialBundle: ReplayBundle; onCase: (id: string) => void; switching: boolean; loadError: string }) {
-  const { typingFrom, resetTyping, bundle, customLoaded, resources, finalState, timeline, segments, time, playing, speed, setSpeed, manualCamera, showOps, setShowOps, showEmbed, setShowEmbed, showPacing, setShowPacing, notice, setNotice, loading, copied, setCopied, fileInput, player, duration, state, urls, viewer, camera, chapters, currentChapter, activeSegment, totalFiles, finalFiles, seek, play, inspect, cameraAction, download, importFile, viewFinal, embedCode, embedUrl, setPlaying, setSegments, setTime, setManualViewer, setManualCamera } = useReplayController(initialBundle)
-  return <div className={'site ' + (embedded ? 'is-embedded' : '')}>
-    {!embedded && <header className="site-nav"><a className="brand" href="#"><Icon name="map" size={26} /><span>素材画布<small>CANVAS FILES</small></span></a><nav><a href="#experience">产品演示</a><a href="#mechanism">回放机制</a><a href="#deliverables">创作成果</a></nav><button className="nav-cta" onClick={() => { player.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (!playing) play() }}>进入一段创作 <Icon name="arrow" size={15} /></button></header>}
-    {!embedded && <section className="hero"><div><div className="eyebrow"><span /> A NEW WAY TO SEE YOUR WORK</div><h1>让创作的过程，<em>也能被看见。</em></h1><p>从一句想法，到一整个项目。跟着 Agent 创作，走进画布，打开每一份成果。</p></div><div className="hero-aside"><span className="live-pill"><i />这是一段可以探索的回放</span><small>可以暂停、缩放、查看文件<br/>生成等待已压缩，创作过程完整保留</small></div></section>}
-    <main>
-      {!embedded && <div className="case-tabs" aria-label="选择演示案例">{CASES.map(c => <button key={c.id} className={!customLoaded && c.id === bundle.id ? 'active' : ''} disabled={switching} onClick={() => onCase(c.id)}><Icon name={c.icon} size={20} /><span>{c.name}<small>{c.subtitle}</small></span><i>{c.number}</i></button>)}</div>}
-      {loadError && <p role="alert" className="setting-error">{loadError}</p>}
-      <section id="experience" className="experience" ref={player}>
-        <header className="player-topbar"><div className="window-dots"><i /><i /><i /></div><span className="project-path"><Icon name="folder" size={15} />{bundle.initial.nodes[bundle.initial.rootId].name}<Icon name="chevron" size={11} /><b>{CASES.find(c => c.id === bundle.id)?.real ? '本机真实录制' : customLoaded ? '导入回放' : '预设演示'}</b></span><select className="case-select" aria-label="切换演示案例" value={customLoaded ? 'custom' : bundle.id} disabled={switching} onChange={e => onCase(e.target.value)}>{customLoaded && <option value="custom">已载入回放</option>}{CASES.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><div className="player-actions"><button onClick={() => setNotice('在客户端点击“录制创作”，结束后导出回放包，再在这里导入。')} title="客户端真实录制"><Icon name="record" size={14} /><span>如何录制</span></button><button onClick={() => fileInput.current?.click()} disabled={loading}><Icon name="upload" size={14} /><span>{loading ? '校验中' : '导入'}</span></button><button onClick={download}><Icon name="download" size={14} /><span>导出</span></button><button className="embed-button" onClick={() => setShowEmbed(true)}><Icon name="code" size={15} /><span>嵌入官网</span></button><input ref={fileInput} type="file" accept=".json" hidden onChange={e => void importFile(e.target.files?.[0])} /></div></header>
-        {switching && <div className="case-loading" role="status"><span><i className="spinner" />正在打开另一段创作…</span></div>}
-        <div className="workspace">
-          <div className="canvas-column">
-            <Canvas frame={bundle.initial.nodes[bundle.initial.rootId].rect} animate={playing} state={state} urls={urls} camera={camera} onCamera={cameraAction} onOpen={id => inspect(viewerFile(state, id))} />
-            <div className="canvas-caption"><span><i className={activeSegment.kind === 'wait' && playing ? 'waiting' : ''} />{manualCamera ? '自由探索中 · 点击播放继续导览' : currentChapter?.type === 'chapter.marked' ? currentChapter.data.title : '从一句想法开始'}</span><span>{totalFiles} 个文件</span></div>
-            {viewer && state.versions[viewer.versionId] && <FileViewer viewer={viewer} state={state} snapshot={timeline.atSequence(state.versions[viewer.versionId].sequence)} urls={urls} onClose={() => inspect(null)} onVersion={versionId => inspect({ nodeId: viewer.nodeId, versionId })} onInteract={() => { if (playing) inspect(viewer) }} playing={playing} />}
-            {time === 0 && !playing && !viewer && <div className="cover" style={{ backgroundImage: `linear-gradient(90deg,#142018ed,#142018b8 48%,#14201850), url("${urls.get(Object.values(bundle.initial.versions).find(v => resources[v.resourceId]?.mime.startsWith('image/'))?.resourceId ?? '')}")` }}><span className="cover-kicker">一段创作 / 一个可以打开的世界</span><h2>想法，怎样变成<br/>看得见的成果？</h2><button onClick={play}><span className="cover-play"><Icon name="play" size={23} /></span><span>播放这段创作<small>{formatTime(duration)} · 途中可打开文件</small></span><Icon name="arrow" size={20} /></button><div className="cover-foot"><span>聊天推进</span><i /><span>成果出现</span><i /><span>随时探索</span></div></div>}
+interface Props {
+  initialBundle: ReplayBundle
+  start: StartMode
+  local?: boolean
+  offline?: boolean
+  media?: ReplayMedia
+  item?: ReplayCase
+  filename?: string
+  chapterImages?: Record<string, string>
+  onExit: () => void
+}
 
+export function Experience({
+  initialBundle,
+  start,
+  item,
+  filename,
+  onExit,
+  local,
+  media,
+  offline,
+  chapterImages,
+}: Props) {
+  // The public site is currently Chinese. Keep shared labels consistent without writing desktop preferences.
+  useEffect(() => {
+    usePreferences.setState({ locale: 'zh-CN' })
+  }, [])
+  const c = useReplayController(initialBundle, start, media, chapterImages ?? item?.chapterImages)
+  const screen = useReplayScreen(c)
+  const savePosition = useWatchPosition(
+    embedded || local || offline || start === 'film' ? undefined : item,
+    c
+  )
+  const projectName = c.state.nodes[c.state.rootId].name
+  const title =
+    item?.name ||
+    (c.bundle.id.startsWith('auto-') ? projectName + ' · 创作过程' : c.bundle.title || projectName)
+  if (!c.entered) {
+    return item ? (
+      <Cover item={item} play={c.play} />
+    ) : (
+      <main className="import-cover">
+        <h1>{title}</h1>
+        <button className="primary" onClick={c.play}>
+          <Play size={17} />
+          播放创作过程
+        </button>
+      </main>
+    )
+  }
+  return (
+    <main className="experience" data-share={shareOnly} ref={c.player} aria-label="创作回放">
+      {!embedded && (
+        <header className="player-topbar">
+          {!offline && (
+            <button
+              aria-label={local ? '返回创作历史' : '返回创作案例'}
+              onClick={() => {
+                savePosition()
+                onExit()
+              }}
+              className="exit"
+            >
+              <ArrowLeft size={18} />
+              <span>{local ? '创作历史' : '创作案例'}</span>
+            </button>
+          )}
+          <h1 title={title}>{title}</h1>
+          <span className="source-label">
+            {offline
+              ? '离线回放'
+              : local
+                ? '本机记录'
+                : !item
+                  ? '导入回放'
+                  : item.real
+                    ? '真实录制'
+                    : '示例回放'}
+          </span>
+          <div className="player-actions">
+            <button onClick={() => c.openPanel('files')} aria-label="成果文件" title="成果文件">
+              <FolderOpen size={16} />
+              <span>成果文件</span>
+            </button>
+            {shareOnly && item && <ShareLink item={item} />}
+            {!offline && !shareOnly && (
+              <button onClick={c.download} aria-label="导出回放" title="导出回放">
+                <Download size={16} />
+                <span>导出</span>
+              </button>
+            )}
+            {!local && !offline && !shareOnly && (
+              <button onClick={() => c.openPanel('embed')} aria-label="嵌入官网" title="嵌入官网">
+                <CodeXml size={17} />
+                <span>嵌入</span>
+              </button>
+            )}
           </div>
-          <Chat state={state} operations={bundle.operations} segments={segments} time={time} playing={playing} typingFrom={typingFrom} onOpen={(id, versionId) => { if (state.nodes[id]?.kind === 'file') inspect(versionId ? { nodeId: id, versionId } : viewerFile(state, id)); else if (state.nodes[id]) { const r = worldRect(state, id); cameraAction({ x: r.x + r.width / 2, y: r.y + r.height / 2, zoom: 1.3 }) } }} waiting={playing && activeSegment.kind === 'wait'} />
-          {showOps && <aside className="op-panel"><header><div><span className="eyebrow">THE STORY BEHIND THE SCENE</span><h3>过程记录</h3></div><button className="icon-button" aria-label="关闭过程记录" onClick={() => setShowOps(false)}><Icon name="close" /></button></header><p>点击任一步，回到它发生的画面。回放只恢复状态。</p><div>{bundle.operations.filter(op => !['message.text.appended', 'message.completed', 'canvas.selection.changed'].includes(op.type)).map(op => <button key={op.id} className={op.sequence === state.sequence ? 'active' : ''} onClick={() => seek(presentationAt(segments, op.at))}><span>{formatTime(presentationAt(segments, op.at))}</span><i><Icon name={opIcon(op)} size={14} /></i><div><b>{opLabel(op)}</b><small>录制 {formatTime(op.at)} · #{op.sequence}</small></div></button>)}</div></aside>}
+        </header>
+      )}
+      {c.inspection && (
+        <FileInspection
+          c={c}
+          inspection={c.inspection}
+          cover={
+            offline && c.finale
+              ? chapterImages?.[c.finale.id]
+              : item?.filmFile && import.meta.env.BASE_URL + 'covers/' + item.cover + '.webp'
+          }
+        />
+      )}
+      <Workspace c={c} start={start} screen={screen} />
+      <Transport c={c} screen={screen} />
+      {c.panel && <PlayerPanels c={c} item={item} filename={filename} />}
+      {c.notice && (
+        <div className="toast" role="status">
+          <Check size={16} />
+          {c.notice}
+          <button aria-label="关闭提示" onClick={() => c.setNotice('')}>
+            <X size={14} />
+          </button>
         </div>
-        <footer className="transport">
-          <div className="chapter-track">{chapters.map((op, index) => <button key={op.id} className={op.id === currentChapter?.id ? 'active' : ''} onClick={() => seek(presentationAt(segments, op.at))}><span>{String(index + 1).padStart(2, '0')}</span>{op.type === 'chapter.marked' && op.data.title}</button>)}<button className="operation-toggle" onClick={() => { setPlaying(false); setShowOps(p => !p) }}><Icon name="history" size={13} />过程记录</button></div>
-          <div className="timeline-line"><div className="segment-stripes">{segments.map(s => <i key={s.id} className={s.kind} style={{ width: `${s.duration / duration * 100}%` }} title={s.label} />)}</div><div className="timeline-progress" style={{ width: `${time / duration * 100}%` }} /><input type="range" aria-label="回放时间轴" min={0} max={duration} step={1} value={time} onChange={e => seek(Number(e.target.value))} /></div>
-          <div className="transport-controls"><button className="replay-reset icon-button" aria-label="从头回放" onClick={() => seek(0)}><Icon name="back" size={17} /></button><button className="play-button" aria-label={playing ? '暂停回放' : '播放回放'} onClick={play}><Icon name={playing ? 'pause' : 'play'} size={17} /></button><span className="timecode">{formatTime(time)} <span>{'/ ' + formatTime(duration)}</span></span><span className={'timing-status ' + (activeSegment.kind === 'wait' && playing ? 'is-wait' : '')}>{playing && activeSegment.kind === 'wait' ? '生成等待已加速' : playing ? '跟随创作过程' : viewer || manualCamera ? '已暂停，可自由查看' : '随时暂停，打开成果'}</span><div className="transport-right"><span className="source-time"><Icon name="clock" size={12} />录制 {formatTime(bundle.sourceDuration)}</span><button onClick={() => { setPlaying(false); setShowPacing(true) }}><Icon name="settings" size={14} />演示节奏</button><select aria-label="回放速度" value={speed} onChange={e => setSpeed(Number(e.target.value))}><option value={1}>1×</option><option value={1.5}>1.5×</option><option value={2}>2×</option></select><button className="icon-button" aria-label="全屏回放" onClick={() => { const action = document.fullscreenElement ? document.exitFullscreen() : player.current?.requestFullscreen(); void action?.catch(() => setNotice('当前浏览器不支持全屏，可打开纯播放器查看。')) }}><Icon name="expand" size={15} /></button></div></div>
-        </footer>
-      </section>
-      {!embedded && <><section id="deliverables" className="deliverables"><div><span className="eyebrow">BEYOND THE PLAY BUTTON</span><h2>看到过程，也拿得到成果。</h2><p>回放里的文件可以打开。每次修改，都有当时的版本。</p></div><div className="deliverable-links">{finalFiles.map(n => { const version = finalState.versions[n.versionIds.at(-1)!], mime = resources[version.resourceId]?.mime ?? ''; const icon: IconName = n.name.endsWith('.csv') ? 'table' : mime.startsWith('video/') ? 'film' : /\.(css|html|js)$/.test(n.name) ? 'code' : 'file'; return <button key={n.id} onClick={() => viewFinal(n.id)}><Icon name={icon} /><span>{n.name}<small>{n.versionIds.length > 1 ? `查看 ${n.versionIds.length} 个文件版本` : '打开包内的完整文件'}</small></span><Icon name="arrow" size={16} /></button> })}</div></section><section id="mechanism" className="mechanism"><article><span>01 / 记录</span><h3>记录用户看见的变化</h3><p>消息、文件版本、目录与画布动作，共同构成一段可恢复的创作过程。</p></article><article><span>02 / 编排</span><h3>等待很短，成果多停一会儿</h3><p>真实顺序完整保留。演示有自己的节奏，重要的画面值得慢慢看。</p></article><article><span>03 / 分享</span><h3>把过程和成果一起带走</h3><p>导出一个含资源的回放包，放进官网就能播放，也能嵌入产品介绍。</p></article></section><footer className="site-footer"><span><Icon name="map" size={17} />素材画布</span><p>目录是一张地图，Agent 是你的创作伙伴。</p><small>{CASES.find(c => c.id === bundle.id)?.real ? '本案例来自本机 Agent 和真实画布录制，回放不会再次执行工具。' : customLoaded ? '当前为导入的回放包，文件资源经过完整性校验。' : '当前案例为预设演示；真实案例会明确标注“本机真实录制”。'}</small></footer></>}
+      )}
     </main>
-    {showEmbed && <div className="modal-scrim" onClick={() => setShowEmbed(false)}><section className="modal embed-modal" role="dialog" aria-modal="true" aria-label="嵌入官网" onClick={e => e.stopPropagation()}><button className="modal-close icon-button" aria-label="关闭嵌入说明" onClick={() => setShowEmbed(false)}><Icon name="close" /></button><span className="eyebrow">LET THE STORY LIVE ANYWHERE</span><h2>把这段创作，放进官网。</h2><p>同一个播放器，嵌入产品页或案例页。资源跟随回放包，不依赖本机目录。</p><pre>{embedCode}</pre><button className="primary" onClick={() => { void navigator.clipboard.writeText(embedCode).then(() => setCopied(true)).catch(() => setNotice('请从代码框中选择并复制。')) }}><Icon name={copied ? 'check' : 'copy'} size={16} />{copied ? '已复制代码' : '复制嵌入代码'}</button><a href={embedUrl.href} target="_blank" rel="noreferrer">打开纯播放器 <Icon name="arrow" size={14} /></a><small>正式部署时使用你官网上的播放器地址。自录或导入的回放包需先导出，并与播放器放在同一目录。嵌入控制仅接受同源父页面。</small></section></div>}
-    {showPacing && <Pacing segments={segments} recommended={bundle.presentation.segments} sourceDuration={bundle.sourceDuration} onClose={() => setShowPacing(false)} onApply={next => { const source = sourceAt(segments, time); setSegments(next); resetTyping(presentationAt(next, source)); setTime(presentationAt(next, source)); setShowPacing(false); setManualViewer(undefined); setManualCamera(null) }} />}
-    {notice && <div className="toast" role="status"><Icon name="check" size={16} />{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}><Icon name="close" size={14} /></button></div>}
-  </div>
+  )
+}
+
+function Workspace({
+  c,
+  start,
+  screen,
+}: {
+  c: Controller
+  start: StartMode
+  screen: ReturnType<typeof useReplayScreen>
+}) {
+  const { state, viewer, urls, bundle, inspect, cameraAction } = c
+  const videoPoster = useMemo(
+    () => videoPosterLoader(bundle.presentation.segments, c.chapterImages),
+    [bundle, c.chapterImages]
+  )
+  const hasChat = useMemo(
+    () => bundle.operations.some((op) => op.type === 'message.created' || op.type === 'tool.updated'),
+    [bundle]
+  )
+  const firstFile = useMemo(() => {
+    const op = bundle.operations.find(
+      (op) => op.type === 'fs.committed' && op.data.changes.some((change) => change.type === 'file.written')
+    )
+    return op ? presentationAt(c.segments, op.at) : null
+  }, [bundle, c.segments])
+  const [chat, setChat] = useState(hasChat && start !== 'film')
+  const [shotChat, setShotChat] = useState<string>()
+  const [split, setSplit] = useState(32)
+  const [compactFilm, setCompactFilm] = useState(false)
+  const surface = useRef<CanvasSurface>(null)
+  const firstActivity = useMemo(() => {
+    const job = bundle.operations.find((op) => op.type === 'generation.updated' || op.type === 'fs.committed')
+    return job ? presentationAt(c.segments, job.at) : 0
+  }, [bundle, c.segments])
+  const available = !viewer && c.manualViewer === undefined && !c.manualCamera
+  const screening = !!c.finale && c.preview === c.finale && !compactFilm && available
+  const closing = !!c.finale && c.finished && available
+  const cinema = screening || closing
+  // On small screens a close-up temporarily takes the canvas tab. Restore
+  // the viewer's previous choice when the shot ends.
+  const showChat = !cinema && (c.preview && available ? shotChat === c.preview.id : chat)
+  function chooseChat(enabled: boolean) {
+    setChat(enabled)
+    setShotChat(enabled ? c.preview?.id : undefined)
+  }
+  const version = viewer && state.versions[viewer.versionId]
+  const snapshot = useMemo(
+    () => version && c.timeline.atSequence(version.sequence),
+    [c.timeline, version?.id]
+  )
+  const root = state.nodes[state.rootId]
+  const sources = useMemo(
+    () =>
+      Object.values(state.nodes).filter(
+        (n) =>
+          n.kind === 'file' &&
+          !n.deleted &&
+          fileTypeOf(n.name) === 'code' &&
+          !state.versions[n.versionIds.at(-1)!].unavailable
+      ),
+    [state]
+  )
+  useEffect(() => {
+    if (viewer) setChat(false)
+    if (!c.preview) setShotChat(undefined)
+  }, [viewer?.nodeId, viewer?.versionId, c.preview?.id])
+  function onOpen(id: string, versionId?: string) {
+    const node = state.nodes[id]
+    if (!node || node.deleted) return
+    if (node.kind === 'file' && c.preview && available) {
+      c.browseFile({ state, viewer: versionId ? { nodeId: id, versionId } : viewerFile(state, id) })
+      return
+    }
+    setChat(false)
+    if (node.kind === 'file') inspect(versionId ? { nodeId: id, versionId } : viewerFile(state, id))
+    else {
+      inspect(null)
+      const r = worldRect(state, id)
+      cameraAction({ x: r.x + r.width / 2, y: r.y + r.height / 2, zoom: 1.3 })
+    }
+  }
+  const resize = (n: number) => setSplit(Math.max(24, Math.min(48, n)))
+  return (
+    <div
+      className="workspace"
+      data-joined={shareOnly && !embedded && hasChat && !cinema && !viewer}
+      data-chat={showChat}
+      data-from-chat={hasChat && chat}
+      data-screening={screening}
+      data-cinema={cinema}
+      data-canvas-only={!hasChat}
+      style={{ '--split': split + '%' } as React.CSSProperties}
+    >
+      {hasChat && (
+        <div className="workspace-agents" inert={cinema}>
+          <div className="mobile-tabs">
+            <button aria-pressed={showChat} onClick={() => chooseChat(true)}>
+              <MessagesSquare size={15} />
+              对话
+            </button>
+            <button aria-pressed={!showChat} onClick={() => chooseChat(false)}>
+              <Folder size={15} />
+              {viewer ? '文件预览' : '画布'}
+            </button>
+            <button className="landscape-action" onClick={screen.landscape}>
+              <RectangleHorizontal size={16} />
+              横屏双栏
+            </button>
+          </div>
+          <Chat
+            guidance={available ? c.preview?.guidance : undefined}
+            state={state}
+            operations={bundle.operations}
+            segments={c.segments}
+            time={c.time}
+            playing={c.playing}
+            original={c.original}
+            typingFrom={c.typingFrom}
+            onOpen={onOpen}
+            onSeek={c.seek}
+          />
+          <div
+            className="split"
+            role="separator"
+            tabIndex={0}
+            aria-label="调整对话宽度"
+            aria-orientation="vertical"
+            aria-valuemin={24}
+            aria-valuemax={48}
+            aria-valuenow={Math.round(split)}
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+              const r = e.currentTarget.closest('.workspace')!.getBoundingClientRect()
+              resize((100 * (e.clientX - r.left)) / r.width)
+            }}
+            onDoubleClick={() => setSplit(32)}
+            onKeyDown={(e) => {
+              if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.stopPropagation()
+                e.preventDefault()
+                resize(split + (e.key === 'ArrowLeft' ? -2 : 2))
+              }
+            }}
+          />
+        </div>
+      )}
+      <section className="canvas-column">
+        {!viewer && (
+          <div className="workspace-tabs" inert={cinema}>
+            <span className="project-path" title={root.name}>
+              <Folder size={16} fill="#aacbff" stroke="#538df0" />
+              <span>{root.name}</span>
+            </span>
+            <GenerationHistory c={c} />
+            {!!sources.length && (
+              <button
+                className="open-code"
+                aria-label="查看项目代码"
+                title="查看当前时刻的代码"
+                onClick={() => onOpen(sources[0].id)}
+              >
+                <CodeXml size={16} />
+                代码 <span>{sources.length}</span>
+              </button>
+            )}
+            <button
+              className="canvas-count"
+              title="浏览当前文件和起始目录"
+              onClick={() => c.openPanel('current-files')}
+            >
+              {Object.values(state.nodes).filter((n) => n.kind === 'file' && !n.deleted).length} 个文件
+            </button>
+          </div>
+        )}
+        <div className="stage-window">
+          <div className="scene" inert={cinema || !!(available && c.preview)}>
+            <Canvas
+              ref={surface}
+              frame={bundle.initial.nodes[bundle.initial.rootId].rect}
+              animate={c.playing}
+              accents={c.accents}
+              state={state}
+              urls={urls}
+              camera={c.camera}
+              videoPoster={videoPoster}
+              cue={available ? framingCue(c.previews, c.finale, state, c.time, c.seekId, c.speed) : undefined}
+              onCamera={cameraAction}
+              onOpen={onOpen}
+            />
+            {!viewer &&
+              Object.keys(state.nodes).length === 1 &&
+              !Object.values(state.generations ?? {}).some(jobActive) &&
+              (c.finale && firstFile !== null && firstActivity >= 1400 && c.time < firstActivity ? (
+                <Opening c={c} until={firstActivity} firstFile={firstFile} />
+              ) : (
+                <div className="empty-board">
+                  <Folder size={30} />
+                  {firstFile === null ? '这段记录未收录文件' : '文件会随创作过程出现'}
+                  {firstFile !== null && firstFile - c.time > 2000 && (
+                    <button onClick={() => c.seek(firstFile)}>跳到第一个文件</button>
+                  )}
+                </div>
+              ))}
+            {viewer && version && snapshot && (
+              <FileViewer
+                key={viewer.nodeId}
+                viewer={viewer}
+                featuredId={bundle.presentation.featuredNodeIds?.[0]}
+                state={state}
+                snapshot={snapshot}
+                urls={urls}
+                clock={
+                  c.manualViewer === undefined
+                    ? { time: Math.max(0, c.time - c.previewStart) / 1000, speed: c.speed }
+                    : undefined
+                }
+                autoPlay={start === 'film' && !!c.manualViewer && c.time === c.duration}
+                onClose={() => inspect(null)}
+                onPick={onOpen}
+                onVersion={(versionId) => inspect({ nodeId: viewer.nodeId, versionId })}
+                onInteract={() => {
+                  if (c.playing) inspect(viewer)
+                }}
+                playing={c.playing}
+              />
+            )}
+          </div>
+          {available && <FilmLead c={c} />}
+          {available && (
+            <AssetPreview
+              c={c}
+              surface={surface}
+              screening={screening}
+              toggle={() => setCompactFilm(!compactFilm)}
+            />
+          )}
+        </div>
+      </section>
+      {closing && (
+        <Closing
+          c={c}
+          explore={() => {
+            chooseChat(false)
+            c.dismissFinish()
+          }}
+        />
+      )}
+    </div>
+  )
 }

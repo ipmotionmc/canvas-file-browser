@@ -1,0 +1,37 @@
+.wb button.jobs-toggle {position:relative;display:grid;place-items:center;flex:none;padding:7px;border:none;background:transparent;border-radius:8px;color:var(--night-body,#56666b);cursor:pointer}
+.wb button.jobs-toggle > span {display:none}
+.wb button.jobs-toggle:hover,.wb button.jobs-toggle[aria-expanded=true] {background:var(--night-green-wash,#e9f4ef);color:var(--night-green,#176951)}
+.wb button.jobs-toggle small {position:absolute;right:-3px;top:-2px;background:#19765b;color:white;font:600 10px/15px var(--font-ui);padding:0 4px;min-width:7px;border-radius:10px;border:1px solid var(--night-line,white)}
+.wb .jobs-popover {
+  --dim:#66757a;position:fixed;inset:auto;width:min(365px,calc(100vw - 20px));margin:0;
+  padding:14px 10px 10px;box-sizing:border-box;color:var(--night-text,#202e2d);background:var(--night-panel,white);
+  border:1px solid var(--night-line,#dfe7e4);border-radius:18px;box-shadow:0 15px 52px #132f2b20,0 3px 10px #172c230d;
+  font:13px/1.5 var(--font-ui);max-height:calc(100dvh - 72px);overflow:auto;white-space:normal;
+  -webkit-app-region:no-drag
+}
+.wb .jobs-popover header,.wb .jobs-popover nav,.wb .jobs-popover .job-shortcuts {display:flex;align-items:center;gap:4px}
+.wb .jobs-popover header {padding-left:8px}
+.wb .jobs-popover strong {font-size:15px}
+.wb .jobs-popover header span {margin:0 auto 0 4px;font-size:11px;color:var(--dim)}
+.wb .jobs-popover button {cursor:pointer;display:flex;align-items:center;padding:6px;background:none;border:0;border-radius:8px;gap:4px;color:var(--dim);font:inherit}
+.wb .jobs-popover button:hover:not(:disabled) {background:var(--night-surface,#f2f6f4);color:var(--night-green,#175d4c)}
+.wb .jobs-popover button:disabled {cursor:default}
+.wb .jobs-popover nav {padding:10px 4px 12px}
+.wb .jobs-popover nav button {font-size:12px;padding:5px 11px;border-radius:9px}
+.wb .jobs-popover nav button[aria-pressed=true] {background:var(--night-green-wash,#e7f3ee);color:var(--night-green,#14614e);font-weight:600}
+.wb .jobs-popover ul {list-style:none;margin:0;padding:0;max-height:55dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.wb .jobs-popover li {border-top:1px solid var(--night-line,#edf1f0);padding-block:4px}
+.wb .jobs-popover button.job-main {width:100%;min-width:0;text-align:left;gap:11px;padding:9px 7px;border-radius:11px}
+.wb .jobs-popover .job-kind {display:grid;place-items:center;flex:none;width:34px;height:36px;color:var(--night-green,#267769);border-radius:10px;background:var(--night-surface,#edf6f3)}
+.wb .jobs-popover .job-caption {display:grid;flex:1;min-width:0;gap:4px}
+.wb .jobs-popover .job-caption b {text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-weight:550;color:var(--night-text,#273030)}
+.wb .jobs-popover time,.wb .jobs-popover small {font-size:11px;color:var(--dim);flex:none}
+.wb .jobs-popover .job-caption small {display:flex;gap:4px;align-items:center;white-space:normal;overflow-wrap:anywhere}
+.wb .jobs-popover .job-caption svg,.wb .jobs-popover .job-shortcuts svg {width:13px;height:13px}
+.wb .jobs-popover li[data-status=active] small,.wb .jobs-popover li[data-status=done] small svg {color:var(--night-green,#15765d)}
+.wb .jobs-popover li[data-status=error] small {color:var(--night-warm,#a44c26)}
+.wb .jobs-popover .job-shortcuts {padding-left:46px;margin-top:-6px}
+.wb .jobs-popover .job-shortcuts button {font-size:11px;color:var(--night-green,#246858)}
+.wb .jobs-popover .job-empty {padding:28px 8px 36px;font-size:12px;color:var(--dim);display:grid;margin:0 auto;justify-items:center;gap:10px}
+.wb .jobs-popover .job-empty svg {width:30px;height:30px;color:var(--night-green,#92b4aa)}
+@media(prefers-reduced-motion:no-preference){.jobs-popover [data-status=active] small svg {animation:creative-spin 1.3s linear infinite}}

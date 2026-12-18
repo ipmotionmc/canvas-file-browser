@@ -30,10 +30,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { filter: brightness(1.08); }
 kbd { font-family: var(--font-mono); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
 
-#stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
-#stage.dragging { cursor: grabbing; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: default; display: block; }
 #stage.space { cursor: grab; }
-#stage.moving { cursor: copy; }
+#stage.dragging { cursor: grabbing; }
+#stage.moving { cursor: move; }
 
 .hud { position: absolute; z-index: 2; }
 
@@ -145,7 +145,6 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .help-rows dt { color: #bdced5; }.help-rows dd { text-align: right; margin: 0; font-size: 11px; color: #92a6b0; }
 .help-foot { border-top: 1px solid #33444e; padding-top: 13px; margin-top: 18px; color: #91a6b0; font-size: 11px; line-height: 1.9; }
 .setting-label { display: block; color: #9bb1bc; margin: 16px 0 8px; }
-.canvas-popover select { width: 100%; background: #233640; border: 1px solid #3c535f; color: #d0e0e5; border-radius: 6px; padding: 8px; font: 12px var(--font-ui); }
 .advanced-settings { margin-top: 20px; color: #8ea5b1; font-size: 11px; }
 .advanced-settings summary { cursor: pointer; }
 .ctl { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-top: 18px; }
@@ -271,10 +270,6 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .empty .pathbar.inline .pb-status { margin-left: auto; margin-right: auto; }
 .empty .or { color: var(--muted); font-size: 12px; margin: 14px 0 10px; }
 
-.ctl select {
-  grid-column: 1 / -1; margin: 2px 0 6px; background: var(--surface); color: var(--text);
-  border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; font: inherit;
-}
 
 /* 拖文件经过面包屑 */
 #crumbs button.drop-hover { border-color: var(--accent); background: rgba(232,163,60,.18); color: var(--accent); }
@@ -400,8 +395,11 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 #stage.resizing-width { cursor: ew-resize; }
 #stage.resizing-height { cursor: ns-resize; }
 #stage.resizing-both { cursor: nwse-resize; }
+#stage.resizing-reverse { cursor: nesw-resize; }
 #stage.header-action { cursor: pointer; }
 #stage.folder-grab { cursor: grab; }
+#stage.folder-move { cursor: move; }
+#stage.selection-move { cursor: move; }
 
 .folder-size { margin: 0 0 14px; padding: 12px 0; border-top: 1px solid #364b55; border-bottom: 1px solid #364b55; }
 .folder-size-title { display: flex; justify-content: space-between; font-size: 11px; color: #c7dadf; margin-bottom: 9px; }

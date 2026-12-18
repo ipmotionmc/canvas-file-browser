@@ -1,0 +1,55 @@
+/* Keep the task and its tools together as the conversation pane narrows. */
+.wb .desktop-dock.agent-dock {
+  container-type:inline-size;
+  flex:none;
+  padding:12px 16px 16px;
+  scrollbar-width:thin;
+}
+.wb .desktop-dock .agent-composer {
+  padding:13px 11px 10px;
+  border:1px solid var(--night-line,#dce0e5);
+  border-radius:17px;
+  box-shadow:0 1px 3px #17263c07,0 5px 18px #17263c08;
+  transition:border-color .15s,box-shadow .15s;
+}
+.wb .desktop-dock .agent-composer:focus-within {
+  border-color:var(--night-line,#9ebcb4);
+  box-shadow:0 0 0 3px #1775550c,0 4px 14px #17263c07;
+}
+.wb .desktop-dock #agent-prompt { padding:0 4px; font:14px/1.55 var(--font-ui); }
+.wb .desktop-dock #agent-prompt::placeholder { color:var(--night-muted,#8b929c); }
+.wb .desktop-dock .agent-reference-list { flex-wrap:wrap; max-height:82px; gap:5px; margin:0 2px 9px; scrollbar-width:thin; }
+.wb .desktop-dock .agent-reference { max-width:100%; padding:4px 6px; border-radius:7px; }
+.wb .desktop-dock .agent-reference button { color:inherit; cursor:pointer; padding:2px; }
+.wb .desktop-dock .agent-reference.agent-skill,
+.wb .agent-message.user .agent-message-references > span.agent-skill {
+  background:var(--night-green-wash,#edf7f3); color:var(--night-green,#1c705e); border-color:var(--night-line,#cfe8df);
+}
+.wb .agent-tools { display:flex; align-items:center; gap:3px; margin-top:10px; }
+.wb .agent-tools button:not(.agent-send) {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; height:29px; min-width:28px; gap:5px;
+  padding:0 5px; border:none; border-radius:7px; background:transparent; color:var(--night-muted,#637080);
+  font:500 12px/1.4 var(--font-ui); cursor:pointer;
+}
+.wb .agent-tools button:not(.agent-send):hover:not(:disabled) { color:var(--night-text,#202933); background:var(--night-surface,#f1f3f5); }
+.wb .agent-tools .lucide { width:16px; height:16px; }
+.wb .agent-tools .lucide-chevron-down { width:12px; height:12px; }
+.wb .agent-tools button.agent-directory { flex:0 1 auto; min-width:26px; max-width:42%; overflow:hidden; justify-content:flex-start; }
+.wb .agent-tools .agent-directory span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb .agent-tools .agent-directory svg:first-child { width:14px; height:14px; }
+.wb .agent-tools button.agent-choice { margin-left:auto; gap:4px; color:var(--night-text,#39424c); }
+.wb .agent-tools button.agent-add-selection { color:var(--night-green,#17785f); background:var(--night-surface,#eff7f4); }
+.wb .agent-tools .recording-controls { gap:3px; max-width:36%; color:var(--night-warm,#926339); }
+.wb .agent-tools .recording-controls span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.wb .agent-tools .recording-controls button.is-recording { color:var(--night-warm,#bd433a); background:var(--night-warm-wash,#fff1ef); max-width:100%; gap:4px; font-size:11px; font-variant-numeric:tabular-nums; }
+.wb .agent-tools .is-recording svg { width:11px; height:11px; }
+.wb .agent-tools .agent-send { margin-left:4px; width:30px; height:30px; background:#202a32; cursor:pointer; }
+.wb .agent-tools .agent-send svg { width:18px; height:18px; stroke-width:2; }
+.wb .agent-tools .agent-send:hover:not(:disabled) { background:#176c5a; }
+.wb .agent-tools .agent-send:disabled { background:var(--night-inset,#edf0f3); color:var(--night-muted,#99a2ae); opacity:1; cursor:default; }
+@container (max-width:305px) {
+  .wb .agent-tools { gap:1px; }
+  .wb .agent-tools .agent-directory :is(span,.lucide-chevron-down) { display:none; }
+  .wb .agent-tools .recording-controls { max-width:24%; }
+  .wb .agent-tools button.agent-choice { min-width:0; flex-shrink:1; white-space:nowrap; overflow:hidden; }
+}

@@ -1,71 +1,125 @@
+import { usePreferences } from '../preferences/store'
+import { mergeReferences } from './draftReferences'
+import { recentFolders, sessionProject } from '../workbench/sessionProjects'
+import { useUi } from '../ui/store'
 import { create } from 'zustand'
-import { agentBusy, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSession, type WorkspaceView } from '@core/agent'
+import { agentBusy, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
 
 const read = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Keep working if browser storage is full. */ } }
-interface Draft { text: string; references: AgentReference[] }
+type Draft = Omit<AgentSendInput, 'sessionId'>
 interface AgentUi {
   loaded: boolean
   sessions: AgentSession[]
   installations: AgentInstallation[]
   activeId: string | null
+  projectRoot: string | null
   view: WorkspaceView
   sidebarWidth: number
-  drawer: boolean
   provider: AgentProvider
   pendingDirectory: string | null
   drafts: Record<string, Draft>
   sending: boolean
   error: string | null
-  reviewing: boolean
   upsert(session: AgentSession): void
   setView(view: WorkspaceView): void
   setWidth(width: number): void
-  setDrawer(open: boolean): void
   setProvider(provider: AgentProvider): void
   setDirectory(path: string | null): void
   select(id: string | null): void
   draft(text: string): void
-  reference(file: AgentReference): void
+  setSkill(skill?: Draft['skill']): void
+  reference(file: AgentReference | AgentReference[], cwd?: string): string | undefined
   removeReference(path: string): void
   clearError(): void
-  setReviewing(value: boolean): void
-  refreshInstallations(): Promise<void>
+  refreshInstallations(provider: AgentProvider): Promise<void>
+  retryModel(sessionId: string, retryMessageId: string): Promise<void>
   send(directory: string | null): Promise<void>
 }
-const storedView = read<WorkspaceView>('agent-view', 'split')
+export function draftKey(state: Pick<AgentUi, 'activeId' | 'projectRoot'>) {
+  return state.activeId ?? (state.projectRoot ? 'new:' + state.projectRoot : 'new')
+}
+
+function activateProject(path: string | null, initial = false) {
+  const state = useAgent.getState()
+  if (!initial && state.projectRoot === path) return
+  const project = state.sessions.filter(s => s.projectRoot === path)
+  const last = read<string | null | undefined>('agent-active:' + path, undefined)
+  const fallback = read<string | null>('agent-active', null)
+  const activeId = last === '' ? null : (project.find(s => s.id === (last ?? fallback)) ?? project[0])?.id ?? null
+  let drafts = state.drafts
+  if (path && drafts.new && !drafts['new:' + path]) {
+    drafts = { ...drafts, ['new:' + path]: drafts.new }
+    delete drafts.new
+    save('agent-drafts', drafts)
+  }
+  useAgent.setState({ projectRoot: path, activeId, drafts, pendingDirectory: null, error: initial ? state.error : null })
+}
+
+const storedView = read<WorkspaceView | 'canvas'>('agent-view', 'split')
 const storedProvider = read<AgentProvider>('agent-provider', 'codex')
 export const useAgent = create<AgentUi>((set, get) => ({
-  loaded: false, sessions: [], installations: [], activeId: read('agent-active', null),
-  view: ['canvas', 'split', 'conversation'].includes(storedView) ? storedView : 'split',
-  sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 380)) || 380)),
-  drawer: false, provider: storedProvider === 'claude' ? 'claude' : 'codex', pendingDirectory: null,
-  drafts: read('agent-drafts', {}), sending: false, error: null, reviewing: false,
-  upsert: session => set(state => ({ sessions: [session, ...state.sessions.filter(s => s.id !== session.id)].sort((a, b) => b.updatedAt - a.updatedAt) })),
+  loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
+  view: storedView === 'canvas' || storedView === 'workspace' ? 'workspace' : storedView === 'conversation' ? 'conversation' : 'split',
+  sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 425)) || 380)),
+  provider: storedProvider === 'claude' ? 'claude' : 'codex', pendingDirectory: null,
+  drafts: read('agent-drafts', {}), sending: false, error: null,
+  upsert: session => set(state => {
+    const previous = state.sessions.find(s => s.id === session.id)
+    const projectRoot = session.projectRoot ?? previous?.projectRoot ?? sessionProject(session, recentFolders())
+    return { sessions: [{ ...session, projectRoot }, ...state.sessions.filter(s => s.id !== session.id)].sort((a,b) => b.updatedAt - a.updatedAt) }
+  }),
   setView: view => { save('agent-view', view); set({ view }) },
   setWidth: width => { save('agent-width', width); set({ sidebarWidth: width }) },
-  setDrawer: drawer => set({ drawer }),
   setProvider: provider => { save('agent-provider', provider); set({ provider }) },
   setDirectory: pendingDirectory => set({ pendingDirectory }),
-  select: activeId => { save('agent-active', activeId); set({ activeId, drawer: false, error: null, pendingDirectory: null }) },
-  draft: text => { const key = get().activeId ?? 'new'; const drafts = { ...get().drafts, [key]: { text, references: get().drafts[key]?.references ?? [] } }; save('agent-drafts', drafts); set({ drafts }) },
-  reference: file => {
-    const key = get().activeId ?? 'new', draft = get().drafts[key] ?? { text: '', references: [] }
-    if (draft.references.some(item => item.path === file.path)) return
-    if (draft.references.length >= 24) { set({ error: '一次最多引用 24 个文件或文件夹' }); return }
-    const drafts = { ...get().drafts, [key]: { ...draft, references: [...draft.references, file] } }
+  select: activeId => {
+    const { sessions, projectRoot } = get()
+    if (activeId && !sessions.some(s => s.id === activeId && s.projectRoot === projectRoot)) return
+    save('agent-active:' + projectRoot, activeId ?? '')
+    set({ activeId, error: null, pendingDirectory: null })
+  },
+  draft: text => {
+    const key = draftKey(get()), current = get().drafts[key] ?? { references: [] }
+    const drafts = { ...get().drafts, [key]: { ...current, text } }
+    save('agent-drafts', drafts); set({ drafts })
+  },
+  setSkill: skill => {
+    const key = draftKey(get()), current = get().drafts[key] ?? { text: '', references: [] }
+    const drafts = { ...get().drafts, [key]: { ...current, skill } }
+    save('agent-drafts', drafts); set({ drafts })
+  },
+  reference: (file, cwd) => {
+    const key = draftKey(get()), draft = get().drafts[key] ?? { text: '', references: [] }
+    const result = mergeReferences(draft.references, Array.isArray(file) ? file : [file], cwd)
+    if (!result.references) {
+      if (!cwd) set({ error: result.error })
+      return result.error
+    }
+    if (result.references.length === draft.references.length) return
+    const drafts = { ...get().drafts, [key]: { ...draft, references: result.references } }
     save('agent-drafts', drafts); set({ drafts })
   },
   removeReference: path => {
-    const key = get().activeId ?? 'new', draft = get().drafts[key] ?? { text: '', references: [] }
+    const key = draftKey(get()), draft = get().drafts[key] ?? { text: '', references: [] }
     const drafts = { ...get().drafts, [key]: { ...draft, references: draft.references.filter(file => file.path !== path) } }
     save('agent-drafts', drafts); set({ drafts })
   },
-  clearError: () => set({ error: null }), setReviewing: reviewing => set({ reviewing }),
-  refreshInstallations: async () => { try { set({ installations: await window.desktop.agent.detect(), error: null }) } catch (error) { set({ error: String(error) }) } },
+  clearError: () => set({ error: null }),
+  refreshInstallations: async provider => { try { set({ installations: await window.desktop.agent.detect(provider), error: null }) } catch (error) { set({ error: String(error) }) } },
+  retryModel: async (sessionId, retryMessageId) => {
+    if (get().sending || get().activeId !== sessionId) return
+    set({ sending: true, error: null })
+    try {
+      set({ installations: await window.desktop.agent.detect() })
+      if (get().activeId !== sessionId) return
+      get().upsert(await window.desktop.agent.send({ sessionId, retryMessageId }))
+    } catch (error) { set({ error: error instanceof Error ? error.message : String(error) }) }
+    finally { set({ sending: false }) }
+  },
   send: async directory => {
     if (get().sending) return
-    const key = get().activeId ?? 'new', draft = get().drafts[key]
+    const key = draftKey(get()), draft = get().drafts[key], owner = get().projectRoot
     if (!draft?.text.trim()) return
     let session = get().sessions.find(session => session.id === get().activeId)
     if (session && agentBusy(session.status)) return
@@ -76,12 +130,18 @@ export const useAgent = create<AgentUi>((set, get) => ({
         session = await window.desktop.agent.create(get().provider, directory!)
         get().upsert(session)
         const drafts = { ...get().drafts, [session.id]: draft }
-        delete drafts.new
-        save('agent-drafts', drafts); save('agent-active', session.id)
-        set({ activeId: session.id, drafts, pendingDirectory: null })
+        if (drafts[key] === draft) delete drafts[key]
+        save('agent-drafts', drafts)
+        set({ drafts })
+        if (get().projectRoot === owner && draftKey(get()) === key) get().select(session.id)
       }
-      const updated = await window.desktop.agent.send({ sessionId: session.id, text: draft.text, references: draft.references })
+      const { replyLanguage } = usePreferences.getState().settings
+      const updated = await window.desktop.agent.send({
+        sessionId: session.id, text: draft.text, references: draft.references, skill: draft.skill,
+        replyLanguage: replyLanguage === 'auto' ? undefined : replyLanguage,
+      })
       get().upsert(updated)
+      if (get().drafts[session.id] !== draft) return
       const drafts = { ...get().drafts, [session.id]: { text: '', references: draft.references } }
       save('agent-drafts', drafts); set({ drafts })
     } catch (error) { set({ error: error instanceof Error ? error.message : String(error) }) }
@@ -91,6 +151,10 @@ export const useAgent = create<AgentUi>((set, get) => ({
 
 export function connectAgentStore(onCompleted: (session: AgentSession) => void) {
   let alive = true, hydrating = true
+  const stopProject = useUi.subscribe((next, prior) => {
+    if (next.root?.path !== prior.root?.path) activateProject(next.root?.path ?? null)
+  })
+  activateProject(useUi.getState().root?.path ?? null)
   const buffered = new Map<string, AgentSession>()
   const unsubscribe = window.desktop.agent.onEvent(event => {
     if (hydrating) buffered.set(event.session.id, event.session)
@@ -103,7 +167,12 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
     const sessions = new Map(snapshot.sessions.map(session => [session.id, session]))
     for (const [id, session] of buffered) sessions.set(id, session)
     hydrating = false
-    useAgent.setState({ loaded: true, sessions: [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt), installations: snapshot.installations, error: snapshot.warning ?? null, activeId: sessions.has(useAgent.getState().activeId ?? '') ? useAgent.getState().activeId : null })
+    const roots = [...recentFolders(), ...Array.from(sessions.values(), s => s.projectRoot).filter((p): p is string => !!p)]
+    const path = useUi.getState().root?.path
+    if (path) roots.push(path)
+    const restored = Array.from(sessions.values(), session => ({ ...session, projectRoot: sessionProject(session, roots) }))
+    useAgent.setState({ loaded: true, sessions: restored.sort((a,b) => b.updatedAt - a.updatedAt), installations: snapshot.installations, error: snapshot.warning ?? null })
+    activateProject(path ?? null, true)
   }).catch(error => { if (alive) useAgent.setState({ loaded: true, error: '无法连接 Agent 服务：' + String(error) }) })
-  return () => { alive = false; unsubscribe() }
+  return () => { alive = false; stopProject(); unsubscribe() }
 }

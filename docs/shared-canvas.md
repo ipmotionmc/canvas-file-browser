@@ -1,22 +1,23 @@
 # 共用文件画布
 
 ```
-Electron App ─ IpcSource ─┐
-                         ├─ FileCanvas ─ CanvasEngine ─ layout / media / csvPreview
-Website Player ─ ReplaySource ─┘
+Electron IPC ─┐
+              ├─ DirectorySource ─┐
+Web HTTP ─────┘                   ├─ FileCanvas ─ CanvasEngine
+Website Player ─ ReplaySource ────┘
 ```
 
 `FileCanvas` 只负责浏览器画布生命周期，`FileSource` 是环境边界，`CanvasEngine` 负责语义缩放、动态加载、命中测试和文件绘制。应用通过回调决定打开文件、显示菜单或写盘。更换数据源不替换画布实现。
 
-- `IpcSource` 通过可信 Electron IPC 读写本地目录。
+- `DirectorySource` 由 `sources/runtime.ts` 注入宿主接口。客户端通过 Electron IPC 读写本地目录，Web 端通过 HTTP 操作账号的虚拟目录。详见[部署文档](workbench.md)。
 - `ReplaySource` 只读录制包当前序号的文件树和历史资源。图片、文本、CSV 均来自包内；布局优先使用原生画布捕获的目录 layout 文档。
 - 录制包记录 `canvas.layouts.changed`，保留手动排版的比例、容器原点、图层和自动分组。`layout.changed` 仍可表示通用矩形布局，但不代替原生 layout 文档。
 - 相机通过根目录坐标和相对缩放表达；不暴露浮动 anchor 的临时实例 ID。
-- 网页没有 `window.desktop`，没有本地 Agent 和磁盘写入能力。暂停后的自由探索只影响观看状态，继续播放会恢复记录状态。
+- 官网回放页没有 `window.desktop`，没有本地 Agent 和磁盘写入能力。暂停后的自由探索只影响观看状态，继续播放会恢复记录状态。
 
 ## 录制
 
-在客户端选择需要录制的会话或目录，点击「录制创作」，操作画布并给 Agent 下达任务。结束后点击「结束录制」，再「导出回放」。官网「导入」可直接读取导出的 `.canvas-replay.json`，不需要原目录。
+在客户端选择需要录制的会话或目录，打开输入栏的历史图标菜单，选择「录制创作」，操作画布并给 Agent 下达任务。结束后点击红色停止图标，再从历史菜单选择「导出回放」。官网「导入」可直接读取导出的 `.canvas-replay.json`，不需要原目录。
 
 当前录制为语义采样而非逐帧屏幕录像：文件内容约 600ms 检查一次，画布约 400ms 采样一次。未观察到的瞬间中间写入不构成历史版本。输出保留实际观察到的文件内容，回放速度与原始执行速度分别控制。录制停止时保存完整包；暂不支持客户端崩溃后的恢复。
 

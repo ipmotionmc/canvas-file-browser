@@ -1,50 +1,80 @@
-import { useEffect, useRef, useState } from 'react'
+import { useT } from '../preferences/i18n'
+import { ArrowUp, ChevronDown, Folder, Paperclip, AtSign, PanelsTopLeft } from 'lucide-react'
+import { UserMessage } from './UserMessage'
+import { AgentFailure } from './AgentFailure'
+import { sessionTimeline } from './timeline'
+import { skillPrompt } from '@core/skills'
+import { useComposerPicker } from './ComposerPicker'
+import { referenceLabel, replaceSuggestion } from './composerSuggestions'
+import { Deliveries, FileMark } from './AgentFiles'
+import { ToolSteps } from './ToolSteps'
+import './timeline.css'
+import './composer.css'
+import { selectedShot } from './sequenceLinks'
+import { WorkspaceStep } from './WorkspaceStep'
+import { AgentMarkdown } from './AgentMarkdown'
+import { ProjectTasks } from '../workbench/ProjectTasks'
+import { memo, useEffect, useRef, useState } from 'react'
 import { agentBusy, AGENT_LABELS, type AgentAnswer, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
 import { Icon } from '../ui/Icon'
-import { useUi } from '../ui/store'
+import { useUi, workspaceReference } from '../ui/store'
 import { jumpToPath, toast } from '../ui/ops'
-import { referenceEntry, selectAgentSession, viewAgentFile } from './actions'
-import { RecordingControls } from './RecordingControls'
-import { useAgent } from './store'
-import { parseMediaJob } from '@core/media'
+import { previewAgentFile, referenceEntry, viewAgentFile } from './actions'
+import { draftKey, useAgent } from './store'
 import { MediaJobCard } from './MediaJobCard'
 
 const basename = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? path
 const statusText: Record<AgentSession['status'], string> = { idle: '准备就绪', starting: '正在连接', running: '进行中', waiting: '等你确认', completed: '已完成', stopped: '已停止', failed: '未完成' }
 
-export function WorkspaceControls() {
-  const view = useAgent(s => s.view), setView = useAgent(s => s.setView), drawer = useAgent(s => s.drawer)
-  const busy = useAgent(s => s.sessions.filter(session => agentBusy(session.status)).length)
-  return <><button className={'agent-session-toggle' + (drawer ? ' active' : '')} title="会话列表" aria-label="Agent 会话列表" onClick={() => useAgent.getState().setDrawer(!drawer)}><Icon name="chat" size={16} /><span>会话</span>{busy > 0 && <i>{busy}</i>}</button><nav className="workspace-switch" aria-label="工作区布局">{(['canvas', 'split', 'conversation'] as const).map(mode => <button key={mode} aria-pressed={view === mode} className={view === mode ? 'active' : ''} onClick={() => { engine?.closeReader(); setView(mode) }} title={{ canvas: '完整画布', split: '画布与 Agent 侧栏', conversation: '完整对话' }[mode]}><Icon name={mode === 'canvas' ? 'map' : mode === 'split' ? 'sidebar' : 'chat'} size={14} /><span>{{ canvas: '画布', split: '侧栏', conversation: '对话' }[mode]}</span></button>)}</nav></>
-}
-
 function AgentMark({ provider }: { provider: string }) { return <span className={'agent-mark ' + provider}>{provider === 'claude' ? '✳' : 'C'}</span> }
 
-export function AgentWorkspace() {
+export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
+  const tr = useT()
   const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected), navigation = useUi(s => s.navigation)
+  const reference = useUi(workspaceReference)
   const session = state.sessions.find(s => s.id === state.activeId)
+  const feed = session && sessionTimeline(session)
+  const canvasVisible = useUi(s => s.mode === 'canvas' && !s.preview && s.browser !== 'visible' && !s.multiSelection.length)
+  const linked = feed && state.view === 'split' && canvasVisible ? selectedShot(feed.shotLinks,selected) : undefined
   const provider = session?.provider ?? state.provider
-  const draft = state.drafts[state.activeId ?? 'new'] ?? { text: '', references: [] }
+  const draft = state.drafts[draftKey(state)] ?? { text: '', references: [] }
   const cwd = session?.cwd ?? state.pendingDirectory ?? root?.path ?? null
   const busy = !!session && agentBusy(session.status)
   const install = state.installations.find(i => i.provider === provider)
+  const refreshCli = async () => {
+    setDetecting(true)
+    setShowAccount(false)
+    try {
+      await state.refreshInstallations(provider)
+      if (!useAgent.getState().error) setShowAccount(provider === 'codex')
+    } finally { setDetecting(false) }
+  }
   const textRef = useRef<HTMLTextAreaElement>(null), messagesRef = useRef<HTMLDivElement>(null)
-  const dockRef = useRef<HTMLElement>(null)
+  const picker = useComposerPicker({
+    input: textRef, text: draft.text, scope: JSON.stringify([draftKey(state), cwd, state.view]),
+    local: { cwd: cwd ?? '', references: draft.references, skill: draft.skill?.title },
+    apply(query, { skill, file }) {
+      const next = replaceSuggestion(draft.text, query, file ? referenceLabel(file, cwd!) + ' ' : '')
+      if (next.text.length > textRef.current!.maxLength) {
+        toast(tr('内容过长，请先精简草稿'), { kind: 'bad' })
+        return
+      }
+      if (file) {
+        const error = state.reference(file, cwd!)
+        if (error) { toast(error, { kind: 'bad' }); return }
+      } else {
+        state.setSkill({ title: skill.title, instructions: skillPrompt(skill, '', 100) })
+      }
+      state.draft(next.text)
+      return next.caret
+    },
+  })
   const following = useRef(true)
+  const [showAccount, setShowAccount] = useState(false)
+  useEffect(() => setShowAccount(false), [provider, session?.id, busy])
   const [detecting, setDetecting] = useState(false)
   const [stopping, setStopping] = useState(false)
-  useEffect(() => {
-    const dock = dockRef.current
-    if (!dock) return
-    const observer = new ResizeObserver(() => {
-      dock.closest<HTMLElement>('.workspace-root')?.style.setProperty('--agent-dock-height', `${dock.offsetHeight}px`)
-      if (engine) engine.bottomInset = state.view === 'canvas' ? dock.offsetHeight + 12 : 0
-    })
-    observer.observe(dock)
-    return () => observer.disconnect()
-  }, [state.view])
-
   useEffect(() => {
     const input = textRef.current
     if (input) { input.style.height = 'auto'; input.style.height = Math.min(140, Math.max(42, input.scrollHeight)) + 'px' }
@@ -54,8 +84,7 @@ export function AgentWorkspace() {
   useEffect(() => { if (!busy) setStopping(false) }, [busy])
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); const s = useAgent.getState(); engine?.closeReader(); s.setView(s.view === 'conversation' ? 'canvas' : 'conversation') }
-      if (event.key === 'Escape' && useAgent.getState().drawer) useAgent.getState().setDrawer(false)
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); const s = useAgent.getState(); engine?.closeReader(); s.setView(s.view === 'conversation' ? 'workspace' : 'conversation') }
     }
     window.addEventListener('keydown', keyboard)
     return () => window.removeEventListener('keydown', keyboard)
@@ -66,97 +95,187 @@ export function AgentWorkspace() {
     setStopping(true)
     try { await window.desktop.agent.stop(session.id) } catch (error) { setStopping(false); toast(String(error), { kind: 'bad' }) }
   }
+  const revealDirectory = () => {
+    if (!cwd) return
+    useUi.getState().set({ preview: null })
+    state.setView('split')
+    void jumpToPath(cwd)
+  }
   const pickDirectory = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (session || !root) { if (cwd) void jumpToPath(cwd); return }
+    if (session || !root) return revealDirectory()
     const rect = event.currentTarget.getBoundingClientRect()
     const id = await window.desktop.popupMenu([
-      { id: 'root', label: `画布根目录：${root.name}` },
+      { id: 'root', label: `工作区根目录：${root.name}` },
       { id: 'current', label: `当前浏览目录：${navigation.dir?.name ?? root.name}`, enabled: !!navigation.dir },
       ...(selected?.kind === 'dir' ? [{ id: 'selected', label: `选中文件夹：${selected.name}` }] : []),
     ], rect.left, rect.top)
     if (id) state.setDirectory(id === 'root' ? root.path : id === 'current' ? navigation.dir?.path ?? root.path : selected!.path)
   }
-  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    event.currentTarget.setPointerCapture(event.pointerId)
+  const chooseAgent = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    const { left, top } = event.currentTarget.getBoundingClientRect()
+    const choice = await window.desktop.popupMenu([
+      ...(['codex', 'claude'] as const).map(id => ({
+        id, label: AGENT_LABELS[id] + (provider === id ? '  ✓' : ''), enabled: !session && !state.sending && id !== provider,
+      })),
+      { type: 'separator' },
+      { id: 'detect', label: provider === 'codex' ? tr('检测版本与登录账号') : tr('重新检测版本'), enabled: !busy && !detecting },
+      { id: 'version', label: install?.version ?? install?.error ?? '未检测到 CLI', enabled: false },
+    ], Math.round(left), Math.round(top))
+    if (choice === 'detect') void refreshCli()
+    if (!session && (choice === 'codex' || choice === 'claude')) state.setProvider(choice)
   }
-  const resizeMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
-    state.setWidth(Math.max(300, Math.min(560, window.innerWidth - 290, window.innerWidth - event.clientX)))
+  const pickImages = async () => {
+    if (!cwd || busy) return
+    try {
+      const files = await window.desktop.agent.pickImages(cwd)
+      files.forEach(file => state.reference(file))
+      textRef.current?.focus()
+    } catch (error) { toast(String(error), { kind:'bad' }) }
   }
 
   return <>
-    {state.view === 'split' && <div className="agent-resizer" role="separator" aria-label="调整 Agent 侧栏宽度" aria-orientation="vertical" aria-valuemin={300} aria-valuemax={560} aria-valuenow={state.sidebarWidth} tabIndex={0} onPointerDown={resize} onPointerMove={resizeMove} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); state.setWidth(Math.max(300, Math.min(560, window.innerWidth - 290, state.sidebarWidth + (event.key === 'ArrowLeft' ? 20 : -20)))) } }} />}
-    <section className="agent-panel" aria-label="Agent 对话" hidden={state.view === 'canvas'}>
-      <header className="agent-panel-heading"><div><span className="agent-eyebrow">LOCAL AGENT WORKSPACE</span><h2>{session?.title ?? '从一个想法开始'}</h2><button className="agent-environment" title={cwd ?? '请先打开文件夹'} onClick={() => { if (cwd) void jumpToPath(cwd) }}><Icon name="folder" size={13} /><span>{cwd ? basename(cwd) : '选择工作目录'} · {session ? '会话工作目录' : '本地文件'}</span></button></div><div className="agent-heading-actions">{state.view === 'split' && <button className="icon-btn" aria-label="展开完整对话" onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}<button className="icon-btn" aria-label="收起 Agent 对话" onClick={() => state.setView('canvas')}><Icon name="close" size={14} /></button></div></header>
+    <section className="agent-panel" aria-label={tr('Agent 对话')} hidden={state.view === 'workspace'}>
+      <header className="agent-panel-heading"><div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2></div><div className="agent-heading-actions">{state.view === 'conversation' && <><ProjectTasks/><button className="icon-btn" aria-label={tr('恢复三栏')} title={tr('恢复三栏')} onClick={() => state.setView('split')}><PanelsTopLeft /></button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}<button className="icon-btn" aria-label={tr('收起 Agent 对话')} onClick={() => state.setView('workspace')}><Icon name="close" size={14} /></button></div></header>
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
-        {!session?.messages.length && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>想法交给 Agent，<br/>成果留在文件里。</h3><p>写脚本、拆分镜、整理素材、生成代码。<br/>选中画布里的文件，就能接着创作。</p><div className="agent-suggestions">{['帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。', '查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。', '帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。'].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{['写宣传脚本与分镜表', '根据资料整理创作大纲', '写一个文件整理脚本'][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
-        {session?.messages.map(message => <Message key={message.id} message={message} provider={session.provider} cwd={session.cwd} />)}
-        {busy && <div className={'agent-running ' + (session?.status === 'waiting' ? 'waiting' : '')}><span className="agent-spinner" /><span>{session?.activity}</span><button disabled={stopping} onClick={() => void stop()}>{stopping ? '正在停止' : '停止'}</button></div>}
+        {!session?.messages.length && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
+        {session && feed?.displayRows.map(row => {
+          if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} />
+          if (row.kind === 'workspace') return <WorkspaceStep key={row.id} sessionId={session.id} message={row.message}
+            cwd={session.cwd} assets={row.assets} active={linked?.messageId === row.id ? linked : undefined} />
+          if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
+          return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
+        })}
+        {busy && <div className={'agent-running ' + (session?.status === 'waiting' ? 'waiting' : '')}><span className="agent-spinner" /><span>{session?.status === 'waiting' || !feed?.active.length ? session?.activity : feed.progress}</span><button disabled={stopping} onClick={() => void stop()}>{stopping ? tr('正在停止') : tr('停止')}</button></div>}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
-        {session?.error && <div className="agent-error" role="alert"><strong>任务未完成</strong><p>{session.error}</p><small>可修改要求后重试；已写入的文件会保留。</small></div>}
-        {session && !busy && session.changes.length > 0 && <Deliveries session={session} />}
-        {session && !busy && session.messages.length > 0 && <div className="agent-turn-state">{statusText[session.status]}{session.status === 'completed' && !session.changes.length ? ' · 本轮未检测到文件变化' : ''}</div>}
+        {session?.error && !busy && <AgentFailure key={session.id} session={session} detecting={detecting} onRestore={() => {
+          const previous = session.messages.findLast(m => m.role === 'user')
+          if (!previous) return
+          if (!draft.text.includes(previous.text)) state.draft([draft.text, previous.text].filter(Boolean).join('\n\n'))
+          if (!draft.skill && previous.skill) state.setSkill(previous.skill)
+          for (const ref of previous.references ?? []) state.reference(ref)
+          textRef.current?.focus()
+        }} />}
+        {session && !busy && session.changes.length > 0 && <Deliveries key={session.messages.findLast(m => m.role === 'user')?.id} session={session} />}
+        {!busy && feed?.progress && !feed.inlineProgress && <div role="status" className="background-jobs" data-error={!feed.active.length}>
+          {!!feed.active.length && <span className="agent-spinner" />}{feed.progress}
+        </div>}
+        {session && !busy && !session.error && !feed?.turnBoard && !feed?.progress && session.messages.length > 0 && <div className="agent-turn-state">{tr(statusText[session.status])}{session.status === 'completed' && !session.changes.length ? ' ' + tr('· 本轮未检测到文件变化') : ''}</div>}
       </div>
     </section>
 
-    <section className="agent-dock" aria-label="Agent 输入区" ref={dockRef}>
-      {state.view === 'canvas' && <div className={'agent-activity ' + (busy ? 'busy' : '')}><button onClick={() => state.setView('split')}><span className={busy ? 'agent-spinner' : 'agent-status-dot'} /><span>{session?.activity ?? '让 Agent 帮你创作，成果直接回到画布'}</span><Icon name="chevron" size={12} /></button>{!!session?.changes.length && !busy && <button onClick={() => { state.setView('split'); const file = session.changes.find(file => file.kind !== 'deleted'); if (file) void viewAgentFile(file) }}>查看成果 <b>{session.changes.length}</b></button>}</div>}
+    <section className="agent-dock desktop-dock" aria-label={tr('Agent 输入区')}>
       <div className="agent-composer">
-        <RecordingControls />
-        <div className="agent-context"><button disabled={!cwd || busy} title="将图片真正传给 Agent" onClick={() => { if (cwd) void window.desktop.agent.pickImages(cwd).then(files => files.forEach(file => state.reference(file))).catch(error => toast(String(error), { kind:'bad' })) }}>添加图片</button><button className="agent-cwd" title={cwd ?? '先打开一个文件夹'} onClick={event => void pickDirectory(event)}><Icon name="folder" size={13} /><span>{cwd ? basename(cwd) : '未选择目录'}</span>{!session && <Icon name="down" size={10} />}</button><div className="agent-reference-list">{draft.references.map(file => <span key={file.path} className="agent-reference" title={file.path}><Icon name={file.kind === 'dir' ? 'folder' : 'file'} size={11} /><span>{file.name}</span><button aria-label={`移除引用 ${file.name}`} onClick={() => state.removeReference(file.path)}><Icon name="close" size={10} /></button></span>)}</div><button className="icon-btn" aria-label="引用画布中选中的文件" title={selected ? `引用 ${selected.name}` : '先选中一个文件或文件夹'} disabled={!selected} onClick={() => selected && referenceEntry(selected)}><Icon name="plus" size={14} /></button></div>
-        <form onSubmit={event => { event.preventDefault(); if (!busy) send() }}><textarea ref={textRef} id="agent-prompt" aria-label="给 Agent 的任务" value={draft.text} placeholder={cwd ? '描述想做什么，或者引用一个文件…' : '先打开文件夹，再开始创作…'} maxLength={100000} onChange={event => state.draft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!busy) send() } }} rows={2} /><button className={'agent-send' + (busy ? ' stop' : '')} type={busy ? 'button' : 'submit'} disabled={busy ? stopping : !draft.text.trim() || !cwd || !state.loaded || state.sending || !install?.available} title={busy ? '停止任务' : '发送任务 · Enter'} aria-label={busy ? '停止 Agent 任务' : '发送给 Agent'} onClick={busy ? () => void stop() : undefined}>{busy ? <span /> : <Icon name="up" size={18} />}</button></form>
-        <div className="agent-composer-footer"><div className="agent-provider"><AgentMark provider={provider} /><select aria-label="选择 Agent" disabled={!!session || state.sending} value={provider} title={session ? 'Agent 已绑定会话；新建会话可选择其他 Agent' : '使用本机已安装的 Agent'} onChange={event => state.setProvider(event.target.value as 'codex' | 'claude')}>{(['codex', 'claude'] as const).map(p => <option key={p} value={p}>{AGENT_LABELS[p]}</option>)}</select></div><span className={'agent-local-state' + (install?.available ? '' : ' unavailable')} title={install?.version ?? install?.error}>{state.loaded ? install?.available ? '本机 CLI' : '未检测到' : '检测中…'}</span><button className="agent-expand" onClick={() => state.setView(state.view === 'conversation' ? 'canvas' : 'conversation')}><Icon name="chat" size={12} />{state.view === 'conversation' ? '回到画布' : '完整对话'}</button></div>
-        {state.loaded && !install?.available && <div className="agent-install-state"><span>请在终端安装并登录 {AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={async () => { setDetecting(true); await state.refreshInstallations(); setDetecting(false) }}>{detecting ? '检测中…' : '重新检测'}</button></div>}
-        {state.error && <div className="agent-inline-error" role="alert"><span>{state.error}</span><button aria-label="关闭错误提示" onClick={state.clearError}><Icon name="close" size={12} /></button></div>}
+        {picker.menu}
+        {(draft.skill || !!draft.references.length) && (
+          <div className="agent-reference-list">
+            {draft.skill && <span className="agent-reference agent-skill" title={draft.skill.instructions}>
+              <Icon name="spark" size={12} />
+              <span>{tr(draft.skill.title)}</span>
+              <button aria-label={`${tr('移除技能')} ${draft.skill.title}`} onClick={() => {
+                state.setSkill()
+                textRef.current?.focus()
+              }}><Icon name="close" size={12} /></button>
+            </span>}
+            {draft.references.map(file => (
+              <span key={file.path} className="agent-reference" title={file.path}>
+                {file.kind === 'dir' ? <Folder size={12} /> : <FileMark name={file.name} path={file.path} />}
+                <span>{file.name}</span>
+                <button aria-label={`${tr('移除引用')} ${file.name}`} onClick={() => {
+                  state.removeReference(file.path)
+                  if (cwd) state.draft(draft.text.replaceAll(referenceLabel(file, cwd), ''))
+                  textRef.current?.focus()
+                }}><Icon name="close" size={12} /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        <form id="agent-task-form" onSubmit={event => { event.preventDefault(); if (!busy) send() }}>
+          <textarea ref={textRef} id="agent-prompt" aria-label={tr('给 Agent 的任务')} value={draft.text}
+            placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
+            maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}
+            onBlur={picker.close} onClick={event => picker.update(event.currentTarget)}
+            onChange={event => { state.draft(event.target.value); picker.update(event.currentTarget) }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229 || picker.keyDown(event)) return
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                if (!busy) send()
+              }
+            }} rows={2} />
+        </form>
+        <div className="agent-tools">
+          <button aria-label={tr('添加图片')} title={tr('添加图片')} disabled={!cwd || busy} onClick={pickImages}><Paperclip /></button>
+          {reference && <button className="agent-add-selection" aria-label={`引用 ${reference.name}`} title={`引用 ${reference.name}`}
+            onClick={() => { referenceEntry(reference); textRef.current?.focus() }}><AtSign /></button>}
+          {tools}
+          <button className="agent-directory" disabled={!cwd} aria-label={session ? tr('定位工作目录') : tr('选择工作目录')}
+            title={cwd ? tr('本机 ·') + ' ' + cwd : tr('先打开一个文件夹')} onClick={pickDirectory}>
+            <Folder /><span>{cwd ? basename(cwd) : tr('未选择目录')}</span>{!session && <ChevronDown />}
+          </button>
+          <button className="agent-choice" aria-haspopup="menu" onClick={chooseAgent} disabled={!state.loaded || detecting}
+            aria-label={`${AGENT_LABELS[provider]} · 选择 Agent 与检测版本`}
+            title={[install?.version ?? install?.error, install?.executable, session ? tr('新建会话可切换 Agent') : tr('选择 Agent')].filter(Boolean).join('\n')}>
+            {!state.loaded || detecting ? tr('检测中…') : AGENT_LABELS[provider]}<ChevronDown />
+          </button>
+          <button form="agent-task-form" className={'agent-send' + (busy ? ' stop' : '')} type={busy ? 'button' : 'submit'}
+            disabled={busy ? stopping : !draft.text.trim() || !cwd || !state.loaded || state.sending || !install?.available}
+            title={busy ? tr('停止任务') : tr('发送任务 · Enter')} aria-label={busy ? tr('停止 Agent 任务') : tr('发送给 Agent')}
+            onClick={busy ? () => void stop() : undefined}>{busy ? <span /> : <ArrowUp />}</button>
+        </div>
+        {showAccount && install?.accountLabel && <div className="agent-account" role="status">
+          <span>{install.accountLabel}</span>
+          <button type="button" className="icon-btn" aria-label={tr('收起登录信息')} onClick={() => setShowAccount(false)}><Icon name="close" size={12} /></button>
+        </div>}
+        {state.loaded && !install?.available && <div className="agent-install-state"><span>{tr('请在终端安装并登录') + ' '}{AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={() => void refreshCli()}>{detecting ? tr('检测中…') : tr('重新检测')}</button></div>}
+        {state.error && <div className="agent-inline-error" role="alert"><span>{state.error}</span><button aria-label={tr('关闭错误提示')} onClick={state.clearError}><Icon name="close" size={12} /></button></div>}
       </div>
-      <div className="agent-cwd-caption" title={cwd ?? ''}>{cwd ? `工作目录：${cwd}` : '目录就是创作的环境'}</div>
     </section>
 
-    {state.drawer && <><button className="agent-drawer-scrim" aria-label="关闭会话列表" onClick={() => state.setDrawer(false)} /><aside className="agent-session-drawer" aria-label="会话列表"><header><h2>会话</h2><button className="icon-btn" aria-label="收起会话列表" onClick={() => state.setDrawer(false)}><Icon name="close" size={16} /></button></header><button className="agent-new-session" onClick={() => { state.select(null); if (state.view === 'canvas') state.setView('split'); textRef.current?.focus() }}><Icon name="plus" size={16} />新建会话<span>选择目录与 Agent</span></button><div className="agent-sessions">{!state.sessions.length && <p>你的创作会话会保存在这里。</p>}{state.sessions.map(s => <button className={s.id === state.activeId ? 'active' : ''} key={s.id} onClick={() => void selectAgentSession(s)}><div><AgentMark provider={s.provider} /><strong>{s.title}</strong></div><small title={s.cwd}>{basename(s.cwd)}<span className={agentBusy(s.status) ? 'is-busy' : ''}>{statusText[s.status]}</span></small></button>)}</div><footer>本地保存会话 · 原生文件交付</footer></aside></>}
   </>
 }
 
-function Message({ message, provider, cwd }: { message: AgentMessage; provider: string; cwd: string }) {
-  if (message.role==='tool' && (message.title==='media_job_status' || message.title?.endsWith('__media_job_status'))) return null
-  const media=message.role==='tool' && (message.id.startsWith('media-job:') || /:media-[0-9a-f]{8}-/.test(message.id)) ? parseMediaJob(message.text):null
-  if (media) return <MediaJobCard job={media} cwd={cwd}/>
-  if (message.role === 'tool') return <details className={'agent-tool ' + message.state}><summary><Icon name={message.state === 'failed' ? 'close' : message.state === 'completed' ? 'check' : 'clock'} size={13} /><span>{message.title}</span><small>{message.state === 'running' ? '进行中' : message.state === 'failed' ? '未完成' : '完成'}</small><Icon name="down" size={12} /></summary><pre>{message.text}</pre></details>
-  return <article className={'agent-message ' + message.role}>{message.role === 'assistant' && <div className="agent-message-author"><AgentMark provider={provider} />{AGENT_LABELS[provider as 'codex' | 'claude']}</div>}{message.references && message.references.length > 0 && <div className="agent-message-references">{message.references.map(file => <span key={file.path} title={file.path}><Icon name={file.kind === 'dir' ? 'folder' : 'file'} size={11} />{file.name}</span>)}</div>}<MessageText text={message.text} cwd={cwd} /></article>
-}
+const Message = memo(function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
+  const references = message.skill || message.references?.length ? <div className="agent-message-references">
+    {message.skill && <span className="agent-skill" title={message.skill.instructions}>
+      <Icon name="spark" size={11} />{message.skill.title}
+    </span>}
+    {message.references?.map(file => <span key={file.path} title={file.path}>
+      <Icon name={file.kind === 'dir' ? 'folder' : 'file'} size={11} />{file.name}
+    </span>)}
+  </div> : null
+  const content = <MessageText files={files} text={message.text} cwd={cwd} />
+  if (message.role === 'user') return <UserMessage references={references}>{content}</UserMessage>
+  return <article className={'agent-message ' + message.role}>
+    {message.role === 'assistant' && <div className="agent-message-author">
+      <AgentMark provider={provider} />{AGENT_LABELS[provider as 'codex' | 'claude']}
+    </div>}
+    {references}{content}
+  </article>
+})
 
 /** Text remains escaped by React; code fences get their own copyable block. */
-function MessageText({ text, cwd }: { text: string; cwd: string }) {
-  const inline = (line: string) => line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|`[^`]+`)/g).map((piece, col) => {
-    if (piece.startsWith('**')) return <strong key={col}>{piece.slice(2, -2)}</strong>
-    if (piece.startsWith('`')) return <code key={col}>{piece.slice(1, -1)}</code>
-    const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(piece)
-    if (!link) return piece
-    const target = link[2].replace(/^<|>$/g, '').replace(/:\d+(?::\d+)?$/, ''), base = cwd.replace(/\\/g, '/').replace(/\/$/, '')
+function MessageText({ text, cwd, files }: { text: string; cwd: string; files?: ReadonlyMap<string,string> }) {
+  const tr = useT()
+  return <AgentMarkdown text={text} inlineFile={files && (label => {
+    const path = files.get(label.replace(/^\.\//, ''))
+    if (path) return <button className="agent-file-link" title={tr('预览') + ' ' + path} onClick={() => void previewAgentFile(path)}>{label}</button>
+  })} fileLink={(label, url) => {
+    const target = url.replace(/^<|>$/g, '').replace(/:\d+(?::\d+)?$/, ''), base = cwd.replace(/\\/g, '/').replace(/\/$/, '')
     const normalized = target.replace(/\\/g, '/')
     const path = normalized.startsWith(base + '/') ? normalized : !/^(\/|[a-z]+:)/i.test(normalized) ? base + '/' + normalized.replace(/^\.\//, '') : null
-    if (!path || path.split('/').includes('..')) return <span key={col}>{link[1]}</span>
-    return <button className="agent-file-link" key={col} title={path} onClick={() => void viewAgentFile({ path, name: basename(path), kind: 'modified' })}><Icon name="file" size={12} />{link[1]}</button>
-  })
-  return <div className="agent-message-text">{text.split(/(```[\s\S]*?```)/g).map((part, index) => part.startsWith('```') ? <pre key={index}><code>{part.replace(/^```[^\n]*\n?/, '').replace(/```$/, '')}</code></pre> : <div key={index}>{part.split('\n').map((line, row) => /^#{1,4} /.test(line) ? <strong className="agent-text-heading" key={row}>{inline(line.replace(/^#+ /, ''))}</strong> : <span key={row}>{inline(line)}{row < part.split('\n').length - 1 && <br />}</span>)}</div>)}</div>
-}
+    if (!path || path.split('/').includes('..')) return <span>{label}</span>
+    return <button className="agent-file-link" title={path} onClick={() => void viewAgentFile({ path, name: basename(path), kind: 'modified' })}><Icon name="file" size={12} />{label}</button>
+  }} />
 
-function Deliveries({ session }: { session: AgentSession }) {
-  return <section className="agent-deliveries"><header><span><Icon name="folder" size={14} />本轮目录变化</span><b>{session.changes.length} 项</b></header><div>{session.changes.map(file => <button key={file.path} title={file.path} disabled={file.kind === 'deleted'} onClick={() => void viewAgentFile(file)}><span className={'agent-change-kind ' + file.kind}>{{ added: '+', modified: '↻', deleted: '−' }[file.kind]}</span><span>{file.path.startsWith(session.cwd) ? file.path.slice(session.cwd.length + 1) : file.name}</span><Icon name="chevron" size={12} /></button>)}</div><footer>{session.changesNote ?? '点击文件，在画布中定位。包含任务期间发生的目录变化。'}</footer></section>
 }
 
 function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
+  const tr = useT()
   const [answers, setAnswers] = useState<Record<string, string[]>>({}), [sending, setSending] = useState(false), [error, setError] = useState('')
   const respond = async (approved: boolean) => {
     setSending(true); setError('')
     try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers } satisfies AgentAnswer) }
     catch (error) { setError(String(error)); setSending(false) }
   }
-  return <section className="agent-request" role="group" aria-label={request.title}><h3>{request.title}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder="也可以直接填写" value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}{error && <p className="agent-request-error">{error}</p>}<div className="agent-request-actions"><button disabled={sending} onClick={() => void respond(false)}>{request.kind === 'approval' ? '拒绝' : '跳过'}</button><button className="primary" disabled={sending} onClick={() => void respond(true)}>{request.kind === 'approval' ? '允许这一次' : '提交回答'}</button></div></section>
-}
-
-export function AgentCanvasReview() {
-  const reviewing = useAgent(s => s.reviewing)
-  if (!reviewing) return null
-  return <div className="agent-canvas-review"><span><Icon name="spark" size={14} />正在查看 Agent 交付</span><button onClick={() => { engine?.endDeliveryReview(); useAgent.getState().setReviewing(false) }}>回到刚才的位置 <Icon name="close" size={12} /></button></div>
+  return <section className="agent-request" role="group" aria-label={request.title}><h3>{request.title}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}{error && <p className="agent-request-error">{error}</p>}<div className="agent-request-actions"><button disabled={sending} onClick={() => void respond(false)}>{request.kind === 'approval' ? tr('拒绝') : tr('跳过')}</button><button className="primary" disabled={sending} onClick={() => void respond(true)}>{request.kind === 'approval' ? tr('允许这一次') : tr('提交回答')}</button></div></section>
 }

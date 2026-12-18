@@ -1,0 +1,61 @@
+.wb.skills-open :is(.wb-conversation,.wb-space) { display:none }
+.skill-page { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; container-type:inline-size; background:var(--night-panel,#fcfdfd) }
+.skill-page header {display:flex; align-items:center; gap:15px; padding:0 20px; min-height:50px; border-bottom:1px solid var(--edge); -webkit-app-region:drag; background:var(--night-panel,white)}
+.wb.collapsed .skill-page header{padding-left:60px}
+.wb.collapsed.mac .skill-page header{padding-left:128px}
+.skill-page header span{font-weight:550; border-left:1px solid var(--edge);padding-left:15px;flex:1}
+.skill-page main{overflow:auto; padding:clamp(26px,6cqw,76px) max(22px,calc((100% - 950px)/2)) 70px}
+.skill-page h1 {font:600 28px/1.35 var(--font-ui);letter-spacing:-.6px;margin:0}
+.skill-page p {font-size:13px; line-height:1.7; margin:7px 0 0; color:var(--night-muted,#677587); overflow-wrap:anywhere}
+.skill-page [role=alert]{color:var(--night-warm,#a1412d)}
+.skill-page button {display:inline-flex;align-items:center;gap:6px;justify-content:center;font:500 13px var(--font-ui);padding:8px 12px; color:var(--night-body,#48566b); border-radius:9px; border:none; background:transparent;cursor:pointer}
+.skill-page button:hover,.skill-filter button[aria-pressed=true] {background:var(--night-inset,#ebf0f1);color:var(--night-text,#223644)}
+.skill-page button.primary {color:white;background:#197665; padding:10px 16px}
+.skill-page button.primary:hover { background:#145f53 }
+.skill-intro,.skill-filter,.skill-card>div,.skill-filter label,.skill-actions {display:flex;align-items:center;gap:8px}
+.skill-intro,.skill-card>div{justify-content:space-between}
+.skill-filter{margin:32px 0 19px;gap:3px;flex-wrap:wrap}
+.skill-filter label {margin-left:auto;padding:0 11px;border-radius:10px;border:1px solid var(--edge);color:var(--night-muted,#748391);background:var(--night-panel,white)}
+.skill-page :is(input,textarea){padding:12px 14px;border-radius:9px;border:1px solid var(--night-line,#dbe2e8);background:var(--night-panel,#fff);color:var(--night-text,#213046);font:400 14px/1.6 var(--font-ui);resize:vertical}
+.skill-page :is(input,textarea):focus {outline:2px solid var(--night-strong-line,#75baab)}
+.skill-filter input {width:150px;border:none;padding:7px 0;font-size:13px}
+.skill-filter input:focus{outline:none}
+.skill-filter label:focus-within {border-color:#46a895}
+.skill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:15px}
+.skill-grid button.skill-card{display:block;text-align:left;align-content:start;padding:21px 20px; border:1px solid var(--night-line,#e1e6eb); border-radius:16px; background:var(--night-panel,white);box-shadow:0 2px 4px #25293303}
+.skill-grid button.skill-card:hover {border-color:var(--night-strong-line,#95c4bb);box-shadow:0 6px 20px #254e530b}
+.skill-card strong{display:block;color:var(--night-text,#263142);font-size:16px;font-weight:600;margin:19px 0 4px}
+.skill-card small{font-size:11px;color:var(--night-muted,#7b8594)}
+.skill-icon {display:grid;place-items:center;border-radius:11px;width:39px;height:39px;background:var(--night-green-wash,#e7f4ee);color:var(--night-green,#278271)}
+.skill-icon.i-works,.skill-icon.i-story{color:var(--night-blue,#476eae);background:var(--night-blue-wash,#eaf1fc)}
+.skill-icon.i-download,.skill-icon.i-review{color:var(--night-blue,#8364b0);background:var(--night-inset,#f1edfc)}
+.wb .skill-icon svg{width:20px;height:20px}
+.skill-page :is(form,article){max-width:640px;margin:auto;display:grid;gap:16px}
+.skill-page :is(form,article) p{margin-top:0}
+.skill-page :is(form,article) label{display:grid;gap:8px;font-weight:550;color:var(--night-body,#445167);min-width:0}
+.skill-page pre {white-space:pre-wrap; overflow-wrap:anywhere;border-radius:12px;padding:18px;background:var(--night-surface,#f1f4f6);font:14px/1.8 var(--font-ui); color:var(--night-text,#36445a)}
+.skill-actions {margin-top:8px;flex-wrap:wrap}
+@container (max-width:480px){.skill-filter label{width:100%;margin:12px 0 0}.skill-filter input{flex:1}.skill-page h1{font-size:22px}.skill-intro{align-items:start;flex-wrap:wrap}}
+.wb .capture-status {display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:wrap;background:var(--night-surface,#eff7f5);color:var(--night-green,#226c60); font-size:12px}
+.wb .capture-status span{flex:1;min-width:140px;overflow-wrap:anywhere}
+.wb .capture-status button{color:inherit;border:1px solid var(--night-line,#d4e3df);background:var(--night-panel,white);border-radius:7px;padding:5px 8px;font-size:12px}
+.wb .capture-status[data-error=true]{background:var(--night-warm-wash,#fdf3ec);color:var(--night-warm,#9f472a)}
+.skill-limits { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px }
+.skill-limits:empty { display:none }
+.skill-limits input { min-width:0 }
+.skill-icon.i-research { color:var(--night-blue,#3756a4);background:var(--night-blue-wash,#e9effe) }
+.research-steps { display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-radius:10px;background:var(--night-surface,#eef5f4);color:var(--night-green,#286659);font-size:13px }
+.research-steps svg { opacity:.6 }
+.skill-page article label.skill-table { display:flex;align-items:center;gap:9px;padding:11px 12px;background:var(--night-surface,#edf6f3);border-radius:9px;color:var(--night-green,#265d52) }
+.skill-table input { accent-color:#197665;flex:none }
+.skill-table span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.skill-library-actions { display:flex;gap:6px;align-items:center;flex-wrap:wrap }
+.skill-card p { display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden }
+.skill-icon.i-cut { background:var(--night-warm-wash,#fff0db); color:var(--night-warm,#945d24) }
+.cut-options { display:grid; gap:15px; margin-top:4px }
+.cut-ratios,.cut-mode { display:flex; gap:6px; flex-wrap:wrap }
+.cut-ratios button,.cut-mode button { border:1px solid var(--edge); background:var(--night-panel,white); border-radius:10px }
+.cut-ratios button[aria-pressed=true],.cut-mode button[aria-pressed=true] { border-color:var(--night-strong-line,#77b5a7); color:var(--night-green,#126653); background:var(--night-surface,#eff8f5) }
+.cut-mode button { display:grid; justify-content:start; text-align:left; padding:15px; flex:1 1 164px }
+.cut-mode button span { font-size:12px; color:var(--night-muted,#667587) }
+.skill-page details summary { color:var(--night-body,#536379); font-size:13px; cursor:pointer }

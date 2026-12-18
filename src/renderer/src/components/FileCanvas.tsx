@@ -24,6 +24,13 @@ export function FileCanvas({ source, callbacks, onReady, id, className }: FileCa
       },
     })
     const engine = new CanvasEngine(canvas.current!, source, delegate)
+    // Desktop, web workspace and replay share the same scene geometry. FileSource
+    // capabilities determine whether editing/saving is possible, not the skin.
+    engine.workbench = true
+    engine.bottomInset = 54
+    engine.viewInsets = { horizontal: 34, vertical: 38 }
+    engine.cfg.expand = 146
+    engine.cfg.thumb = 40
     const cleanup = current.current.onReady?.(engine)
     return () => { cleanup?.(); engine.dispose() }
   }, [source])

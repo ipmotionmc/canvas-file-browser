@@ -1,0 +1,23 @@
+.welcome-media {padding:17px 0;border-top:1px solid var(--edge)}
+.media-dialog {color:var(--ink);background:var(--panel);width:min(460px,94vw);max-height:88dvh;overflow:auto;border:1px solid var(--edge);border-radius:18px;padding:20px 24px;box-shadow:var(--float)}
+.media-dialog::backdrop {background:#10232748;backdrop-filter:blur(4px)}
+.media-dialog > header,.media-buttons {display:flex;align-items:center;justify-content:space-between}
+.media-dialog header button,.media-editor .media-buttons button {background:none;border:0;border-radius:8px;color:var(--dim);font-size:13px;padding:7px 10px;display:flex}
+.media-dialog header button:hover,.media-editor .media-buttons button:hover {background:var(--hover)}
+.media-editor {color:var(--ink);font-size:13px}
+.media-editor .pref-row {min-height:40px}
+.media-editor button.ui-select {width:145px;background:var(--soft);color:var(--ink)}
+.media-editor p {color:var(--dim);font-size:12px;line-height:1.6;margin:9px 0}
+.media-editor .media-hint {display:flex;gap:7px;align-items:start;margin:7px 0 12px}
+.media-editor .media-hint svg {margin-top:2px;width:14px;height:14px}
+.media-choice {display:flex;align-items:center;gap:7px;margin:8px 0;color:var(--dim);cursor:pointer}
+.media-choice input {margin:0;accent-color:var(--ui-solid)}
+.media-key {display:grid;gap:6px;min-width:0;font-size:12px;font-weight:500;margin-top:14px}
+.media-key input {width:100%;box-sizing:border-box;font:13px var(--font-ui);padding:9px 10px;border:1px solid var(--edge);border-radius:8px;color:var(--ink);background:var(--panel)}
+.media-key input:focus-visible {outline:2px solid var(--accent-ink);outline-offset:1px}
+.media-editor details {margin-top:20px;padding-block:13px;border-block:1px solid var(--edge)}
+.media-editor summary {color:var(--dim);cursor:pointer}
+.media-r2 {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
+.media-buttons {margin-top:16px}
+.media-editor .media-buttons button[type=submit] {margin-left:auto;color:white;background:var(--ui-solid);padding:8px 16px}
+.media-editor .media-buttons button[type=submit]:hover {filter:brightness(1.08)}

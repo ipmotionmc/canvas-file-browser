@@ -1,0 +1,322 @@
+import { z } from 'zod'
+import type { MediaJobView } from './media'
+import type { Entry } from './types'
+
+export const seedSuffix = '.seed.json'
+export const seedFormat = 'canvas-file-browser/media-seed'
+export const seedLimit = 128 * 1024
+export const ratios = ['16:9', '9:16', '1:1', '3:4', '4:3', '21:9'] as const
+export const kindLabel = { image: '图片', video: '视频', audio: '音频' }
+export const isSeed = (e: Entry) => e.kind === 'file' && e.name.toLowerCase().endsWith(seedSuffix)
+export const hashPattern = /^sha256:[0-9a-f]{64}$/
+const ref = z.strictObject({
+  path: z
+    .string()
+    .min(1)
+    .max(1000)
+    .regex(/^[^\\:\x00-\x1f]+$/)
+    .refine((p) => p.split('/').every((s) => s && s !== '.' && s !== '..')),
+  kind: z.enum(['image', 'video', 'audio']),
+  purpose: z.string().trim().min(1).max(80).optional(),
+  expectedHash: z.string().regex(hashPattern).optional(),
+})
+const name = z
+  .string()
+  .max(255)
+  .regex(/^(?![.])[^/\\:\x00-\x1f]+$/)
+// Same-directory lookup only. A row number is meaningful only at its exact CSV revision.
+const board = { table: name.regex(/\.(csv|tsv)$/i), tableId: z.string().min(1).max(255).optional() }
+const revision = z.string().regex(/^(?:sha256:)?[a-f0-9]{64}$/)
+export const shotLinkSchema = z.union([
+  z.strictObject({
+    ...board,
+    cells: z
+      .array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]))
+      .min(1)
+      .max(200),
+    revision,
+  }),
+  z.strictObject({ ...board, shot: z.string().trim().min(1).max(255) }),
+  z.strictObject({ ...board, row: z.number().int().nonnegative(), revision }),
+])
+export type ShotLink = z.infer<typeof shotLinkSchema>
+const common = {
+  format: z.literal(seedFormat),
+  version: z.literal(1),
+  seedId: z.uuid(),
+  tableSource: shotLinkSchema.optional(),
+  prompt: z
+    .string()
+    .max(12000)
+    .refine((s) => !!s.trim()),
+  references: z.array(ref).max(15),
+}
+export const seedSchema = z
+  .discriminatedUnion('kind', [
+    z.strictObject({
+      ...common,
+      kind: z.literal('image'),
+      model: z.literal('nano-banana-2'),
+      references: z.array(ref.extend({ kind: z.literal('image') })).max(4),
+      parameters: z.strictObject({ aspectRatio: z.enum(ratios), imageSize: z.enum(['1K', '2K', '4K']) }),
+      outputName: name.regex(/\.(png|jpe?g|webp)$/i),
+    }),
+    z.strictObject({
+      ...common,
+      kind: z.literal('video'),
+      model: z.literal('seedance-2.0'),
+      parameters: z.strictObject({
+        aspectRatio: z.enum(ratios),
+        resolution: z.literal('720p'),
+        mode: z.enum(['text', 'reference']),
+        durationSeconds: z.number().int().min(5).max(15),
+        generateAudio: z.boolean(),
+      }),
+      outputName: name.regex(/\.mp4$/i),
+    }),
+    z.strictObject({
+      ...common,
+      kind: z.literal('audio'),
+      model: z.literal('unconfigured'),
+      parameters: z.strictObject({ durationSeconds: z.number().positive() }),
+      outputName: name.regex(/\.(wav|mp3|m4a)$/i),
+    }),
+  ])
+  .refine(
+    (s) =>
+      new Set(s.references.map((r) => r.path)).size === s.references.length &&
+      (s.kind !== 'video' ||
+        (s.parameters.mode === 'text'
+          ? s.references.length === 0
+          : s.references.some((r) => r.kind !== 'audio') &&
+            (['image', 'video', 'audio'] as const).every(
+              (k) => s.references.filter((r) => r.kind === k).length <= (k === 'image' ? 9 : 3)
+            )))
+  )
+export type Seed = z.infer<typeof seedSchema>
+export type SeedRef = z.infer<typeof ref>
+// Per-kind numbering matches the attachment mapping sent to the model.
+export function referenceNumber(refs: Pick<SeedRef, 'kind'>[], index: number) {
+  return refs.slice(0, index + 1).filter((r) => r.kind === refs[index].kind).length
+}
+export function referenceLabel(refs: SeedRef[], index: number) {
+  return kindLabel[refs[index].kind] + ' ' + referenceNumber(refs, index)
+}
+// Display names are independent of attachment order. Keep the exact path on disk.
+export function referenceName(refs: readonly Pick<SeedRef, 'path'>[], index: number) {
+  const path = refs[index].path
+  const name = path.split('/').at(-1)!
+  return refs.some((r, i) => i !== index && r.path.split('/').at(-1) === name) ? path : name
+}
+
+/** Only resolve text against the seed's declared inputs. A bare filename must be unique. */
+export function promptReferences(prompt: string, refs: SeedRef[]) {
+  const names = refs.map((r) => r.path.split('/').at(-1)!)
+  const tokens = new Map<string, number>()
+  refs.forEach((r, i) => {
+    tokens.set('@「' + r.path + '」', i)
+    tokens.set('`' + r.path + '`', i)
+    const unique = names.indexOf(names[i]) === names.lastIndexOf(names[i])
+    if (r.path.includes('/') || unique) {
+      tokens.set(r.path, i)
+      tokens.set('@' + r.path, i)
+    }
+    if (unique) {
+      tokens.set(names[i], i)
+      tokens.set('@' + names[i], i)
+    }
+  })
+  if (!tokens.size) return []
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(
+    [...tokens.keys()]
+      .sort((a, b) => b.length - a.length)
+      .map(escape)
+      .join('|'),
+    'g'
+  )
+  const result: { start: number; end: number; index: number }[] = []
+  for (const m of prompt.matchAll(pattern)) {
+    const start = m.index,
+      end = start + m[0].length
+    if (
+      !m[0].startsWith('@「') &&
+      !m[0].startsWith('`') &&
+      ((!m[0].startsWith('@') && /[a-zA-Z0-9_.\/-]/.test(prompt[start - 1] ?? '')) ||
+        /[a-zA-Z0-9_\/-]/.test(prompt[end] ?? '') || /^\.[a-zA-Z0-9]/.test(prompt.slice(end, end + 2)))
+    )
+      continue
+    result.push({ start, end, index: tokens.get(m[0])! })
+  }
+  return result
+}
+/** A replacement deliberately opts into the new file, never its predecessor's fingerprint. */
+export function replaceReference(prompt: string, refs: SeedRef[], index: number, path: string) {
+  const old = refs[index]
+  if (refs.some((r, i) => r.path === path && i !== index)) throw Error('这份素材已经在参考列表中')
+  if (path.includes('」')) throw Error('素材路径包含引用结束符，请先重命名')
+  const next = refs.map((r, i) =>
+    i === index ? { path, kind: old.kind, ...(old.purpose ? { purpose: old.purpose } : {}) } : r
+  )
+  let text = prompt
+  for (const hit of promptReferences(prompt, refs).reverse()) {
+    if (hit.index === index) text = text.slice(0, hit.start) + '@「' + path + '」' + text.slice(hit.end)
+  }
+  if (text.length > 12000) throw Error('替换后提示词过长，请先精简提示词')
+  return { prompt: text, references: next }
+}
+export function parseSeed(raw: string): Seed {
+  try {
+    if (raw.length <= seedLimit) return seedSchema.parse(JSON.parse(raw))
+  } catch {
+    /* invalid fields */
+  }
+  throw Error('种子格式无效，请检查提示词、参考路径、输出文件名和参数。')
+}
+export function nextSeedName(outputName: string, entries: Pick<Entry, 'name'>[]) {
+  const stem = outputName.replace(/\.[^.]+$/, '')
+  const version = /-v(\d{1,8})$/i.exec(stem)
+  const base = stem.slice(0, version?.index)
+  const reserved = new Set(
+    entries.map((e) => e.name.replace(/\.(seed\.json|png|jpe?g|webp|mp4|mp3|wav|m4a)$/i, '').toLowerCase())
+  )
+  let n = Number(version?.[1] || 1) + 1
+  while (reserved.has((base + '-v' + n).toLowerCase())) n++
+  return base + '-v' + n
+}
+export const seedName = (s: Seed) => s.outputName.replace(/\.[^.]+$/, seedSuffix)
+export const encodeSeed = (s: Seed) => JSON.stringify(seedSchema.parse(s), null, 2) + '\n'
+export function draftContent(current: Seed, expected: Seed, next: Seed) {
+  if (encodeSeed(current) !== encodeSeed(expected)) throw Error('草稿已被修改，请重新打开或另存新版本')
+  if (next.seedId !== current.seedId || next.outputName !== current.outputName || next.kind !== current.kind)
+    throw Error('修改类型或文件名需要另存新版本')
+  const content = encodeSeed(next)
+  if (new TextEncoder().encode(content).length > seedLimit) throw Error('种子不能超过 128 KiB')
+  return content
+}
+export interface SeedCard {
+  seedId?: string
+  tableSource?: ShotLink
+  kind?: Seed['kind']
+  spec?: string
+  promptPreview?: string
+  aspectRatio?: string
+  referenceCount?: number
+  referenceBase?: string
+  /** Workspace-relative live preview. Never substitute live bytes for a pinned snapshot. */
+  coverPath?: string
+  state: MediaJobView['state'] | 'draft' | 'invalid' | 'linked' | 'used'
+  phase: string
+  result?: string
+  jobId?: string
+  resume?: boolean
+  createdAt?: number
+}
+const states = {
+  draft: '草稿',
+  used: '已使用',
+  invalid: '格式异常',
+  failed: '生成失败',
+  interrupted: '已中断',
+  preparing: '准备中',
+  submitted: '已提交',
+  running: '生成中',
+  succeeded: '已完成',
+  linked: '已关联',
+}
+
+export function seedStatusLabel(card: Pick<SeedCard, 'state' | 'phase'>) {
+  if (card.state === 'running' || card.state === 'submitted' || card.state === 'preparing') {
+    if (card.phase.includes('等待重试')) return '等待重试'
+    if (card.phase.includes('等待恢复')) return '待恢复'
+    if (card.phase.includes('恢复查询')) return '恢复中'
+    if (card.phase.includes('下载')) return '下载中'
+    if (card.phase.includes('保存成品')) return '保存中'
+  }
+  return states[card.state]
+}
+
+export function seedCard(s: Seed, base = ''): SeedCard {
+  const cover = s.references.find((ref) => ref.kind === 'image' && !ref.expectedHash)
+  return {
+    kind: s.kind,
+    seedId: s.seedId,
+    tableSource: s.tableSource,
+    promptPreview: s.prompt
+      .trim()
+      .replace(/@「([^」]+)」/g, (token, path) => {
+        const index = s.references.findIndex((r) => r.path === path)
+        return index < 0 ? token : '@' + referenceName(s.references, index)
+      })
+      .replace(/\s+/g, ' ')
+      .slice(0, 120),
+    aspectRatio: s.kind === 'audio' ? undefined : s.parameters.aspectRatio,
+    referenceCount: s.references.length,
+    referenceBase: base || undefined,
+    coverPath: cover && (base ? base + '/' : '') + cover.path,
+    state: 'draft',
+    phase: '草稿',
+    spec: s.kind === 'image' ? s.parameters.imageSize : s.parameters.durationSeconds + ' 秒',
+  }
+}
+export const invalidSeed: SeedCard = { state: 'invalid', phase: '格式异常' }
+export type GenerationRef = { path: string; kind: SeedRef['kind']; hash: string }
+
+/** The canvas only needs identity, never the archived prompt or attachment bytes. */
+export function generationRefs(refs: readonly SeedRef[], base = ''): GenerationRef[] | undefined {
+  const inputs = refs.flatMap(({ path, kind, expectedHash }) =>
+    expectedHash ? [{ path: base ? base + '/' + path : path, kind, hash: expectedHash }] : [])
+  return inputs.length ? inputs : undefined
+}
+
+export interface Provenance {
+  id: string
+  seed: Seed
+  at: number
+  manual: boolean
+  outputName: string
+  base?: string
+}
+export interface SeedHistory {
+  hash: string
+  records: Provenance[]
+}
+
+// The same output bytes may be associated with several different prompts.
+// Unpaired copies retain the history service's newest-first ordering.
+export function sourceRecordIndex(records: readonly Provenance[], seedId?: string) {
+  if (!seedId) return 0
+  const id = seedId.toLowerCase()
+  return Math.max(0, records.findIndex(record => record.seed.seedId.toLowerCase() === id))
+}
+
+export function projectSeeds(entries: Entry[]) {
+  const byName = new Map(entries.map((e) => [e.name, e]))
+  const paired = new Map<string, Entry>()
+  for (const file of entries) {
+    const name = file.seed?.result,
+      result = name && byName.get(name)
+    if (result && result.kind === 'file' && result.fileType === file.seed?.kind && !paired.has(result.name))
+      paired.set(result.name, file)
+  }
+  if (!paired.size) return entries
+  return entries.flatMap((e) => {
+    if (paired.has(e.name)) return []
+    const name = e.seed?.result
+    if (!name || paired.get(name) !== e) return [e]
+    return [
+      {
+        ...byName.get(name)!,
+        seedSlot: {
+          id: e.id,
+          name: e.name,
+          path: e.path,
+          ...(e.seed?.state === 'linked' ? { manual: true as const } : {}),
+          ...(e.seed?.aspectRatio ? { aspectRatio: e.seed.aspectRatio } : {}),
+          ...(e.seed?.seedId ? { seedId: e.seed.seedId } : {}),
+          ...(e.seed?.tableSource ? { tableSource: e.seed.tableSource } : {}),
+        },
+      },
+    ]
+  })
+}

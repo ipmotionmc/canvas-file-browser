@@ -1,9 +1,10 @@
+import { bucketSize, keepDirsMax, monthParts } from '@core/canvasDirectory'
 import type { Entry } from '@core/types'
 
 // 大目录自动分桶：画布层的视图逻辑，不改文件系统
 
-export const BUCKET_N = 200            // 直接子项超过此数就分桶
-const KEEP_DIRS_MAX = 60               // 子目录不多时保持直接可见，只把文件分桶
+export const BUCKET_N = bucketSize            // 直接子项超过此数就分桶
+const KEEP_DIRS_MAX = keepDirsMax               // 子目录不多时保持直接可见，只把文件分桶
 
 export interface Bucket { name: string; items: Entry[] }
 export type Grouped = { direct: Entry[]; buckets: Bucket[] }
@@ -27,12 +28,8 @@ export function group(entries: Entry[]): Grouped {
   const buckets: Bucket[] = []
   for (const key of [...groups.keys()].sort().reverse()) {
     const items = groups.get(key)!.sort((a, b) => b.mtime - a.mtime)
-    if (items.length <= BUCKET_N) buckets.push({ name: key, items })
-    else {
-      // 均分，避免最后一块只剩几个
-      const parts = Math.ceil(items.length / BUCKET_N), per = Math.ceil(items.length / parts)
-      for (let p = 0; p < parts; p++) buckets.push({ name: `${key} (${p + 1}/${parts})`, items: items.slice(p * per, (p + 1) * per) })
-    }
+    for (const {name, offset, count} of monthParts(key, items.length))
+      buckets.push({ name, items: items.slice(offset, offset + count) })
   }
   return { direct, buckets }
 }

@@ -1,10 +1,23 @@
-import { readLayout, saveLayouts, layoutDirectoryInRoot } from './layoutRepository'
+/// <reference types="electron-vite/node" />
+import { fileURLToPath } from 'node:url'
+import appIcon from '../brand/app-icon.png?asset'
+import { PRODUCT_NAME } from '@core/brand'
+import { ProjectHistoryService } from './recording/history'
+import { ReplayJournal } from './recording/journal'
+import { registerHistoryIpc } from './recording/historyIpc'
+import { localSearch } from './projectSearch'
+import { SearchIndex } from '@core/searchIndex'
+import type { BrowserTask } from './douyin/agent'
+import { attachBrowser } from './browser'
+import { attachWindowResize } from './windowResize'
+import { readProjectLayout, saveProjectLayouts } from './projectLayout'
+import { layoutDirectoryInRoot } from './layoutRepository'
 import type { LayoutWrite } from '@core/directoryLayout'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
-import { createReadStream, promises as fs } from 'node:fs'
+import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { promises as fs } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
-import { Readable } from 'node:stream'
-import { listDir, statEntry, resolveInput, complete } from './localSource'
+import { streamFile } from './streamFile'
+import { listDir, listUpdates, statEntry, resolveInput, complete } from './localSource'
 import type { MenuItem } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import { taskFinished, type FileTaskProgress } from '@core/fileTask'
@@ -12,11 +25,21 @@ import { FileOperations } from './fileOperations'
 import { fileClipboard } from './fileClipboard'
 import { thumbnail } from './thumbs'
 import { DirectoryWatcher } from './directoryWatcher'
+import { RecordingService } from './recording/service'
 import { registerRecordingIpc } from './recording/ipc'
 import { registerAgentIpc } from './agents/ipc'
 import type { AgentService } from './agents/service'
 import { CsvRepository } from './csvRepository'
 import type { CsvSchema } from '@core/csvTable'
+
+import { configureProfile } from './profile'
+import type { UpdateStore } from './updates/store'
+import { registerUpdates } from './updates/service'
+
+configureProfile()
+let release: UpdateStore | undefined
+let attachUpdates: ReturnType<typeof registerUpdates> | undefined
+export function useRelease(store: UpdateStore) { release = store }
 
 // 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
 const SCHEME = 'cfb'
@@ -27,6 +50,14 @@ protocol.registerSchemesAsPrivileged([
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
 let agents: AgentService | undefined
+let browserTask: BrowserTask | undefined
+let automatic: ProjectHistoryService | undefined
+function historyStatus() {
+  const active = !!rootPath && !!automatic?.observing(rootPath)
+  for (const win of BrowserWindow.getAllWindows())
+    if (!win.webContents.isDestroyed()) win.webContents.send('history:active',active)
+}
+let recording: RecordingService | undefined
 const watchers = new Map<number, DirectoryWatcher>()
 const fileOps = new FileOperations(() => rootPath, fileClipboard, path => shell.trashItem(path))
 const csvFiles = new CsvRepository(() => rootPath)
@@ -46,7 +77,7 @@ function resetWatchers() {
 
 async function loadConfig() {
   try { rootPath = JSON.parse(await fs.readFile(configFile(), 'utf8')).root ?? null } catch { rootPath = null }
-  if (rootPath) { try { if (!(await fs.stat(rootPath)).isDirectory()) rootPath = null } catch { rootPath = null } }
+  if (rootPath) { try { rootPath = await fs.realpath(rootPath); if (!(await fs.stat(rootPath)).isDirectory()) rootPath = null } catch { rootPath = null } }
 }
 async function saveConfig() {
   await fs.writeFile(configFile(), JSON.stringify({ root: rootPath }, null, 2))
@@ -56,7 +87,7 @@ async function saveConfig() {
 function inRoot(p: string): boolean {
   if (!rootPath) return false
   const rel = relative(rootPath, resolve(p))
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.split(/[/\\]/).includes('.canvas'))
 }
 
 const MIME: Record<string, string> = {
@@ -84,31 +115,29 @@ async function serveFileInner(req: Request): Promise<Response> {
   try { st = await fs.stat(p) } catch { return new Response('not found', { status: 404 }) }
   if (!st.isFile()) return new Response('not a file', { status: 400 })
   const type = MIME[p.slice(p.lastIndexOf('.') + 1).toLowerCase()] ?? 'application/octet-stream'
-  const range = req.headers.get('range')
-  const m = range && /bytes=(\d*)-(\d*)/.exec(range)
-  if (m && st.size > 0) {
-    let start = m[1] ? +m[1] : st.size - +m[2]
-    let end = m[1] && m[2] ? +m[2] : st.size - 1
-    start = Math.max(0, start); end = Math.min(end, st.size - 1)
-    if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } })
-    const body = Readable.toWeb(createReadStream(p, { start, end })) as ReadableStream
-    return new Response(body, {
-      status: 206,
-      headers: { 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes' },
-    })
-  }
-  const body = Readable.toWeb(createReadStream(p)) as ReadableStream
-  return new Response(body, { headers: { 'Content-Type': type, 'Content-Length': String(st.size), 'Accept-Ranges': 'bytes' } })
+  return streamFile(req, p, type, st.size)
 }
 
-function registerIpc() {
+import { MediaSettingsStore } from './media/settings'
+import { CloudMediaProvider } from './media/provider'
+import { loadMediaConfig } from './media/credentials'
+import {createMediaService} from './media/bootstrap'
+import type {MediaService} from './media/service'
+function registerIpc(media:MediaService) {
   ipcMain.handle('csv:read', (_event, path: string) => csvFiles.read(path))
+  ipcMain.handle('csv:edit', async (_event, path: string, edit: import('@core/csvEdit').CsvEdit, revision: string) => {
+    const root = rootPath
+    await automatic?.beforeEdit(root, path)
+    const result = await csvFiles.edit(path,edit,revision)
+    automatic?.edit(root,[path])
+    return result
+  })
   ipcMain.handle('csv:schema', (_event, path: string, schema: CsvSchema, revision: string | null) => csvFiles.save(path, schema, revision))
   ipcMain.handle('csv:attachments', (_event, path: string, references: string[]) => csvFiles.attachments(path, references))
   ipcMain.handle('layout:read', async (_e, dir: string) => {
     if (!rootPath || !inRoot(dir)) throw new Error('布局目录不在当前素材库内')
     await layoutDirectoryInRoot(rootPath, dir)
-    return readLayout(dir)
+    return readProjectLayout(dir)
   })
   ipcMain.handle('layout:save', async (_e, writes: LayoutWrite[]) => {
     try {
@@ -119,38 +148,68 @@ function registerIpc() {
         await layoutDirectoryInRoot(currentRoot, w.path)
       }
       if (rootPath !== currentRoot) throw new Error('素材库已切换，请重试')
-      return await saveLayouts(writes)
+      return await saveProjectLayouts(writes)
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle('fs:root', async () => (rootPath ? statEntry(rootPath) : null))
+  // The root is immediately listed by the canvas. Counting it here would
+  // block the project switch on a second full directory enumeration.
+  ipcMain.handle('fs:root', async () => (rootPath ? statEntry(rootPath, false) : null))
   ipcMain.handle('fs:pickRoot', async e => {
     const win = BrowserWindow.fromWebContents(e.sender)!
-    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: '选择素材文件夹' })
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: '选择项目文件夹', buttonLabel: '用作项目目录' })
     if (r.canceled || !r.filePaths[0]) return null
-    rootPath = r.filePaths[0]
+    const selected = await fs.realpath(r.filePaths[0])
+    await agents?.openProject(selected)
+    rootPath = selected
+    historyStatus()
     resetWatchers()
     await saveConfig()
-    return statEntry(rootPath)
+    return statEntry(rootPath, false)
   })
   ipcMain.handle('fs:resolve', (_e, input: string) => resolveInput(input, rootPath))
   ipcMain.handle('fs:complete', (_e, input: string) => complete(input, rootPath))
   ipcMain.handle('fs:setRoot', async (_e, p: string) => {
-    const st = await statEntry(p)
+    p = await fs.realpath(p).catch(()=>p)
+    const st = await statEntry(p, false)
     if (!st || st.kind !== 'dir') return null
+    await agents?.openProject(p)
     rootPath = p
+    historyStatus()
     resetWatchers()
     await saveConfig()
     return st
   })
-  ipcMain.handle('fs:move', (e, src: string, destDir: string, exactName?: string) => fileOps.move(src, destDir, exactName, progressFor(e.sender)))
+  ipcMain.handle('fs:move', async (e, src: string, destDir: string, exactName?: string) => {
+    const root = rootPath
+    await automatic?.beforeEdit(root, src)
+    const result = await fileOps.move(src,destDir,exactName,progressFor(e.sender))
+    if(result.ok) automatic?.edit(root,[src,result.path])
+    return result
+  })
   ipcMain.handle('fs:mkdir', (_e, dir: string, name?: string) => fileOps.createFolder(dir, name))
-  ipcMain.handle('fs:rename', (_e, src: string, name: string) => fileOps.rename(src, name))
+  ipcMain.handle('fs:rename', async (_e, src: string, name: string) => {
+    const root = rootPath
+    await automatic?.beforeEdit(root, src)
+    const result = await fileOps.rename(src,name)
+    if(result.ok) automatic?.edit(root,[src,result.path])
+    return result
+  })
   ipcMain.handle('fs:rmdirEmpty', (_e, p: string) => fileOps.removeEmptyFolder(p))
-  ipcMain.handle('fs:createFile', (_e, dir: string, kind: NewFileKind) => fileOps.createFile(dir, kind))
+  ipcMain.handle('fs:createFile', async (_e, dir: string, kind: NewFileKind) => {
+    const root = rootPath
+    const result = await fileOps.createFile(dir,kind)
+    if (result.ok && result.path) automatic?.edit(root,[result.path])
+    return result
+  })
   ipcMain.handle('fs:trash', (e, path: string, expectedRevision?: string) => fileOps.trash(path, expectedRevision, progressFor(e.sender)))
   ipcMain.handle('clip:files', (_e, path: string, mode: 'copy' | 'cut') => fileOps.copy(path, mode))
   ipcMain.handle('clip:state', () => fileOps.clipboardState())
-  ipcMain.handle('clip:paste', (e, dir: string) => fileOps.paste(dir, progressFor(e.sender)))
+  ipcMain.handle('clip:paste', async (e, dir: string) => {
+    const root = rootPath
+    const result = await fileOps.paste(dir,progressFor(e.sender))
+    automatic?.edit(root,result.completed.map(c=>c.path))
+    return result
+  })
   ipcMain.handle('fs:currentTask', e => {
     const task = fileTasks.get(e.sender)
     return task && !taskFinished(task) ? task : null
@@ -169,9 +228,26 @@ function registerIpc() {
     // 菜单关闭的回调可能先于 click 触发，稍等再按"没选"处理
     menu.popup({ window: win, x: Math.round(x), y: Math.round(y), callback: () => setTimeout(() => finish(null), 80) })
   }))
+  const searches = new SearchIndex()
+  ipcMain.handle('fs:search', async (event, request: import('@core/projectSearch').SearchRequest) => {
+    const root = rootPath
+    if (!root) throw Error('请先打开项目')
+    const result = await searches.page(JSON.stringify([event.sender.id,root]), request, localSearch(root,media))
+    if (root !== rootPath) throw Error('项目已切换')
+    return result
+  })
   ipcMain.handle('fs:list', async (_e, p: string) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
-    return listDir(p)
+    const root=rootPath!
+    const items=await listDir(p)
+    return media.cards(root,items)
+  })
+  ipcMain.handle('fs:listUpdates', async (_e, p: string, names: string[]) => {
+    if (!inRoot(p)) throw new Error('路径不在当前根目录内')
+    const root = rootPath!
+    const update = await listUpdates(p, names)
+    if (!update || root !== rootPath) return null
+    return { names: update.names, changed: await media.cards(root, update.changed) }
   })
   ipcMain.handle('fs:watch', (e, root: string, paths: string[]) => {
     if (!rootPath || root !== rootPath || !Array.isArray(paths)) return
@@ -179,6 +255,7 @@ function registerIpc() {
     if (!watcher) {
       watcher = new DirectoryWatcher(rootPath, event => {
         if (!e.sender.isDestroyed()) e.sender.send('fs:changed', event)
+        automatic?.changed(event)
       })
       const id = e.sender.id
       watchers.set(id, watcher)
@@ -186,9 +263,9 @@ function registerIpc() {
     }
     return watcher.setDirectories(paths.filter(p => typeof p === 'string' && inRoot(p)).slice(0, 4096))
   })
-  ipcMain.handle('fs:thumb', async (_e, p: string, mtime: number, fileSize: number, size: number, fileType: string) => {
+  ipcMain.handle('fs:thumb', async (_e, p: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string) => {
     if (!inRoot(p)) return null
-    return thumbnail(p, mtime, fileSize, size, fileType)
+    return thumbnail(p, mtime, fileSize, size, fileType, id)
   })
   ipcMain.handle('fs:reveal', (_e, p: string) => { if (inRoot(p)) shell.showItemInFolder(p) })
   ipcMain.handle('fs:open', (_e, p: string) => { if (inRoot(p)) return shell.openPath(p) })
@@ -197,8 +274,9 @@ function registerIpc() {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 640, minHeight: 480,
-    backgroundColor: '#14171c',
-    title: '素材画布',
+    backgroundColor: '#f5f6f8',
+    title: PRODUCT_NAME,
+    icon: appIcon,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -207,19 +285,80 @@ function createWindow() {
       nodeIntegration: false,
     },
   })
+  attachUpdates?.(win)
+  attachWindowResize(win)
+  const task = browserTask = attachBrowser(win, () => rootPath)
+  win.once('closed', () => { if (browserTask === task) browserTask = undefined })
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-app.whenReady().then(async () => {
+// Only the primary process may open the session database and resume media jobs.
+if (!app.hasSingleInstanceLock() && !app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    } else if (agents && recording && !shuttingDown) {
+      createWindow()
+    }
+  })
+  void app.whenReady().then(startWorkspace)
+}
+
+async function startWorkspace() {
+  app.dock?.setIcon(appIcon)
   await loadConfig()
   protocol.handle(SCHEME, serveFile)
-  registerIpc()
-  agents = await registerAgentIpc(() => rootPath)
-  registerRecordingIpc(() => rootPath, agents)
+  const capture = recording = new RecordingService(join(app.getPath('userData'), 'recordings'), () => rootPath)
+  try {
+    automatic = new ProjectHistoryService(new ReplayJournal(join(app.getPath('userData'),'project-history')),historyStatus)
+  } catch (error) { console.warn('Automatic project history unavailable', error) }
+  registerHistoryIpc(automatic, () => rootPath)
+  const userData = app.getPath('userData')
+  const config = await loadMediaConfig(userData)
+  const keys = new MediaSettingsStore(userData, config.credentials, safeStorage)
+  const media = await createMediaService(userData, (cwd, sessionId, fact) => {
+    capture.observeGeneration(cwd, fact, sessionId)
+    automatic?.generation(rootPath, cwd, fact)
+  }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] })
+  ipcMain.handle('media:settings', (event, patch?: unknown) => {
+    const dev = process.env.ELECTRON_RENDERER_URL
+    const url = new URL(event.sender.getURL())
+    if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender) ||
+        (dev ? url.origin !== new URL(dev).origin : url.protocol !== 'file:' ||
+          fileURLToPath(url) !== join(__dirname, '../renderer/index.html'))) throw Error('Invalid sender')
+    if (patch === undefined) return keys.status()
+    if (media.hasActiveJobs) return keys.status('busy')
+    const updated = keys.save(patch)
+    if (!updated.error) {
+      media.replaceProvider(new CloudMediaProvider(keys.credentials))
+      event.sender.send('media:configured')
+    }
+    return updated
+  })
+  registerIpc(media)
+  attachUpdates = registerUpdates(release, () =>
+    shuttingDown || !!agents?.hasActiveRuns || capture.status().active || media.hasActiveJobs ||
+    BrowserWindow.getAllWindows().some(win => {
+      const task = fileTasks.get(win.webContents)
+      return task && !taskFinished(task)
+    }))
+  agents = await registerAgentIpc(() => rootPath,media, async (...args) => {
+    if (!browserTask) throw Error('请打开客户端工作区')
+    return browserTask(...args)
+  })
+  agents.subscribe(session => capture.observeSession(session))
+  agents.subscribe(session => automatic?.session(session))
+  registerRecordingIpc(capture, () => rootPath, (id, cwd) =>
+    !!agents?.snapshot().sessions.some(session => session.id === id && session.cwd === cwd))
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
-})
+}
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 let shuttingDown = false
@@ -227,6 +366,10 @@ app.on('before-quit', event => {
   for (const watcher of watchers.values()) watcher.dispose()
   if (!shuttingDown && agents) {
     event.preventDefault(); shuttingDown = true
-    void agents.dispose().catch(error => console.error('Unable to save agent sessions', error)).finally(() => app.quit())
+    void agents.dispose()
+      .catch(error => console.error('Unable to save agent sessions', error))
+      .then(() => Promise.all([recording?.flush(),automatic?.close()]))
+      .catch(error => console.error('Unable to save replay', error))
+      .finally(() => app.quit())
   }
 })

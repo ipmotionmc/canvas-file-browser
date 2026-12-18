@@ -22,13 +22,29 @@ export interface DirectoryLayout {
   grouping?: { mode: 'month'; groups: Record<string, GroupLayout>; [key: string]: unknown }
   [key: string]: unknown
 }
+/** Recreating a folder changes its physical identity. Keep history snapshots
+ * immutable since the current layout can share their item objects. */
+export function replaceLayoutId<T extends DirectoryLayout | null>(layout: T, oldId: string, id: string): T {
+  if (!layout || id === oldId) return layout
+  let items: DirectoryLayout['items'] | undefined
+  for (const [name, item] of Object.entries(layout.items)) {
+    if (item.id !== oldId) continue
+    items ??= Object.assign(Object.create(null), layout.items) as DirectoryLayout['items']
+    items[name] = { ...item, id }
+  }
+  return items ? { ...layout, items } as T : layout
+}
+
 export interface GroupLayout extends LayoutItem { items?: Record<string, LayoutItem> }
 export interface LayoutSnapshot {
   document: DirectoryLayout | null
   revision: string | null
   error?: string
 }
-export interface LayoutWrite { path: string; expectedRevision: string | null; document: DirectoryLayout }
+/** A null document restores a previously absent layout. Only accepted for a known revision. */
+export type LayoutWrite =
+  | { path: string; expectedRevision: string | null; document: DirectoryLayout }
+  | { path: string; expectedRevision: string; document: null }
 export type LayoutSaveResult = { ok: true; snapshots: { path: string; snapshot: LayoutSnapshot }[] } | { ok: false; error: string }
 export const emptyLayout = (): DirectoryLayout => ({ format: LAYOUT_FORMAT, version: 1, items: {} })
 export const missingLayout = (): LayoutSnapshot => ({ document: null, revision: null })

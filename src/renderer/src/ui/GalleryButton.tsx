@@ -1,9 +1,11 @@
+import { useT } from '../preferences/i18n'
 import { useState } from 'react'
 import { engine } from '../App'
 import { useUi } from './store'
 import { Icon } from './Icon'
 
 export function GalleryButton({ path }: { path?: string }) {
+  const tr = useT()
   const mode = useUi(s => s.layoutEdit)
   const [preparing, setPreparing] = useState(false)
   return <button type="button" className="gallery-button" disabled={!path || !mode.active || mode.busy || preparing}
@@ -11,5 +13,5 @@ export function GalleryButton({ path }: { path?: string }) {
       if (!path) return
       setPreparing(true)
       void engine?.galleryFolder(path).finally(() => setPreparing(false))
-    }}><Icon name="gallery" size={15} /><span>{preparing ? '排列中…' : '图片墙'}</span></button>
+    }}><Icon name="gallery" size={15} /><span>{preparing ? tr('排列中…') : tr('排列为图片墙')}</span></button>
 }

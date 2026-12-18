@@ -7,3 +7,13 @@ demo/*.mov
 demo/*.mp4
 prototype/**/.history/
 /*.docx
+
+/workspace.sqlite*
+/workspace-local.sqlite*
+
+# Host-only credentials
+.env
+.env.*
+!.env.example
+*.sqlite.media/
+*.thumbs.sqlite*

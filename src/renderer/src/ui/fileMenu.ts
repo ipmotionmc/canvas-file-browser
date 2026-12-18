@@ -1,40 +1,96 @@
+import type { Locale } from '@core/preferences'
+import { translate } from '../preferences/translate'
 import type { Entry, FileClipboardState, MenuItem } from '@core/types'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
+import { parentPath } from '@core/fileGroup'
 
-export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean }
+export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[]; canMoveUp?: boolean }
 
-/** Menu structure is shared by real folders and the virtual groups they contain. */
-export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, canArrange: boolean, mac: boolean): MenuItem[] {
+type Action = Exclude<MenuItem, { type: 'separator' }>
+function groups(...sections: Action[][]): MenuItem[] {
+  const result: MenuItem[] = []
+  for (const section of sections) {
+    if (!section.length) continue
+    if (result.length) result.push({ type: 'separator' })
+    result.push(...section)
+  }
+  return result
+}
+
+/** Match shortcuts against this menu's target, even when it's not the selection. */
+export function fileMenuShortcut(items: MenuItem[], key: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac: boolean): string | undefined {
+  for (const item of items) {
+    if ('type' in item || item.enabled === false) continue
+    if (item.submenu) {
+      const nested = fileMenuShortcut(item.submenu, key, mac)
+      if (nested) return nested
+    }
+    if (!item.accelerator) continue
+    const parts = item.accelerator.replace('CmdOrCtrl', mac ? 'Cmd' : 'Ctrl').split('+')
+    if (parts.at(-1) === key.code.replace(/^Key/, '') && parts.includes('Cmd') === key.metaKey &&
+      parts.includes('Ctrl') === key.ctrlKey && parts.includes('Alt') === key.altKey && parts.includes('Shift') === key.shiftKey) return item.id
+  }
+}
+
+/** Keep destination-specific commands together, including inside virtual groups. */
+export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, canArrange: boolean, mac: boolean, desktop = true, locale: Locale = 'zh-CN'): MenuItem[] {
   const { target, dir, isRoot } = ctx
-  const sep: MenuItem = { type: 'separator' }
-  const items: MenuItem[] = []
-  if (target) items.push(
-    target.kind === 'file' ? { id: 'preview', label: '预览', accelerator: 'Space' } : { id: 'enter', label: '进入文件夹', accelerator: 'Enter' },
-    { id: 'open', label: target.kind === 'file' ? '用默认应用打开' : (mac ? '在 Finder 中打开' : '在资源管理器中打开') },
-    { id: 'reveal', label: mac ? '在 Finder 中显示' : '在资源管理器中显示' }, sep,
+  const selected = ctx.selection
+  if (selected && selected.length > 1) {
+    const parent = parentPath(selected[0].path)
+    const same = selected.every(e => parentPath(e.path) === parent)
+    return groups([
+      { id: 'group', label: same ? translate(locale, '打组为新文件夹') + (locale === 'en' ? ' (' + selected.length + ')' : '（' + selected.length + ' ' + translate(locale, '项') + '）') : '请选择同一目录下的项目', enabled: same, accelerator: 'CmdOrCtrl+G' },
+    ], canArrange && same ? [
+      { id: 'align-left', label: '左对齐' }, { id: 'align-top', label: '顶部对齐' },
+      { id: 'align-horizontal', label: '水平等距' }, { id: 'align-vertical', label: '垂直等距' },
+    ] : [], [{ id: 'clear-selection', label: '取消多选' }])
+  }
+  const file = target?.kind === 'file'
+  const editable = target && !isRoot
+  const templates = FILE_TEMPLATES.map(t => ({
+    id: 'new:' + t.id, label: t.label, ...(t.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}),
+  }))
+  const mkdir = { id: 'mkdir', label: '新建文件夹', accelerator: 'Shift+CmdOrCtrl+N' }
+  const agent = desktop ? [
+    { id: 'agent-reference', label: file ? '引用到对话' : '引用文件夹到对话' },
+    { id: 'agent-session', label: '在此新建会话' },
+  ] : []
+  const paste = { id: 'paste', label: !clipboard.count ? '粘贴' : (locale === 'zh-CN' && clipboard.mode === 'cut' ? '移动到' : translate(locale, clipboard.mode === 'cut' ? '移到' : '粘贴到')) + '「' + dir.name + '」', accelerator: 'CmdOrCtrl+V', enabled: clipboard.count > 0 }
+  const tools = [
+    { id: 'copy-path', label: '复制路径', accelerator: mac ? 'Alt+Cmd+C' : 'Ctrl+Shift+C' },
+    { id: 'details', label: file ? '文件详情' : '文件夹详情' },
+    { id: 'refresh', label: '刷新文件', accelerator: 'CmdOrCtrl+R' },
+  ]
+  const [open, reveal] = [
+    { id: 'open', label: file ? '用默认应用打开' : (mac ? '在 Finder 中打开' : '在资源管理器中打开') },
+    { id: 'reveal', label: mac ? '在 Finder 中显示' : '在资源管理器中显示' },
+  ]
+  const primary = desktop ? [file ? reveal : open] : []
+  const external = desktop ? [file ? open : reveal] : []
+  const layout = { id: 'layout', label: '画布布局', enabled: canArrange, submenu: [
+    { id: 'arrange', label: '自动整理（仅调整坐标）' },
+    { id: 'gallery', label: '排列为图片墙' },
+    { id: 'compact', label: '收紧容器留白' },
+  ] }
+  return groups(
+    file ? [{ id: 'preview', label: '预览', accelerator: 'Space' }, ...(!desktop ? [{ id: 'open', label: '下载文件' }] : [])] :
+      [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }] : []),
+        { id: 'new-seed', label: '新建种子' }, { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
+    [...primary, ...agent],
+    [...(editable ? [
+      ...(!file && ctx.canMoveUp ? [{ id: 'move-up', label: '移出到上一级' }] : []),
+      { id: 'rename', label: '重命名', accelerator: 'F2' },
+      { id: 'copy-files', label: '复制', accelerator: 'CmdOrCtrl+C' },
+      { id: 'cut', label: '剪切', accelerator: 'CmdOrCtrl+X' },
+    ] : []), paste],
+    target ? [
+      file ? { id: 'new-file', label: '在同级目录新建', submenu: groups([mkdir], templates) } : layout,
+      { id: 'more', label: '更多操作', submenu: groups(external, tools) },
+    ] : [layout, ...tools],
+    editable ? [
+      ...(!file ? [{ id: 'dissolve', label: '解散并移至上级', accelerator: 'Shift+CmdOrCtrl+G' }] : []),
+      { id: 'trash', label: mac ? '移到废纸篓' : '移到回收站', accelerator: mac ? 'Cmd+Backspace' : 'Delete' },
+    ] : [],
   )
-  items.push({ id: 'agent-reference', label: target?.kind === 'file' ? '让 Agent 使用这个文件' : '让 Agent 使用这个文件夹' })
-  items.push({ id: 'agent-session', label: '在此目录新建 Agent 会话' }, sep)
-  items.push(
-    { id: 'new-file', label: '新建文件', submenu: FILE_TEMPLATES.map(t => ({ id: `new:${t.id}`, label: t.label, ...(t.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) })) },
-    { id: 'mkdir', label: '新建文件夹', accelerator: 'Shift+CmdOrCtrl+N' },
-    { id: 'paste', label: clipboard.mode === 'cut' ? `移动到「${dir.name}」` : `粘贴到「${dir.name}」`, accelerator: 'CmdOrCtrl+V', enabled: clipboard.count > 0 }, sep,
-  )
-  if (target && !isRoot) items.push(
-    { id: 'copy-files', label: '复制', accelerator: 'CmdOrCtrl+C' },
-    { id: 'cut', label: '剪切', accelerator: 'CmdOrCtrl+X' },
-    { id: 'rename', label: '重命名…', accelerator: 'F2' },
-  )
-  items.push({ id: 'copy-path', label: '复制路径', accelerator: mac ? 'Alt+Cmd+C' : 'Ctrl+Shift+C' })
-  if (target?.kind !== 'file') items.push(sep, {
-    id: 'layout', label: '画布布局', enabled: canArrange, submenu: [
-      { id: 'arrange', label: '自动整理（只调整坐标）' },
-      { id: 'gallery', label: '排列为图片墙' },
-      { id: 'compact', label: '收紧容器留白' },
-    ],
-  })
-  items.push({ id: 'details', label: target?.kind === 'file' ? '查看文件详情' : '文件夹详情与布局…' })
-  items.push({ id: 'refresh', label: '刷新文件', accelerator: 'CmdOrCtrl+R' })
-  if (target && !isRoot) items.push(sep, { id: 'trash', label: mac ? '移到废纸篓' : '移到回收站', accelerator: mac ? 'Cmd+Backspace' : 'Delete' })
-  return items
 }

@@ -1,0 +1,57 @@
+/* Bridge existing component tokens to the same palette as the canvas.
+   The standalone replay page does not install workbench preferences. */
+:root[data-theme] {
+  --panel:var(--ui-panel); --hover:var(--ui-hover);
+  --accent-wash:var(--ui-wash); --accent-ink:var(--ui-accent);
+  --night-text:var(--ui-ink); --night-body:var(--ui-body); --night-muted:var(--ui-muted);
+  --night-panel:var(--ui-panel); --night-surface:var(--ui-surface); --night-inset:var(--ui-inset);
+  --night-line:var(--ui-line); --night-strong-line:var(--ui-strongLine); --night-hover:var(--ui-hover);
+  --night-green:var(--ui-accent); --night-green-wash:var(--ui-wash);
+  --night-blue:var(--ui-accent); --night-blue-wash:var(--ui-wash);
+  --night-warm:var(--ui-warm); --night-warm-wash:var(--ui-warmWash);
+}
+:root[data-theme] :is(.wb,.cloud-login,.cloud-menu-layer,.canvas-menu-layer) {
+  --edge:var(--ui-line); --ink:var(--ui-ink); --dim:var(--ui-muted);
+  --soft:var(--ui-surface); --blue:var(--ui-accent);
+  accent-color:var(--ui-accent);
+}
+:root[data-theme=dark] :is(.wb,.cloud-login,.cloud-menu-layer,.canvas-menu-layer) {
+  color-scheme:dark; --float:0 2px 8px #0002,0 9px 28px #0003;
+}
+[data-theme] .wb .wb-sidebar {background:var(--ui-sidebar)}
+[data-theme] .wb :is(.agent-panel,.wb-conversation,.wb-space,.cloud-conversation) {background:var(--panel)}
+[data-theme] .wb :is(.agent-dock,.desktop-dock) {background:transparent}
+[data-theme] .wb :is(.canvas-dock,.wb-search,.desktop-dock .agent-composer) {
+  background:var(--panel); border-color:var(--edge); box-shadow:var(--float);
+}
+[data-theme] .wb .agent-composer:focus-within {border-color:color-mix(in srgb,var(--ui-accent) 48%,var(--edge))}
+[data-theme] .wb .agent-message.user {background:var(--soft)}
+[data-theme] .wb .wb-sessions .wb-session[aria-pressed=true] {background:var(--ui-wash);color:var(--ink)}
+[data-theme] .wb :is(.wb-sidebar,.canvas-dock,.wb-tab-row,.agent-tools) button:hover:not(:disabled) {background:var(--hover);color:var(--ink)}
+[data-theme] .wb .canvas-dock button[aria-pressed=true] {color:var(--ui-accent);background:var(--ui-wash)}
+[data-theme] .wb :is(.agent-composer,.wb-search,.skill-page,.preferences) :is(input,textarea)::placeholder {color:var(--dim)}
+[data-theme] .wb .minimap-viewport {border-color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 9%,transparent)}
+[data-theme] .wb .csv-view {--sheet-accent:var(--ui-accent);--sheet-muted:var(--dim)}
+[data-theme] .wb .agent-tools .agent-send:not(:disabled),
+[data-theme] .wb .group-bar :is(.group-primary,.group-name) button,
+[data-theme] .wb :is(.ipvise-bar .ipvise-primary,.skill-page button.primary,.empty .primary),
+[data-theme] .wb .seed-composer .seed-primary,
+[data-theme] .wb .seed-node-panel .seed-recipe .reuse-recipe,
+[data-theme] .wb .seed-recipe .seed-mention[aria-pressed=true],
+[data-theme] .cloud-login button {background:var(--ui-solid);color:white}
+[data-theme] .wb .agent-tools .agent-send:hover:not(:disabled) {filter:brightness(1.1)}
+.wb .wb-sidebar > button.open-settings {margin-top:auto;flex:none}
+.wb :is(.agent-message.user,.agent-message .agent-message-text,.notes-log,.desktop-dock #agent-prompt,.cloud-conversation textarea) {font-size:var(--chat-size,14px);line-height:1.65}
+.wb .desktop-dock #agent-prompt {font-size:var(--chat-size,14px)}
+:root[lang=en] .wb .wb-sidebar > button {font-size:13px}
+:root[lang=en] .wb .canvas-dock .layout-mode {width:auto;max-width:108px}
+:root[lang=en] .wb .agent-welcome h3 {font-size:22px}
+:root[lang=en] .canvas-menu {width:260px}
+:root[data-motion=reduce] .wb *, :root[data-motion=reduce] .wb *::before, :root[data-motion=reduce] .wb *::after {
+  transition-duration:0s!important; animation-duration:.01ms!important; animation-iteration-count:1!important;scroll-behavior:auto!important;
+}
+[data-theme] .wb .cloud-conversation {
+  --faint:var(--night-muted); --line:var(--night-line); --pine:var(--night-green);
+}
+.wb .cloud-conversation #agent-prompt, .wb .agent-message .agent-message-text.agent-md,
+.wb .cloud-conversation .creative-response > p {font-size:var(--chat-size,14px);line-height:1.65}

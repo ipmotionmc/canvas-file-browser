@@ -1,0 +1,13 @@
+{
+  "format": "canvas-file-browser/media-seed",
+  "version": 1,
+  "seedId": "49713cfd-6e83-4332-b501-75e1f3515207",
+  "kind": "image",
+  "model": "nano-banana-2",
+  "prompt": "天亮前的湖畔，松林在水面留下清晰倒影，远山有一层冷色薄雾。保留天空的暖金色，画面里没有文字。",
+  "references": [
+    { "path": "素材/山谷色卡.png", "kind": "image", "purpose": "色调" }
+  ],
+  "parameters": { "aspectRatio": "16:9", "imageSize": "2K" },
+  "outputName": "湖畔清晨.png"
+}
