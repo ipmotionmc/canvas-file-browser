@@ -1,3 +1,4 @@
+import { bundlePluginSdk } from './scripts/pluginSdk'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -8,10 +9,21 @@ const alias = { '@core': resolve(__dirname, 'src/core') }
 if (process.platform === 'darwin') process.env.ELECTRON_EXEC_PATH ??= macLauncher(__dirname)
 
 export default defineConfig({
-  main: { resolve: { alias } },
+  main: {
+    resolve: { alias },
+    plugins: [{
+      name: 'plugin-sdk', enforce: 'pre',
+      load(id) {
+        if (!id.endsWith('?guest')) return
+        this.addWatchFile(resolve(__dirname, 'src/core/pluginWire.ts'))
+        return 'export default ' + JSON.stringify(bundlePluginSdk(id.slice(0, -6)))
+      },
+    }],
+  },
   preload: {
     resolve: { alias },
     build: {
+      externalizeDeps: { exclude: ['zod'] },
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),

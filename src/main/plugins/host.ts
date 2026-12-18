@@ -89,10 +89,10 @@ export class PluginHost {
       const next: Tab = { key: action.key, digest: action.digest }
       tab = next
       const current = () => tab === next && this.root() === root && !shell.isDestroyed()
-      const fail = () => {
+      const fail = (reason = 'Cannot open this plugin for the selected path') => {
         if (!current()) return
         close()
-        shell.send('plugin:error', next.key)
+        shell.send('plugin:error', next.key, reason)
       }
       const start = async () => {
         await checkedPath(root, action.path)
@@ -106,7 +106,7 @@ export class PluginHost {
         next.running = launch(root, action.path, pkg, current, fail)
         if (next.display) next.running.display(next.display)
       }
-      void start().catch(fail)
+      void start().catch(() => fail())
     })
   }
 }

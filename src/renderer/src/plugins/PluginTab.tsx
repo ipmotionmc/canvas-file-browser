@@ -17,14 +17,14 @@ export function PluginThumbnail({ entry }: { entry: Entry }) {
 export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }) {
   const t = usePluginText()
   const area = useRef<HTMLDivElement>(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState('')
   const [attempt, restart] = useState(0)
   const key = useRef('')
   const bridge = window.desktop.plugins
   const digest = entry.plugin!.digest
   useLayoutEffect(() => {
     const id = key.current = crypto.randomUUID()
-    const off = bridge.onError(value => { if (value === id) setFailed(true) })
+    const off = bridge.onError((value, reason) => { if (value === id) setFailed(reason) })
     bridge.action({ action: 'open', key: id, path: entry.path, digest })
     return () => {
       off()
@@ -62,10 +62,10 @@ export function PluginTab({ entry, covered }: { entry: Entry; covered: boolean }
       <strong>{entry.plugin!.name}</strong>
       <span>{entry.name}</span>
       <button aria-label={t('reload')} title={t('reload')} onClick={() => {
-        setFailed(false)
+        setFailed('')
         restart(n => n + 1)
       }}><RotateCw size={15} /></button>
     </header>
-    <div ref={area}>{failed && <p role="alert">{t('failed')}</p>}</div>
+    <div ref={area}>{failed && <p role="alert">{t('failed')} {failed}</p>}</div>
   </section>
 }

@@ -1,3 +1,5 @@
+import '@core/pluginCsp'
+import { catalogSchema, pluginError } from '@core/plugins'
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
 import { installWindowResize } from './windowResize'
@@ -16,10 +18,13 @@ import type { UpdateAction, UpdateState } from '@core/updates'
 const api = {
   plugins: {
     manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>
-      ipcRenderer.invoke('plugin:manage', request),
+      ipcRenderer.invoke('plugin:manage', request).then(value => catalogSchema.parse(value)),
     action: (action: import('@core/plugins').PluginAction) => ipcRenderer.send('plugin:action', action),
-    onError: (notify: (key: string) => void) => {
-      const handle = (_: Electron.IpcRendererEvent, key: string) => notify(key)
+    onError: (notify: (key: string, reason: string) => void) => {
+      const handle = (_: Electron.IpcRendererEvent, ...values: unknown[]) => {
+        const message = pluginError.safeParse(values)
+        if (message.success) notify(...message.data)
+      }
       ipcRenderer.on('plugin:error', handle)
       return () => { ipcRenderer.removeListener('plugin:error', handle) }
     },

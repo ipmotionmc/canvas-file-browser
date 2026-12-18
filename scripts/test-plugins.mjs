@@ -17,6 +17,11 @@ try {
     plugins: [{
       name: 'raw',
       setup(builder) {
+        builder.onLoad({ filter: /guest\.ts$/ }, async args => {
+          if (args.suffix !== '?guest') return
+          const result = await build({ entryPoints: [args.path], platform: 'browser', format: 'iife', bundle: true, minify: true, write: false })
+          return { contents: result.outputFiles[0].text, loader: 'text' }
+        })
         builder.onLoad({ filter: /\.(js|json|html)$/ }, async args => args.suffix === '?raw'
           ? { contents: await readFile(args.path), loader: 'text' } : undefined)
       },

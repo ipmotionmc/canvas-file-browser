@@ -46,7 +46,7 @@ async function smoke() {
       apiVersion: 1, id: 'test', name: 'Test', match: { extensions: ['.note'] },
       thumbnail: { label: 'Note', color: '#336699' }, logic,
     }))
-    await writeFile(join(folder, 'view.html'), '<p>ready</p>')
+    await writeFile(join(folder, 'view.html'), '<p>ready</p><script>window.postMessage("initializing", "*")</script>')
     await writeFile(join(folder, 'logic.js'), 'window.run = input => input.toUpperCase()')
     const key = randomUUID()
     const result = await evaluate('manage', { action: 'scan', root })
@@ -63,7 +63,11 @@ async function smoke() {
     }
     assert.equal(await page.executeJavaScript('bohu.text()'), 'hello')
     assert.equal(await page.executeJavaScript("fetch('https://invalid.example').then(()=>false,()=>true)"), true)
-    if (logic) assert.equal(await page.executeJavaScript("bohu.run('hello')"), 'HELLO')
+    if (logic) {
+      assert.equal(await page.executeJavaScript("bohu.run('hello')"), 'HELLO')
+      assert.equal(await page.executeJavaScript("bohu.run('x'.repeat(2100000)).then(()=>false,()=>true)"), true)
+      assert.equal(await page.executeJavaScript("bohu.run('retry')"), 'RETRY')
+    }
     await evaluate('action', { action: 'hide', key })
     await waitFor(() => !view.getVisible())
     if (logic) host.reset()

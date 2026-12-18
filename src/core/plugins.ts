@@ -25,16 +25,18 @@ export const manifestSchema = z.strictObject({
 
 export type Manifest = z.infer<typeof manifestSchema>
 export type PluginCard = Pick<Manifest, 'id' | 'name' | 'thumbnail'> & { digest: string; title?: string }
-export type PluginScope = 'project' | 'user' | 'example'
-export type PluginItem = {
-  scope: PluginScope
-  id: string
-  error?: string
-  manifest?: Manifest
-  digest?: string
-  enabled?: boolean
-}
-export type Catalog = { items: PluginItem[]; user: string; project: string }
+const item = z.strictObject({
+  scope: z.enum(['project', 'user', 'example']), id: z.string(),
+  error: z.string().optional(), manifest: manifestSchema.optional(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/).optional(), enabled: z.boolean().optional(),
+})
+export const catalogSchema = z.strictObject({
+  items: z.array(item), user: z.string(), project: z.string(),
+})
+export const pluginError = z.tuple([z.uuid(), z.string().max(300)])
+export type PluginItem = z.infer<typeof item>
+export type PluginScope = PluginItem['scope']
+export type Catalog = z.infer<typeof catalogSchema>
 export const managementSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('scan'), root: z.string() }),
   z.strictObject({

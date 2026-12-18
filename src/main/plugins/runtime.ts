@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { dialog, MessageChannelMain, session, WebContentsView, type BrowserWindow } from 'electron'
+import { dialog, session, WebContentsView, type BrowserWindow } from 'electron'
 import type { PluginAction } from '@core/plugins'
 import type { Package } from './catalog'
 import { pluginAccess } from './access'
-import viewSdk from './view.js?raw'
-import logicSdk from './logic.js?raw'
+import sdk from './guest.ts?guest'
+import { supervise } from './rpc'
 
 export const pluginScheme = 'bohu-plugin'
 const policy = [
@@ -36,9 +36,9 @@ function partition(win: BrowserWindow, role: Role) {
 
   return (pkg: Package, access: ReturnType<typeof pluginAccess>, fail: () => void) => {
     const origin = pluginScheme + '://' + randomUUID() + '.local'
-    const content = role === 'logic'
-      ? '<script>' + logicSdk + '</script><script src="/logic.js"></script>'
-      : '<script>window.bohuHasLogic=' + !!pkg.logic + ';' + viewSdk + '</script>' + pkg.view
+    const mode = role === 'logic' ? 'logic' : pkg.logic ? 'paired' : 'view'
+    const content = '<script>window.bohuRole="' + mode + '"</script><script src="/sdk.js"></script>' +
+      (role === 'logic' ? '<script src="/logic.js"></script>' : pkg.view)
     route = {
       origin,
       async serve(request) {
@@ -47,10 +47,7 @@ function partition(win: BrowserWindow, role: Role) {
             headers: { 'Content-Type': 'text/html;charset=utf-8', 'Content-Security-Policy': policy, 'Cache-Control': 'no-store' },
           })
         }
-        if (role === 'view' && request.url === origin + '/logic-timeout' && request.method === 'POST') {
-          setImmediate(fail)
-          return new Response(null, { status: 204 })
-        }
+        if (request.url === origin + '/sdk.js') return new Response(sdk, { headers: { 'Content-Type': 'text/javascript' } })
         if (role === 'view') return access(request)
         if (request.url === origin + '/logic.js') return new Response(pkg.logic, { headers: { 'Content-Type': 'text/javascript' } })
         return new Response(null, { status: 403 })
@@ -89,9 +86,11 @@ function partition(win: BrowserWindow, role: Role) {
 export function pluginRuntime(win: BrowserWindow) {
   const createView = partition(win, 'view')
   const createLogic = partition(win, 'logic')
-  return (root: string, target: string, pkg: Package, current: () => boolean, onError: () => void) => {
+  return (root: string, target: string, pkg: Package, current: () => boolean, onError: (reason: string) => void) => {
     let closed = false
-    const fail = () => { if (!closed && current()) onError() }
+    const stop = (reason: string) => { if (!closed && current()) onError(reason) }
+    const fail = () => stop('Plugin process stopped responding')
+    let disconnect: (() => void) | undefined
     const access = pluginAccess(root, target, pkg.manifest, () => !closed && current(), async path => {
       const result = await dialog.showMessageBox(win, {
         type: 'question', message: 'Allow this plugin to replace the project marker?',
@@ -100,20 +99,27 @@ export function pluginRuntime(win: BrowserWindow) {
       return result.response === 1
     })
     const tab = createView(pkg, access, fail)
-    const logic = pkg.logic ? createLogic(pkg, access, fail) : undefined
-    win.contentView.addChildView(tab.view)
+    let logic: ReturnType<typeof createLogic> | undefined
+    try {
+      if (pkg.logic) logic = createLogic(pkg, access, fail)
+      win.contentView.addChildView(tab.view)
+    } catch (error) {
+      access.close()
+      tab.close()
+      logic?.close()
+      throw error
+    }
     const timer = setTimeout(fail, 15000)
     Promise.all([tab.load(), logic?.load()]).then(() => {
       clearTimeout(timer)
       if (!logic || closed || !current()) return
-      const { port1, port2 } = new MessageChannelMain()
-      logic.view.webContents.postMessage('plugin:port', null, [port1])
-      tab.view.webContents.postMessage('plugin:port', null, [port2])
+      disconnect = supervise(tab.view.webContents, logic.view.webContents, stop)
     }).catch(fail)
     return {
       close() {
         if (closed) return
         closed = true
+        disconnect?.()
         access.close()
         clearTimeout(timer)
         if (!win.isDestroyed()) win.contentView.removeChildView(tab.view)

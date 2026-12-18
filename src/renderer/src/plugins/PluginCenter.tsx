@@ -41,18 +41,18 @@ export function PluginCenter({ root }: { root: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [catalog, setCatalog] = useState<Catalog>()
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState('')
   const ready = useAgent(state => state.loaded && !state.sending && state.projectRoot === root)
   const close = () => useUi.getState().set({ pluginManager: false })
 
   async function manage(request: Management) {
-    setFailed(false)
+    setFailed('')
     setBusy(true)
     try {
       const next = await window.desktop.plugins.manage(request)
       setCatalog(next)
       await reconcile(root, next)
-    } catch { setFailed(true) }
+    } catch (error) { setFailed(String(error).slice(0, 500)) }
     finally { setBusy(false) }
   }
   useEffect(() => {
@@ -80,7 +80,7 @@ export function PluginCenter({ root }: { root: string }) {
     </header>
     <div className="plugin-catalog">
       <p>{t('hint')}</p>
-      {failed && <p role="alert">{t('error')}</p>}
+      {failed && <p role="alert">{t('error')} {failed}</p>}
       {catalog && (['project', 'user', 'example'] as const).map(scope => (
         <section key={scope}>
           <h3>{t(scope)}</h3>
