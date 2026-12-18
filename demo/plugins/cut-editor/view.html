@@ -20,8 +20,17 @@
   #timeline small { display:block; margin-top:6px; color:#c9c3d9; font-variant-numeric:tabular-nums }
   footer { min-height:24px }
   [role=alert] { color:#ffc08d }
+  #assets { display:flex; flex-wrap:wrap; gap:6px; max-height:120px; overflow:auto }
+  #assets button { max-width:240px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  #assets button[aria-current=true] { border-color:#c9b7ff }
+  #path { color:#b5b6c7; overflow-wrap:anywhere }
+  .notice { color:#ffcf77; font-size:12px }
+  details { border-top:1px solid #363843; padding-top:8px }
+  summary { cursor:pointer; margin-bottom:8px }
+  #save:disabled { opacity:.5 }
 </style>
-<header><strong id="title">Timeline</strong><button id="save" disabled>Save timeline</button></header>
+<header><strong id="title">Timeline</strong><button id="discard" disabled>Discard draft</button><button id="save" disabled>Save timeline</button></header>
+<div class="notice" role="status" hidden></div>
 <video controls playsinline preload="metadata"></video>
 <nav><button id="play">Play cut</button><output></output>
   <label>In <input id="start" type="number" min="0" step="0.05"></label>
@@ -30,11 +39,30 @@
 <div id="timeline" aria-label="Clips"></div>
 <nav><button id="left">Move left</button><button id="right">Move right</button>
   <button id="duplicate">Duplicate</button><button id="remove">Remove</button></nav>
+<details>
+  <summary>Project media</summary>
+  <nav><button id="up">Up</button><span id="path"></span><button id="refresh">Refresh</button>
+    <button id="more">Load more</button><button id="append" disabled>Add clip</button>
+    <button id="replace" disabled>Relink selected clip</button></nav>
+  <div id="assets"></div>
+</details>
 <footer role="status">Loading project…</footer>
 <script type="module">
   const get = selector => document.querySelector(selector)
   const video = get('video'), strip = get('#timeline'), status = get('footer')
   let project, timing, selected = 0, playing = false, saving = false
+  let revision, blocked = false, dirty = false, pending = 0
+  const notice = get('.notice')
+  const sync = () => {
+    get('#save').disabled = !dirty || saving || blocked || pending > 0
+    get('#discard').disabled = !dirty || saving || pending > 0
+  }
+  function conflict() {
+    blocked = true
+    notice.hidden = false
+    notice.textContent = 'The marker changed outside this editor. The local draft is retained. Discard to load the disk version.'
+    sync()
+  }
   const clip = () => project.clips[selected]
   const seconds = value => value.toFixed(2) + 's'
   function message(text, error = false) {
@@ -61,6 +89,7 @@
     strip.children[index].scrollIntoView({ block: 'nearest', inline: 'nearest' })
     playing = play
     video.onloadedmetadata = () => {
+      get('#end').max = video.duration
       if (item.in >= video.duration) {
         stop()
         return message('Trim starts beyond source duration.', true)
@@ -90,73 +119,179 @@
     })
     select(index)
   }
-  let change = 0
-  async function edit(clips, index) {
-    const request = ++change
-    const next = { ...project, clips }
-    try {
+  // Serialize edits against the last accepted state, including the asynchronous
+  // validation and checkpoint. A second click must see the first command.
+  let queue = Promise.resolve()
+  function edit(apply) {
+    if (saving || blocked) return
+    stop()
+    pending++
+    sync()
+    queue = queue.then(async () => {
+      const clips = project.clips.slice()
+      const index = apply(clips, selected)
+      const next = { ...project, clips }
       const result = await bohu.run(next)
-      if (request !== change) return
+      await bohu.checkpoint(next, revision)
       project = next
       timing = result
+      dirty = true
       draw(index)
-      get('#save').disabled = false
-      message('Unsaved changes. Save before switching tabs.')
-    } catch (error) {
-      if (request === change) {
-        select(selected)
-        message(error.message, true)
-      }
-    }
+      message('Local draft retained. Save timeline to update the project.')
+    }).catch(error => {
+      select(selected)
+      message(error.message, true)
+    }).finally(() => { pending--; sync() })
   }
   function trim() {
-    const clips = project.clips.slice()
-    clips[selected] = { ...clip(), in: get('#start').valueAsNumber, out: get('#end').valueAsNumber }
-    void edit(clips, selected)
+    const start = get('#start').valueAsNumber
+    const end = get('#end').valueAsNumber
+    if (Number.isFinite(video.duration) && end > video.duration + 0.001) {
+      select(selected)
+      return message('Out point exceeds the source duration.', true)
+    }
+    edit((clips, i) => { clips[i] = { ...clips[i], in: start, out: end }; return i })
   }
   function move(delta) {
-    const clips = project.clips.slice()
-    clips.splice(selected, 1)
-    clips.splice(selected + delta, 0, clip())
-    void edit(clips, selected + delta)
+    edit((clips, i) => {
+      const to = Math.min(clips.length - 1, Math.max(0, i + delta))
+      clips.splice(to, 0, ...clips.splice(i, 1))
+      return to
+    })
   }
-  try {
-    project = await bohu.marker()
+
+  let directory = '', cursor, generation = 0, chosen, unwatch
+  function choose(button, path) {
+    chosen = undefined
+    get('#append').disabled = get('#replace').disabled = true
+    for (const el of get('#assets').children) el.removeAttribute('aria-current')
+    button.setAttribute('aria-current','true')
+    const probe = document.createElement('video')
+    probe.preload = 'metadata'
+    probe.onloadedmetadata = () => {
+      if (!button.isConnected || !button.hasAttribute('aria-current') || !Number.isFinite(probe.duration)) return
+      chosen = { source: path, in: 0, out: probe.duration }
+      get('#append').disabled = get('#replace').disabled = false
+      message(path + ' · ' + seconds(probe.duration))
+    }
+    probe.onerror = () => message('Unable to inspect ' + path, true)
+    probe.src = bohu.asset(path)
+  }
+  async function browse(dir, next) {
+    const request = ++generation
+    get('#more').disabled = true
+    if (!next) {
+      unwatch?.()
+      directory = dir
+      cursor = undefined
+      chosen = undefined
+      get('#append').disabled = get('#replace').disabled = true
+      get('#assets').replaceChildren()
+      get('#path').textContent = '/' + dir
+      get('#up').disabled = !dir
+      unwatch = bohu.observe(dir || '/', () => browse(dir))
+    }
+    try {
+      const batch = await bohu.page(dir, next)
+      if (request !== generation) return
+      for (const { name, kind } of batch.items) {
+        if (kind === 'file' && !/\.(mp4|webm|mov)$/i.test(name)) continue
+        const path = dir ? dir + '/' + name : name
+        const button = document.createElement('button')
+        button.textContent = name + (kind === 'dir' ? '/' : '')
+        button.onclick = () => kind === 'dir' ? browse(path) : choose(button, path)
+        get('#assets').append(button)
+      }
+      cursor = batch.next
+      get('#more').disabled = !cursor
+    } catch (error) {
+      if (request !== generation) return
+      if (next && error.status === 409) return browse(dir)
+      message('Directory unavailable. Use Up or Refresh.', true)
+    }
+  }
+  async function load(recover) {
+    const disk = await bohu.snapshot()
+    const draft = recover && await bohu.restore()
+    const state = draft || disk
+    project = state.value
+    revision = state.revision
+    dirty = !!draft
+    blocked = false
+    notice.hidden = true
     timing = await bohu.run(project)
     get('#title').textContent = project.title || (await bohu.info()).name
-    video.onerror = () => { stop(); message('Unable to play ' + clip().source, true) }
+    draw(0)
+    if (disk.revision !== revision) conflict()
+    message(dirty ? 'Recovered local draft.' : 'Select a clip to trim or reorder it. Times are in seconds.')
+    sync()
+  }
+  try {
+    video.onerror = () => { stop(); message('Missing media. Select a replacement in Project media and relink ' + clip().source, true) }
     video.onended = advance
     video.ontimeupdate = () => {
       if (playing && !video.seeking && !video.paused && video.currentTime >= clip().out) advance()
     }
-    draw(0)
-    message('Select a clip to trim or reorder it. Times are in seconds.')
+    await load(true)
+    bohu.observe('', async () => {
+      if (saving) return
+      try {
+        if ((await bohu.snapshot()).revision !== revision) conflict()
+      } catch { conflict() }
+    })
     get('#play').onclick = () => playing ? stop() : select(0, true)
     get('#left').onclick = () => move(-1)
     get('#right').onclick = () => move(1)
     get('#start').onchange = get('#end').onchange = trim
-    get('#duplicate').onclick = () => {
-      const clips = project.clips.slice()
-      clips.splice(selected + 1, 0, { ...clip() })
-      void edit(clips, selected + 1)
+    get('#duplicate').onclick = () => edit((clips, i) => { clips.splice(i + 1, 0, { ...clips[i] }); return i + 1 })
+    get('#remove').onclick = () => edit((clips, i) => { clips.splice(i, 1); return Math.min(i, clips.length - 1) })
+    get('details').ontoggle = () => {
+      if (get('details').open) void browse(directory)
+      else unwatch?.()
     }
-    get('#remove').onclick = () => {
-      const clips = project.clips.slice()
-      clips.splice(selected, 1)
-      void edit(clips, Math.min(selected, clips.length - 1))
+    get('#more').onclick = () => browse(directory, cursor)
+    get('#up').onclick = () => browse(directory.split('/').slice(0, -1).join('/'))
+    get('#refresh').onclick = () => browse(directory)
+    get('#append').onclick = () => {
+      const item = chosen
+      if (item) edit(clips => { clips.push(item); return clips.length - 1 })
+    }
+    get('#replace').onclick = () => {
+      const item = chosen
+      if (item) edit((clips, i) => {
+        if (clips[i].out > item.out) throw Error('Replacement is shorter than the selected trim.')
+        clips[i] = { ...clips[i], source: item.source }
+        return i
+      })
+    }
+    get('#discard').onclick = async () => {
+      if (!get('#discard').dataset.confirm) {
+        get('#discard').dataset.confirm = 'true'
+        get('#discard').textContent = 'Confirm discard'
+        setTimeout(() => {
+          delete get('#discard').dataset.confirm
+          get('#discard').textContent = 'Discard draft'
+        }, 4000)
+        return
+      }
+      saving = true
+      sync()
+      try { await load(false); await bohu.discard() }
+      catch (error) { message(error.message, true) }
+      finally { saving = false; sync() }
     }
     get('#save').onclick = async () => {
-      if (saving) return
+      if (saving || pending || blocked) return
       saving = true
-      const snapshot = project
+      sync()
       try {
-        await bohu.save(snapshot)
-        if (project === snapshot) {
-          get('#save').disabled = true
-          message('Saved timeline.json')
-        }
-      } catch (error) { message('Not saved. Check for external changes or canceled approval. ' + error.message, true) }
-      finally { saving = false }
+        revision = await bohu.save(project, revision)
+        dirty = false
+        message('Saved timeline.json')
+      } catch (error) {
+        if (error.status === 409) conflict()
+        message('Not saved. The local draft is retained. ' + error.message, true)
+      } finally { saving = false; sync() }
     }
   } catch (error) {
     for (const field of document.querySelectorAll('button,input')) field.disabled = true
