@@ -1,0 +1,107 @@
+import { createHash } from 'node:crypto'
+import { lstat, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { candidate, manifestSchema, type Catalog, type Manifest, type PluginScope } from '@core/plugins'
+import type { Entry } from '@core/types'
+import { atomicFile, missing, projectDir, readPrivate } from '../projectStorage'
+
+export type PackageFiles = { manifest: string; view: string; logic?: string }
+export type Package = { manifest: Manifest; digest: string; view: string; logic?: string }
+export type Registry = { catalog: Catalog; active: Package[] }
+
+const permissions = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(4096)
+const approvals = (data: string) => join(data, 'plugin-approvals.json')
+
+async function enabled(data: string) {
+  try {
+    const bytes = await readPrivate(approvals(data), 512 * 1024)
+    return new Set(permissions.parse(JSON.parse(bytes.toString())))
+  } catch (error) {
+    if (!missing(error)) throw error
+    return new Set<string>()
+  }
+}
+
+export async function approve(data: string, digest: string, allow: boolean) {
+  const saved = await enabled(data)
+  if (allow) saved.add(digest)
+  else saved.delete(digest)
+  await atomicFile(approvals(data), JSON.stringify(permissions.parse([...saved])))
+}
+
+async function diskPackage(path: string): Promise<PackageFiles> {
+  const manifest = (await readPrivate(join(path, 'plugin.json'), 8192)).toString()
+  const spec = manifestSchema.parse(JSON.parse(manifest))
+  const read = async (name: string) => (await readPrivate(join(path, name), 512 * 1024)).toString()
+  return { manifest, view: await read('view.html'), logic: spec.logic ? await read('logic.js') : undefined }
+}
+
+// A grant covers an immutable snapshot at one installation location. Project
+// authors cannot enable code by copying an approvals file into a workspace.
+export async function discover(root: string, data: string, examples: PackageFiles[] = []): Promise<Registry> {
+  const catalog: Catalog = { items: [], user: join(data, 'plugins'), project: join(root, '.canvas', 'plugins') }
+  const active: Package[] = []
+  const saved = await enabled(data)
+  function add(scope: PluginScope, location: string, files: PackageFiles, id?: string) {
+    const manifest = manifestSchema.parse(JSON.parse(files.manifest))
+    if (id && id !== manifest.id) throw Error('Plugin id must match the package directory')
+    if (!files.view.trim() || (manifest.logic && !files.logic?.trim())) throw Error('Empty plugin entry point')
+    const digest = createHash('sha256').update(JSON.stringify([scope, location, files])).digest('hex')
+    const enabled = saved.has(digest)
+    catalog.items.push({ scope, id: manifest.id, manifest, digest, enabled })
+    if (enabled) active.push({ manifest, digest, view: files.view, logic: files.logic })
+  }
+  function invalid(scope: PluginScope, id: string, error: unknown) {
+    const message = error instanceof Error ? error.message : 'Invalid package'
+    catalog.items.push({ scope, id, error: message.slice(0, 300) })
+  }
+  for (const scope of ['project', 'user'] as const) {
+    try {
+      const dir = scope === 'project' ? await projectDir(root, 'plugins') : catalog.user
+      if (!(await lstat(dir)).isDirectory()) throw Error('Expected a plugin directory')
+      const folders = (await readdir(dir, { withFileTypes: true })).filter(item => item.isDirectory())
+      folders.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+      if (folders.length > 64) invalid(scope, dir, Error('Only the first 64 packages are scanned'))
+      for (const item of folders.slice(0, 64)) {
+        const path = join(dir, item.name)
+        try { add(scope, path, await diskPackage(path), item.name) }
+        catch (error) { invalid(scope, item.name, error) }
+      }
+    } catch (error) {
+      if (!missing(error)) invalid(scope, catalog[scope], error)
+    }
+  }
+  for (const example of examples) add('example', 'bundled', example)
+  return { catalog, active }
+}
+
+export async function matchPlugin(active: Package[], entry: Entry) {
+  for (const pkg of active) {
+    const { match } = pkg.manifest
+    if (!candidate(match, entry)) continue
+    if ('marker' in match) {
+      const marker = await lstat(join(entry.path, match.marker)).catch(() => null)
+      if (!marker?.isFile()) continue
+    }
+    return pkg
+  }
+}
+
+// Do not run scripts, read project contents or fan out unbounded marker I/O
+// while listing. Rendering code is only sent to the isolated tab on open.
+export async function decorate(active: Package[], entries: Entry[]) {
+  if (!active.length) return entries
+  let cursor = 0
+  async function worker() {
+    while (cursor < entries.length) {
+      const entry = entries[cursor++]
+      const pkg = await matchPlugin(active, entry)
+      if (!pkg) continue
+      const { id, name, thumbnail } = pkg.manifest
+      entry.plugin = { id, name, thumbnail, digest: pkg.digest }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(16, entries.length) }, worker))
+  return entries
+}

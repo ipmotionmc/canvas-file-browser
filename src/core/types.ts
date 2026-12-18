@@ -15,6 +15,7 @@ export interface Entry {
   fileType?: FileType
   /** Cloud schema metadata can change independently of the table bytes. */
   csvRevision?: string
+  plugin?: import('./plugins').PluginCard
   seed?: import('./seed').SeedCard
   /** Archived inputs of a known output, relative to the workspace asset root. */
   generationRefs?: import('./seed').GenerationRef[]

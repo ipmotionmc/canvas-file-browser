@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { canvasKind, manifestSchema } from '../src/core/plugins.ts'
+import { decorate, discover, approve } from '../src/main/plugins/catalog.ts'
+import { statEntry } from '../src/main/localSource.ts'
+
+const manifest = {
+  apiVersion: 1, id: 'notes', name: 'Notes', match: { extensions: ['.note'] },
+  thumbnail: { label: 'NOTE', color: '#004488' },
+}
+
+async function fixture(t: TestContext) {
+  const data = await mkdtemp(join(tmpdir(), 'bohu-plugin-'))
+  t.after(() => rm(data, { recursive: true, force: true }))
+  const root = join(data, 'project')
+  const dir = join(root, '.canvas', 'plugins', 'notes')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'plugin.json'), JSON.stringify(manifest))
+  await writeFile(join(dir, 'view.html'), '<p>Notes</p>')
+  return { root, dir, data }
+}
+
+test('plugin manifest is strict and constrains matches, paths and writes', () => {
+  for (const patch of [
+    { apiVersion: 2 }, { id: '../out' }, { node: true }, { writeMarker: true },
+    { match: { extensions: [''] } }, { match: { marker: '../outside.json' } },
+    { match: { marker: '.hidden.json' } }, { match: { marker: 'settings.json', extensions: ['.js'] } },
+  ]) assert.equal(manifestSchema.safeParse({ ...manifest, ...patch }).success, false)
+})
+
+test('packages require a local approval tied to scope, location and bytes', async t => {
+  const { root, data, dir } = await fixture(t)
+  const file = join(root, 'Chapter.NOTE')
+  await writeFile(file, 'text')
+  const first = await discover(root, data)
+  assert.equal(first.active.length, 0)
+  const digest = first.catalog.items[0].digest!
+  await approve(data, digest, true)
+  const { active } = await discover(root, data)
+  const [entry] = await decorate(active, [(await statEntry(file))!])
+  assert.equal(entry.plugin?.digest, digest)
+  await writeFile(join(dir, 'view.html'), 'modified')
+  assert.equal((await discover(root, data)).active.length, 0)
+  assert.equal(active[0].view, '<p>Notes</p>')
+  await writeFile(join(dir, 'view.html'), '<p>Notes</p>')
+  await approve(data, digest, false)
+  assert.equal((await discover(root, data)).active.length, 0)
+})
+
+test('folder plugins require a real marker and stay directories for file operations', async t => {
+  const { root, data, dir } = await fixture(t)
+  await writeFile(join(dir, 'plugin.json'), JSON.stringify({ ...manifest, match: { suffix: '.cut', marker: 'edit.json' } }))
+  const broken = join(dir, '..', 'broken')
+  await mkdir(broken)
+  await writeFile(join(broken, 'plugin.json'), '{')
+  const { catalog } = await discover(root, data)
+  assert.ok(catalog.items[0].error)
+  await approve(data, catalog.items[1].digest!, true)
+  const { active } = await discover(root, data)
+  const paths = ['plain', 'test.cut', 'empty.cut', 'linked.cut'].map(name => join(root, name))
+  for (const path of paths) await mkdir(path)
+  for (const path of paths.slice(0, 2)) await writeFile(join(path, 'edit.json'), '{}')
+  await symlink(join(paths[0], 'edit.json'), join(paths[3], 'edit.json'))
+  const entries = await decorate(active, await Promise.all(paths.map(async path => (await statEntry(path))!)))
+  assert.deepEqual(entries.map(canvasKind), ['dir', 'file', 'dir', 'dir'])
+  assert.equal(entries[1].kind, 'dir')
+})
