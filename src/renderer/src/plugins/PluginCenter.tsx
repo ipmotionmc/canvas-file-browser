@@ -83,6 +83,7 @@ export function PluginCenter({ root }: { root: string }) {
     <header>
       <Puzzle size={18} />
       <strong>{t('plugins')}</strong>
+      <button disabled={busy} onClick={() => void manage({ action: 'install', root })}>{t('install')}</button>
       <button disabled={busy} onClick={() => void manage({ action: 'scan', root })}><RotateCw size={14} />{t('scan')}</button>
       <button aria-label={t('close')} onClick={close}><X size={16} /></button>
     </header>
@@ -114,6 +115,10 @@ export function PluginCenter({ root }: { root: string }) {
                 onClick={() => void manage({ action: 'enable', root, enabled: !enabled, digest })}>
                 {t(enabled ? 'disable' : 'enable')}
               </button>
+              <div className="plugin-actions">
+                <button disabled={busy} onClick={() => void manage({ action: 'export', root, digest })}>{t('export')}</button>
+                {scope === 'user' && <button disabled={busy} onClick={() => void manage({ action: 'remove', root, digest })}>{t('remove')}</button>}
+              </div>
             </article>
           })}
         </section>

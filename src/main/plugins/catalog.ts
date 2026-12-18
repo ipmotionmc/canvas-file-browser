@@ -10,7 +10,7 @@ import { atomicFile, missing, projectDir, readPrivate } from '../projectStorage'
 
 export type PackageFiles = { manifest: string; view: string; logic?: string; preview?: string }
 export type Package = { manifest: Manifest; digest: string; view: string; logic?: string; preview?: string }
-export type Registry = { catalog: Catalog; active: Package[] }
+export type Registry = { catalog: Catalog; active: Package[]; sources: Map<string, PackageFiles> }
 
 const permissions = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(4096)
 const approvals = (data: string) => join(data, 'plugin-approvals.json')
@@ -65,6 +65,7 @@ export async function diskPackage(path: string): Promise<PackageFiles> {
 export async function discover(root: string, data: string, examples: PackageFiles[] = []): Promise<Registry> {
   const catalog: Catalog = { items: [], user: join(data, 'plugins'), project: join(root, '.canvas', 'plugins') }
   const active: Package[] = []
+  const sources = new Map<string, PackageFiles>()
   const saved = await enabled(data)
   function add(scope: PluginScope, location: string, files: PackageFiles, id?: string) {
     const manifest = manifestSchema.parse(JSON.parse(files.manifest))
@@ -76,6 +77,7 @@ export async function discover(root: string, data: string, examples: PackageFile
     const digest = createHash('sha256').update(JSON.stringify([scope, location, files])).digest('hex')
     const selected = saved.installations[installation]
     const enabled = selected === undefined ? saved.legacy.includes(digest) : selected === digest
+    sources.set(digest, files)
     catalog.items.push({ scope, id: manifest.id, manifest, digest, installation, enabled })
     if (enabled) active.push({ manifest, digest, view: files.view, logic: files.logic, preview: files.preview })
   }
@@ -87,7 +89,7 @@ export async function discover(root: string, data: string, examples: PackageFile
     try {
       const dir = scope === 'project' ? await projectDir(root, 'plugins') : catalog.user
       if (!(await lstat(dir)).isDirectory()) throw Error('Expected a plugin directory')
-      const folders = (await readdir(dir, { withFileTypes: true })).filter(item => item.isDirectory())
+      const folders = (await readdir(dir, { withFileTypes: true })).filter(item => item.isDirectory() && !item.name.startsWith('.'))
       folders.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
       if (folders.length > 64) invalid(scope, dir, Error('Only the first 64 packages are scanned'))
       for (const item of folders.slice(0, 64)) {
@@ -100,7 +102,7 @@ export async function discover(root: string, data: string, examples: PackageFile
     }
   }
   for (const example of examples) add('example', 'bundled', example)
-  return { catalog, active }
+  return { catalog, active, sources }
 }
 
 export async function matchPlugin(active: Package[], entry: Entry) {

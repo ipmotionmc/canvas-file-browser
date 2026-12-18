@@ -168,3 +168,22 @@ test('folder routing can require both a versioned marker field and real assets d
     assert.equal((await statEntry(folder, true, cards))?.plugin, undefined)
   }
 })
+
+import { install, pack, unpack } from '../src/main/plugins/bundles.ts'
+import { diskPackage } from '../src/main/plugins/catalog.ts'
+
+test('portable packages install untrusted, archive upgrades, and refuse unexpected replacements', async t => {
+  const { data, root, dir } = await fixture(t)
+  const files = await diskPackage(dir)
+  assert.equal(unpack(pack(files)).files.view, files.view)
+  assert.throws(() => unpack(JSON.stringify({ format: 'bohu-plugin/v1', files: { ...files, extra: '../' } })))
+  await install(data, files)
+  assert.equal((await discover(root, data)).active.length, 0)
+  const newer = { ...files, view: 'updated' }
+  await assert.rejects(install(data, newer))
+  const backup = await install(data, newer, files)
+  assert.ok(backup)
+  assert.equal((await diskPackage(backup)).view, files.view)
+  await install(data, await diskPackage(backup), newer)
+  assert.equal((await diskPackage(join(data,'plugins','notes'))).view, files.view)
+})

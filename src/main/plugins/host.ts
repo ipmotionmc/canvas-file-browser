@@ -1,3 +1,4 @@
+import { installation } from './installation'
 import { previewWorker } from './preview'
 import type { BrowserWindow } from 'electron'
 import { thumbnailRequest, managementSchema, pluginActionSchema, type PluginAction } from '@core/plugins'
@@ -102,6 +103,11 @@ export class PluginHost {
       worker.reset()
       let registry = await this.scan(root, true)
       if (root !== this.root()) throw Error('Workspace changed')
+      if (request.action === 'install' || request.action === 'export' || request.action === 'remove') {
+        await installation(win, this.data, registry, request, () => this.root() === root && !win.isDestroyed())
+        if (root !== this.root()) throw Error('Workspace changed')
+        registry = await this.scan(root, true)
+      }
       if (request.action === 'native') {
         if (tab && tab.path !== request.path) throw Error('Tab changed')
         await checkedPath(root, request.path)

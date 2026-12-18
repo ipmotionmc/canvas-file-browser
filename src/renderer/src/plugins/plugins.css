@@ -30,3 +30,10 @@
 .plugin-results [role=alert] { color:#cb6638; }
 .plugin-tab button.plugin-native { width:auto; padding:0 9px; border:1px solid var(--edge); border-radius:7px; white-space:nowrap; font:inherit; }
 .plugin-tab button.plugin-native:hover { background:var(--soft); }
+.plugin-catalog article > .plugin-actions { display:grid; gap:4px; flex:none; font-size:11px; }
+.plugin-catalog article > .plugin-actions button { justify-content:center; }
+@media (max-width:550px) {
+  .plugin-catalog article { flex-wrap:wrap; }
+  .plugin-catalog article > .plugin-actions { width:100%; display:flex; justify-content:flex-end; }
+  .plugin-center header { flex-wrap:wrap; }
+}
