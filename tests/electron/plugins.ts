@@ -40,6 +40,8 @@ async function smoke() {
   const host = new PluginHost(data, () => currentRoot, examples)
   host.attach(win)
   const shell = win.webContents
+  // The hidden smoke window still needs real frame and visibility updates.
+  shell.setBackgroundThrottling(false)
   const guests = () => webContents.getAllWebContents().filter(page => page !== shell)
   await win.loadURL('data:text/html,<title>Shell</title>')
   const evaluate = (method: string, arg: object) => shell.executeJavaScript(
@@ -220,6 +222,23 @@ async function smoke() {
   const editor = (win.contentView.children[0] as Electron.WebContentsView)
   await waitFor(() => editor.getVisible() && editor.webContents.executeJavaScript("document.querySelector('video')?.readyState >= 2"))
   const edit = (script: string) => editor.webContents.executeJavaScript(script)
+  editor.webContents.setBackgroundThrottling(false)
+  await waitFor(() => edit("document.querySelector('#timeline canvas')?.width > 0"))
+  await edit(`(() => {
+    const scrub = document.querySelector('#scrub')
+    scrub.value = '1.25'
+    scrub.dispatchEvent(new Event('input'))
+  })()`)
+  await waitFor(() => edit("Math.abs(document.querySelector('video').currentTime - 1.5) < .01 && !document.querySelector('#split').disabled"))
+  for (const [action, count] of [['split', 3], ['undo', 2], ['redo', 3], ['undo', 2]] as const) {
+    await edit("document.getElementById('" + action + "').click()")
+    await waitFor(() => edit("document.querySelectorAll('#timeline button').length === " + count + " && !document.querySelector('#save').disabled"))
+    assert.match(await edit("document.querySelector('output').textContent"), /6.25s/)
+    if (count === 3) {
+      assert.equal(await edit("document.querySelector('#start').valueAsNumber"), 1.5)
+      assert.equal(await edit("document.querySelector('#end').valueAsNumber"), 3.25)
+    }
+  }
   await edit("document.querySelector('#duplicate').click();document.querySelector('#duplicate').click()")
   await waitFor(() => edit("document.querySelectorAll('#timeline button').length === 4 && !document.querySelector('#save').disabled"))
   await edit("document.querySelector('details').open = true")

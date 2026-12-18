@@ -8,10 +8,10 @@ A Bohu desktop plugin can claim a file extension or a project folder, draw a pre
 2. In **Workspace menu → Plugins**, inspect the requested access. Choose **Trust and enable** for **CSV reader** and **Cut editor**. Both start disabled.
 3. Open `Clips.csv` to see a read-only searchable table. Its preview uses real file content. Choose **Use built-in viewer** to edit this file with the native table editor.
 4. Double-click `Coast.cut` or select it and press Enter. The plugin draws a clapperboard icon with colored segments proportional to the first eight clips. The editor opens in a tab. The directory stays intact for moves, references and file operations.
-5. Try changing in and out points, reordering, duplicating and playing clips. Under **Project media**, open `media/`, select a video and choose **Add clip** or **Relink selected clip**. Use **Load more** to page through large directories.
+5. Drag the ruler to seek, then choose **Split**. The filmstrip samples visible clips on demand. **In** and **Out** use source seconds. Use the arrows to reorder clips or **Play cut** to preview the sequence. Undo and redo keep up to 50 edits while the tab is open. Under **Project media**, open `media/`, select a video and choose **Add clip** or **Relink selected clip**. Use **Load more** to page through large directories.
 6. Switch to the grid and reopen the editor. Accepted edits are restored from a private local draft. **Discard draft** asks for a second click. **Save timeline** requests confirmation of the exact path and updates `timeline.json`. Work on a copy to avoid modifying this checkout.
 
-The [cut editor](../demo/plugins/cut-editor) demonstrates timeline editing and sequential playback of existing files. It does not transcode or export a movie. The example accepts 1–1,000 clips. Its viewport displays a single source player. Playback timing follows browser media events.
+The [cut editor](../demo/plugins/cut-editor) demonstrates timeline editing and sequential playback of existing files. It does not transcode or export a movie. The example accepts 1–1,000 clips. Its tab runs the player and a muted decoder for the filmstrip. Preview timing follows the browser media clock. The aim is interactive editing without a frame-accurate export guarantee.
 
 ## Build with the local agent
 
