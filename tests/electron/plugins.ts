@@ -96,8 +96,12 @@ async function smoke() {
     const key = randomUUID()
     await evaluate('manage', { action: 'enable', root, digest, enabled: true })
     const card = await shell.executeJavaScript('window.desktop.plugins.preview(' + JSON.stringify(join(root,'demo',name)) + ',' + JSON.stringify(digest) + ')')
-    if (id === 'cut-editor') assert.deepEqual(card.bars, [3, 3.25])
-    else assert.match(card.lines[0], /[A-Za-z]/)
+    if (id === 'cut-editor') {
+      assert.deepEqual(card.bars, [3, 3.25])
+      assert.equal(card.pixels.length, 256 * 160 * 4)
+      assert.equal(card.pixels[3], 0)
+      assert.equal(card.pixels[(128 + 100 * 256) * 4 + 3], 255)
+    } else assert.match(card.lines[0], /[A-Za-z]/)
     await evaluate('action', { action: 'open', key, digest, path: join(root, 'demo', name) })
     await evaluate('action', { action: 'show', key, x: 0, y: 0, width: 700, height: 520 })
     await waitFor(() => win.contentView.children.length > 0)
@@ -180,16 +184,37 @@ async function smoke() {
   shell.on('console-message', event => { if (event.level === 'error') console.error(event.sourceId, event.lineNumber, event.message) })
   await win.loadFile(join(process.cwd(), 'out/renderer/index.html'))
   await until("document.querySelector('.project-search-open + button')")
-  await run("document.querySelector('.view-choice').click()")
-  await until("document.querySelector('.directory-entry')")
+  // Observe the real draw destination without reading cross-origin media
+  // pixels. Native clicks must hit the same square at the current zoom.
+  await run(`(() => {
+    const canvas = document.querySelector('.wb-space canvas[tabindex]')
+    const context = canvas.getContext('2d')
+    const draw = context.drawImage
+    context.drawImage = function (image, ...args) {
+      if (image.width === 256 && image.height === 160 && args.length === 8 &&
+          args[0] === 48 && args[2] === 160 && args[3] === 160) {
+        const rect = canvas.getBoundingClientRect()
+        const p = this.getTransform().transformPoint({ x:args[4]+args[6]/2, y:args[5]+args[7]/2 })
+        window.iconCenter = { x:Math.round(rect.left+p.x*rect.width/canvas.width),
+                              y:Math.round(rect.top+p.y*rect.height/canvas.height) }
+      }
+      return draw.call(this, image, ...args)
+    }
+  })()`)
   await run("document.querySelector('.project-search-open + button').click()")
   await until("document.querySelector('.plugin-center article:last-child button:not(:disabled)')")
   await run("document.querySelector('.plugin-center article:last-child button').click()")
   await until("document.querySelector('.plugin-center article:last-child button[aria-pressed=true]:not(:disabled)')")
   await run("document.querySelector('.plugin-center footer button').click()")
   await until("document.querySelector('.agent-dock .agent-skill')")
-  await until("document.querySelector('.directory-entry[title=\"Coast.cut\"] .plugin-thumbnail')")
-  await run("document.querySelector('.directory-entry[title=\"Coast.cut\"]').dispatchEvent(new MouseEvent('dblclick', { bubbles:true }))")
+  await until('window.iconCenter')
+  await delay(350)
+  const point = z.object({ x: z.number(), y: z.number() }).parse(await run('window.iconCenter'))
+  for (const clickCount of [1, 2]) {
+    for (const type of ['mouseDown', 'mouseUp'] as const)
+      shell.sendInputEvent({ type, button: 'left', clickCount, ...point })
+    await delay(35)
+  }
   await until("document.querySelector('.plugin-tab')")
   await waitFor(() => guests().length === 2 && guests().every(page => !!page.getURL() && !page.isLoading()))
   const editor = (win.contentView.children[0] as Electron.WebContentsView)
