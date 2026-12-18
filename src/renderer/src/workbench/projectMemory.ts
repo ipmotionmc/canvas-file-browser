@@ -51,7 +51,7 @@ export async function resolveTabs(paths: string[], resolve: Resolve) {
   const entries = await Promise.all(paths.map(async path => {
     try {
       const r = await resolve(path)
-      if (r.exists && r.inRoot && !r.hidden && r.entry?.kind === 'file' && r.entry.path === path) return r.entry
+      if (r.exists && r.inRoot && !r.hidden && r.entry && (r.entry.kind === 'file' || r.entry.plugin) && r.entry.path === path) return r.entry
     } catch { /* One missing or inaccessible file must not prevent restoring other tabs. */ }
   }))
   return entries.filter((entry): entry is Entry => !!entry)

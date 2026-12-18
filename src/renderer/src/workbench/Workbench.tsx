@@ -1,6 +1,7 @@
 import { useT } from '../preferences/i18n'
 import { usePreferences, changePreferences } from '../preferences/store'
 import { Settings } from '../preferences/Settings'
+import { PluginTab } from '../plugins/PluginTab'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -195,7 +196,10 @@ export function Workbench({
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {preview && active && (
             <div className="wb-preview">
-              {isSeed(active) ? (
+              {desktop && active.plugin ? (
+                <PluginTab key={JSON.stringify([active.path, active.plugin.digest, active.kind === 'file' && active.mtime])}
+                  entry={active} covered={!!(settings || skills || searchDir || (compact && side) || view === 'conversation' || browsing)} />
+              ) : isSeed(active) ? (
                 <SeedDetail key={active.path} entry={active} />
               ) : isTextual(active.fileType) ? (
                 <CodeView tab={active} />

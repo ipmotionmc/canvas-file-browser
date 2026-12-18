@@ -134,12 +134,12 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey
       const shown = (e.target as HTMLElement)?.closest?.('.directory')?.getAttribute('data-selection')
       const selected = !directory || shown === st.selected?.path ? st.selected : null
-      const dir = !directory && selected?.kind === 'dir' ? selected : engine?.currentDir()
+      const dir = !directory && selected?.kind === 'dir' && !selected.plugin ? selected : engine?.currentDir()
       const editable = selected && selected.path !== st.root.path
       if ((host.platform === 'darwin' ? e.metaKey && k === 'backspace' : k === 'delete') && editable) { e.preventDefault(); void trash(selected); return }
       if (k === 'f2' && editable) { e.preventDefault(); st.set({ renaming: { path: selected.path, name: selected.name, kind: selected.kind, created: false } }); return }
       if (!mod) return
-      if (k === 'g' && e.shiftKey && editable && selected.kind === 'dir') { e.preventDefault(); void dissolve(selected) }
+      if (k === 'g' && e.shiftKey && editable && selected.kind === 'dir' && !selected.plugin) { e.preventDefault(); void dissolve(selected) }
       else if ((k === 'z' && e.shiftKey) || (k === 'y' && host.platform !== 'darwin')) { e.preventDefault(); void redoLatest() }
       else if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undoLatest() }
       else if (k === 'n') { e.preventDefault(); if (e.shiftKey) void newFolderHere(); else if (dir) void newFile(dir) }

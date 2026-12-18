@@ -1,4 +1,6 @@
 import { defaultBoard, resolveSkin } from '@core/skins'
+import { canvasKind } from '@core/plugins'
+import { paintPlugin } from '../plugins/thumbnail'
 import { DemandFrames } from './demandFrames'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
@@ -185,7 +187,7 @@ export class Node {
     if (this.entry?.seedSlot) return seedAspect(this.fileType, this.entry.seedSlot.aspectRatio)
     return undefined
   }
-  get fileType(): FileType { return this.entry?.fileType ?? 'doc' }
+  get fileType(): FileType { return this.entry?.plugin ? 'doc' : this.entry?.fileType ?? 'doc' }
 }
 
 const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
@@ -214,7 +216,7 @@ interface Hit { play?: PlayButton; header?: ReturnType<typeof folderHeader>; sta
 // entry, including seed metadata that may change independently of media bytes.
 function sameEntry(a: Entry | null, b: Entry) {
   return !!a && a.id === b.id && a.path === b.path && a.name === b.name &&
-    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision &&
+    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision && a.plugin?.digest === b.plugin?.digest &&
     a.childCount === b.childCount && a.fileType === b.fileType && a.ignored === b.ignored &&
     (a.seed === b.seed || JSON.stringify(a.seed) === JSON.stringify(b.seed)) &&
     (a.seedSlot === b.seedSlot || JSON.stringify(a.seedSlot) === JSON.stringify(b.seedSlot)) &&
@@ -916,11 +918,11 @@ export class CanvasEngine {
         this.cb.onEntryChange?.(seedNode.entry, e)
       }
       const r = outputNode ?? seedNode ?? (e.kind === 'file' && samePath?.entry && old.has('e' + samePath.entry.id) ? samePath : undefined)
-      if (r && r.kind === e.kind) {
+      if (r && r.kind === canvasKind(e)) {
         old.delete('e' + r.entry!.id)
         const previous = r.entry!
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
-        const revised = entryRevision(previous) !== entryRevision(e)
+        const revised = entryRevision(previous) !== entryRevision(e) || previous.plugin?.digest !== e.plugin?.digest
         if (revised) { trackDependency(previous); trackDependency(e) }
         if (!e.seedSlot || previous.seedSlot?.id !== e.seedSlot.id || revised) {
           r.seedReveal = undefined
@@ -949,7 +951,7 @@ export class CanvasEngine {
         // A cached table may have missed sidecar edits while its folder was unloaded.
         if (isCsv(e.name)) this.texts.recheckTable(e)
         if (tracking && !previouslyHidden?.some(h => h.id === e.id)) this.taskChanges.record(project, e.path, 'added', now())
-        kids.push(new Node(e.name, e.kind, node, e))
+        kids.push(new Node(e.name, canvasKind(e), node, e))
       }
     }
     for (const [i, b] of g.buckets.entries()) {
@@ -1087,7 +1089,7 @@ export class CanvasEngine {
     }
     // 没加载的目标目录：找到它所在的已加载目录去刷新
     for (const d of [...this.loadedDirs]) for (const c of d.children ?? []) {
-      if (c.kind === 'dir' && c.entry && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
+      if (c.entry?.kind === 'dir' && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
     }
     let success = true, changed = false
     await Promise.all([...todo].map(async d => {
@@ -1889,6 +1891,12 @@ export class CanvasEngine {
       return hit
     }
     const frame = { x: sx, y: sy, w: sw, h: sh }
+    if (entry.plugin) {
+      register(frame)
+      paintPlugin(ctx, entry, frame)
+      this.drawSelection(node, sx, sy, sw, sh)
+      return
+    }
     // Below the preview request threshold there is nothing to crossfade.
     // Keep real artwork, known aspect ratios, seed transitions and hit targets.
     if (this.workbench && media && detailSize < OVERVIEW_PX && !cachedPreview &&
@@ -2834,6 +2842,7 @@ export class CanvasEngine {
     })
     const matches = (entry:Entry) => under(entry.path,target) || (!!current && entry.seedSlot?.path === target)
     while (node.entry?.path !== target && !(current && node.entry?.seedSlot?.path === target)) {
+      if (node.entry?.plugin) return node
       node.opened = true
       if (!(await this.load(node, branch))) return `无法读取「${node.name}」`
       if (this.root !== root || this.disposed || (current && !current())) return null

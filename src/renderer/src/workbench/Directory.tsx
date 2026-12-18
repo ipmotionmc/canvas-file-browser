@@ -1,3 +1,5 @@
+import { PluginThumbnail } from '../plugins/PluginTab'
+import { canvasKind } from '@core/plugins'
 import { Select } from '../ui/Select'
 import { RenameBox } from '../ui/RenameBox'
 import './directory.css'
@@ -18,6 +20,7 @@ import {
   ArrowUpDown,
   ChevronRight,
   Sprout,
+  Puzzle,
   File,
   FileText,
   Folder,
@@ -36,6 +39,7 @@ import { contextMenu, jumpToPath, toast } from '../ui/ops'
 
 export function FileIcon({ entry }: { entry: Entry }) {
   if (isSeed(entry)) return <Sprout color="#268576" />
+  if (entry.plugin) return <Puzzle color={entry.plugin.thumbnail.color} />
   if (entry.kind === 'dir') return <Folder fill="#7bb0ff" color="#478ef9" />
   if (isCsv(entry.name)) return <Table2 color="#259968" />
   if (entry.fileType === 'image') return <ImageIcon color="#378c87" />
@@ -200,7 +204,7 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
       mode === 'gallery'
         ? entries.filter(
             (e) =>
-              (isSeed(e) && !e.seed?.result) ||
+              e.plugin || (isSeed(e) && !e.seed?.result) ||
               e.kind === 'dir' ||
               e.fileType === 'image' ||
               e.fileType === 'video'
@@ -266,8 +270,8 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
   }
   const open = (e: Entry) => {
     if (useUi.getState().selected?.path !== e.path) select(e)
-    if (e.kind === 'dir') return void jumpToPath(e.path)
-    const files = items.filter((i) => i.kind === 'file')
+    if (canvasKind(e) === 'dir') return void jumpToPath(e.path)
+    const files = items.filter((i) => canvasKind(i) === 'file')
     useUi.getState().open(files, files.indexOf(e))
   }
   const focus = (index: number) => {
@@ -366,7 +370,7 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
               void contextMenu({
                 x: ev.clientX,
                 y: ev.clientY,
-                dir: e.kind === 'dir' ? e : dir,
+                dir: canvasKind(e) === 'dir' ? e : dir,
                 target: e,
                 isRoot: false,
               })
@@ -380,7 +384,9 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
               onClick={() => select(e)}
               onDoubleClick={() => open(e)}
             >
-              {mode !== 'list' && e.seed ? (
+              {mode !== 'list' && e.plugin ? (
+                <PluginThumbnail entry={e} />
+              ) : mode !== 'list' && e.seed ? (
                 <div className={'seed-tile ' + e.seed.kind}>
                   <Sprout />
                   {e.seed.kind && kindLabel[e.seed.kind]} · {e.seed.phase}
@@ -393,12 +399,12 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
               <span>{e.name}</span>
               {mode === 'list' && (
                 <>
-                  <small>{e.kind === 'dir' ? tr('文件夹') : (e.seed?.phase ?? fmtSize(e.size))}</small>
+                  <small>{e.plugin?.name ?? (e.kind === 'dir' ? tr('文件夹') : (e.seed?.phase ?? fmtSize(e.size)))}</small>
                   <small>{new Date(e.mtime).toLocaleDateString()}</small>
                 </>
               )}
             </button>
-            {e.kind === 'dir' && (
+            {canvasKind(e) === 'dir' && (
               <button
                 className="directory-enter"
                 title={tr('进入文件夹')}

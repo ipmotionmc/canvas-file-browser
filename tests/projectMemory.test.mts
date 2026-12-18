@@ -100,3 +100,12 @@ test('agent references follow the visible tab, not a stale canvas selection', ()
   assert.equal(workspaceReference({...ui, preview:null}),other)
   assert.equal(workspaceReference({...ui, browser:'visible'}),null)
 })
+
+test('only folders with an active plugin can restore as tabs', async () => {
+  const folder: Entry = { ...root, path: '/work/Film', name: 'Film',
+    plugin: { id: 'cut', name: 'Cut', digest: 'v1', thumbnail: { label: 'CUT', color: '#442211', layout: 'timeline' } } }
+  const resolve = async (path: string) => ({ ...result(path), entry: folder })
+  assert.deepEqual(await resolveTabs([folder.path], resolve), [folder])
+  delete folder.plugin
+  assert.deepEqual(await resolveTabs([folder.path], resolve), [])
+})
