@@ -9,11 +9,13 @@ import { statEntry, listDir, resolveInput } from '../../src/main/localSource'
 import { missingLayout } from '../../src/core/directoryLayout'
 import { examples } from '../../src/main/plugins/examples'
 import { PluginHost } from '../../src/main/plugins/host'
+import { checkedPath } from '../../src/main/plugins/access'
+import { streamFile } from '../../src/main/streamFile'
 import { pluginScheme } from '../../src/main/plugins/runtime'
 
-protocol.registerSchemesAsPrivileged([{ scheme: pluginScheme, privileges: {
+protocol.registerSchemesAsPrivileged([pluginScheme, 'cfb'].map(scheme => ({ scheme, privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
-} }])
+} })))
 
 async function waitFor(condition: () => boolean | Promise<boolean>) {
   for (let i = 0; i < 200; i++) {
@@ -118,6 +120,16 @@ async function smoke() {
   // Exercise the built workbench and its real preload without starting an agent.
   host.reset()
   currentRoot = join(root, 'demo')
+  // The native canvas can request ordinary files before a package is enabled
+  // or immediately after opting out. Serve only this disposable workspace.
+  protocol.handle('cfb', async request => {
+    try {
+      const path = await checkedPath(currentRoot, decodeURIComponent(new URL(request.url).pathname.slice(1)))
+      const entry = await statEntry(path, false)
+      if (entry?.kind === 'file') return streamFile(request, path, 'application/octet-stream', entry.size)
+    } catch { /* Unavailable test fixture. */ }
+    return new Response(null, { status: 404 })
+  })
   win.setSize(1280, 840)
   shell.ipc.handle('fs:root', () => statEntry(currentRoot, false))
   shell.ipc.handle('fs:list', async (_event, path) =>
