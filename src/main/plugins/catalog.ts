@@ -1,3 +1,4 @@
+import { validateSources } from './validate'
 import { createHash } from 'node:crypto'
 import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -14,24 +15,44 @@ export type Registry = { catalog: Catalog; active: Package[] }
 const permissions = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(4096)
 const approvals = (data: string) => join(data, 'plugin-approvals.json')
 
-async function enabled(data: string) {
+const grants = z.strictObject({
+  version: z.literal(2), legacy: permissions,
+  installations: z.record(z.string().regex(/^[a-f0-9]{64}$/), z.string().regex(/^[a-f0-9]{64}$/).nullable()),
+})
+async function enabled(data: string): Promise<z.infer<typeof grants>> {
   try {
-    const bytes = await readPrivate(approvals(data), 512 * 1024)
-    return new Set(permissions.parse(JSON.parse(bytes.toString())))
+    const bytes = await readPrivate(approvals(data), 2 * 1024 * 1024)
+    const parsed = z.union([grants, permissions]).parse(JSON.parse(bytes.toString()))
+    return Array.isArray(parsed) ? { version: 2, legacy: parsed, installations: {} } : parsed
   } catch (error) {
     if (!missing(error)) throw error
-    return new Set<string>()
+    return { version: 2, legacy: [], installations: {} }
   }
 }
 
-export async function approve(data: string, digest: string, allow: boolean) {
-  const saved = await enabled(data)
-  if (allow) saved.add(digest)
-  else saved.delete(digest)
-  await atomicFile(approvals(data), JSON.stringify(permissions.parse([...saved])))
+let writing = Promise.resolve()
+export function approve(data: string, digest: string, allow: boolean, installation?: string) {
+  const task = writing.then(async () => {
+    const saved = await enabled(data)
+    if (installation) {
+      // A tombstone overrides all earlier grants for this location, including
+      // digests migrated from a pre-versioned profile.
+      saved.installations[installation] = allow ? digest : null
+    } else {
+      const legacy = new Set(saved.legacy)
+      if (allow) legacy.add(digest)
+      else legacy.delete(digest)
+      saved.legacy = [...legacy]
+    }
+    const body = JSON.stringify(grants.parse(saved))
+    if (Buffer.byteLength(body) > 2 * 1024 * 1024) throw Error('Approval store is full')
+    await atomicFile(approvals(data), body)
+  })
+  writing = task.catch(() => {})
+  return task
 }
 
-async function diskPackage(path: string): Promise<PackageFiles> {
+export async function diskPackage(path: string): Promise<PackageFiles> {
   const manifest = (await readPrivate(join(path, 'plugin.json'), 8192)).toString()
   const spec = manifestSchema.parse(JSON.parse(manifest))
   const read = async (name: string) => (await readPrivate(join(path, name), 512 * 1024)).toString()
@@ -50,9 +71,12 @@ export async function discover(root: string, data: string, examples: PackageFile
     if (id && id !== manifest.id) throw Error('Plugin id must match the package directory')
     if (!files.view.trim() || (manifest.logic && !files.logic?.trim())) throw Error('Empty plugin entry point')
     if (manifest.thumbnail.provider && !files.preview?.trim()) throw Error('Missing thumbnail.js')
+    validateSources(files)
+    const installation = createHash('sha256').update(JSON.stringify([scope, location, manifest.id])).digest('hex')
     const digest = createHash('sha256').update(JSON.stringify([scope, location, files])).digest('hex')
-    const enabled = saved.has(digest)
-    catalog.items.push({ scope, id: manifest.id, manifest, digest, enabled })
+    const selected = saved.installations[installation]
+    const enabled = selected === undefined ? saved.legacy.includes(digest) : selected === digest
+    catalog.items.push({ scope, id: manifest.id, manifest, digest, installation, enabled })
     if (enabled) active.push({ manifest, digest, view: files.view, logic: files.logic, preview: files.preview })
   }
   function invalid(scope: PluginScope, id: string, error: unknown) {

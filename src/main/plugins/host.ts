@@ -79,9 +79,10 @@ export class PluginHost {
       worker.reset()
       let registry = await this.scan(root, true)
       if (request.action === 'enable') {
-        if (root !== this.root() || !registry.catalog.items.some(item => item.digest === request.digest))
+        const item = registry.catalog.items.find(item => item.digest === request.digest)
+        if (root !== this.root() || !item?.installation)
           throw Error('Package changed. Rescan before enabling.')
-        await approve(this.data, request.digest, request.enabled)
+        await approve(this.data, request.digest, request.enabled, item.installation)
         registry = await this.scan(root, true)
       }
       if (root !== this.root()) throw Error('Workspace changed')

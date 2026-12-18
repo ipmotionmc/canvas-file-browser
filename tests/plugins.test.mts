@@ -121,3 +121,30 @@ test('raw seed paths are reserved even before media enrichment', async t => {
   const [entry] = await decorate((await discover(root, data, examples)).active, [(await statEntry(path))!])
   assert.equal(entry.plugin, undefined)
 })
+
+test('disabling an installation suppresses an approved rollback, including old digest lists', async t => {
+  const { root, dir, data } = await fixture(t)
+  const scan = async () => (await discover(root, data)).catalog.items[0]
+  const first = await scan()
+  await writeFile(join(data, 'plugin-approvals.json'), JSON.stringify([first.digest]))
+  assert.equal((await scan()).enabled, true)
+  await writeFile(join(dir, 'view.html'), 'Second')
+  const second = await scan()
+  assert.equal(second.enabled, false)
+  await approve(data, second.digest!, true, second.installation)
+  assert.equal((await scan()).enabled, true)
+  await approve(data, second.digest!, false, second.installation)
+  await writeFile(join(dir, 'view.html'), '<p>Notes</p>')
+  assert.equal((await scan()).enabled, false)
+})
+
+test('authoring diagnostics catch broken scripts before trust and never evaluate them', async t => {
+  const { root, dir, data } = await fixture(t)
+  await writeFile(join(dir, 'view.html'), '<script type="module">await bohu.info(); const = 1</script>')
+  assert.match((await discover(root, data)).catalog.items[0].error!, /view.html/)
+  await writeFile(join(dir, 'view.html'), '<script>throw Error("must not execute")</script>')
+  assert.ok((await discover(root, data)).catalog.items[0].digest)
+  await writeFile(join(dir, 'plugin.json'), JSON.stringify({ ...manifest, thumbnail: { ...manifest.thumbnail, provider: true } }))
+  await writeFile(join(dir, 'thumbnail.js'), 'window.run = (')
+  assert.match((await discover(root, data)).catalog.items[0].error!, /thumbnail.js/)
+})

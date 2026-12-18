@@ -10,6 +10,8 @@ const folder = z.strictObject({
 
 export const manifestSchema = z.strictObject({
   apiVersion: z.literal(1),
+  version: z.string().regex(/^\d+\.\d+\.\d+$/).max(30).optional(),
+  sample: z.string().max(120).regex(/^[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*$/).optional(),
   id: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),
   name: z.string().trim().min(1).max(60),
   match: z.union([file, folder]),
@@ -28,6 +30,7 @@ export type Manifest = z.infer<typeof manifestSchema>
 export type PluginCard = Pick<Manifest, 'id' | 'name' | 'thumbnail'> & { digest: string; title?: string; stamp?: string }
 const item = z.strictObject({
   scope: z.enum(['project', 'user', 'example']), id: z.string(),
+  installation: z.string().optional(),
   error: z.string().optional(), manifest: manifestSchema.optional(),
   digest: z.string().regex(/^[a-f0-9]{64}$/).optional(), enabled: z.boolean().optional(),
 })
