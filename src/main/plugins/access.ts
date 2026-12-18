@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { lstat, open, opendir, realpath } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
+import { csvDelimiter, isCsv, parseCsv } from '@core/csvTable'
 import type { Manifest } from '@core/plugins'
 import { atomicFile } from '../projectStorage'
 import { pathWithin } from '../pathWithin'
@@ -102,6 +103,23 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
             if (items.length === 4096) break
           }
           return Response.json(items)
+        }
+        if (pathname === '/table' && !marker && !name && isCsv(target)) {
+          const text = await readText(await scoped(''))
+          if (text.length > 256 * 1024) throw Error('Table too large')
+          // Bound the rectangular expansion of ragged input before padding rows.
+          let width = 0
+          const { headers, rows, warning } = parseCsv(text, csvDelimiter(target), (row, column) => {
+            width = Math.max(width, column + 1)
+            if ((row + 2) * width > 250000) throw Error('Too many table cells')
+          })
+          return Response.json({ headers, rows, warning })
+        }
+        if (pathname === '/marker' && marker && !name) {
+          const text = await readText(await scoped(''))
+          const data = z.record(z.string(), z.unknown()).parse(JSON.parse(text))
+          if (!saving) original = text
+          return Response.json(data)
         }
         if (pathname === '/text') {
           const text = await readText(await scoped(name))

@@ -21,6 +21,8 @@
 
   window.bohu = Object.freeze({
     info: async () => (await request('info')).json(),
+    marker: async () => (await request('marker')).json(),
+    table: async () => (await request('table')).json(),
     text: async (path = '') => (await request('text?path=' + encodeURIComponent(path))).text(),
     list: async (path = '') => (await request('list?path=' + encodeURIComponent(path))).json(),
     asset: (path = '') => '/asset?path=' + encodeURIComponent(path),

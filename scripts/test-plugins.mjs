@@ -17,7 +17,7 @@ try {
     plugins: [{
       name: 'raw',
       setup(builder) {
-        builder.onLoad({ filter: /\.js$/ }, async args => args.suffix === '?raw'
+        builder.onLoad({ filter: /\.(js|json|html)$/ }, async args => args.suffix === '?raw'
           ? { contents: await readFile(args.path), loader: 'text' } : undefined)
       },
     }],

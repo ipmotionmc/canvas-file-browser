@@ -1,0 +1,7 @@
+{
+  "title": "Coast",
+  "clips": [
+    { "source": "media/Ridge.webm", "in": 0.25, "out": 3.25 },
+    { "source": "media/Offshore.webm", "in": 0.5, "out": 3.75 }
+  ]
+}

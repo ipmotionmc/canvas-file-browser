@@ -1,0 +1,165 @@
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; height:100vh; background:#171820; color:#f2f2f8; color-scheme:dark;
+    font:13px system-ui; display:flex; flex-direction:column; padding:16px; gap:12px; overflow:auto }
+  header, nav, footer, label { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  header strong { margin-right:auto; font-size:16px }
+  button, input { color:inherit; border:1px solid #3b3e4e; background:#272934; font:inherit; padding:7px 10px; border-radius:7px }
+  button { cursor:pointer }
+  button:hover { background:#393c4c }
+  button:disabled { opacity:.45; cursor:default }
+  #save { background:#cebaff; color:#271c40; font-weight:600 }
+  video { width:100%; flex:1; min-height:110px; background:#0c0d13; border-radius:8px }
+  label, output, footer { color:#b5b6c7; font-size:12px }
+  input { width:75px; font-variant-numeric:tabular-nums }
+  output { font-variant-numeric:tabular-nums; margin-right:auto }
+  #timeline { display:flex; gap:4px; overflow:auto; flex:none; padding:4px 0 8px }
+  #timeline button { border:2px solid transparent; text-align:left; min-width:96px; flex-basis:0;
+    padding:10px; background:#363050; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+  #timeline button[aria-pressed=true] { border-color:#c9b7ff; background:#514180 }
+  #timeline small { display:block; margin-top:6px; color:#c9c3d9; font-variant-numeric:tabular-nums }
+  footer { min-height:24px }
+  [role=alert] { color:#ffc08d }
+</style>
+<header><strong id="title">Timeline</strong><button id="save" disabled>Save timeline</button></header>
+<video controls playsinline preload="metadata"></video>
+<nav><button id="play">Play cut</button><output></output>
+  <label>In <input id="start" type="number" min="0" step="0.05"></label>
+  <label>Out <input id="end" type="number" min="0" step="0.05"></label>
+</nav>
+<div id="timeline" aria-label="Clips"></div>
+<nav><button id="left">Move left</button><button id="right">Move right</button>
+  <button id="duplicate">Duplicate</button><button id="remove">Remove</button></nav>
+<footer role="status">Loading project…</footer>
+<script type="module">
+  const get = selector => document.querySelector(selector)
+  const video = get('video'), strip = get('#timeline'), status = get('footer')
+  let project, timing, selected = 0, playing = false, saving = false
+  const clip = () => project.clips[selected]
+  const seconds = value => value.toFixed(2) + 's'
+  function message(text, error = false) {
+    status.setAttribute('role', error ? 'alert' : 'status')
+    status.textContent = text
+  }
+  function stop() {
+    playing = false
+    video.pause()
+    get('#play').textContent = 'Play cut'
+  }
+  function select(index, play = false) {
+    stop()
+    selected = index
+    const item = clip()
+    get('#start').value = item.in
+    get('#end').value = item.out
+    get('#left').disabled = !index
+    get('#right').disabled = index === project.clips.length - 1
+    get('#remove').disabled = project.clips.length === 1
+    get('#duplicate').disabled = project.clips.length >= 1000
+    get('output').textContent = seconds(timing.offsets[index]) + ' / ' + seconds(timing.duration)
+    Array.from(strip.children).forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)))
+    strip.children[index].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    playing = play
+    video.onloadedmetadata = () => {
+      if (item.in >= video.duration) {
+        stop()
+        return message('Trim starts beyond source duration.', true)
+      }
+      video.currentTime = item.in
+      if (playing) video.play().catch(stop)
+    }
+    video.src = bohu.asset(item.source)
+    if (play) get('#play').textContent = 'Pause'
+  }
+  function advance() {
+    if (!playing) return
+    if (selected + 1 < project.clips.length) select(selected + 1, true)
+    else stop()
+  }
+  function draw(index) {
+    strip.replaceChildren()
+    project.clips.forEach((item, i) => {
+      const button = document.createElement('button')
+      button.style.flexGrow = String(item.out - item.in)
+      button.textContent = (i + 1) + '   ' + item.source.split('/').pop()
+      const length = document.createElement('small')
+      length.textContent = seconds(item.out - item.in)
+      button.append(length)
+      button.onclick = () => select(i)
+      strip.append(button)
+    })
+    select(index)
+  }
+  let change = 0
+  async function edit(clips, index) {
+    const request = ++change
+    const next = { ...project, clips }
+    try {
+      const result = await bohu.run(next)
+      if (request !== change) return
+      project = next
+      timing = result
+      draw(index)
+      get('#save').disabled = false
+      message('Unsaved changes. Save before switching tabs.')
+    } catch (error) {
+      if (request === change) {
+        select(selected)
+        message(error.message, true)
+      }
+    }
+  }
+  function trim() {
+    const clips = project.clips.slice()
+    clips[selected] = { ...clip(), in: get('#start').valueAsNumber, out: get('#end').valueAsNumber }
+    void edit(clips, selected)
+  }
+  function move(delta) {
+    const clips = project.clips.slice()
+    clips.splice(selected, 1)
+    clips.splice(selected + delta, 0, clip())
+    void edit(clips, selected + delta)
+  }
+  try {
+    project = await bohu.marker()
+    timing = await bohu.run(project)
+    get('#title').textContent = project.title || (await bohu.info()).name
+    video.onerror = () => { stop(); message('Unable to play ' + clip().source, true) }
+    video.onended = advance
+    video.ontimeupdate = () => {
+      if (playing && !video.seeking && !video.paused && video.currentTime >= clip().out) advance()
+    }
+    draw(0)
+    message('Select a clip to trim or reorder it. Times are in seconds.')
+    get('#play').onclick = () => playing ? stop() : select(0, true)
+    get('#left').onclick = () => move(-1)
+    get('#right').onclick = () => move(1)
+    get('#start').onchange = get('#end').onchange = trim
+    get('#duplicate').onclick = () => {
+      const clips = project.clips.slice()
+      clips.splice(selected + 1, 0, { ...clip() })
+      void edit(clips, selected + 1)
+    }
+    get('#remove').onclick = () => {
+      const clips = project.clips.slice()
+      clips.splice(selected, 1)
+      void edit(clips, Math.min(selected, clips.length - 1))
+    }
+    get('#save').onclick = async () => {
+      if (saving) return
+      saving = true
+      const snapshot = project
+      try {
+        await bohu.save(snapshot)
+        if (project === snapshot) {
+          get('#save').disabled = true
+          message('Saved timeline.json')
+        }
+      } catch (error) { message('Not saved. Check for external changes or canceled approval. ' + error.message, true) }
+      finally { saving = false }
+    }
+  } catch (error) {
+    for (const field of document.querySelectorAll('button,input')) field.disabled = true
+    message('Unable to open timeline.json. ' + error.message, true)
+  }
+</script>

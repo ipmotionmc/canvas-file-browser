@@ -7,6 +7,7 @@ import { ReplayJournal } from './recording/journal'
 import { registerHistoryIpc } from './recording/historyIpc'
 import { localSearch } from './projectSearch'
 import { SearchIndex } from '@core/searchIndex'
+import { examples } from './plugins/examples'
 import { PluginHost } from './plugins/host'
 import { pluginScheme } from './plugins/runtime'
 import { attachBrowser } from './browser'
@@ -51,7 +52,7 @@ protocol.registerSchemesAsPrivileged([
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
-const plugins = new PluginHost(app.getPath('userData'), () => rootPath)
+const plugins = new PluginHost(app.getPath('userData'), () => rootPath, examples)
 let agents: AgentService | undefined
 let browserTask: ReturnType<typeof attachBrowser> | undefined
 let automatic: ProjectHistoryService | undefined
