@@ -4,7 +4,8 @@ import { basename, extname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { csvDelimiter, isCsv, parseCsv } from '@core/csvTable'
 import type { Manifest } from '@core/plugins'
-import { atomicFile } from '../projectStorage'
+import { DirectoryPages } from './pages'
+import { replaceMarker, revision } from './marker'
 import { pathWithin } from '../pathWithin'
 import { streamFile } from '../streamFile'
 
@@ -44,7 +45,7 @@ async function openFile(path: string) {
   }
 }
 
-async function readText(path: string, maxBytes = limit) {
+export async function readText(path: string, maxBytes = limit) {
   const { handle, size } = await openFile(path)
   try {
     if (size > maxBytes) throw Error('Use the streaming URL for large files')
@@ -85,7 +86,17 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
   confirmSave: (path: string) => Promise<boolean>) {
   const marker = 'marker' in manifest.match ? manifest.match.marker : undefined
   const primary = marker ? join(target, marker) : target
+  // Legacy clients pin their first read. New editors supply an immutable
+  // revision from snapshot() and can reconcile later reads explicitly.
   let original: string | undefined
+  const issued = new Set<string>()
+  const pages = new DirectoryPages()
+  function issue(text: string) {
+    const hash = revision(text)
+    if (issued.size >= 64) issued.delete(issued.values().next().value!)
+    issued.add(hash)
+    return hash
+  }
   let saving = false
   async function scoped(name: string) {
     if (!name) return checkedPath(root, primary)
@@ -93,13 +104,16 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
       throw Error('Invalid resource')
     return checkedPath(root, join(target, name))
   }
-  return async (request: Request) => {
+  async function serve(request: Request): Promise<Response> {
     if (!current()) return new Response(null, { status: 410 })
     const { pathname, searchParams } = new URL(request.url)
     const name = searchParams.get('path') ?? ''
     try {
       if (request.method === 'GET') {
         if (pathname === '/info') return Response.json({ name: basename(target), marker: marker ?? null })
+        if (pathname === '/page' && marker) {
+          return await pages.read(name ? await scoped(name) : await checkedPath(root, target), searchParams.get('cursor'))
+        }
         if (pathname === '/list' && marker) {
           const path = name ? await scoped(name) : await checkedPath(root, target)
           const items = []
@@ -121,15 +135,19 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
           })
           return Response.json({ headers, rows, warning })
         }
-        if (pathname === '/marker' && marker && !name) {
+        if ((pathname === '/marker' || pathname === '/snapshot') && marker && !name) {
           const text = await readText(await scoped(''))
-          const data = z.record(z.string(), z.unknown()).parse(JSON.parse(text))
-          if (!saving) original = text
+          let data
+          try { data = z.record(z.string(), z.unknown()).parse(JSON.parse(text)) }
+          catch { return new Response(null, { status: 422 }) }
+          const hash = issue(text)
+          if (pathname === '/snapshot') return Response.json({ value: data, revision: hash })
+          original ??= hash
           return Response.json(data)
         }
         if (pathname === '/text') {
           const text = await readText(await scoped(name))
-          if (!name && !saving) original = text
+          if (!name && marker) original ??= issue(text)
           return new Response(text, { headers: { 'Content-Type': 'text/plain;charset=utf-8' } })
         }
         if (pathname === '/asset') {
@@ -142,22 +160,23 @@ export function pluginAccess(root: string, target: string, manifest: Manifest, c
         }
       }
       if (request.method === 'POST' && pathname === '/save' && marker && manifest.writeMarker && !name) {
-        if (saving || original === undefined) return new Response(null, { status: 409 })
+        const explicit = searchParams.get('revision')
+        const expected = explicit ?? original
+        if (saving || !expected || (explicit && !issued.has(expected))) return new Response(null, { status: 409 })
         saving = true
         try {
           const next = await readBody(request)
           if (!current()) return new Response(null, { status: 410 })
-          if (!await confirmSave(primary)) return new Response(null, { status: 403 })
-          if (!current()) return new Response(null, { status: 410 })
-          const latest = await readText(await scoped(''))
-          if (!current()) return new Response(null, { status: 410 })
-          if (latest !== original) return new Response(null, { status: 409 })
-          await atomicFile(primary, next)
-          original = next
-          return new Response(null, { status: 204 })
+          const status = await replaceMarker(primary, expected, next, async () => readText(await scoped('')),
+            current, () => confirmSave(primary))
+          if (status !== 204) return new Response(null, { status })
+          const hash = issue(next)
+          if (!explicit) original = hash
+          return new Response(null, { status, headers: { 'X-Revision': hash } })
         } finally { saving = false }
       }
     } catch { /* Do not expose native paths or system errors to a plugin. */ }
     return new Response(null, { status: 403 })
   }
+  return Object.assign(serve, { close: () => pages.close() })
 }

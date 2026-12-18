@@ -114,6 +114,7 @@ export function pluginRuntime(win: BrowserWindow) {
       close() {
         if (closed) return
         closed = true
+        access.close()
         clearTimeout(timer)
         if (!win.isDestroyed()) win.contentView.removeChildView(tab.view)
         tab.close()

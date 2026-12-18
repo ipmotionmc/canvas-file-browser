@@ -87,3 +87,48 @@ test('changing the root while native confirmation is open cancels a save', async
   assert.equal((await view(req('save', { method: 'POST', body: '{"clips":[]}' }))).status, 410)
   assert.equal(await readFile(marker, 'utf8'), '{}')
 })
+
+test('a second read never authorizes overwriting a newer edit', async t => {
+  const { root, target, marker } = await fixture(t)
+  for (const method of ['marker', 'text']) {
+    const access = pluginAccess(root, target, project, () => true, async () => true)
+    await writeFile(marker, '{"v":1}')
+    await access(req('marker'))
+    const first = await access(req('snapshot'))
+    const { revision } = snapshot.parse(await first.json())
+    await writeFile(marker, '{"v":2}')
+    await access(req(method))
+    const fresh = snapshot.parse(await (await access(req('snapshot'))).json())
+    const save = (query: string) => access(req('save' + query, { method: 'POST', body: '{"v":3}' }))
+    assert.equal((await save('')).status, 409)
+    assert.equal((await save('?revision=' + revision)).status, 409)
+    assert.equal(await readFile(marker, 'utf8'), '{"v":2}')
+    assert.equal((await save('?revision=' + fresh.revision)).status, 204)
+    assert.equal(await readFile(marker, 'utf8'), '{"v":3}')
+  }
+})
+
+import { z } from 'zod'
+const snapshot = z.object({ revision: z.string() })
+const page = z.object({ items: z.array(z.object({ name: z.string() })), next: z.string().nullable() })
+
+test('paged discovery enumerates large folders and detects invalidated cursors', async t => {
+  const { root, target } = await fixture(t)
+  const access = pluginAccess(root, target, project, () => true, async () => false)
+  t.after(() => access.close())
+  let i = 0
+  await Promise.all(Array.from({ length: 12 }, async () => {
+    while (i < 4097) await writeFile(join(target, 'clip-' + i++), '')
+  }))
+  const names = new Set<string>()
+  let path = 'page'
+  do {
+    const result = page.parse(await (await access(req(path))).json())
+    for (const item of result.items) names.add(item.name)
+    path = result.next ? 'page?cursor=' + result.next : ''
+  } while (path)
+  assert.equal(names.size, 4099)
+  const start = page.parse(await (await access(req('page'))).json())
+  await writeFile(join(target, 'new'), '')
+  assert.equal((await access(req('page?cursor=' + start.next))).status, 409)
+})

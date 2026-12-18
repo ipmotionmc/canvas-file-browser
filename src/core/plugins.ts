@@ -60,7 +60,7 @@ export function canvasKind(entry: Entry) {
 }
 
 export function candidate(match: Manifest['match'], entry: Entry) {
-  if (entry.seed || entry.seedSlot) return false
+  if (entry.seed || entry.seedSlot || (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.seed.json'))) return false
   const name = entry.name.toLowerCase()
   return 'marker' in match
     ? entry.kind === 'dir' && (!match.suffix || name.endsWith(match.suffix))

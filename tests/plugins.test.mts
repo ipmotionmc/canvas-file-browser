@@ -110,3 +110,14 @@ test('enabled project packages precede user packages and built-in examples', asy
     await approve(data, item.digest!, false)
   }
 })
+
+test('raw seed paths are reserved even before media enrichment', async t => {
+  const { root, data } = await fixture(t)
+  const examples = [{ manifest: JSON.stringify({ ...manifest, match: { extensions: ['.json'] } }), view: 'test' }]
+  const registry = await discover(root, data, examples)
+  await approve(data, registry.catalog.items[1].digest!, true)
+  const path = join(root, 'image.SEED.json')
+  await writeFile(path, '{}')
+  const [entry] = await decorate((await discover(root, data, examples)).active, [(await statEntry(path))!])
+  assert.equal(entry.plugin, undefined)
+})
