@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { cp, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { statEntry, listDir, resolveInput } from '../../src/main/localSource'
+import { missingLayout } from '../../src/core/directoryLayout'
 import { examples } from '../../src/main/plugins/examples'
 import { PluginHost } from '../../src/main/plugins/host'
 import { pluginScheme } from '../../src/main/plugins/runtime'
@@ -31,7 +33,8 @@ async function smoke() {
   const win = new BrowserWindow({ show: false, webPreferences: {
     preload: join(__dirname, '../preload/index.js'), sandbox: false, contextIsolation: true,
   } })
-  const host = new PluginHost(data, () => root, examples)
+  let currentRoot = root
+  const host = new PluginHost(data, () => currentRoot, examples)
   host.attach(win)
   const shell = win.webContents
   const guests = () => webContents.getAllWebContents().filter(page => page !== shell)
@@ -92,6 +95,50 @@ async function smoke() {
     await evaluate('manage', { action: 'enable', root, digest, enabled: false })
     await waitFor(() => guests().length === 0)
   }
-  console.log('Plugin isolation, scoped access, RPC, cleanup, CSV and video editing passed')
+  // Exercise the built workbench and its real preload without starting an agent.
+  host.reset()
+  currentRoot = join(root, 'demo')
+  win.setSize(1280, 840)
+  shell.ipc.handle('fs:root', () => statEntry(currentRoot, false))
+  shell.ipc.handle('fs:list', async (_event, path) =>
+    host.files(currentRoot, await listDir(path, await host.folders(currentRoot))))
+  shell.ipc.handle('fs:resolve', async (_event, path) =>
+    resolveInput(path, currentRoot, await host.folders(currentRoot)))
+  shell.ipc.handle('menu:popup', (_event, items: Array<{ id?: string }>) =>
+    items.some(item => item.id === 'plugins') ? 'plugins' : 'grid')
+  shell.ipc.handle('fs:watch', () => {})
+  shell.ipc.handle('fs:thumb', () => null)
+  shell.ipc.handle('fs:currentTask', () => null)
+  shell.ipc.handle('history:active', () => false)
+  shell.ipc.handle('recording:status', () => ({ active: false, operations: 0, warnings: [] }))
+  shell.ipc.handle('agent:snapshot', () => ({ sessions: [], installations: [] }))
+  shell.ipc.handle('seeds:jobs', () => [])
+  shell.ipc.handle('layout:read', missingLayout)
+  shell.ipc.handle('csv:read', () => ({ text: 'header', schema: { version: 1, columns: [] } }))
+  const run = (code: string) => shell.executeJavaScript(code)
+  const until = (code: string) => waitFor(() => run('Boolean(' + code + ')')).catch(async error => {
+    console.error(code, await run("document.body.innerText.slice(-1200)"))
+    throw error
+  })
+  shell.on('console-message', event => { if (event.level === 'error') console.error(event.sourceId, event.lineNumber, event.message) })
+  await win.loadFile(join(process.cwd(), 'out/renderer/index.html'))
+  await until("document.querySelector('.project-search-open + button')")
+  await run("document.querySelector('.view-choice').click()")
+  await until("document.querySelector('.directory-entry')")
+  await run("document.querySelector('.project-search-open + button').click()")
+  await until("document.querySelector('.plugin-center article:last-child button:not(:disabled)')")
+  await run("document.querySelector('.plugin-center article:last-child button').click()")
+  await until("document.querySelector('.plugin-center article:last-child button[aria-pressed=true]:not(:disabled)')")
+  await run("document.querySelector('.plugin-center footer button').click()")
+  await until("document.querySelector('.agent-dock .agent-skill')")
+  await until("document.querySelector('.directory-entry[title=\"Coast.cut\"] .plugin-thumbnail')")
+  await run("document.querySelector('.directory-entry[title=\"Coast.cut\"]').dispatchEvent(new MouseEvent('dblclick', { bubbles:true }))")
+  await until("document.querySelector('.plugin-tab')")
+  await waitFor(() => guests().length === 2 && guests().every(page => !!page.getURL() && !page.isLoading()))
+  const editor = (win.contentView.children[0] as Electron.WebContentsView)
+  await waitFor(() => editor.getVisible() && editor.webContents.executeJavaScript("document.querySelector('video')?.readyState >= 2"))
+  await run("document.querySelector('.view-choice').click()")
+  await waitFor(() => guests().length === 0)
+  console.log('Plugin isolation, scoped access, RPC, cleanup, CSV, video editing and workbench integration passed')
 }
 smoke().then(() => app.exit(0), error => { console.error(error); app.exit(1) })
