@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { app, BrowserWindow, protocol, webContents } from 'electron'
+import { app, dialog, BrowserWindow, protocol, webContents } from 'electron'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { cp, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { statEntry, listDir, resolveInput } from '../../src/main/localSource'
@@ -45,14 +45,18 @@ async function smoke() {
   for (const logic of [false, true]) {
     await writeFile(join(folder, 'plugin.json'), JSON.stringify({
       apiVersion: 1, id: 'test', name: 'Test', match: { extensions: ['.note'] },
-      thumbnail: { label: 'Note', color: '#336699' }, logic,
+      thumbnail: { label: 'Note', color: '#336699', provider: true }, logic,
     }))
     await writeFile(join(folder, 'view.html'), '<p>ready</p><script>window.postMessage("initializing", "*")</script>')
+    await writeFile(join(folder, 'thumbnail.js'), 'window.run = input => ({title:input.text,pixels:new Uint8ClampedArray(256*160*4).fill(100)})')
     await writeFile(join(folder, 'logic.js'), 'window.run = (input, {signal,progress}) => { progress(0.5); if(input === "wait") return new Promise(resolve => signal.addEventListener("abort",()=>resolve(null))); if(input === "timeout") return new Promise(()=>{}); return input.toUpperCase() }')
     const key = randomUUID()
     const result = await evaluate('manage', { action: 'scan', root })
     const digest = result.items[0].digest
     await evaluate('manage', { action: 'enable', root, digest, enabled: true })
+    const graphic = await shell.executeJavaScript('window.desktop.plugins.preview(' + JSON.stringify(target) + ',' + JSON.stringify(digest) + ')')
+    assert.equal(graphic?.title, 'hello')
+    assert.equal(graphic?.pixels?.[0], 100)
     await evaluate('action', { action: 'open', key, digest, path: target })
     await evaluate('action', { action: 'show', key, x: 0, y: 0, width: 320, height: 280 })
     await waitFor(() => guests().length === (logic ? 2 : 1) && guests().every(page => !!page.getURL() && !page.isLoading()))
@@ -194,7 +198,28 @@ async function smoke() {
   await waitFor(() => again.executeJavaScript("document.querySelectorAll('#timeline button').length === 4"))
   assert.match(await again.executeJavaScript("document.querySelector('footer').textContent"), /Recovered/)
   await again.executeJavaScript("document.querySelector('#discard').click();document.querySelector('#discard').click()")
-  await waitFor(() => again.executeJavaScript("document.querySelectorAll('#timeline button').length === 2"))
+  await waitFor(() => again.executeJavaScript("document.querySelectorAll('#timeline button').length === 2 && document.querySelector('#discard').disabled"))
+  await again.executeJavaScript("document.querySelector('#duplicate').click()")
+  await waitFor(() => again.executeJavaScript("!document.querySelector('#save').disabled"))
+  // Exercise both native choices against the disposable copy only.
+  const directory = join(currentRoot, 'Coast.cut')
+  const marker = join(directory, 'timeline.json')
+  const original = dialog.showMessageBox
+  const choices = [3, 1, 1]
+  try {
+    Object.defineProperty(dialog, 'showMessageBox', { configurable: true, value: async (_win: BrowserWindow, opts: Electron.MessageBoxOptions) => {
+      assert.ok(opts.detail?.endsWith(directory) || opts.detail?.endsWith(marker))
+      return { response: choices.shift() }
+    } })
+    const leave = 'window.desktop.plugins.leave(' + JSON.stringify(directory) + ')'
+    assert.equal(await run(leave), false)
+    assert.equal(await run(leave), true)
+    const result = z.object({ clips: z.array(z.unknown()) }).parse(JSON.parse(await readFile(marker, 'utf8')))
+    assert.equal(result.clips.length, 3)
+    assert.equal(choices.length, 0)
+  } finally {
+    Object.defineProperty(dialog, 'showMessageBox', { configurable: true, value: original })
+  }
   await run("document.querySelector('.view-choice').click()")
   await waitFor(() => guests().length === 0)
   await run(`(() => {
