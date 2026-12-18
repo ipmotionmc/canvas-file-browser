@@ -25,3 +25,6 @@
 .plugin-catalog [role=alert] { color:#c35e37; }
 .plugin-center footer { justify-content:flex-end; padding:12px 18px; border-top:1px solid var(--edge); }
 .plugin-center footer button { background:var(--blue); color:white; }
+.plugin-results { padding:12px; margin:12px 0; color:var(--ink); border:1px solid var(--edge); border-radius:10px; overflow-wrap:anywhere; font-size:13px; }
+.plugin-results button { border:1px solid var(--edge); border-radius:6px; color:var(--blue); font:inherit; padding:5px 10px; background:var(--soft); cursor:pointer; margin-right:5px; }
+.plugin-results [role=alert] { color:#cb6638; }

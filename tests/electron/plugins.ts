@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { app, BrowserWindow, protocol, webContents } from 'electron'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -109,8 +110,11 @@ async function smoke() {
   shell.ipc.handle('fs:root', () => statEntry(currentRoot, false))
   shell.ipc.handle('fs:list', async (_event, path) =>
     host.files(currentRoot, await listDir(path, await host.folders(currentRoot))))
-  shell.ipc.handle('fs:resolve', async (_event, path) =>
-    resolveInput(path, currentRoot, await host.folders(currentRoot)))
+  shell.ipc.handle('fs:resolve', async (_event, path) => {
+    const result = await resolveInput(path, currentRoot, await host.folders(currentRoot))
+    if (result.entry && result.inRoot && !result.hidden) await host.files(currentRoot, [result.entry])
+    return result
+  })
   shell.ipc.handle('menu:popup', (_event, items: Array<{ id?: string }>) =>
     items.some(item => item.id === 'plugins') ? 'plugins' : 'grid')
   shell.ipc.handle('fs:watch', () => {})
@@ -118,7 +122,29 @@ async function smoke() {
   shell.ipc.handle('fs:currentTask', () => null)
   shell.ipc.handle('history:active', () => false)
   shell.ipc.handle('recording:status', () => ({ active: false, operations: 0, warnings: [] }))
-  shell.ipc.handle('agent:snapshot', () => ({ sessions: [], installations: [] }))
+  shell.ipc.handle('agent:snapshot', () => ({ sessions: [], installations: [{ provider: 'codex', available: true }] }))
+  const session = {
+    id: randomUUID(), title: 'Plugin test', cwd: currentRoot, projectRoot: currentRoot, provider: 'codex',
+    messages: [], changes: [], requests: [], createdAt: 0, updatedAt: 0, status: 'idle', activity: '',
+  }
+  shell.ipc.handle('agent:create', (_event, _provider, cwd) => {
+    assert.equal(cwd, currentRoot)
+    return session
+  })
+  shell.ipc.handle('agent:send', async (_event, raw) => {
+    const input = z.object({ text: z.string(), skill: z.object({ instructions: z.string() }) }).parse(raw)
+    assert.match(input.skill.instructions, /thumbnail.js/)
+    assert.equal(input.text, 'Build a note reader')
+    const folder = join(currentRoot, '.canvas', 'plugins', 'notes')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'plugin.json'), JSON.stringify({
+      apiVersion: 1, id: 'notes', name: 'Note reader', sample: 'new.note', match: { extensions: ['.note'] },
+      thumbnail: { label: 'Note', color: '#336699' },
+    }))
+    await writeFile(join(folder, 'view.html'), '<main></main><script type="module">document.querySelector("main").textContent = await bohu.text()</script>')
+    await writeFile(join(currentRoot, 'new.note'), 'Created by the build fixture')
+    return { ...session, status: 'completed', updatedAt: Date.now() }
+  })
   shell.ipc.handle('seeds:jobs', () => [])
   shell.ipc.handle('layout:read', missingLayout)
   shell.ipc.handle('csv:read', () => ({ text: 'header', schema: { version: 1, columns: [] } }))
@@ -163,6 +189,25 @@ async function smoke() {
   await waitFor(() => again.executeJavaScript("document.querySelectorAll('#timeline button').length === 2"))
   await run("document.querySelector('.view-choice').click()")
   await waitFor(() => guests().length === 0)
+  await run(`(() => {
+    const field = document.getElementById('agent-prompt')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Build a note reader')
+    field.dispatchEvent(new Event('input', {bubbles:true}))
+  })()`)
+  await until("document.querySelector('.agent-send:not(:disabled)')")
+  await run("document.querySelector('.agent-send').click()")
+  await until("document.querySelector('.plugin-results')?.textContent.includes('Note reader')")
+  assert.equal(guests().length, 0)
+  await run("document.querySelector('.plugin-results button:last-child').click()")
+  await until("document.querySelector('.plugin-center article button[aria-pressed=false]:not(:disabled)')")
+  await run("document.querySelector('.plugin-center article button[aria-pressed=false]').click()")
+  await until("document.querySelector('.plugin-center article div button:not(:disabled)')")
+  await run("document.querySelector('.plugin-center article div button').click()")
+  await waitFor(() => win.contentView.children.length === 1)
+  const sample = (win.contentView.children[0] as Electron.WebContentsView).webContents
+  await waitFor(() => !!sample.getURL() && !sample.isLoading())
+  await waitFor(() => sample.executeJavaScript("document.body.innerText.includes('Created by the build fixture')"))
+  assert.equal(guests().length, 1)
   console.log('Plugin isolation, scoped access, RPC, cleanup, CSV, video editing and workbench integration passed')
 }
 smoke().then(() => app.exit(0), error => { console.error(error); app.exit(1) })

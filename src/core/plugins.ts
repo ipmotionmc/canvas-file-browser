@@ -42,6 +42,7 @@ export type PluginItem = z.infer<typeof item>
 export type PluginScope = PluginItem['scope']
 export type Catalog = z.infer<typeof catalogSchema>
 export const managementSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('inspect'), root: z.string() }),
   z.strictObject({ action: z.literal('scan'), root: z.string() }),
   z.strictObject({
     action: z.literal('enable'), root: z.string(),

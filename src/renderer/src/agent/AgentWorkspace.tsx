@@ -1,3 +1,4 @@
+import { BuildResult } from '../plugins/BuildResult'
 import { buildingPlugin } from '@core/pluginBuilder'
 import { usePluginText } from '../plugins/messages'
 import { ApprovalPicker } from './ApprovalPicker'
@@ -43,7 +44,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
   const linked = feed && state.view === 'split' && canvasVisible ? selectedShot(feed.shotLinks,selected) : undefined
   const provider = session?.provider ?? state.provider
   const draft = state.drafts[draftKey(state)] ?? { text: '', references: [] }
-  const building = buildingPlugin(draft.skill)
+  const building = draft.mode === 'plugin-v1' || buildingPlugin(draft.skill)
   const editingTab = useUi(s => s.editingTab)
   const cwd = session?.cwd ?? state.pendingDirectory ?? root?.path ?? null
   const busy = !!session && agentBusy(session.status)
@@ -161,6 +162,8 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
           for (const ref of previous.references ?? []) state.reference(ref)
           textRef.current?.focus()
         }} />}
+        {building && session && !busy && !state.sending && root && draft.baseline &&
+          <BuildResult root={root.path} baseline={draft.baseline} />}
         {session && !busy && session.changes.length > 0 && <Deliveries key={session.messages.findLast(m => m.role === 'user')?.id} session={session} />}
         {!busy && feed?.progress && !feed.inlineProgress && <div role="status" className="background-jobs" data-error={!feed.active.length}>
           {!!feed.active.length && <span className="agent-spinner" />}{feed.progress}

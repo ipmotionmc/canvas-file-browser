@@ -2,7 +2,6 @@ import { invalidatePreviews } from './thumbnail'
 import { useEffect, useRef, useState } from 'react'
 import { Puzzle, RotateCw, X, WandSparkles } from 'lucide-react'
 import { candidate, type Catalog, type Management } from '@core/plugins'
-import { buildPlugin } from '@core/pluginBuilder'
 import { useAgent } from '../agent/store'
 import { useUi } from '../ui/store'
 import { engine } from '../App'
@@ -62,12 +61,19 @@ export function PluginCenter({ root }: { root: string }) {
     void manage({ action: 'scan', root })
   }, [root])
 
+  async function sample(name: string, digest: string) {
+    try {
+      const item = await window.desktop.resolve(name)
+      if (!item.inRoot || item.hidden || item.entry?.plugin?.digest !== digest || useUi.getState().root?.path !== root)
+        return setFailed(t('badSample'))
+      close()
+      useUi.getState().open([item.entry], 0)
+    } catch { setFailed(t('badSample')) }
+  }
   const build = () => {
     const agent = useAgent.getState()
     if (!ready || agent.projectRoot !== root) return
-    agent.select(null)
-    agent.setDirectory(root)
-    agent.setSkill(buildPlugin)
+    agent.startBuild()
     agent.setView('split')
     close()
     requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
@@ -93,11 +99,13 @@ export function PluginCenter({ root }: { root: string }) {
             return <article key={digest}>
               <Puzzle size={17} color={manifest.thumbnail.color} />
               <div>
-                <strong>{manifest.name}</strong> <small>{id}</small>
+                <strong>{manifest.name}</strong> <small>{id} {manifest.version && 'v' + manifest.version}</small>
                 <div>{'marker' in rule
                   ? t('folder') + ' · ' + (rule.suffix ? '*' + rule.suffix + '/' : '') + rule.marker
                   : t('file') + ' · ' + rule.extensions.join(', ')}</div>
-                <small>{t(manifest.logic ? 'logic' : 'view')}{manifest.writeMarker && ' · ' + t('write')}</small>
+                <small>{t(manifest.logic ? 'logic' : 'view')}{manifest.writeMarker && ' · ' + t('write')}{manifest.thumbnail.provider && ' · ' + t('preview')}</small>
+                {enabled && manifest.sample && <button type="button" disabled={busy}
+                  onClick={() => void sample(manifest.sample!, digest)}>{t('sample')} · {manifest.sample}</button>}
               </div>
               <button disabled={busy} aria-pressed={!!enabled}
                 onClick={() => void manage({ action: 'enable', root, enabled: !enabled, digest })}>

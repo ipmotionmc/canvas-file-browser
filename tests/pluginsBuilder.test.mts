@@ -43,3 +43,25 @@ test('build mode stays on the root session across turns and can be exited', asyn
   await get().send(root)
   assert.equal(inputs[1].skill, undefined)
 })
+
+test('builder preserves a separate normal draft, references and working directory', t => {
+  const get = useAgent.getState
+  t.after(() => useAgent.setState(useAgent.getInitialState(), true))
+  useAgent.setState({ projectRoot: '/studio' })
+  get().draft('Ordinary request')
+  get().setSkill({ title: 'Copy editor', instructions: 'Proofread' })
+  get().setDirectory('/studio/story')
+  get().reference({ path: '/studio/story/chapter.txt', name: 'chapter.txt', kind: 'file' }, '/studio/story')
+  const original = get().drafts[draftKey(get())]
+  get().startBuild()
+  assert.equal(get().pendingDirectory, '/studio')
+  assert.equal(get().drafts[draftKey(get())].text, '')
+  assert.deepEqual(get().drafts[draftKey(get())].references, [])
+  get().draft('Build a story reader')
+  get().setSkill()
+  assert.deepEqual(get().drafts[draftKey(get())], original)
+  assert.equal(get().pendingDirectory, '/studio/story')
+  get().startBuild()
+  assert.equal(get().drafts[draftKey(get())].text, 'Build a story reader')
+  assert.equal(get().drafts[draftKey(get())].mode, 'plugin-v1')
+})

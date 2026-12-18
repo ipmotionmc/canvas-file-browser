@@ -76,6 +76,11 @@ export class PluginHost {
       const request = managementSchema.parse(raw)
       const { root } = request
       if (root !== this.root()) throw Error('Workspace changed')
+      if (request.action === 'inspect') {
+        const result = await discover(root, this.data, this.examples)
+        if (root !== this.root()) throw Error('Workspace changed')
+        return result.catalog
+      }
       worker.reset()
       let registry = await this.scan(root, true)
       if (request.action === 'enable') {
