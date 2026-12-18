@@ -946,6 +946,18 @@ export class CanvasEngine {
         }
         if (r.kind === 'dir') { r.childCount = r.state === 'loaded' ? r.childCount : e.childCount ?? 0; if (r.state !== 'loaded') r.placeholder() }
         kids.push(r)
+      } else if (r?.entry?.kind === 'dir' && e.kind === 'dir') {
+        // A plugin association changes the presentation of a live directory.
+        // Retire the old canvas subtree without publishing a filesystem deletion
+        // that would close a plugin tab opened from a fresher directory listing.
+        const replacement = new Node(e.name, canvasKind(e), node, e)
+        const selected = this.selected === r
+        old.delete('e' + r.entry.id)
+        this.cb.onEntryChange?.(r.entry, e)
+        this.removed(r, true)
+        if (r.kind === 'dir') this.unloadDir(r)
+        kids.push(replacement)
+        if (selected) this.select(replacement)
       } else {
         if (node.state === 'loaded') trackDependency(e)
         // A cached table may have missed sidecar edits while its folder was unloaded.
