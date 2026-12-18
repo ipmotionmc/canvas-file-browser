@@ -1,4 +1,5 @@
 import { usePreferences } from '../preferences/store'
+import { buildingPlugin } from '@core/pluginBuilder'
 import { mergeReferences } from './draftReferences'
 import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
@@ -74,7 +75,12 @@ export const useAgent = create<AgentUi>((set, get) => ({
   setView: view => { save('agent-view', view); set({ view }) },
   setWidth: width => { save('agent-width', width); set({ sidebarWidth: width }) },
   setProvider: provider => { save('agent-provider', provider); set({ provider, newApproval: 'ask' }) },
-  setDirectory: pendingDirectory => set({ pendingDirectory, newApproval: 'ask' }),
+  setDirectory: pendingDirectory => {
+    const state = get()
+    if (pendingDirectory && pendingDirectory !== state.projectRoot && buildingPlugin(state.drafts[draftKey(state)]?.skill))
+      state.setSkill()
+    set({ pendingDirectory, newApproval: 'ask' })
+  },
   select: activeId => {
     const { sessions, projectRoot } = get()
     if (activeId && !sessions.some(s => s.id === activeId && s.projectRoot === projectRoot)) return
@@ -125,6 +131,10 @@ export const useAgent = create<AgentUi>((set, get) => ({
     if (!draft?.text.trim()) return
     let session = get().sessions.find(session => session.id === get().activeId)
     if (session && agentBusy(session.status)) return
+    if (buildingPlugin(draft.skill) && (session?.cwd ?? directory) !== owner) {
+      set({ error: 'Plugin builds require the workspace root. Start a new build from Plugins.' })
+      return
+    }
     if (!session && !directory) { set({ error: '请先打开一个文件夹，作为 Agent 的工作目录' }); return }
     set({ sending: true, error: null })
     try {
@@ -147,7 +157,7 @@ export const useAgent = create<AgentUi>((set, get) => ({
       })
       get().upsert(updated)
       if (get().drafts[session.id] !== draft) return
-      const drafts = { ...get().drafts, [session.id]: { text: '', references: draft.references } }
+      const drafts = { ...get().drafts, [session.id]: { text: '', references: draft.references, skill: buildingPlugin(draft.skill) ? draft.skill : undefined } }
       save('agent-drafts', drafts); set({ drafts })
     } catch (error) { set({ error: error instanceof Error ? error.message : String(error) }) }
     finally { set({ sending: false }) }

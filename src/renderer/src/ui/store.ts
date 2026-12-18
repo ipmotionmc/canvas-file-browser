@@ -21,6 +21,7 @@ export interface SeedDraft {
 
 type ShotFocus = { link: ShotLink; seedId?: string }
 interface UiState {
+  pluginManager: boolean
   canvasPanel: 'help' | 'settings' | null
   seedDraft: SeedDraft | null
   browser: 'closed' | 'visible' | 'background'
@@ -57,7 +58,7 @@ export function workspaceReference(state: Pick<UiState, 'browser' | 'preview' | 
 }
 
 export const useUi = create<UiState>(set => ({
-  canvasPanel: null, seedDraft: null,
+  canvasPanel: null, seedDraft: null, pluginManager: false,
   layoutEdit: { active: false, busy: false, status: '', canUndo: false, canRedo: false },
   root: null, crumbs: [], stats: null, selected: null, multiSelection: [], inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
   navigation: { canBack: false, canReturnToOrigin: false, canForward: false, moving: false, dir: null },
@@ -74,7 +75,7 @@ export const useUi = create<UiState>(set => ({
   set: p => set(state => ({
     ...(state.browser === 'visible' && p.browser !== 'visible' && ('preview' in p || p.renaming || p.root) ? { browser:'background' as const } : {}),
     ...(p.fileBusy === false || 'renaming' in p && p.renaming === null ? { refresh: state.refresh+1 } : {}),
-    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], editingTab: null, mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], seedDraft: null, toast: null } : {}),
+    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], pluginManager: false, editingTab: null, mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], seedDraft: null, toast: null } : {}),
     ...(p.renaming ? { preview: null } : {}),
     ...p
   })),

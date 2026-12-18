@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react'
+import { Puzzle, RotateCw, X, WandSparkles } from 'lucide-react'
+import type { Catalog, Management } from '@core/plugins'
+import { buildPlugin } from '@core/pluginBuilder'
+import { useAgent } from '../agent/store'
+import { useUi } from '../ui/store'
+import { engine } from '../App'
+import { resolveTabs } from '../workbench/projectMemory'
+import { usePluginText } from './messages'
+import './plugins.css'
+
+async function reconcile(root: string) {
+  const state = useUi.getState()
+  if (state.root?.path !== root) return
+  state.set({ refresh: state.refresh + 1 })
+  await engine?.refreshLoaded()
+  const before = useUi.getState()
+  if (before.root?.path !== root || !before.tabs.length) return
+  const tabs = await resolveTabs(before.tabs.map(entry => entry.path), path => window.desktop.resolve(path))
+  const after = useUi.getState()
+  if (after.root !== before.root || after.tabs !== before.tabs || after.preview !== before.preview) return
+  const active = before.preview?.files[before.preview.index]
+  const next = tabs.find(entry => entry.path === active?.path)
+  if (active?.plugin?.digest === next?.plugin?.digest) before.set({ tabs })
+  else before.set({ tabs, preview: next ? { files: [next], index: 0, restored: true } : null })
+}
+
+export function PluginCenter({ root }: { root: string }) {
+  const t = usePluginText()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [catalog, setCatalog] = useState<Catalog>()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const ready = useAgent(state => state.loaded && !state.sending && state.projectRoot === root)
+  const close = () => useUi.getState().set({ pluginManager: false })
+
+  async function manage(request: Management) {
+    setFailed(false)
+    setBusy(true)
+    try {
+      setCatalog(await window.desktop.plugins.manage(request))
+      await reconcile(root)
+    } catch { setFailed(true) }
+    finally { setBusy(false) }
+  }
+  useEffect(() => {
+    dialog.current?.showModal()
+    void manage({ action: 'scan', root })
+  }, [root])
+
+  const build = () => {
+    const agent = useAgent.getState()
+    if (!ready || agent.projectRoot !== root) return
+    agent.select(null)
+    agent.setDirectory(root)
+    agent.setSkill(buildPlugin)
+    agent.setView('split')
+    close()
+    requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
+  }
+
+  return <dialog className="wb-dialog plugin-center" ref={dialog} onClose={close} onKeyDown={e => e.stopPropagation()}>
+    <header>
+      <Puzzle size={18} />
+      <strong>{t('plugins')}</strong>
+      <button disabled={busy} onClick={() => void manage({ action: 'scan', root })}><RotateCw size={14} />{t('scan')}</button>
+      <button aria-label={t('close')} onClick={close}><X size={16} /></button>
+    </header>
+    <div className="plugin-catalog">
+      <p>{t('hint')}</p>
+      {failed && <p role="alert">{t('error')}</p>}
+      {catalog && (['project', 'user', 'example'] as const).map(scope => (
+        <section key={scope}>
+          <h3>{t(scope)}</h3>
+          {scope !== 'example' && <code>{catalog[scope]}</code>}
+          {catalog.items.filter(item => item.scope === scope).map(({ id, manifest, digest, enabled, error }) => {
+            if (!manifest || !digest) return <p role="alert" key={id}>{id} · {error}</p>
+            const rule = manifest.match
+            return <article key={digest}>
+              <Puzzle size={17} color={manifest.thumbnail.color} />
+              <div>
+                <strong>{manifest.name}</strong> <small>{id}</small>
+                <div>{'marker' in rule
+                  ? t('folder') + ' · ' + (rule.suffix ? '*' + rule.suffix + '/' : '') + rule.marker
+                  : t('file') + ' · ' + rule.extensions.join(', ')}</div>
+                <small>{t(manifest.logic ? 'logic' : 'view')}{manifest.writeMarker && ' · ' + t('write')}</small>
+              </div>
+              <button disabled={busy} aria-pressed={!!enabled}
+                onClick={() => void manage({ action: 'enable', root, enabled: !enabled, digest })}>
+                {t(enabled ? 'disable' : 'enable')}
+              </button>
+            </article>
+          })}
+        </section>
+      ))}
+    </div>
+    <footer>
+      <button disabled={!ready || busy} onClick={build}><WandSparkles size={15} />{t('build')}</button>
+    </footer>
+  </dialog>
+}

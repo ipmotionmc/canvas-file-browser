@@ -1,3 +1,4 @@
+import { usePluginText } from '../plugins/messages'
 import { useT } from '../preferences/i18n'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Ellipsis, Search } from 'lucide-react'
@@ -20,6 +21,7 @@ export function WorkspaceMenu({
   onRoot: (entry: Entry) => void
 }) {
   const tr = useT()
+  const pluginText = usePluginText()
   const [panel, show] = useState<{ kind: 'notes' | 'trash'; entry: Entry }>()
   const dialog = useRef<HTMLDialogElement>(null)
   const browsing = useUi((s) => s.browser === 'visible')
@@ -40,6 +42,7 @@ export function WorkspaceMenu({
     const items: MenuItem[] = [{ id: 'search', label: tr('搜索项目') }]
     items.push({ id: 'open', label: tr('选择项目目录…') })
     if (desktop) {
+      items.push({ id: 'plugins', label: pluginText('plugins'), enabled: !useUi.getState().editingTab })
       if (recent.length)
         items.push({
           id: 'recent',
@@ -53,6 +56,7 @@ export function WorkspaceMenu({
       const id = await host.popupMenu(items, Math.round(rect.left), Math.round(rect.bottom + 4))
       if (!id || useUi.getState().root !== root) return
       if (id === 'search') onSearch()
+      else if (id === 'plugins') useUi.getState().set({ pluginManager: true })
       else if (id === 'notes' || id === 'trash') show({ kind: id, entry: id === 'notes' ? entry : dir })
       else if (id === 'open') onPick()
       else if (id.startsWith('recent:')) {

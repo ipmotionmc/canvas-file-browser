@@ -1,6 +1,7 @@
 import { useT } from '../preferences/i18n'
 import { usePreferences, changePreferences } from '../preferences/store'
 import { Settings } from '../preferences/Settings'
+import { PluginCenter } from '../plugins/PluginCenter'
 import { PluginTab } from '../plugins/PluginTab'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
@@ -75,6 +76,7 @@ export function Workbench({
   const { view, setView } = agent
   const cloud = useCloudThreads(!desktop)
   const root = useUi((s) => s.root)
+  const plugins = useUi(s => s.pluginManager)
   const dir = useUi((s) => s.navigation.dir ?? s.root)
   const positions = useMemo(() => new Map<string, DirectoryPosition>(), [root])
   const preview = useUi((s) => s.preview)
@@ -184,6 +186,7 @@ export function Workbench({
           )}
         </div>
       )}
+      {desktop && root && plugins && <PluginCenter key={root.path} root={root.path} />}
       {settings && <Settings close={() => showSettings(false)} />}
       {skills&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
@@ -191,14 +194,14 @@ export function Workbench({
         {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
-          {desktop && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
+          {desktop && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || plugins || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {preview && active && (
             <div className="wb-preview">
               {desktop && active.plugin ? (
                 <PluginTab key={JSON.stringify([active.path, active.plugin.digest, active.kind === 'file' && active.mtime])}
-                  entry={active} covered={!!(settings || skills || searchDir || (compact && side) || view === 'conversation' || browsing)} />
+                  entry={active} covered={!!(settings || skills || plugins || searchDir || (compact && side) || view === 'conversation' || browsing)} />
               ) : isSeed(active) ? (
                 <SeedDetail key={active.path} entry={active} />
               ) : isTextual(active.fileType) ? (
