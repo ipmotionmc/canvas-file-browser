@@ -140,7 +140,7 @@ export async function newFolderHere() {
   if (!engine || useUi.getState().renaming) return
   if (engine.navigation.moving || useUi.getState().pathJumping) { toast('进入目录后即可新建文件夹'); return }
   const selected = useUi.getState().selected
-  const dir = useUi.getState().mode === 'canvas' && selected?.kind === 'dir' ? selected : engine.currentDir()
+  const dir = useUi.getState().mode === 'canvas' && selected?.kind === 'dir' && !selected.plugin ? selected : engine.currentDir()
   if (dir) await newFolder(dir)
 }
 

@@ -46,7 +46,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
       { id: 'align-horizontal', label: '水平等距' }, { id: 'align-vertical', label: '垂直等距' },
     ] : [], [{ id: 'clear-selection', label: '取消多选' }])
   }
-  const file = target?.kind === 'file'
+  const file = target?.kind === 'file' || !!target?.plugin
   const editable = target && !isRoot
   const templates = FILE_TEMPLATES.map(t => ({
     id: 'new:' + t.id, label: t.label, ...(t.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}),

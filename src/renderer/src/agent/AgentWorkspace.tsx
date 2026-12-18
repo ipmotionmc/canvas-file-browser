@@ -1,3 +1,6 @@
+import { BuildResult } from '../plugins/BuildResult'
+import { buildingPlugin } from '@core/pluginBuilder'
+import { usePluginText } from '../plugins/messages'
 import { ApprovalPicker } from './ApprovalPicker'
 import { useT } from '../preferences/i18n'
 import { ArrowUp, ChevronDown, Folder, Paperclip, AtSign, PanelsTopLeft } from 'lucide-react'
@@ -32,6 +35,7 @@ function AgentMark({ provider }: { provider: string }) { return <span className=
 
 export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
   const tr = useT()
+  const pluginText = usePluginText()
   const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected), navigation = useUi(s => s.navigation)
   const reference = useUi(workspaceReference)
   const session = state.sessions.find(s => s.id === state.activeId)
@@ -40,6 +44,8 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
   const linked = feed && state.view === 'split' && canvasVisible ? selectedShot(feed.shotLinks,selected) : undefined
   const provider = session?.provider ?? state.provider
   const draft = state.drafts[draftKey(state)] ?? { text: '', references: [] }
+  const building = draft.mode === 'plugin-v1' || buildingPlugin(draft.skill)
+  const editingTab = useUi(s => s.editingTab)
   const cwd = session?.cwd ?? state.pendingDirectory ?? root?.path ?? null
   const busy = !!session && agentBusy(session.status)
   const install = state.installations.find(i => i.provider === provider)
@@ -156,6 +162,8 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
           for (const ref of previous.references ?? []) state.reference(ref)
           textRef.current?.focus()
         }} />}
+        {building && session && !busy && !state.sending && root && draft.baseline &&
+          <BuildResult root={root.path} baseline={draft.baseline} />}
         {session && !busy && session.changes.length > 0 && <Deliveries key={session.messages.findLast(m => m.role === 'user')?.id} session={session} />}
         {!busy && feed?.progress && !feed.inlineProgress && <div role="status" className="background-jobs" data-error={!feed.active.length}>
           {!!feed.active.length && <span className="agent-spinner" />}{feed.progress}
@@ -171,12 +179,16 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
           <div className="agent-reference-list">
             {draft.skill && <span className="agent-reference agent-skill" title={draft.skill.instructions}>
               <Icon name="spark" size={12} />
-              <span>{tr(draft.skill.title)}</span>
+              <span>{building ? pluginText('build') : tr(draft.skill.title)}</span>
               <button aria-label={`${tr('移除技能')} ${draft.skill.title}`} onClick={() => {
                 state.setSkill()
                 textRef.current?.focus()
               }}><Icon name="close" size={12} /></button>
             </span>}
+            {building && <button className="agent-reference agent-skill" type="button"
+              disabled={busy || !!editingTab} onClick={() => useUi.getState().set({ pluginManager: true })}>
+              {pluginText('plugins')}
+            </button>}
             {draft.references.map(file => (
               <span key={file.path} className="agent-reference" title={file.path}>
                 {file.kind === 'dir' ? <Folder size={12} /> : <FileMark name={file.name} path={file.path} />}
@@ -192,7 +204,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
         )}
         <form id="agent-task-form" onSubmit={event => { event.preventDefault(); if (!busy) send() }}>
           <textarea ref={textRef} id="agent-prompt" aria-label={tr('给 Agent 的任务')} value={draft.text}
-            placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
+            placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : building ? pluginText('builder') : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
             maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}
             onBlur={picker.close} onClick={event => picker.update(event.currentTarget)}
             onChange={event => { state.draft(event.target.value); picker.update(event.currentTarget) }}

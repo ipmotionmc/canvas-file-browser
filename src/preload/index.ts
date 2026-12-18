@@ -1,3 +1,6 @@
+import { z } from 'zod'
+import '@core/pluginCsp'
+import { healthSchema, type Health, artwork, catalogSchema, pluginError } from '@core/plugins'
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
 import { contextBridge, ipcRenderer } from 'electron'
 import { installWindowResize } from './windowResize'
@@ -14,6 +17,39 @@ if (process.platform === 'darwin' && process.isMainFrame) {
 import type { UpdateAction, UpdateState } from '@core/updates'
 
 const api = {
+  plugins: {
+    leave: async (path: string) => z.boolean().parse(await ipcRenderer.invoke('plugin:leave', path)),
+    preview: async (path: string, digest: string) =>
+      artwork.nullable().parse(await ipcRenderer.invoke('plugin:preview', { path, digest })),
+    manage: (request: import('@core/plugins').Management): Promise<import('@core/plugins').Catalog> =>
+      ipcRenderer.invoke('plugin:manage', request).then(value => catalogSchema.parse(value)),
+    action: (action: import('@core/plugins').PluginAction) => ipcRenderer.send('plugin:action', action),
+    onHealth: (notify: (health: Health) => void) => {
+      const handle = (_: Electron.IpcRendererEvent, raw: unknown) => {
+        const parsed = healthSchema.safeParse(raw)
+        if (parsed.success) notify(parsed.data)
+      }
+      ipcRenderer.on('plugin:health', handle)
+      return () => { ipcRenderer.removeListener('plugin:health', handle) }
+    },
+    onDirty: (notify: (key: string, dirty: boolean) => void) => {
+      const message = z.tuple([z.uuid(), z.boolean()])
+      const handle = (_: Electron.IpcRendererEvent, ...values: unknown[]) => {
+        const parsed = message.safeParse(values)
+        if (parsed.success) notify(...parsed.data)
+      }
+      ipcRenderer.on('plugin:dirty', handle)
+      return () => { ipcRenderer.removeListener('plugin:dirty', handle) }
+    },
+    onError: (notify: (key: string, reason: string) => void) => {
+      const handle = (_: Electron.IpcRendererEvent, ...values: unknown[]) => {
+        const message = pluginError.safeParse(values)
+        if (message.success) notify(...message.data)
+      }
+      ipcRenderer.on('plugin:error', handle)
+      return () => { ipcRenderer.removeListener('plugin:error', handle) }
+    },
+  },
   updates: {
     mounted: () => ipcRenderer.send('updates:mounted'),
     action: (action?: UpdateAction): Promise<UpdateState> => ipcRenderer.invoke('updates:action', action),

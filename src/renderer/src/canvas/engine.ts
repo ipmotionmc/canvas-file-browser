@@ -1,4 +1,6 @@
 import { defaultBoard, resolveSkin } from '@core/skins'
+import { canvasKind } from '@core/plugins'
+import { iconFrame, paintPlugin } from '../plugins/thumbnail'
 import { DemandFrames } from './demandFrames'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
@@ -185,7 +187,7 @@ export class Node {
     if (this.entry?.seedSlot) return seedAspect(this.fileType, this.entry.seedSlot.aspectRatio)
     return undefined
   }
-  get fileType(): FileType { return this.entry?.fileType ?? 'doc' }
+  get fileType(): FileType { return this.entry?.plugin ? 'doc' : this.entry?.fileType ?? 'doc' }
 }
 
 const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
@@ -214,7 +216,7 @@ interface Hit { play?: PlayButton; header?: ReturnType<typeof folderHeader>; sta
 // entry, including seed metadata that may change independently of media bytes.
 function sameEntry(a: Entry | null, b: Entry) {
   return !!a && a.id === b.id && a.path === b.path && a.name === b.name &&
-    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision &&
+    a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision && a.plugin?.digest === b.plugin?.digest && a.plugin?.title === b.plugin?.title && a.plugin?.stamp === b.plugin?.stamp &&
     a.childCount === b.childCount && a.fileType === b.fileType && a.ignored === b.ignored &&
     (a.seed === b.seed || JSON.stringify(a.seed) === JSON.stringify(b.seed)) &&
     (a.seedSlot === b.seedSlot || JSON.stringify(a.seedSlot) === JSON.stringify(b.seedSlot)) &&
@@ -916,11 +918,11 @@ export class CanvasEngine {
         this.cb.onEntryChange?.(seedNode.entry, e)
       }
       const r = outputNode ?? seedNode ?? (e.kind === 'file' && samePath?.entry && old.has('e' + samePath.entry.id) ? samePath : undefined)
-      if (r && r.kind === e.kind) {
+      if (r && r.kind === canvasKind(e)) {
         old.delete('e' + r.entry!.id)
         const previous = r.entry!
         if (r.kind === 'dir' && r.entry && r.entry.path !== e.path) this.unloadDir(r)   // 改过名，里面的路径全过期了
-        const revised = entryRevision(previous) !== entryRevision(e)
+        const revised = entryRevision(previous) !== entryRevision(e) || previous.plugin?.digest !== e.plugin?.digest || previous.plugin?.title !== e.plugin?.title || previous.plugin?.stamp !== e.plugin?.stamp
         if (revised) { trackDependency(previous); trackDependency(e) }
         if (!e.seedSlot || previous.seedSlot?.id !== e.seedSlot.id || revised) {
           r.seedReveal = undefined
@@ -944,12 +946,24 @@ export class CanvasEngine {
         }
         if (r.kind === 'dir') { r.childCount = r.state === 'loaded' ? r.childCount : e.childCount ?? 0; if (r.state !== 'loaded') r.placeholder() }
         kids.push(r)
+      } else if (r?.entry?.kind === 'dir' && e.kind === 'dir') {
+        // A plugin association changes the presentation of a live directory.
+        // Retire the old canvas subtree without publishing a filesystem deletion
+        // that would close a plugin tab opened from a fresher directory listing.
+        const replacement = new Node(e.name, canvasKind(e), node, e)
+        const selected = this.selected === r
+        old.delete('e' + r.entry.id)
+        this.cb.onEntryChange?.(r.entry, e)
+        this.removed(r, true)
+        if (r.kind === 'dir') this.unloadDir(r)
+        kids.push(replacement)
+        if (selected) this.select(replacement)
       } else {
         if (node.state === 'loaded') trackDependency(e)
         // A cached table may have missed sidecar edits while its folder was unloaded.
         if (isCsv(e.name)) this.texts.recheckTable(e)
         if (tracking && !previouslyHidden?.some(h => h.id === e.id)) this.taskChanges.record(project, e.path, 'added', now())
-        kids.push(new Node(e.name, e.kind, node, e))
+        kids.push(new Node(e.name, canvasKind(e), node, e))
       }
     }
     for (const [i, b] of g.buckets.entries()) {
@@ -1087,7 +1101,7 @@ export class CanvasEngine {
     }
     // 没加载的目标目录：找到它所在的已加载目录去刷新
     for (const d of [...this.loadedDirs]) for (const c of d.children ?? []) {
-      if (c.kind === 'dir' && c.entry && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
+      if (c.entry?.kind === 'dir' && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
     }
     let success = true, changed = false
     await Promise.all([...todo].map(async d => {
@@ -1889,6 +1903,32 @@ export class CanvasEngine {
       return hit
     }
     const frame = { x: sx, y: sy, w: sw, h: sh }
+    if (entry.plugin?.thumbnail.layout === 'icon') {
+      const rect = iconFrame(frame)
+      const caption = rect.w >= 54 ? Math.min(22, rect.h * .22) : 0
+      register(rect)
+      paintPlugin(ctx, entry, { ...rect, h: rect.h - caption }, this.frames.request)
+      if (caption) {
+        ctx.save()
+        ctx.fillStyle = this.colors.text
+        ctx.font = '500 ' + Math.min(14, caption * .74) + 'px ' + FONT
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(this.fitText(entry.name, rect.w - 4), rect.x + rect.w / 2, rect.y + rect.h - caption / 2)
+        ctx.restore()
+      }
+      this.drawSelection(node, rect.x, rect.y, rect.w, rect.h)
+      return
+    }
+    if (entry.plugin) {
+      register(frame)
+      const preview = entry.kind === 'file' && sw >= 180 && sh >= 100 &&
+        !entry.plugin.thumbnail.provider && entry.plugin.thumbnail.layout === 'table' && isCsv(entry.name) ? this.texts.get(entry) : null
+      if (preview instanceof TextDoc && preview.table) this.drawSheet(node, preview, sx, sy, sw, sh)
+      else paintPlugin(ctx, entry, frame, this.frames.request)
+      this.drawSelection(node, sx, sy, sw, sh)
+      return
+    }
     // Below the preview request threshold there is nothing to crossfade.
     // Keep real artwork, known aspect ratios, seed transitions and hit targets.
     if (this.workbench && media && detailSize < OVERVIEW_PX && !cachedPreview &&
@@ -2653,6 +2693,7 @@ export class CanvasEngine {
   }
 
   private visibleRect(n: Node, frame: MediaRect) {
+    if (n.entry?.plugin?.thumbnail.layout === 'icon') return iconFrame(frame)
     const size = this.mediaDimensions(n)
     if (size) {
       const image = mediaBounds(frame, size.width, size.height)
@@ -2834,6 +2875,7 @@ export class CanvasEngine {
     })
     const matches = (entry:Entry) => under(entry.path,target) || (!!current && entry.seedSlot?.path === target)
     while (node.entry?.path !== target && !(current && node.entry?.seedSlot?.path === target)) {
+      if (node.entry?.plugin) return node
       node.opened = true
       if (!(await this.load(node, branch))) return `无法读取「${node.name}」`
       if (this.root !== root || this.disposed || (current && !current())) return null

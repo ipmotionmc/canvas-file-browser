@@ -1,0 +1,590 @@
+<style>
+  * { box-sizing:border-box }
+  :root { color-scheme:dark; --bg:#15181b; --edge:#30353a; --muted:#aab2b7; --accent:#83e1cc; --head:#ffc179 }
+  body { margin:0; height:100vh; background:var(--bg); color:#edf1f3; font:13px system-ui;
+    display:flex; flex-direction:column; overflow:auto; font-variant-numeric:tabular-nums }
+  header, nav, footer, label, .transport, .tools {
+    display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+  header, footer, .tools { padding:10px 16px; flex:none }
+  header { border-bottom:1px solid var(--edge); gap:10px }
+  header strong { margin-right:auto; font-size:15px; letter-spacing:-.25px; flex:1; min-width:75px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  header svg { color:var(--accent) }
+  svg { width:17px; height:17px; flex:none; stroke:currentColor; stroke-width:1.7; fill:none; stroke-linejoin:round; stroke-linecap:round }
+  button, input, summary { color:inherit; border:1px solid var(--edge); background:#22272b;
+    font:inherit; padding:7px 10px; border-radius:6px; min-height:31px }
+  button, summary { cursor:pointer; transition:background-color .12s, color .12s }
+  button { display:inline-flex; justify-content:center; align-items:center; gap:6px }
+  button:hover:not(:disabled),summary:hover { background:#353b41 }
+  button:active:not(:disabled) { transform:translateY(1px) }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  button:disabled { opacity:.42; cursor:default }
+  #save { background:var(--accent); color:#092d27; font-weight:650; border-color:transparent }
+  #save:hover:not(:disabled) { background:#a1f2df }
+  #save:disabled { opacity:.65 }
+  #discard:disabled { display:none }
+  .stage { flex:1; display:flex; min-height:150px; background:#0b0d0f; position:relative }
+  video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+  .transport { padding:10px 16px; justify-content:space-between; border-bottom:1px solid var(--edge) }
+  .transport nav { flex-wrap:nowrap }
+  .bare { padding:6px; min-width:31px; background:transparent; border:1px solid transparent; color:#dbe1e4 }
+  #play { color:var(--accent); padding:6px 12px }
+  #play::before { content:''; border-left:10px solid; border-top:6px solid transparent; border-bottom:6px solid transparent }
+  #play[aria-pressed=true]::before { border:none; border-inline:3px solid; width:4px; height:12px }
+  output, #path, .scale, #bounds { font:12px ui-monospace,monospace; color:var(--muted) }
+  output { color:var(--accent) }
+  #bounds { display:flex; gap:10px; margin-left:auto; align-items:center }
+  input[type=number] { background:#101315; width:76px; font:inherit; color:white; padding:5px }
+  .tools { font-size:12px; padding-bottom:6px }
+  .divider { height:18px; width:1px; margin:0 3px; background:var(--edge) }
+  .track { margin:0 16px; overflow:auto; flex:none; padding-bottom:5px }
+  #sequence { position:relative; --cursor:0%; isolation:isolate }
+  #sequence::after { content:''; position:absolute; background:var(--head); pointer-events:none;
+    top:16px; left:clamp(0px, var(--cursor), 100% - 2px); bottom:0; width:2px; box-shadow:0 0 2px #0009 }
+  .scale { height:36px; padding-top:5px; display:flex; justify-content:space-between; font-size:10px;
+    background:repeating-linear-gradient(90deg,#515b62 0 1px,transparent 1px 2.5%) 0 21px/100% 6px no-repeat }
+  #scrub { appearance:none; position:absolute; z-index:1; inset:0 0 auto; margin:0; width:100%; height:36px;
+    cursor:ew-resize; padding:0; border:none; background:transparent }
+  #scrub::-webkit-slider-thumb { appearance:none; width:12px; height:14px; background:var(--head);
+    clip-path:polygon(0% 0%,100% 0%,100% 60%,50% 100%,0% 60%); transform:translateY(6px) }
+  #timeline { display:flex; min-width:100%; overflow:hidden }
+  #timeline button { position:relative; display:block; text-align:left; padding:0; flex-basis:0; min-width:0; overflow:hidden;
+    border:2px solid var(--bg); height:88px; background:#263a40; white-space:nowrap }
+  #timeline button:focus-visible { outline-offset:-4px }
+  #timeline button[aria-pressed=true] { border-color:var(--accent); background:#205751 }
+  #timeline canvas { width:100%; height:54px; display:block; object-fit:cover; background:#22292f }
+  #timeline span { display:flex; gap:6px; padding:6px 8px; line-height:16px; font-size:12px }
+  #timeline b { overflow:hidden; font-weight:500; text-overflow:ellipsis }
+  #timeline small { margin-left:auto; color:#cbefea; font-size:11px }
+  #remove:hover:not(:disabled) { color:#ffad90 }
+  footer { border-top:1px solid var(--edge); padding:8px 16px; color:var(--muted); font-size:12px; overflow-wrap:anywhere }
+  [role=alert], .notice { color:#ffc291 }
+  .notice { padding:8px 16px; background:#37291d }
+  details { margin:4px 16px 10px; flex:none }
+  summary { display:list-item; width:fit-content; padding:6px 0; border:0; font-weight:550; background:transparent }
+  details nav { margin:6px 0; font-size:12px }
+  #path { margin-right:auto; overflow-wrap:anywhere }
+  #assets { display:flex; flex-wrap:wrap; gap:6px; overflow:auto; max-height:112px }
+  #assets button { display:block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  #assets button[aria-current=true] { border-color:var(--accent); color:var(--accent) }
+  @media(max-width:640px) {
+    .tools, .transport, header, footer { padding-inline:10px }
+    .tools { gap:3px }
+    .track, details { margin-inline:10px }
+    #bounds { gap:6px; margin:4px 0 0 auto }
+    #bounds input { width:67px }
+    header { gap:5px }
+    header button { font-size:12px; padding:6px }
+    #timeline small { display:none }
+    #timeline button { height:74px }
+    #timeline canvas { height:42px }
+  }
+  @media (prefers-reduced-motion:reduce) { button,summary { transition:none } }
+</style>
+<header>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18v10H3zM3 10 2 6l18-4 1 4zM7 5l3 3m2-4 3 3"/><path d="m11 13 3 2-3 2z"/></svg>
+  <strong id="title">Timeline</strong><button id="discard" disabled>Discard draft</button><button id="save" disabled>Save timeline</button>
+</header>
+<div class="notice" role="status" hidden></div>
+<div class="stage"><video playsinline preload="auto" aria-label="Program monitor"></video></div>
+<div class="transport">
+  <nav aria-label="Playback">
+    <button class="bare" id="previous" aria-label="Previous clip" title="Previous clip"><svg viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7z"/></svg></button>
+    <button id="play" aria-pressed="false" title="Play or pause (Space)">Play cut</button>
+    <button class="bare" id="next" aria-label="Next clip" title="Next clip"><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7z"/></svg></button>
+  </nav>
+  <output aria-label="Position and duration" aria-live="off"></output>
+  <button class="bare" id="mute" aria-pressed="false" title="Mute" aria-label="Mute">
+    <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="sound" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+  </button>
+</div>
+<nav class="tools" aria-label="Edit selected clip">
+  <button class="bare" id="undo" title="Undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12"/></svg></button>
+  <button class="bare" id="redo" title="Redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="m16 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/></svg></button>
+  <span class="divider"></span>
+  <button id="split" title="Split clip at playhead"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 13 12M8 16 21 4"/></svg>Split</button>
+  <button class="bare" id="left" title="Move left" aria-label="Move left"><svg viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg></button>
+  <button class="bare" id="right" title="Move right" aria-label="Move right"><svg viewBox="0 0 24 24"><path d="m14 5 7 7-7 7M3 12h18"/></svg></button>
+  <button class="bare" id="duplicate" title="Duplicate" aria-label="Duplicate"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H3V3h12v2"/></svg></button>
+  <button class="bare" id="remove" title="Remove clip" aria-label="Remove clip"><svg viewBox="0 0 24 24"><path d="M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7"/></svg></button>
+  <div id="bounds"><label>In <input id="start" type="number" min="0" step="0.05"></label>
+  <label>Out <input id="end" type="number" min="0" step="0.05"></label></div>
+</nav>
+<div class="track">
+  <div id="sequence">
+    <div aria-hidden="true" class="scale"></div>
+    <input type="range" id="scrub" step="0.001" min="0" value="0" aria-label="Scrub timeline">
+    <div id="timeline" aria-label="Clips"></div>
+  </div>
+</div>
+<details>
+  <summary>Project media</summary>
+  <nav><button id="up">Up</button><span id="path"></span><button id="refresh">Refresh</button>
+    <button id="more">Load more</button><button id="append" disabled>Add clip</button>
+    <button id="replace" disabled>Relink selected clip</button></nav>
+  <div id="assets"></div>
+</details>
+<footer role="status">Loading project…</footer>
+<script type="module">
+  const get = selector => document.querySelector(selector)
+  const video = get('video'), strip = get('#timeline'), status = get('footer')
+  let project, timing, selected = 0, playing = false, saving = false
+  let revision, blocked = false, dirty = false, pending = 0
+  const notice = get('.notice')
+  const sync = () => {
+    const busy = saving || blocked || pending > 0
+    get('#save').disabled = !dirty || busy
+    get('#undo').disabled = busy || !undo.length
+    get('#redo').disabled = busy || !redo.length
+    if (timing) updatePosition(position)
+    get('#discard').disabled = !dirty || saving || pending > 0
+  }
+  function conflict() {
+    blocked = true
+    notice.hidden = false
+    notice.textContent = 'The marker changed outside this editor. The local draft is retained. Discard to load the disk version.'
+    sync()
+  }
+  const clip = () => project.clips[selected]
+  const seconds = value => value.toFixed(2) + 's'
+  function message(text, error = false) {
+    status.setAttribute('role', error ? 'alert' : 'status')
+    status.textContent = text
+  }
+  const timeline = get('#sequence'), scrub = get('#scrub')
+  // Clip objects are immutable. History retains only shallow arrays, never
+  // video buffers. Each undo and redo goes through the same draft checkpoint.
+  const undo = [], redo = []
+  let ticker = 0, position = 0, transport = 0
+  function updatePosition(time) {
+    position = Math.max(0, Math.min(time, timing.duration))
+    scrub.value = position
+    timeline.style.setProperty('--cursor', 100 * position / timing.duration + '%')
+    get('output').textContent = seconds(position) + ' / ' + seconds(timing.duration)
+    const cut = position - timing.offsets[selected]
+    get('#split').disabled = pending > 0 || saving || blocked || project.clips.length >= 1000 ||
+      cut < .01 || cut > clip().out - clip().in - .01
+  }
+  function stop() {
+    transport++
+    playing = false
+    cancelAnimationFrame(ticker)
+    video.pause()
+    get('#play').textContent = 'Play cut'
+    get('#play').setAttribute('aria-pressed', 'false')
+  }
+  function advance() {
+    if (!playing) return
+    if (selected + 1 < project.clips.length) select(selected + 1, true)
+    else {
+      stop()
+      updatePosition(timing.duration)
+    }
+  }
+  function tick() {
+    if (!playing) return
+    if (!video.seeking && video.readyState >= 2) {
+      if (video.currentTime >= clip().out) return advance()
+      updatePosition(timing.offsets[selected] + video.currentTime - clip().in)
+    }
+    ticker = requestAnimationFrame(tick)
+  }
+  function select(index, play = false, offset = 0) {
+    stop()
+    selected = index
+    const item = clip()
+    const token = transport
+    get('#start').value = item.in
+    get('#end').value = item.out
+    get('#end').removeAttribute('max')
+    get('#left').disabled = get('#previous').disabled = !index
+    get('#right').disabled = get('#next').disabled = index === project.clips.length - 1
+    get('#remove').disabled = project.clips.length === 1
+    get('#duplicate').disabled = project.clips.length >= 1000
+    updatePosition(timing.offsets[index] + offset)
+    const current = strip.children[index]
+    strip.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false')
+    current.setAttribute('aria-pressed', 'true')
+    current.scrollIntoView({ block:'nearest', inline:'nearest' })
+    playing = play
+    const ready = async () => {
+      if (token !== transport) return
+      get('#end').max = video.duration
+      if (item.in >= video.duration) {
+        stop()
+        return message('Trim starts beyond source duration.', true)
+      }
+      const target = Math.min(video.duration, item.in + offset)
+      if (Math.abs(video.currentTime - target) > .001) video.currentTime = target
+      if (!play) return
+      try {
+        await video.play()
+        if (token === transport) tick()
+      } catch {
+        if (token === transport) {
+          stop()
+          message('Playback unavailable. Check the source file.', true)
+        }
+      }
+    }
+    if (play) {
+      get('#play').textContent = 'Pause'
+      get('#play').setAttribute('aria-pressed', 'true')
+    }
+    const src = bohu.asset(item.source)
+    video.onloadedmetadata = null
+    if (video.getAttribute('src') === src && video.readyState >= 1) void ready()
+    else {
+      video.onloadedmetadata = ready
+      if (video.getAttribute('src') !== src || video.error) video.src = src
+    }
+  }
+  function seek(time, play = false) {
+    const i = Math.max(0, timing.offsets.findLastIndex(offset => offset <= time))
+    select(i, play, time - timing.offsets[i])
+  }
+  function togglePlayback() {
+    if (playing) stop()
+    else seek(position >= timing.duration - .001 ? 0 : position, true)
+  }
+
+  // Sample only visible clips. One muted decoder serves the strip, never
+  // enumerates the media directory and drops buffers when the queue empties.
+  const visible = new Set()
+  const pendingFrames = new Set()
+  const sampler = document.createElement('video')
+  sampler.muted = true
+  let sampling = false
+  function frameAt(src, time) {
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => done(false), 3500)
+      function done(ok) {
+        clearTimeout(timeout)
+        sampler.onloadedmetadata = sampler.onseeked = sampler.onerror = null
+        resolve(ok)
+      }
+      const seek = () => {
+        if (!Number.isFinite(sampler.duration) || time >= sampler.duration) return done(false)
+        sampler.currentTime = time
+      }
+      sampler.onerror = () => done(false)
+      sampler.onseeked = () => done(sampler.readyState >= 2)
+      if (sampler.getAttribute('src') === src && sampler.readyState >= 1) seek()
+      else {
+        sampler.onloadedmetadata = seek
+        sampler.src = src
+      }
+    })
+  }
+  async function sample() {
+    if (sampling) return
+    sampling = true
+    try {
+      for (const canvas of pendingFrames) {
+        pendingFrames.delete(canvas)
+        if (!visible.has(canvas) || !canvas.isConnected) continue
+        const item = project.clips[Number(canvas.dataset.clip)]
+        const count = Math.min(8, Math.max(1, Math.round(canvas.clientWidth / 90)))
+        canvas.width = count * 144
+        canvas.height = 81
+        const ctx = canvas.getContext('2d')
+        for (let i = 0; i < count; i++) {
+          const at = item.in + (i + .5) / count * (item.out - item.in)
+          if (!await frameAt(bohu.asset(item.source), at)) break
+          if (!canvas.isConnected || !visible.has(canvas)) break
+          const scale = Math.max(144 / sampler.videoWidth, 81 / sampler.videoHeight)
+          const w = 144 / scale, h = 81 / scale
+          ctx.drawImage(sampler, (sampler.videoWidth - w) / 2, (sampler.videoHeight - h) / 2, w, h,
+            i * 144, 0, 144, 81)
+        }
+      }
+    } finally {
+      sampler.removeAttribute('src')
+      sampler.load()
+      sampling = false
+    }
+  }
+  const frames = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting && target.isConnected) {
+        visible.add(target)
+        pendingFrames.add(target)
+      } else {
+        visible.delete(target)
+        pendingFrames.delete(target)
+        target.width = 0
+      }
+    }
+    void sample()
+  }, { root: get('.track') })
+  function draw(index) {
+    frames.disconnect()
+    visible.clear()
+    pendingFrames.clear()
+    strip.replaceChildren()
+    timeline.style.minWidth = project.clips.length * 112 + 'px'
+    scrub.max = timing.duration
+    get('.scale').replaceChildren()
+    for (let i = 0; i <= 4; i++) {
+      const tick = document.createElement('span')
+      tick.textContent = seconds(timing.duration * i / 4)
+      get('.scale').append(tick)
+    }
+    project.clips.forEach((item, i) => {
+      const button = document.createElement('button')
+      button.style.flexGrow = String(1000 * (item.out - item.in) / timing.duration)
+      button.title = item.source
+      button.setAttribute('aria-pressed', 'false')
+      const canvas = document.createElement('canvas')
+      canvas.dataset.clip = i
+      canvas.width = 0
+      canvas.setAttribute('aria-hidden', 'true')
+      const label = document.createElement('span')
+      const name = document.createElement('b')
+      name.textContent = (i + 1) + '  ' + item.source.split('/').pop()
+      const length = document.createElement('small')
+      length.textContent = seconds(item.out - item.in)
+      label.append(name, length)
+      button.append(canvas, label)
+      button.onclick = () => select(i)
+      strip.append(button)
+      frames.observe(canvas)
+    })
+    select(index)
+  }
+  // Serialize edits against the last accepted state, including the asynchronous
+  // validation and checkpoint. A second click must see the first command.
+  let queue = Promise.resolve()
+  function edit(apply, history) {
+    if (saving || blocked) return
+    stop()
+    pending++
+    sync()
+    queue = queue.then(async () => {
+      const previous = { clips: project.clips, index: selected }
+      const restored = history?.at(-1)
+      const clips = restored ? restored.clips : project.clips.slice()
+      const index = restored ? restored.index : apply(clips, selected)
+      const next = { ...project, clips }
+      const result = await bohu.run(next)
+      if (blocked) throw Error('Resolve the external change before editing.')
+      await bohu.checkpoint(next, revision)
+      if (history) history.pop()
+      else redo.length = 0
+      const destination = history === undo ? redo : undo
+      destination.push(previous)
+      if (destination.length > 50) destination.shift()
+      project = next
+      timing = result
+      dirty = true
+      draw(index)
+      message('Local draft retained. Save timeline to update the project.')
+    }).catch(error => {
+      select(selected)
+      message(error.message, true)
+    }).finally(() => { pending--; sync() })
+  }
+  function trim() {
+    const start = get('#start').valueAsNumber
+    const end = get('#end').valueAsNumber
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= end) {
+      select(selected)
+      return message('Enter a positive duration with In before Out.', true)
+    }
+    if (Number.isFinite(video.duration) && end > video.duration + 0.001) {
+      select(selected)
+      return message('Out point exceeds the source duration.', true)
+    }
+    edit((clips, i) => { clips[i] = { ...clips[i], in: start, out: end }; return i })
+  }
+  function move(delta) {
+    edit((clips, i) => {
+      const to = Math.min(clips.length - 1, Math.max(0, i + delta))
+      clips.splice(to, 0, ...clips.splice(i, 1))
+      return to
+    })
+  }
+
+  let directory = '', cursor, generation = 0, chosen, unwatch
+  function choose(button, path) {
+    chosen = undefined
+    get('#append').disabled = get('#replace').disabled = true
+    for (const el of get('#assets').children) el.removeAttribute('aria-current')
+    button.setAttribute('aria-current','true')
+    const probe = document.createElement('video')
+    probe.preload = 'metadata'
+    probe.onloadedmetadata = () => {
+      if (!button.isConnected || !button.hasAttribute('aria-current') || !Number.isFinite(probe.duration)) return
+      chosen = { source: path, in: 0, out: probe.duration }
+      get('#append').disabled = get('#replace').disabled = false
+      message(path + ' · ' + seconds(probe.duration))
+    }
+    probe.onerror = () => message('Unable to inspect ' + path, true)
+    probe.src = bohu.asset(path)
+  }
+  async function browse(dir, next) {
+    const request = ++generation
+    get('#more').disabled = true
+    if (!next) {
+      unwatch?.()
+      directory = dir
+      cursor = undefined
+      chosen = undefined
+      get('#append').disabled = get('#replace').disabled = true
+      get('#assets').replaceChildren()
+      get('#path').textContent = '/' + dir
+      get('#up').disabled = !dir
+      unwatch = bohu.observe(dir || '/', () => browse(dir))
+    }
+    try {
+      const batch = await bohu.page(dir, next)
+      if (request !== generation) return
+      for (const { name, kind } of batch.items) {
+        if (kind === 'file' && !/\.(mp4|webm|mov)$/i.test(name)) continue
+        const path = dir ? dir + '/' + name : name
+        const button = document.createElement('button')
+        button.textContent = name + (kind === 'dir' ? '/' : '')
+        button.onclick = () => kind === 'dir' ? browse(path) : choose(button, path)
+        get('#assets').append(button)
+      }
+      cursor = batch.next
+      get('#more').disabled = !cursor
+    } catch (error) {
+      if (request !== generation) return
+      if (next && error.status === 409) return browse(dir)
+      message('Directory unavailable. Use Up or Refresh.', true)
+    }
+  }
+  async function load(recover) {
+    const disk = await bohu.snapshot()
+    const draft = recover && await bohu.restore()
+    const state = draft || disk
+    project = state.value
+    revision = state.revision
+    dirty = !!draft
+    blocked = false
+    notice.hidden = true
+    timing = await bohu.run(project)
+    undo.length = redo.length = 0
+    get('#title').textContent = project.title || (await bohu.info()).name
+    draw(0)
+    if (disk.revision !== revision) conflict()
+    message(dirty ? 'Recovered local draft.' : 'Drag the ruler to seek. In and Out use source seconds.')
+    sync()
+  }
+  try {
+    video.onerror = () => {
+      stop()
+      message('Missing media. Select a replacement in Project media and relink ' + clip().source, true)
+    }
+    video.onended = advance
+    bohu.onVisibility(visible => { if (!visible) stop() })
+    await load(true)
+    bohu.observe('', async () => {
+      if (saving) return
+      const expected = revision
+      try {
+        const current = (await bohu.snapshot()).revision
+        if (!saving && expected === revision && current !== revision) conflict()
+      } catch { if (!saving && expected === revision) conflict() }
+    })
+    get('#play').onclick = togglePlayback
+    get('#next').onclick = () => select(selected + 1)
+    get('#previous').onclick = () => select(selected - 1)
+    get('#mute').onclick = () => {
+      video.muted = !video.muted
+      const label = video.muted ? 'Unmute' : 'Mute'
+      get('#mute').setAttribute('aria-pressed', String(video.muted))
+      get('#mute').setAttribute('aria-label', label)
+      get('#mute').title = label
+      get('#sound').setAttribute('d', video.muted ? 'm16 9 6 6m0-6-6 6' : 'M16 8q4 4 0 8m3-11q7 7 0 14')
+    }
+    scrub.oninput = () => seek(scrub.valueAsNumber)
+    scrub.onkeydown = event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      const step = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : .05)
+      seek(Math.max(0, Math.min(timing.duration, position + step)))
+    }
+    get('#split').onclick = () => {
+      const cut = clip().in + position - timing.offsets[selected]
+      edit((clips, i) => {
+        const item = clips[i]
+        clips.splice(i, 1, { ...item, out: cut }, { ...item, in: cut })
+        return i + 1
+      })
+    }
+    get('#undo').onclick = () => edit(null, undo)
+    get('#redo').onclick = () => edit(null, redo)
+    document.addEventListener('keydown', event => {
+      if (event.repeat || event.target.closest('input[type=number]')) return
+      if (event.metaKey || event.ctrlKey) {
+        if (event.key.toLowerCase() === 'z') {
+          event.preventDefault()
+          get(event.shiftKey ? '#redo' : '#undo').click()
+        }
+        return
+      }
+      if (event.code === 'Space' && !event.target.closest('button, summary')) {
+        event.preventDefault()
+        togglePlayback()
+      }
+    })
+    get('#left').onclick = () => move(-1)
+    get('#right').onclick = () => move(1)
+    get('#start').onchange = get('#end').onchange = trim
+    get('#duplicate').onclick = () => edit((clips, i) => { clips.splice(i + 1, 0, { ...clips[i] }); return i + 1 })
+    get('#remove').onclick = () => edit((clips, i) => { clips.splice(i, 1); return Math.min(i, clips.length - 1) })
+    get('details').ontoggle = () => {
+      if (get('details').open) void browse(directory)
+      else unwatch?.()
+    }
+    get('#more').onclick = () => browse(directory, cursor)
+    get('#up').onclick = () => browse(directory.split('/').slice(0, -1).join('/'))
+    get('#refresh').onclick = () => browse(directory)
+    get('#append').onclick = () => {
+      const item = chosen
+      if (item) edit(clips => { clips.push(item); return clips.length - 1 })
+    }
+    get('#replace').onclick = () => {
+      const item = chosen
+      if (item) edit((clips, i) => {
+        if (clips[i].out > item.out) throw Error('Replacement is shorter than the selected trim.')
+        clips[i] = { ...clips[i], source: item.source }
+        return i
+      })
+    }
+    get('#discard').onclick = async () => {
+      if (!get('#discard').dataset.confirm) {
+        get('#discard').dataset.confirm = 'true'
+        get('#discard').textContent = 'Confirm discard'
+        setTimeout(() => {
+          delete get('#discard').dataset.confirm
+          get('#discard').textContent = 'Discard draft'
+        }, 4000)
+        return
+      }
+      saving = true
+      sync()
+      try { await load(false); await bohu.discard() }
+      catch (error) { message(error.message, true) }
+      finally { saving = false; sync() }
+    }
+    get('#save').onclick = async () => {
+      if (saving || pending || blocked) return
+      saving = true
+      sync()
+      try {
+        revision = await bohu.save(project, revision)
+        dirty = false
+        message('Saved timeline.json')
+      } catch (error) {
+        if (error.status === 409) conflict()
+        message('Not saved. The local draft is retained. ' + error.message, true)
+      } finally { saving = false; sync() }
+    }
+  } catch (error) {
+    for (const field of document.querySelectorAll('button,input')) field.disabled = true
+    message('Unable to open timeline.json. ' + error.message, true)
+  }
+</script>

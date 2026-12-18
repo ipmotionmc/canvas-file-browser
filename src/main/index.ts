@@ -7,6 +7,9 @@ import { ReplayJournal } from './recording/journal'
 import { registerHistoryIpc } from './recording/historyIpc'
 import { localSearch } from './projectSearch'
 import { SearchIndex } from '@core/searchIndex'
+import { examples } from './plugins/examples'
+import { PluginHost } from './plugins/host'
+import { pluginScheme } from './plugins/runtime'
 import { attachBrowser } from './browser'
 import { attachWindowResize } from './windowResize'
 import { readProjectLayout, saveProjectLayouts } from './projectLayout'
@@ -14,7 +17,7 @@ import { layoutDirectoryInRoot } from './layoutRepository'
 import type { LayoutWrite } from '@core/directoryLayout'
 import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { join, relative, isAbsolute, resolve } from 'node:path'
+import { dirname, join, relative, isAbsolute, resolve } from 'node:path'
 import { streamFile } from './streamFile'
 import { listDir, listUpdates, statEntry, resolveInput, complete } from './localSource'
 import type { MenuItem } from '@core/types'
@@ -43,11 +46,13 @@ export function useRelease(store: UpdateStore) { release = store }
 // 原文件通过自定义协议给渲染进程，支持 Range，视频可以拖进度
 const SCHEME = 'cfb'
 protocol.registerSchemesAsPrivileged([
+  { scheme: pluginScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ])
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 let rootPath: string | null = null
+const plugins = new PluginHost(app.getPath('userData'), () => rootPath, examples)
 let agents: AgentService | undefined
 let browserTask: ReturnType<typeof attachBrowser> | undefined
 let automatic: ProjectHistoryService | undefined
@@ -68,6 +73,7 @@ const progressFor = (sender: Electron.WebContents) => (task: FileTaskProgress) =
 }
 
 function resetWatchers() {
+  plugins.reset()
   for (const watcher of watchers.values()) {
     if (rootPath) watcher.reset(rootPath)
     else watcher.dispose()
@@ -123,6 +129,19 @@ import { loadMediaConfig } from './media/credentials'
 import {createMediaService} from './media/bootstrap'
 import type {MediaService} from './media/service'
 function registerIpc(media:MediaService) {
+  // A direct tab lookup has no sibling metadata. Enrich only matching media
+  // files and nearby seed records, without traversing any project subtrees.
+  plugins.isPaired = async (root, entry) => {
+    const dir = dirname(entry.path)
+    const names = (await fs.readdir(dir)).filter(name => !name.startsWith('.') && name.toLowerCase().endsWith('.seed.json'))
+    if (!names.length) return false
+    const items = [entry]
+    for (let i = 0; i < names.length; i += 16) {
+      const seeds = await Promise.all(names.slice(i, i + 16).map(name => statEntry(join(dir, name), false)))
+      for (const seed of seeds) if (seed?.kind === 'file') items.push(seed)
+    }
+    return (await media.cards(root, items)).some(seed => seed.seed?.result === entry.name)
+  }
   ipcMain.handle('csv:read', (_event, path: string) => csvFiles.read(path))
   ipcMain.handle('csv:edit', async (_event, path: string, edit: import('@core/csvEdit').CsvEdit, revision: string) => {
     const root = rootPath
@@ -165,7 +184,13 @@ function registerIpc(media:MediaService) {
     await saveConfig()
     return statEntry(rootPath, false)
   })
-  ipcMain.handle('fs:resolve', (_e, input: string) => resolveInput(input, rootPath))
+  ipcMain.handle('fs:resolve', async (_e, input: string) => {
+    const root = rootPath
+    const result = await resolveInput(input, root, root ? await plugins.folders(root) : undefined)
+    if (root && result.inRoot && !result.hidden && result.entry && result.path !== root)
+      await plugins.files(root, [result.entry], true)
+    return result
+  })
   ipcMain.handle('fs:complete', (_e, input: string) => complete(input, rootPath))
   ipcMain.handle('fs:setRoot', async (_e, p: string) => {
     p = await fs.realpath(p).catch(()=>p)
@@ -238,15 +263,15 @@ function registerIpc(media:MediaService) {
   ipcMain.handle('fs:list', async (_e, p: string) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
     const root=rootPath!
-    const items=await listDir(p)
-    return media.cards(root,items)
+    const items=await listDir(p, await plugins.folders(root))
+    return plugins.files(root, await media.cards(root,items))
   })
   ipcMain.handle('fs:listUpdates', async (_e, p: string, names: string[]) => {
     if (!inRoot(p)) throw new Error('路径不在当前根目录内')
     const root = rootPath!
     const update = await listUpdates(p, names)
     if (!update || root !== rootPath) return null
-    return { names: update.names, changed: await media.cards(root, update.changed) }
+    return { names: update.names, changed: await plugins.files(root, await media.cards(root, update.changed)) }
   })
   ipcMain.handle('fs:watch', (e, root: string, paths: string[]) => {
     if (!rootPath || root !== rootPath || !Array.isArray(paths)) return
@@ -286,6 +311,7 @@ function createWindow() {
   })
   attachUpdates?.(win)
   attachWindowResize(win)
+  plugins.attach(win)
   const task = browserTask = attachBrowser(win, () => rootPath)
   win.once('closed', () => { if (browserTask === task) browserTask = undefined })
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])

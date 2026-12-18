@@ -1,0 +1,48 @@
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#152c2a; font:13px system-ui; height:100vh; display:flex; flex-direction:column }
+  header { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:16px }
+  input { min-width:0; width:46%; font:inherit; padding:8px 12px; border-radius:8px; border:1px solid #cfdbd7 }
+  input:focus { outline:2px solid #127462 }
+  main { overflow:auto; border-top:1px solid #cfdbd7 }
+  table { border-collapse:separate; border-spacing:0; width:100%; text-align:left }
+  td, th { white-space:pre-wrap; overflow-wrap:anywhere; min-width:100px; padding:10px 14px; border-bottom:1px solid #e3eae7 }
+  th { position:sticky; top:0; background:#e5f1ec; color:#175649 }
+  tr:hover td { background:#f3f9f6 }
+  footer { color:#627872; padding:12px 16px }
+</style>
+<header><strong>Table preview</strong><input type="search" aria-label="Filter rows" placeholder="Filter rows"></header>
+<main><table><thead></thead><tbody></tbody></table></main>
+<footer role="status">Reading table…</footer>
+<script type="module">
+  const status = document.querySelector('footer')
+  const filter = document.querySelector('input')
+  const body = document.querySelector('tbody')
+  function row(parent, values, tag) {
+    const tr = parent.insertRow()
+    for (const value of values.slice(0, 50)) {
+      const cell = document.createElement(tag)
+      cell.textContent = value
+      tr.append(cell)
+    }
+  }
+  try {
+    const { headers, rows, warning } = await bohu.table()
+    row(document.querySelector('thead'), headers, 'th')
+    function render() {
+      const query = filter.value.toLowerCase()
+      body.replaceChildren()
+      let count = 0
+      for (const values of rows) {
+        if (query && !values.some(value => value.toLowerCase().includes(query))) continue
+        if (count++ < 300) row(body, values, 'td')
+      }
+      status.textContent = [count + ' of ' + rows.length + ' rows', count > 300 && 'First 300 shown',
+        headers.length > 50 && 'First 50 columns shown', warning].filter(Boolean).join(' · ')
+    }
+    filter.oninput = render
+    render()
+  } catch {
+    status.textContent = 'This preview supports UTF-8 tables up to 262,144 characters. Disable CSV reader to use the built-in editor.'
+  }
+</script>

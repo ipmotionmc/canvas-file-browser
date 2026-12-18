@@ -1,4 +1,5 @@
 import { usePreferences } from '../preferences/store'
+import { buildPlugin, buildingPlugin } from '@core/pluginBuilder'
 import { mergeReferences } from './draftReferences'
 import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
@@ -7,8 +8,10 @@ import { agentBusy, type ApprovalMode, type AgentInstallation, type AgentProvide
 
 const read = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Keep working if browser storage is full. */ } }
-type Draft = Omit<AgentSendInput, 'sessionId'>
+type Draft = Omit<AgentSendInput, 'sessionId'> & { mode?: 'plugin-v1'; baseline?: string[] }
 interface AgentUi {
+  builder?: { prior: string | null; directory: string | null }
+  startBuild(): void
   loaded: boolean
   sessions: AgentSession[]
   installations: AgentInstallation[]
@@ -38,7 +41,8 @@ interface AgentUi {
   retryModel(sessionId: string, retryMessageId: string): Promise<void>
   send(directory: string | null): Promise<void>
 }
-export function draftKey(state: Pick<AgentUi, 'activeId' | 'projectRoot'>) {
+export function draftKey(state: Pick<AgentUi, 'activeId' | 'projectRoot' | 'builder'>) {
+  if (state.builder) return 'plugin-v1:' + state.projectRoot
   return state.activeId ?? (state.projectRoot ? 'new:' + state.projectRoot : 'new')
 }
 
@@ -55,7 +59,7 @@ function activateProject(path: string | null, initial = false) {
     delete drafts.new
     save('agent-drafts', drafts)
   }
-  useAgent.setState({ projectRoot: path, activeId, drafts, newApproval: 'ask', pendingDirectory: null, error: initial ? state.error : null })
+  useAgent.setState({ projectRoot: path, builder: undefined, activeId, drafts, newApproval: 'ask', pendingDirectory: null, error: initial ? state.error : null })
 }
 
 const storedView = read<WorkspaceView | 'canvas'>('agent-view', 'split')
@@ -74,12 +78,28 @@ export const useAgent = create<AgentUi>((set, get) => ({
   setView: view => { save('agent-view', view); set({ view }) },
   setWidth: width => { save('agent-width', width); set({ sidebarWidth: width }) },
   setProvider: provider => { save('agent-provider', provider); set({ provider, newApproval: 'ask' }) },
-  setDirectory: pendingDirectory => set({ pendingDirectory, newApproval: 'ask' }),
+  startBuild: () => {
+    const state = get()
+    if (!state.projectRoot || state.sending || state.builder) return
+    const builder = { prior: state.activeId, directory: state.pendingDirectory }
+    const key = draftKey({ ...state, builder })
+    const current = state.drafts[key] ?? { text: '', references: [] }
+    const drafts: Record<string, Draft> = { ...state.drafts, [key]: { ...current, mode: 'plugin-v1', skill: buildPlugin } }
+    save('agent-drafts', drafts)
+    set({ builder, activeId: null, pendingDirectory: state.projectRoot, newApproval: 'ask', drafts, error: null })
+  },
+  setDirectory: pendingDirectory => {
+    const state = get()
+    if (state.builder && pendingDirectory !== state.projectRoot) return
+    if (pendingDirectory && pendingDirectory !== state.projectRoot && buildingPlugin(state.drafts[draftKey(state)]?.skill))
+      state.setSkill()
+    set({ pendingDirectory, newApproval: 'ask' })
+  },
   select: activeId => {
     const { sessions, projectRoot } = get()
     if (activeId && !sessions.some(s => s.id === activeId && s.projectRoot === projectRoot)) return
     save('agent-active:' + projectRoot, activeId ?? '')
-    set({ activeId, error: null, pendingDirectory: null, newApproval: 'ask' })
+    set({ activeId, builder: undefined, error: null, pendingDirectory: null, newApproval: 'ask' })
   },
   draft: text => {
     const key = draftKey(get()), current = get().drafts[key] ?? { references: [] }
@@ -87,8 +107,13 @@ export const useAgent = create<AgentUi>((set, get) => ({
     save('agent-drafts', drafts); set({ drafts })
   },
   setSkill: skill => {
+    const { builder } = get()
+    if (builder && !buildingPlugin(skill)) {
+      set({ builder: undefined, activeId: builder.prior, pendingDirectory: builder.directory })
+      return
+    }
     const key = draftKey(get()), current = get().drafts[key] ?? { text: '', references: [] }
-    const drafts = { ...get().drafts, [key]: { ...current, skill } }
+    const drafts = { ...get().drafts, [key]: { ...current, skill, mode: buildingPlugin(skill) ? 'plugin-v1' as const : undefined } }
     save('agent-drafts', drafts); set({ drafts })
   },
   reference: (file, cwd) => {
@@ -125,9 +150,20 @@ export const useAgent = create<AgentUi>((set, get) => ({
     if (!draft?.text.trim()) return
     let session = get().sessions.find(session => session.id === get().activeId)
     if (session && agentBusy(session.status)) return
+    const building = draft.mode === 'plugin-v1' || buildingPlugin(draft.skill)
+    if (building && (session?.cwd ?? directory) !== owner) {
+      set({ error: 'Plugin builds require the workspace root. Start a new build from Plugins.' })
+      return
+    }
     if (!session && !directory) { set({ error: '请先打开一个文件夹，作为 Agent 的工作目录' }); return }
     set({ sending: true, error: null })
     try {
+      let baseline: string[] | undefined
+      if (building && owner && window.desktop.plugins) {
+        const before = await window.desktop.plugins.manage({ action: 'inspect', root: owner })
+        if (get().projectRoot !== owner || draftKey(get()) !== key || get().drafts[key] !== draft) return
+        baseline = before.items.filter(item => item.scope === 'project').map(item => item.digest ?? item.id + ':' + item.error)
+      }
       if (!session) {
         const mode = get().newApproval
         session = await window.desktop.agent.create(get().provider, directory!)
@@ -142,12 +178,14 @@ export const useAgent = create<AgentUi>((set, get) => ({
       }
       const { replyLanguage } = usePreferences.getState().settings
       const updated = await window.desktop.agent.send({
-        sessionId: session.id, text: draft.text, references: draft.references, skill: draft.skill,
+        sessionId: session.id, text: draft.text, references: draft.references, skill: building ? buildPlugin : draft.skill,
         replyLanguage: replyLanguage === 'auto' ? undefined : replyLanguage,
       })
       get().upsert(updated)
       if (get().drafts[session.id] !== draft) return
-      const drafts = { ...get().drafts, [session.id]: { text: '', references: draft.references } }
+      const next: Draft = { text: '', references: draft.references }
+      if (building) Object.assign(next, { skill: buildPlugin, mode: 'plugin-v1', baseline })
+      const drafts = { ...get().drafts, [session.id]: next }
       save('agent-drafts', drafts); set({ drafts })
     } catch (error) { set({ error: error instanceof Error ? error.message : String(error) }) }
     finally { set({ sending: false }) }

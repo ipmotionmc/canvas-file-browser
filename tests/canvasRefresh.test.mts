@@ -2906,3 +2906,61 @@ test('changing skin repaints without listing the project again, losing selection
   assert.deepEqual(f.engine.rectOf(file.path),bounds)
   assert.equal(selection?.path,file.path)
 })
+
+test('a folder plugin is a leaf for open, path navigation and refresh without listing its contents', async t => {
+  const opened: Entry[] = []
+  const f = fixture(undefined, { onOpen: (files, index) => opened.push(files[index]) })
+  t.after(() => f.engine.dispose())
+  const folder: Entry = {
+    ...root, id: 'film', name: 'film', path: '/project/film', childCount: 30000,
+    plugin: { id: 'cut', name: 'Cut', digest: 'v1', thumbnail: { label: 'CUT', color: '#442211', layout: 'timeline' } },
+  }
+  const reads: string[] = []
+  const list = f.source.list
+  f.source.list = async path => { reads.push(path); return list(path) }
+  f.engine.workbench = true
+  f.entries([folder])
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  assert.equal(f.engine.rectOf(folder.path)?.kind, 'file')
+  assert.equal(await f.engine.reveal(folder.path + '/shot.mp4'), null)
+  f.engine.previewPath(folder.path)
+  assert.deepEqual(opened, [folder])
+  assert.ok(reads.every(path => path === root.path))
+  f.entries([{ ...folder, plugin: undefined }])
+  await f.engine.refreshLoaded()
+  assert.equal(f.engine.rectOf(folder.path)?.kind, 'dir')
+})
+
+test('a plugin tab opened before the canvas refresh survives folder takeover and marker writes', async t => {
+  const changes: (Entry | null)[] = []
+  const directory: Entry = { ...root, id: 'cut', name: 'Edit.cut', path: '/project/Edit.cut' }
+  const icon: Entry = { ...directory, plugin: { id: 'film', name: 'Film', digest: 'v1',
+    thumbnail: { label: 'CUT', color: '#225544', layout: 'icon', provider: true }, stamp: 'v1' } }
+  const f = fixture(undefined, { onEntryChange: (previous, next) => {
+    if (previous.path === directory.path) changes.push(next)
+  } })
+  t.after(() => f.engine.dispose())
+  f.engine.workbench = true
+  f.entries([directory])
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  assert.equal(f.engine.rectOf(directory.path)?.kind, 'dir')
+  // A grid or restored tab may already have the new association when
+  // the canvas sees it for the first time on a filesystem notification.
+  f.entries([icon])
+  await f.engine.refreshLoaded()
+  assert.equal(f.engine.rectOf(directory.path)?.kind, 'file')
+  assert.deepEqual(changes, [icon])
+  const saved: Entry = { ...icon, plugin: { ...icon.plugin!, stamp: 'v2' } }
+  f.entries([saved])
+  await f.engine.refreshLoaded()
+  assert.deepEqual(changes, [icon, saved])
+  f.entries([directory])
+  await f.engine.refreshLoaded()
+  assert.equal(f.engine.rectOf(directory.path)?.kind, 'dir')
+  assert.deepEqual(changes, [icon, saved, directory])
+  f.entries([])
+  await f.engine.refreshLoaded()
+  assert.deepEqual(changes, [icon, saved, directory, null])
+})
