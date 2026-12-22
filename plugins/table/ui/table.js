@@ -13,8 +13,8 @@ let siblings = [], made = new Map(), index, remember = false, waitingFocus = nul
 let merged = false, saving = null, stale = false, timer, status = '', trouble = null, started = false
 const nodes = new Map()
 
-/** Fields that are in the file. Formulas come after them. */
-const real = () => columns.filter((c) => !c.formula).length
+/** Fields that are in the file. Links from other tables and formulas come after them. */
+const real = () => columns.filter((c) => !c.virtual).length
 const isGrid = () => view.kind === 'grid'
 const locked = () => readonly || !utf8 || !!trouble
 const say = (error, kind = 'bad') => bohu.ui.toast(String(error?.message ?? error).slice(0, 300), kind)
@@ -55,7 +55,8 @@ function settle(fresh) {
     c.always = true
     if (c.type === 'link') c.file = fileOf(c, rows) ?? book.links[keyOf(c)]
   }
-  for (const f of book.formulas) columns.push({ name: f.name, label: f.name, index: columns.length, type: before.get('=' + f.id) ?? 'text', formula: f, always: true })
+  for (const b of book.backs) columns.push({ name: b.name, label: b.name, index: columns.length, type: 'link', back: b, file: b.file, virtual: true, always: true })
+  for (const f of book.formulas) columns.push({ virtual: true, name: f.name, label: f.name, index: columns.length, type: before.get('=' + f.id) ?? 'text', formula: f, always: true })
   compute()
   layout()
   sift()
@@ -106,11 +107,15 @@ function measure() {
 }
 /** The record at a height inside the grid, or the nearest one below a band. */
 function rowAt(y) { let a = 0, b = order.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (tops[m] <= y) a = m; else b = m - 1 } return Math.max(0, a) }
-const headersNow = () => columns.filter((c) => !c.formula).map((c) => c.name)
+const headersNow = () => columns.filter((c) => !c.virtual).map((c) => c.name)
 const remembered = () => { if (doc && columns.length) storeBook(target.path, headersNow(), book, async () => {
-  book = await loadBook(target.path, headersNow(), t('表格')); view = book.list.find((v) => v.id === book.active)
-  settle(); say('视图设置在别处改过，已载入最新的', 'ok')
+  await newSettings(); say('视图设置在别处改过，已载入最新的', 'ok')
 }) }
+async function newSettings() {
+  if (!started || !doc) return
+  book = await loadBook(target.path, headersNow(), t('表格')); view = book.list.find((v) => v.id === book.active)
+  settle()
+}
 // ---- Ways to turn rows into drafts. Other plugins can offer their own.
 let presets = []
 async function loadPresets() {
@@ -203,9 +208,12 @@ function notice() {
 /** @param cells [{ row, column, value }] with positions in the file */
 function edit(cells) {
   if (locked()) return trouble ? undefined : say('这个文件目前只能查看')
-  const mine = cells.filter(({ column }) => !columns[column]?.formula), real = mine.filter(({ row, column, value }) => rows[row]?.[column] !== value)
-  if (!mine.length && cells.length) return say('公式由表格计算，不能直接修改')
+  // A field that shows links from another table is changed over there.
+  for (const { row, column, value } of cells) if (columns[column]?.back && rows[row] && rows[row][column] !== value) editBack(row, columns[column], value)
+  const mine = cells.filter(({ column }) => !columns[column]?.virtual), real = mine.filter(({ row, column, value }) => rows[row]?.[column] !== value)
+  if (!mine.length && cells.length && !cells.some(({ column }) => columns[column]?.back)) return say('公式由表格计算，不能直接修改')
   if (!real.length) return
+  const renamed = keysBefore(real)
   try { changed(Csv.setCells(doc, real)) } catch (error) { return say(error) }
   const touched = new Set()
   for (const { row, column, value } of real) { rows[row][column] = value; touched.add(columns[column]); nodes.get(row)?.remove(); nodes.delete(row) }
@@ -217,18 +225,25 @@ function edit(cells) {
     const type = Csv.csvColumns({ headers: [c.name], rows: rows.map((r) => [r[c.index]]) }, { version: 1, columns: [] })[0].type
     if (type !== c.type && !/Select$/.test(type)) { c.type = type; delete c.fit; retyped = true }
   }
-  if (book.formulas.length) { if (compute()) retyped = true; for (const n of nodes.values()) n.remove(); nodes.clear() } else { own = undefined; resolved.clear() }
+  followNames(renamed)
+  if (book.formulas.length || book.backs.length) { if (compute()) retyped = true; for (const n of nodes.values()) n.remove(); nodes.clear() } else { own = undefined; resolved.clear() }
   if (retyped) { layout(); redraw() } else if (isGrid()) render(); else drawCards()
   if (record !== null) panel()
 }
 function step(back) {
   finish(true)
-  const [source, other] = back ? [undo, redo] : [redo, undo], entry = source.pop()
+  const [source, other] = back ? [undo, redo] : [redo, undo], entry = source.at(-1)
   if (!entry || locked()) return
-  other.push({ doc, checked: [...checked] })
+  // A change in another file is still on its way there. It has to arrive before it can be taken back.
+  if (entry.pending) return void entry.pending.then(() => step(back))
+  source.pop()
+  other.push({ doc, checked: [...checked], others: entry.others?.map(({ path, cells, before }) => ({ path, cells: before, before: cells })) })
+  for (const o of entry.others ?? []) void otherCells(o.path, (table) => o.before.filter((b, i) => table.rows[b.row]?.[b.column] === o.cells[i].value)).catch(say)
+  const same = doc === entry.doc
   doc = entry.doc
   checked.clear(); for (const r of entry.checked) if (r < doc.lines.length) checked.add(r)
   picks = []
+  if (same) return bar()
   settle(); later(); bar()
   if (record !== null) { if (record >= rows.length) record = null; panel() }
 }
@@ -271,6 +286,7 @@ function reshape(next, rename) {
   if (rename) {
     const [a, b] = rename, swap = (k) => k === a ? b : k
     for (const f of book.formulas) f.text = renameInFormula(f.text, a.split('\n')[0], b.split('\n')[0])
+    for (const c of columns) if (keyOf(c) === a && c.type === 'link') void renameThere(c, b.split('\n')[0])
     for (const part of [book.types, book.links, ...book.list.map((v) => v.widths)]) if (a in part) { part[b] = part[a]; delete part[a] }
     for (const v of book.list) {
       v.hidden = v.hidden.map(swap); v.order = v.order.map(swap)
@@ -319,9 +335,9 @@ function heading(records) {
     wide.onpointerdown = (e) => resize(e, c, wide)
     wide.ondblclick = (e) => { e.stopPropagation(); delete view.widths[k]; delete c.fit; c.width = undefined; remembered(); layout(); redraw() }
     const tool = (name, label, on, run) => iconOnly(name, label, (e) => { e.stopPropagation(); run(e.currentTarget.closest('.field'), e) }, { tabIndex: -1, data: { on, header: label } })
-    return el('div', { className: 'field' + pin(i), role: 'columnheader', tabIndex: 0, title: c.label + ' · ' + (c.formula ? t('公式') + ' · ' + c.formula.text : t(Csv.CSV_FIELD_LABELS[c.type])), 'aria-sort': rule ? rule.down ? 'descending' : 'ascending' : 'none', data: { c: i }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) },
+    return el('div', { className: 'field' + pin(i), role: 'columnheader', tabIndex: 0, title: c.label + ' · ' + (c.back ? t('双向关联') + ' · ' + c.back.file + ' · ' + c.back.field : c.formula ? t('公式') + ' · ' + c.formula.text : t(Csv.CSV_FIELD_LABELS[c.type])), 'aria-sort': rule ? rule.down ? 'descending' : 'ascending' : 'none', data: { c: i }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) },
       onpointerdown: (e) => grab(e, c), oncontextmenu: (e) => { e.preventDefault(); fieldMenu(e.currentTarget, c) }, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fieldMenu(e.currentTarget, c) } } },
-      icon(c.formula ? 'formula' : c.type), el('span', { textContent: c.label }), el('div', { className: 'tools' },
+      icon(iconOf(c)), el('span', { textContent: c.label }), el('div', { className: 'tools' },
         tool(rule ? rule.down ? 'sortDown' : 'sortUp' : 'sortBoth', '排序', !!rule, (_, e) => cycle(k, e.shiftKey)), rule && view.sorts.length > 1 && el('sup', { textContent: sort + 1 }),
         tool('filter', '筛选', filtered, (anchor) => quickFilter(anchor, c)), tool('dots', '字段菜单', false, (anchor) => fieldMenu(anchor, c))), wide)
   }), records && el('div', { className: 'made', style: { width: MADE + 'px' } }, icon('image'), el('span', { textContent: t('生成记录') })),
@@ -387,7 +403,7 @@ function line(r) {
   return el('div', { className: 'row', role: 'row', 'aria-rowindex': r + 2, data: { row, flash: pointed.rows.has(row) && Date.now() < pointed.until }, style: { top: tops[r] + 'px', height: H + 'px' } },
     el('div', { className: 'num' }, el('span', { textContent: row + 1 }), checkbox, iconOnly('open', '展开记录', () => { record = row; panel() }, { tabIndex: -1 })),
     ...cols.map((c, i) => el('div', { className: 'cell' + pin(i), role: 'gridcell', data: { r, c: i, type: c.type }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) } },
-      content(rows[row][c.index], c, { size: H > 100 ? 320 : 160, find, problem: c.problems?.get(row), onfile: (e, path, name) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) lightbox(path, name) } }),
+      content(rows[row][c.index], c, { size: H > 100 ? 320 : 160, find, compact: true, problem: c.problems?.get(row), onfile: (e, path, name) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) lightbox(path, name) } }),
       /attachment|link/.test(c.type) && !c.formula && !locked() && iconOnly('plus', c.type === 'link' ? '关联' : '附件', () => openCell(), { className: 'put', tabIndex: -1 }), c.type === 'url' && rows[row][c.index].trim() && iconOnly('go', '打开网页', () => browse(rows[row][c.index]), { className: 'put go', tabIndex: -1 }))),
     hasMade() && madeCell(row))
 }
@@ -474,6 +490,7 @@ function prepare() {
   put($('another'), [icon('plus')]); $('another').title = t('添加视图'); $('another').setAttribute('aria-label', t('添加视图'))
   $('another').onclick = (e) => addView(e.currentTarget)
 }
+const iconOf = (c) => c.back ? 'back' : c.formula ? 'formula' : c.type
 const item = (name, label, run, props = {}) => button(name, label, () => { closePop?.(); run() }, props)
 const chosen = (on) => on && el('em', { textContent: '✓' })
 function applyView() { remembered(); layout(); sift(true) }
@@ -487,14 +504,15 @@ function fieldMenu(anchor, c) {
   finish(true)
   const k = keyOf(c), field = () => head.querySelector(`[data-c="${cols.indexOf(c)}"]`), sort = (down) => { view.sorts = [{ column: k, down }]; applyView() }
   pop(anchor, [
-    el('h4', { textContent: c.formula ? t('公式') + ' · ' + c.formula.text : t(book.types[k] ? '字段' : '自动识别') + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]) }),
-    c.formula ? item('formula', '编辑公式', () => editFormula(field(), c)) : el('div', { className: 'kinds' }, ...kinds.map((type) => item(type, Csv.CSV_FIELD_LABELS[type], () => { setType(c, type); if (type === 'link') { const next = columns.find((o) => keyOf(o) === k); if (!next.file) void pickTable(field(), next) } }, { data: { on: type === c.type } }))), book.types[k] && item('', '自动识别', () => setType(c)), el('hr'),
+    el('h4', { textContent: c.back ? t('双向关联') + ' · ' + c.back.file + ' · ' + c.back.field : c.formula ? t('公式') + ' · ' + c.formula.text : t(book.types[k] ? '字段' : '自动识别') + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]) }),
+    c.back ? item('text', '重命名', () => ask(field(), c.name, '字段名称', (name) => { if (columns.some((o) => o !== c && o.name === name)) return say('已经有名为「' + name + '」的字段'); for (const f of book.formulas) f.text = renameInFormula(f.text, c.name, name); c.back.name = name; settle(); remembered() })) : c.formula ? item('formula', '编辑公式', () => editFormula(field(), c)) : el('div', { className: 'kinds' }, ...kinds.map((type) => item(type, Csv.CSV_FIELD_LABELS[type], () => { setType(c, type); if (type === 'link') { const next = columns.find((o) => keyOf(o) === k); if (!next.file) void pickTable(field(), next) } }, { data: { on: type === c.type } }))), book.types[k] && item('', '自动识别', () => setType(c)), el('hr'),
     item('sortUp', '升序', () => sort(false)), item('sortDown', '降序', () => sort(true)),
     item('filter', '按此字段筛选', () => quickFilter(field(), c)),
     item('group', view.group === k ? '取消分组' : '按此字段分组', () => { view.group = view.group === k ? undefined : k; view.folded = []; applyView() }), el('hr'),
     item('pin', cols.indexOf(c) === pinned - 1 ? '取消冻结' : '冻结到此字段', () => { const i = cols.indexOf(c); view.frozen = i === pinned - 1 ? 0 : i + 1; applyView(); if (pinned < view.frozen) say('窗口太窄，放宽后会冻结到此字段', 'ok') }),
     item('fields', '适应内容宽度', () => { delete view.widths[k]; delete c.fit; c.width = undefined; applyView() }), item('eye', '隐藏字段', () => { if (cols.length < 2) return say('至少保留一个字段'); view.hidden.push(k); applyView() }),
-    ...(c.formula ? [el('hr'), item('trash', '删除字段', () => { book.formulas = book.formulas.filter((f) => f !== c.formula); settle(); remembered() }, { data: { bad: true } })] : locked() ? [] : [item('text', '重命名', () => nameField(field(), c)), item('plus', '在左侧插入字段', () => addField(field(), c.index, k)), item('plus', '在右侧插入字段', () => addField(field(), c.index + 1)), item('formula', '在右侧插入公式', () => editFormula(field(), null, { beside: k })), el('hr'),
+    c.type === 'link' && !c.virtual && c.file && item('back', '在关联的表格里也显示', () => void showThere(c)),
+    ...(c.back ? [el('hr'), item('trash', '不再显示', () => { book.backs = book.backs.filter((b) => b !== c.back); settle(); remembered() }, { data: { bad: true } })] : c.formula ? [el('hr'), item('trash', '删除字段', () => { book.formulas = book.formulas.filter((f) => f !== c.formula); settle(); remembered() }, { data: { bad: true } })] : locked() ? [] : [item('text', '重命名', () => nameField(field(), c)), item('plus', '在左侧插入字段', () => addField(field(), c.index, k)), item('plus', '在右侧插入字段', () => addField(field(), c.index + 1)), item('formula', '在右侧插入公式', () => editFormula(field(), null, { beside: k })), el('hr'),
       item('trash', '删除字段', () => { try { reshape(Csv.removeColumn(doc, c.index)) } catch (error) { say(error) } }, { data: { bad: true } })])], { width: 330, keep: true })
 }
 function nameField(anchor, c) {
@@ -516,6 +534,7 @@ function addField(anchor, place, before) {
   let type = 'text'
   const taken = new Set(columns.map((c) => c.name))
   const done = () => {
+    if (type === 'back') return void pickBack(anchor.isConnected ? anchor : head.querySelector('.plus'), input.value.trim())
     if (type === 'formula') return editFormula(anchor.isConnected ? anchor : head.querySelector('.plus'), null, { name: input.value.trim() })
     let name = input.value.trim() || t('新字段'), n = 2
     if (!input.value.trim()) while (taken.has(name)) name = t('新字段') + ' ' + n++
@@ -528,13 +547,13 @@ function addField(anchor, place, before) {
     if (type === 'link') { const made = columns.find((c) => c.index === place); void pickTable(head.querySelector(`[data-c="${cols.indexOf(made)}"]`) ?? $('bar'), made) }
   }
   const input = el('input', { type: 'text', placeholder: t('字段名称'), 'aria-label': t('字段名称'), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) done() } })
-  const choices = el('div', { className: 'kinds' }, ...[...kinds, 'formula'].map((k) => button(k, Csv.CSV_FIELD_LABELS[k] ?? '公式', (e) => { type = k; for (const b of choices.children) b.toggleAttribute('data-on', b === e.currentTarget); input.focus() }, { data: { on: k === type } })))
+  const choices = el('div', { className: 'kinds' }, ...[...kinds, 'back', 'formula'].map((k) => button(k, Csv.CSV_FIELD_LABELS[k] ?? (k === 'back' ? '双向关联' : '公式'), (e) => { type = k; for (const b of choices.children) b.toggleAttribute('data-on', b === e.currentTarget); input.focus() }, { data: { on: k === type } })))
   pop(anchor, [input, choices, el('div', { className: 'end' }, button('', '添加', done, { className: 'main' }))], { width: 320 })
 }
 function fieldsMenu(anchor) {
   finish(true)
   const toggle = (c, on) => { const k = keyOf(c); if (!on && cols.length < 2) { say('至少保留一个字段'); return false } view.hidden = on ? view.hidden.filter((h) => h !== k) : [...view.hidden, k]; keepOpen(applyView, anchor, fieldsMenu); return true }
-  pop(anchor, [...columns.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: cols.includes(c), onchange: (e) => { if (!toggle(c, e.target.checked)) e.target.checked = true } }), icon(c.formula ? 'formula' : c.type), c.label)),
+  pop(anchor, [...columns.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: cols.includes(c), onchange: (e) => { if (!toggle(c, e.target.checked)) e.target.checked = true } }), icon(iconOf(c)), c.label)),
     made.size > 0 && el('hr'), made.size > 0 && el('label', {}, el('input', { type: 'checkbox', checked: !view.noRecords, onchange: (e) => { view.noRecords = !e.target.checked; keepOpen(applyView, anchor, fieldsMenu) } }), icon('image'), t('生成记录')),
     el('hr'), cols.length < columns.length && item('eye', '显示全部字段', () => { view.hidden = []; applyView() }), !locked() && button('plus', '添加字段', () => addField($('bar').querySelector('[data-tool=fields]'), real()))], { width: 240, keep: true })
 }
@@ -763,7 +782,7 @@ function paste(text) {
   // What does not fit gets its own rows and fields instead of being dropped.
   const extraColumns = Math.max(0, b.left + wide - cols.length), extraRows = Math.max(0, b.top + block.length - order.length)
   try {
-    const fields = cols.map((c) => c.formula ? -1 : c.index), taken = new Set(columns.map((c) => c.name))
+    const fields = cols.map((c) => c.virtual ? -1 : c.index), taken = new Set(columns.map((c) => c.name))
     for (let i = 0; i < extraColumns; i++) { let name = t('新字段'), n = 2; while (taken.has(name)) name = t('新字段') + ' ' + n++; taken.add(name); next = Csv.insertColumn(next, real() + i, name); fields.push(real() + i) }
     if (extraRows) next = Csv.insertRows(next, rows.length, Array.from({ length: extraRows }, () => []))
     where = [...order, ...Array.from({ length: extraRows }, (_, i) => rows.length + i)]
@@ -892,7 +911,7 @@ function panel() {
     } else {
       field = el('textarea', { rows: 1, value, readOnly: locked(), 'aria-label': c.label, data: { field: c.index }, onchange: (e) => set(e.target.value), onkeydown: (e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); e.target.value = value; e.target.blur(); record = null; panel(); back() } } })
     }
-    return el('section', {}, el('h5', {}, icon(c.formula ? 'formula' : c.type), c.label, c.type === 'url' && value.trim() && iconOnly('go', '打开网页', () => browse(value))), field)
+    return el('section', {}, el('h5', {}, icon(iconOf(c)), c.label, c.type === 'url' && value.trim() && iconOnly('go', '打开网页', () => browse(value))), field)
   }), made.get(row)?.length > 0 && el('section', {}, el('h5', {}, icon('image'), t('生成记录')), ...versions(row))))
   if (scroll) side.querySelector('main').scrollTop = scroll
   if (active) side.querySelector(`[data-field="${active}"]`)?.focus({ preventScroll: true })
@@ -936,7 +955,7 @@ function pickCell({ r, c }) {
 }
 const material = () => picks.map((p) => Csv.material(p.row, columns[p.column], plainText(rows[p.row], columns[p.column])))
 /** Pictures of the characters, places and so on that a record links to. They keep a look consistent between shots. */
-const linkedPictures = (row, list = columns) => list.filter((c) => c.type === 'link').flatMap((c) => linksIn(rows[row][c.index], c).flatMap((l) => l.row === undefined ? [] : pictureIn(l.table, l.row) ?? []))
+const linkedPictures = (row, list = columns) => list.filter((c) => c.type === 'link' && !c.back).flatMap((c) => linksIn(rows[row][c.index], c).flatMap((l) => l.row === undefined ? [] : pictureIn(l.table, l.row) ?? []))
 function dock() {
   const side = $('dock'), n = picks.length || checked.size
   if (n && side.hidden) void loadPresets()
@@ -962,7 +981,7 @@ async function compose(kind) {
     const chosen = picked(), free = picks.length > 0
     if (chosen.length > 20) throw Error('每次最多新建 20 份草稿，请减少选择')
     const drafts = free ? [Csv.materialDraft(kind, material())] : chosen.map((row) => {
-      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => plainText(rows[row], c)) }, presetNow()?.value ?? false) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
+      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => c.back ? '' : plainText(rows[row], c)) }, presetNow()?.value ?? false) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
     })
     // The source is recorded together with the version of the file it was read from.
     await flush(); await look()
@@ -1006,6 +1025,7 @@ async function refresh() {
   try { await read(true) } catch (error) { return say(error) }
   if (revision !== before) redraw()
 }
+bohu.on('settings', () => void newSettings())
 bohu.on('change', () => void refresh())
 void bohu.ready.then(async (context) => {
   target = context.target; readonly = !!context.readonly

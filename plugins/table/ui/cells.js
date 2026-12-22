@@ -13,6 +13,7 @@ const el = (tag, props = {}, ...children) => {
 }
 function put(node, children) { node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)); return node }
 const shapes = {
+  back: 'M8 8L4 12l4 4M4 12h7M16 8l4 4-4 4M20 12h-7',
   go: 'M14 5h5v5M19 5l-9 9M17 14v5H5V7h5',
   link: 'M8 7H5v10h3M16 7h3v10h-3M8 12h8', formula: 'M16 5h-2.5a2 2 0 0 0-2 1.7L9.5 17.3a2 2 0 0 1-2 1.7H6M8 11h7M14.5 14l4.5 5M19 14l-4.5 5',
   grid: 'M4 5h16v14H4zM4 10h16M10 5v14', board: 'M4 5h4.5v14H4zM10 5h4.5v9H10zM16 5h4v12h-4z', gallery: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z', calendar: 'M4 6h16v14H4zM4 11h16M8 3v5M16 3v5M8 15h.01M12 15h.01M16 15h.01', left: 'M14 7l-5 5 5 5', lane: 'M4 5h4.5v14H4zM10 5h4.5v9H10zM16 5h4v12h-4z', card: 'M4 5h16v14H4zM4 13h16M7 16h6',
@@ -38,8 +39,8 @@ function toProject(reference, from = home) {
   }
   return parts.length ? 'project:' + parts.join('/') : null
 }
-function fromProject(path) {
-  const a = home ? home.split('/') : [], b = path.replace(/^project:/, '').split('/')
+function fromProject(path, from = home) {
+  const a = from ? from.split('/') : [], b = path.replace(/^project:/, '').split('/')
   let i = 0
   while (i < a.length && a[i] === b[i]) i++
   return '../'.repeat(a.length - i) + b.slice(i).join('/')
@@ -59,14 +60,14 @@ function attachment(reference, size, onclick, from) {
   return node
 }
 /** What a cell shows. Editing never depends on this. */
-function content(value, column, { size = 160, find = '', onfile, from, quiet, problem } = {}) {
+function content(value, column, { size = 160, find = '', onfile, from, quiet, compact, problem } = {}) {
   if (problem) return el('p', { className: 'wrong', textContent: value, title: problem })
   if (column.type === 'checkbox') return value.trim() || column.always ? el('div', { className: 'tick', data: { on: Csv.isChecked(value) } }, icon('check')) : null
   if (!value) return null
   if (column.type === 'singleSelect') return el('div', { className: 'tags' }, tag(value))
   if (column.type === 'multiSelect') return el('div', { className: 'tags', data: { many: true } }, ...Csv.csvValues(value).map(tag))
   if (column.type === 'attachment') return el('div', { className: 'files' }, ...Csv.csvValues(value).map((r) => attachment(r, size, onfile, from)))
-  if (column.type === 'link') return el('div', { className: 'tags' }, ...linksIn(value, column, from).map((l) => chip(l, { quiet })))
+  if (column.type === 'link') return el('div', { className: 'tags' }, ...linksIn(value, column, from).map((l) => chip(l, { quiet, compact })))
   if (column.type === 'percent' && /^[+-]?\d+(\.\d+)?%$/.test(value.trim())) return el('div', { className: 'meter', textContent: value.trim(), style: { '--part': Math.min(100, Math.max(0, parseFloat(value))) + '%' } })
   if (column.type === 'date') value = localTime(value)
   // A result like 16.666667 is easier to read rounded. Sorting and other formulas keep all of it.

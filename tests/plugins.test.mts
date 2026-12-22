@@ -185,6 +185,22 @@ test('settings travel in the hidden folder beside a file, survive a rename and n
   assert.deepEqual(await fs.readdir(join(base, 'outside')), [])
 })
 
+test('settings of another file need the project permission and reach the page that shows it', async t => {
+  const { root, put, call, me } = await setup(t)
+  await put(root, { '甲.csv': 'a\n1\n', '乙.csv': 'a\n1\n', 'a.srt': 'x' })
+  const one: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '甲.csv')), two: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '乙.csv'))
+  me.events.length = 0
+  await call('plugins:call', one.token, 'settings.set', [{ backs: [1] }, null, 'project:乙.csv'])
+  assert.deepEqual(me.events.map((e) => e.slice(1, 3)), [[two.token, 'settings']])
+  assert.deepEqual((await call('plugins:call', two.token, 'settings.get', [])).value, { backs: [1] })
+  assert.equal(await call('plugins:call', one.token, 'settings.get', []), null)
+  for (const path of ['乙.csv', 'project:../x.csv', 'project:没有.csv', 'project:.canvas/x']) await assert.rejects(call('plugins:call', one.token, 'settings.set', [{}, null, path]), undefined, path)
+  // Without that permission a plugin only has the settings of its own file.
+  const plain: PluginPage = await call('plugins:open', 'builtin:subtitles', 'main', join(root, 'a.srt'))
+  await call('plugins:call', plain.token, 'settings.set', [{ size: 1 }, null])
+  await assert.rejects(call('plugins:call', plain.token, 'settings.get', ['project:乙.csv']), /没有访问整个项目/)
+})
+
 test('git gets the settings of plugins and nothing else from the hidden folder', async t => {
   const { root, put, call } = await setup(t), { execFileSync } = await import('node:child_process'), { projectDir } = await import('../src/main/projectStorage.ts')
   const git = (...args: string[]) => execFileSync('git', ['-c', 'core.excludesFile=/dev/null', '-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8' })

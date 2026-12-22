@@ -118,7 +118,7 @@ function moveTab(e, v) {
 
 // ---------------------------------------------------------------- cards
 const byKey = (k) => columns.find((c) => keyOf(c) === k)
-const laneColumn = () => { const c = byKey(view.lane); return c && !c.formula && !/multiSelect|attachment|link/.test(c.type) ? c : defaultLane() }
+const laneColumn = () => { const c = byKey(view.lane); return c && !c.virtual && !/multiSelect|attachment|link/.test(c.type) ? c : defaultLane() }
 const defaultLane = () => laneFields(columns, rows).find((c) => /Select|checkbox/.test(c.type))
 /** Clips and pictures that differ from row to row show the shot. The same portrait everywhere does not. */
 function bestCover(list) {
@@ -159,7 +159,7 @@ function cardNode(row, { covers, labels }) {
     el('input', { type: 'checkbox', className: 'check', tabIndex: -1, checked: checked.has(row), 'aria-label': t('已选') + ' ' + (row + 1), onchange: (e) => { e.target.checked ? checked.add(row) : checked.delete(row); marks() } }),
     covers && el('div', { className: 'cover' }, picture ? pictureNode(picture, view.kind === 'gallery' && view.size === 'large' ? 640 : 320) : icon('image')),
     el('div', { className: 'in' }, el('h6', {}, shot && el('small', { textContent: shot }), name),
-      ...facts.map((c) => el('div', { className: 'fact', title: c.label }, (labels || /checkbox|number|percent|date/.test(c.type)) && el('small', { textContent: c.label }), content(rows[row][c.index], c, { size: 160, find, quiet: view.kind === 'board', problem: c.problems?.get(row) }))),
+      ...facts.map((c) => el('div', { className: 'fact', title: c.label }, (labels || /checkbox|number|percent|date/.test(c.type)) && el('small', { textContent: c.label }), content(rows[row][c.index], c, { size: 160, find, quiet: view.kind === 'board', compact: true, problem: c.problems?.get(row) }))),
       list?.length > 0 && !view.noRecords && el('div', { className: 'was' }, list[0].result ? pictureNode(list[0].result.path, 160) : icon(list[0].seed.seed.kind === 'video' ? 'film' : 'image'), [list[0].seed.status, list.length > 1 && '× ' + list.length].filter(Boolean).join(' '))))
   node.toggleAttribute('data-checked', checked.has(row))
   return node

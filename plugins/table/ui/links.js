@@ -22,7 +22,7 @@ function describe(path, data, columns) {
 const fileOf = (column, data) => { const n = new Map(); for (const r of data) for (const v of Csv.csvValues(r[column.index])) { const f = Csv.csvLink(v)?.file; if (f) n.set(f, (n.get(f) ?? 0) + 1) } return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] }
 /** The table at a project path. It is read once and again when it changes. */
 function tableAt(path) {
-  if (path === ownPath()) return own ??= describe(path, rows, columns.filter((c) => !c.formula))
+  if (path === ownPath()) return own ??= describe(path, rows, columns.filter((c) => !c.virtual))
   if (!tables.has(path)) { tables.set(path, { path, state: 'loading', file: path.split('/').at(-1).replace(/^project:/, '') }); void loadTable(path) }
   return tables.get(path)
 }
@@ -74,8 +74,13 @@ const linksIn = (value, column, from) => !value ? [] : value.includes('|') || va
 /** What a cell says to a person, for searching, sorting and prompts. */
 const plainText = (row, column) => column.type === 'link' ? linksIn(row[column.index], column).map((l) => l.text).join('、') : row[column.index]
 
-function chip(link, { quiet } = {}) {
-  return el(quiet ? 'span' : 'button', { className: 'link', tabIndex: -1, title: link.lost ? link.value + ' · ' + t('找不到这条记录') : link.table?.file ?? link.value, data: { lost: link.lost, waiting: link.waiting }, ...(!quiet && { type: 'button', onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || carried) return; e.stopPropagation(); preview(e.currentTarget, link) } }) }, icon('link'), el('span', { textContent: link.text }))
+/** A name is enough for a person. A shot is a sentence, so its number stands for it where there is little room. */
+function shortName(link, compact) {
+  const number = link.row === undefined ? '' : link.table.number(link.row)
+  return !number || link.text.length <= 8 ? link.text : compact ? number : number + ' ' + link.text
+}
+function chip(link, { quiet, compact } = {}) {
+  return el(quiet ? 'span' : 'button', { className: 'link', tabIndex: -1, title: link.lost ? link.value + ' · ' + t('找不到这条记录') : [shortName(link), link.table?.file].filter(Boolean).join('\n'), data: { lost: link.lost, waiting: link.waiting }, ...(!quiet && { type: 'button', onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || carried) return; e.stopPropagation(); preview(e.currentTarget, link) } }) }, icon('link'), el('span', { textContent: shortName(link, compact) }))
 }
 /** The linked record at a glance. */
 function preview(anchor, link) {
@@ -170,7 +175,7 @@ const formulaOf = (text) => { if (!compiled.has(text)) { let made; try { made = 
 function reader() {
   const done = new Map(), running = new Set(), columnsAll = new Map(), backwards = new Map(), byName = new Map(), here = { rows, home }
   const value = (column, r) => {
-    if (!column.formula) return typed(here, r, column)
+    if (!column.formula) { if (column.back && column.problems?.has(r)) wrong('#REF!', column.problems.get(r)); return typed(here, r, column) }
     const { id, text } = column.formula, known = done.get(id) ?? done.set(id, []).get(id)
     if (r in known) { const v = known[r]; if (v instanceof FormulaError) throw v; return v }
     const key = id + ' ' + r
@@ -195,15 +200,17 @@ function reader() {
     })
   }
   const field = (name, r) => (byName.get(name) ?? byName.set(name, reach(name)).get(name))(r)
-  /** Which records of another table refer to each record here. */
-  const referring = (path) => {
-    if (backwards.has(path)) return backwards.get(path)
-    const table = tableAt(path), here = tableAt(ownPath()), found = new Map()
+  /** Which records of another table refer to each record here, through one of its fields or any. */
+  const referring = (path, name) => {
+    const key = path + '\n' + (name ?? '')
+    if (backwards.has(key)) return backwards.get(key)
+    const table = tableAt(path), here = tableAt(ownPath()), found = new Map(), through = table.columns?.filter((c) => c.type === 'link' && (name === undefined || c.name === name))
     if (table.state === 'loading') wrong('…')
     if (table.state === 'lost') wrong('#REF!', '找不到表格 ' + table.file)
-    for (const c of table.columns) if (c.type === 'link') table.rows.forEach((line, r) => { for (const v of Csv.csvValues(line[c.index])) { const l = Csv.csvLink(v), to = l && toProject(l.file, table.home) === ownPath() ? here.find(l.key) : undefined; if (to !== undefined && !found.get(to)?.includes(r)) (found.get(to) ?? found.set(to, []).get(to)).push(r) } })
-    backwards.set(path, { table, found })
-    return backwards.get(path)
+    if (name !== undefined && !table.columns.some((c) => c.name === name)) wrong('#REF!', table.file + ' 里没有字段「' + name + '」')
+    for (const c of through) table.rows.forEach((line, r) => { for (const v of Csv.csvValues(line[c.index])) { const l = Csv.csvLink(v), to = l && toProject(l.file, table.home) === ownPath() ? here.find(l.key) : undefined; if (to !== undefined && !found.get(to)?.includes(r)) (found.get(to) ?? found.set(to, []).get(to)).push(r) } })
+    backwards.set(key, { table, found })
+    return backwards.get(key)
   }
   const kept = new Map(), once = (key, run) => { if (!kept.has(key)) kept.set(key, run()); return kept.get(key) }
   const at = (r) => ({
@@ -215,19 +222,27 @@ function reader() {
       return (found.get(r) ?? []).flatMap((i) => c ? typed(table, i, c) ?? [] : table.name(i))
     },
   })
-  return { value, at }
+  return { value, at, referring }
 }
 const isError = (value) => /^#[A-Z/0!?]+[!?]$/.test(value)
 /** Puts the results behind the real cells of each record. Nothing that writes the file looks there. */
 function compute() {
   own = undefined; resolved.clear()
-  const list = columns.filter((c) => c.formula)
-  if (!list.length) return false
-  const read = reader(), width = columns.length - list.length
+  const list = columns.filter((c) => c.formula), backs = columns.filter((c) => c.back)
+  if (!list.length && !backs.length) return false
+  const read = reader(), width = real()
   let changed = false
   for (const c of list) c.problems = new Map()
+  for (const c of backs) c.problems = new Map()
   rows.forEach((line, r) => {
     line.length = width
+    for (const c of backs) {
+      let text = ''
+      try { const { table, found } = read.referring(toProject(c.back.file) ?? wrong('#REF!', '「' + c.back.file + '」不在项目里'), c.back.field); text = joined((found.get(r) ?? []).map((i) => c.back.file + '#' + table.key(i))) } catch (error) { if (error.code !== '…') { text = error.code ?? '#ERROR!'; c.problems.set(r, error.message) } }
+      line.push(text)
+    }
+  })
+  rows.forEach((line, r) => {
     for (const c of list) {
       let text
       try { const v = read.value(c, r); text = Array.isArray(v) ? joined(given([v]).map(asText)) : asText(v) } catch (error) { text = error.code === '…' ? '' : error.code ?? '#ERROR!'; if (text) c.problems.set(r, error.message) }
@@ -241,11 +256,132 @@ function compute() {
   }
   return changed
 }
+// ---------------------------------------------------------------- links in both directions
+// Only one table holds a link. The other shows it, and a change made there is written where the link is.
+let queue = Promise.resolve()
+/**
+ * Changes cells of another file, one change after the other.
+ * @param make gets the table as it is now and returns the cells to write
+ */
+function otherCells(path, make) {
+  const run = queue.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      const file = await bohu.files.read(path)
+      if (!file.utf8) throw Error('另一张表格不是 UTF-8 编码，请先打开它转换')
+      const old = Csv.openCsv(path, file.text), data = Csv.csvData(old), table = describe(path, data.rows, Csv.csvColumns(data, { version: 1, columns: [] }))
+      const cells = make(table).filter((c) => data.rows[c.row]?.[c.column] !== undefined && data.rows[c.row][c.column] !== c.value)
+      if (!cells.length) return null
+      const before = cells.map((c) => ({ ...c, value: data.rows[c.row][c.column] })), next = Csv.setCells(old, cells)
+      try {
+        const { revision } = await bohu.files.write(path, Csv.csvText(next), file.revision), now = Csv.csvData(next)
+        tables.set(path, { ...describe(path, now.rows, Csv.csvColumns(now, { version: 1, columns: [] })), revision }); resolved.clear(); arrived()
+        return { path, cells, before }
+      } catch (error) { if (attempt > 2 || !/别处修改/.test(error.message)) throw error }
+    }
+  })
+  queue = run.catch(() => {})
+  return run
+}
+/** Runs a change elsewhere as part of what undo takes back. */
+function withOther(entry, work) {
+  const wait = entry.pending = Promise.all([entry.pending, work.then((done) => { if (done) (entry.others ??= []).push(done) }, (error) => { say(error); arrived() })]).then(() => { if (entry.pending === wait) entry.pending = undefined })
+}
+const ownTable = () => tableAt(ownPath())
+/** Adds or removes references to one record here in the field of the other table. */
+function relink(table, field, row, wanted) {
+  const column = table.columns.find((c) => c.name === field) ?? wrong('#REF!', table.file + ' 里没有字段「' + field + '」'), here = ownTable(), key = here.key(row)
+  const mine = (v) => { const l = Csv.csvLink(v) ?? (column.file ? { file: column.file, key: v.trim() } : null); return !!l && toProject(l.file, table.home) === ownPath() && here.find(l.key) === row }
+  return table.rows.flatMap((line, r) => {
+    const refs = Csv.csvValues(line[column.index]), has = refs.some(mine), want = wanted.has(table.key(r))
+    return has === want ? [] : [{ row: r, column: column.index, value: joined(want ? [...refs, fromProject(ownPath(), table.home) + '#' + key] : refs.filter((v) => !mine(v))) }]
+  })
+}
+function editBack(row, column, value) {
+  const path = toProject(column.back.file), table = path && tableAt(path)
+  if (table?.state !== 'ready') return say('找不到表格 ' + column.back.file)
+  if (!ownTable().key(row)) return say('先给这条记录填写编号或名称，才能关联')
+  const wanted = new Set(linksIn(value, column).filter((l) => l.path === path && l.row !== undefined).map((l) => table.key(l.row)))
+  // Both ends in the same table: an ordinary edit does it.
+  if (path === ownPath()) return edit(relink(table, column.back.field, row, wanted))
+  rows[row][column.index] = value
+  const entry = { doc, checked: [...checked] }
+  undo.push(entry); redo = []
+  withOther(entry, otherCells(path, (now) => relink(now, column.back.field, row, wanted)))
+  nodes.get(row)?.remove(); nodes.delete(row)
+  isGrid() ? render() : drawCards()
+  if (record !== null) panel()
+  bar()
+}
+/** What records were called before an edit, where other tables point at them by that name. */
+function keysBefore(cells) {
+  if (!book.backs.length) return []
+  const here = ownTable()
+  return [...new Set(cells.filter((c) => c.column === here.id?.index || c.column === here.title?.index).map((c) => c.row))].map((row) => ({ row, key: here.key(row) })).filter((r) => r.key)
+}
+/** Tables that show up here are known to link here, so their references follow a new name. */
+function followNames(renamed) {
+  if (!renamed.length) return
+  own = undefined; resolved.clear()
+  const here = ownTable(), now = new Map(renamed.map(({ row, key }) => [key, here.key(row)]).filter(([a, b]) => b && a !== b)), entry = undo.at(-1)
+  if (!now.size) return
+  for (const back of book.backs) {
+    const path = toProject(back.file)
+    if (!path || path === ownPath()) continue
+    withOther(entry, otherCells(path, (table) => {
+      const column = table.columns.find((c) => c.name === back.field)
+      return !column ? [] : table.rows.flatMap((line, r) => {
+        const refs = Csv.csvValues(line[column.index]), next = refs.map((v) => { const l = Csv.csvLink(v); return l && toProject(l.file, table.home) === ownPath() && now.has(l.key) ? l.file + '#' + now.get(l.key) : v })
+        return next.join('|') === refs.join('|') ? [] : [{ row: r, column: column.index, value: joined(next) }]
+      })
+    }))
+  }
+}
+const freeField = (name, taken) => { let n = 2, next = name; while (taken.includes(next)) next = name + ' ' + n++; return next }
+/** Offers the fields of other tables that point here. */
+async function pickBack(anchor, name) {
+  const list = el('div', { className: 'values' }, el('p', { textContent: '…' })), { place } = pop(anchor, [el('h4', { textContent: t('哪张表关联到这里') }), list], { width: 300, keep: true })
+  let found = []
+  try {
+    const files = (await bohu.project.find(['*.csv', '*.tsv'])).filter((f) => f.size < 4e6).slice(0, 200)
+    await Promise.all(files.filter((f) => f.path !== ownPath()).map((f) => { if (!tables.has(f.path)) tables.set(f.path, { path: f.path, state: 'loading', file: f.name }); return loadTable(f.path) }))
+    found = files.flatMap((f) => { const table = tableAt(f.path); return table.state !== 'ready' ? [] : table.columns.filter((c) => c.type === 'link' && c.file && toProject(c.file, table.home) === ownPath()).map((c) => ({ file: fromProject(f.path), field: c.name, base: f.name.replace(/\.[^.]+$/, '') })) })
+  } catch (error) { say(error) }
+  const shownAlready = (o) => book.backs.some((b) => b.file === o.file && b.field === o.field)
+  put(list, found.length ? found.map((o) => el('button', { type: 'button', style: { width: '100%' }, disabled: shownAlready(o), onclick: () => { closePop?.(); addBack(o, name) } }, icon('back'), el('span', { textContent: o.file }), el('small', { textContent: o.field }))) : [el('p', { textContent: t('还没有表格关联到这里。先在那张表里加一个关联字段。') })])
+  place()
+}
+function addBack({ file, field, base }, name) {
+  book.backs.push({ id: emptyView().id, name: freeField(name || base, columns.map((c) => c.name)), file, field })
+  settle(); remembered()
+}
+/** The other way round: this table's link field asks for its counterpart over there. */
+async function showThere(column) {
+  const path = toProject(column.file)
+  if (!path) return say('关联的表格不在项目里')
+  const base = target.name.replace(/\.[^.]+$/, '')
+  if (path === ownPath()) return addBack({ file: target.name, field: column.name, base }, column.name + ' ↩')
+  try {
+    const table = await (async () => { await loadTable(path); return tableAt(path) })(), kept = await bohu.settings.get(path), value = kept?.value ?? { version: 1, headers: table.columns.map((c) => c.name), types: {}, links: {}, formulas: [], list: [] }, file = fromProject(ownPath(), table.home)
+    if (value.backs?.some((b) => b.file === file && b.field === column.name)) return say(`「${table.file}」里已经显示了`, 'ok')
+    const name = freeField(base, [...table.columns.map((c) => c.name), ...(value.formulas ?? []).map((f) => f.name), ...(value.backs ?? []).map((b) => b.name)])
+    await bohu.settings.set({ ...value, backs: [...(value.backs ?? []), { id: emptyView().id, name, file, field: column.name }] }, kept?.revision ?? null, path)
+    say(`「${table.file}」里多了「${name}」字段`, 'ok')
+  } catch (error) { say(error) }
+}
+/** Keeps the counterpart working when a link field gets another name. */
+async function renameThere(column, name) {
+  const path = column.file && toProject(column.file)
+  if (!path || path === ownPath()) { for (const b of book.backs) if (b.field === column.name && toProject(b.file) === ownPath()) b.field = name; return }
+  const kept = await bohu.settings.get(path).catch(() => null), backs = kept?.value?.backs
+  if (!backs?.some((b) => b.field === column.name && toProject(b.file, path.slice(8).split('/').slice(0, -1).join('/')) === ownPath())) return
+  await bohu.settings.set({ ...kept.value, backs: backs.map((b) => b.field === column.name && toProject(b.file, path.slice(8).split('/').slice(0, -1).join('/')) === ownPath() ? { ...b, field: name } : b) }, kept.revision, path).catch(say)
+}
+
 /** Writes or changes a formula, with its result for the current record while typing. */
 function editFormula(anchor, column, { name = '', beside } = {}) {
   finish(true)
   const label = el('input', { type: 'text', value: column?.name ?? name, placeholder: t('字段名称'), 'aria-label': t('字段名称') }), code = el('textarea', { className: 'code', rows: 3, value: column?.formula.text ?? '', placeholder: '{时长} * 24', spellcheck: false, 'aria-label': t('公式') }), result = el('p', { className: 'result' }), list = el('div', { className: 'values' })
-  const row = order[at.r] ?? 0, fields = columns.filter((c) => c !== column).flatMap((c) => [[c.name, c.formula ? 'formula' : c.type], ...(c.type === 'link' && c.file && toProject(c.file) && tableAt(toProject(c.file)).state === 'ready' ? tableAt(toProject(c.file)).columns.map((o) => [c.name + '.' + o.name, o.type]) : [])])
+  const row = order[at.r] ?? 0, fields = columns.filter((c) => c !== column).flatMap((c) => [[c.name, iconOf(c)], ...(c.type === 'link' && c.file && toProject(c.file) && tableAt(toProject(c.file)).state === 'ready' ? tableAt(toProject(c.file)).columns.map((o) => [c.name + '.' + o.name, o.type]) : [])])
   const word = () => /(\{[^{}]*|[\p{L}_]+)$/u.exec(code.value.slice(0, code.selectionStart))?.[0] ?? ''
   const insert = (text, back = 0) => { const to = code.selectionStart, from = to - word().length; code.setRangeText(text, from, code.selectionEnd, 'end'); code.selectionEnd = code.selectionStart = from + text.length - back; code.focus(); draw() }
   const problem = () => { try { const f = compileFormula(code.value); if (column && f.fields.includes(column.name)) return '公式不能引用自己'; if (rows.length) { const v = f.run(reader().at(row)); result.textContent = `${t('第')} ${row + 1} ${t('条')}：${(Array.isArray(v) ? v.map(asText).join('、') : asText(v)) || t('空')}` } else result.textContent = '✓'; return '' } catch (error) { return error.code === '…' ? '' : error.message } }

@@ -2,11 +2,11 @@
 // folder while the file itself stays plain. Which view is open and what is folded belongs to this computer.
 const heights = { short: 36, medium: 56, tall: 76, extra: 136 }
 const kinds = ['text', 'number', 'percent', 'date', 'checkbox', 'singleSelect', 'multiSelect', 'url', 'attachment', 'link']
-const keyOf = (column) => column.formula ? '=' + column.formula.id : column.name + '\n' + (column.occurrence ?? 0)
+const keyOf = (column) => column.back ? '~' + column.back.id : column.formula ? '=' + column.formula.id : column.name + '\n' + (column.occurrence ?? 0)
 const layouts = { grid: '表格', board: '看板', gallery: '画廊', calendar: '日历' }
 const emptyView = (kind = 'grid', name = '') => ({ id: Math.random().toString(36).slice(2, 10), kind, name, widths: {}, hidden: [], order: [], sorts: [], filters: [], group: undefined, folded: [], frozen: 1, lanes: [], size: 'medium' })
 /** All views of one table. What a field holds is the same in each of them, everything else is theirs. */
-const newBook = (name) => { const first = emptyView('grid', name); return { types: {}, links: {}, formulas: [], active: first.id, list: [first] } }
+const newBook = (name) => { const first = emptyView('grid', name); return { types: {}, links: {}, formulas: [], backs: [], active: first.id, list: [first] } }
 
 /** Fields in the order they were dragged to. A new one follows its neighbour in the file. */
 function inOrder(columns, order) {
@@ -33,15 +33,16 @@ function storedFor(stored, key, path, headers) {
 function toBook(value, name) {
   if (!value) return newBook(name)
   // Before there were several views, the settings of the only one were kept directly.
-  if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, links: {}, formulas: [], active: only.id, list: [only] } }
+  if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, links: {}, formulas: [], backs: [], active: only.id, list: [only] } }
   const list = value.list.filter((v) => v && layouts[v.kind]).map((v) => ({ ...emptyView(v.kind, name), ...v }))
-  if (!list.length) return newBook(name)
-  return { types: value.types ?? {}, links: value.links ?? {}, ...(value.preset !== undefined || value.story ? { preset: value.preset ?? 'builtin:table:presets/storyboard.json' } : {}), formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
+  const backs = (value.backs ?? []).filter((b) => b?.id && b.file && b.field)
+  if (!list.length) return { ...newBook(name), types: value.types ?? {}, links: value.links ?? {}, formulas: value.formulas ?? [], backs }
+  return { types: value.types ?? {}, links: value.links ?? {}, ...(value.preset !== undefined || value.story ? { preset: value.preset ?? 'builtin:table:presets/storyboard.json' } : {}), formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), backs, list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
 }
 const alike = (theirs, headers) => Array.isArray(theirs) && theirs.filter((h) => headers.includes(h)).length * 2 >= Math.max(1, headers.length)
 /** What belongs to the table rather than to the person looking at it. */
-const sharedPart = (book, headers) => ({ version: 1, headers, types: book.types, links: book.links, formulas: book.formulas, ...(book.preset !== undefined && { preset: book.preset }), list: book.list.map(({ folded, ...view }) => view) })
-let stored = {}, storing, kept = null
+const sharedPart = (book, headers) => ({ version: 1, headers, types: book.types, links: book.links, formulas: book.formulas, ...(book.backs.length && { backs: book.backs }), ...(book.preset !== undefined && { preset: book.preset }), list: book.list.map(({ folded, ...view }) => view) })
+let stored = {}, storing, lastSave = Promise.resolve(), kept = null
 async function loadBook(path, headers, name) {
   stored = await bohu.storage.get('views').catch(() => null) ?? {}
   const key = viewKey(path, headers), mine = storedFor(stored, key, path, headers)
@@ -52,7 +53,8 @@ async function loadBook(path, headers, name) {
     if (lost) kept = await bohu.settings.adopt(lost.name).catch(() => null)
   }
   if (!Array.isArray(kept?.value?.list)) { if (kept) kept.value = null; return toBook(mine, name) }
-  const book = toBook({ ...kept.value, active: mine?.active }, name)
+  // Another table can leave a field here before this one was ever arranged.
+  const book = toBook({ ...kept.value, active: mine?.active, ...(!kept.value.list.length && mine?.list && { list: mine.list, types: mine.types, links: mine.links, formulas: mine.formulas }) }, name)
   for (const view of book.list) view.folded = mine?.list?.find?.((v) => v.id === view.id)?.folded ?? []
   kept.text = JSON.stringify(sharedPart(book, kept.value.headers))
   return book
@@ -60,7 +62,8 @@ async function loadBook(path, headers, name) {
 /** @param onConflict someone else changed the settings since they were read */
 function storeBook(path, headers, book, onConflict) {
   clearTimeout(storing)
-  storing = setTimeout(async () => {
+  // One after the other: a second save has to know what the first one wrote.
+  storing = setTimeout(() => { lastSave = lastSave.then(async () => {
     const shared = sharedPart(book, headers), text = JSON.stringify(shared)
     if (text !== kept?.text) {
       try { kept = { value: shared, text, revision: (await bohu.settings.set(shared, kept?.revision ?? null)).revision } }
@@ -72,7 +75,7 @@ function storeBook(path, headers, book, onConflict) {
     stored[viewKey(path, headers)] = { view: book, path, headers, at: Date.now() }
     stored = Object.fromEntries(Object.entries(stored).sort((a, b) => b[1].at - a[1].at).slice(0, 200))
     await bohu.storage.set('views', stored).catch(() => {})
-  }, 300)
+  }).catch(() => {}) }, 300)
 }
 const freshName = (name, list) => { let n = 2, next = name; while (list.some((v) => v.name === next)) next = name + ' ' + n++; return next }
 
@@ -80,7 +83,7 @@ const freshName = (name, list) => { let n = 2, next = name; while (list.some((v)
 const shotField = (columns) => columns.find((c) => /^(镜号|镜头号|编号|序号|shot(?: id)?|id)$/i.test(c.name.trim()))
 const titleField = (columns) => columns.find((c) => /^(名称|标题|选题|姓名|画面(?:描述|内容|与动作)?|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
 /** Fields a card can be sorted into by dragging, the likeliest first. Prose and numbers that never repeat make no lanes. */
-const laneFields = (columns, rows) => columns.filter((c) => !c.formula && !/multiSelect|attachment|link/.test(c.type) && c !== shotField(columns) && c !== titleField(columns) && (/Select|checkbox/.test(c.type) || kindsOf(c, rows) <= Math.max(3, Math.min(20, rows.length / 2)))).sort((a, b) => laneRank(a, rows) - laneRank(b, rows))
+const laneFields = (columns, rows) => columns.filter((c) => !c.virtual && !/multiSelect|attachment|link/.test(c.type) && c !== shotField(columns) && c !== titleField(columns) && (/Select|checkbox/.test(c.type) || kindsOf(c, rows) <= Math.max(3, Math.min(20, rows.length / 2)))).sort((a, b) => laneRank(a, rows) - laneRank(b, rows))
 const kindsOf = (c, rows) => new Set(rows.map((r) => r[c.index].trim())).size
 const laneRank = (c, rows) => (kindsOf(c, rows) < 2 && c.options?.length < 2 ? 1.5 : 0) + (/^(状态|阶段|进度|status|stage)$/i.test(c.name.trim()) ? 0 : 1) + (c.type === 'singleSelect' ? 0 : c.type === 'checkbox' ? 2 : 4)
 /** Lanes keep the order they were put in, and stay when their last card leaves. Records without a value come first, since they wait to be sorted. */
@@ -124,7 +127,7 @@ function fitWidth(column, rows, lines) {
   if (column.type === 'percent') return fit(130, 110, 220)
   if (column.type === 'url') return fit(200, 120, 220)
   if (column.type === 'date' && values.length) return fit(textWidth(localTime(values[0])) + 26, 100, 220)
-  if (column.type === 'link') { const n = values.map((v) => linksIn(v, column).reduce((w, l) => w + textWidth(l.text) + 40, 0)).sort((a, b) => a - b); return fit((n[Math.floor(n.length * .9)] ?? 90) + 22, 110, 300) }
+  if (column.type === 'link') { const n = values.map((v) => linksIn(v, column).reduce((w, l) => w + textWidth(shortName(l, true)) + 36, 0)).sort((a, b) => a - b); return fit((n[Math.floor(n.length * .9)] ?? 90) + 22, 110, 300) }
   const wide = values.map((v) => column.type === 'multiSelect' ? Csv.csvValues(v).reduce((n, tag) => n + textWidth(tag) + 20, 0)
     : Math.max(...v.slice(0, 600).split('\n').map((line) => textWidth(line)))).sort((a, b) => a - b)
   const usual = wide[Math.floor(wide.length * .9)] ?? 90

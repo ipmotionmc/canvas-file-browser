@@ -48,7 +48,9 @@ async function test(win) {
   }
   const at = async (code) => (await frame())?.executeJavaScript(code)
   const csv = (file = name) => readFileSync(join(film, file), 'utf8')
+  const calm = async () => assert.deepEqual(await run("[...document.querySelectorAll('.plugin-page')].map(p=>p.getAttribute('aria-label')+': '+(p.querySelector('.plugin-errors pre')?.textContent??'')).filter(t=>!t.endsWith(': '))"), [], 'plugin pages report no errors')
   const open = async (file) => {
+    await calm()
     const tab = `[...document.querySelectorAll('.wb-tab [role=tab]')].find(t=>t.getAttribute('aria-label')===${JSON.stringify(file)})`, item = `document.querySelector('.directory button.directory-entry[title="${file}"]')`
     if (await run('!!' + tab)) await run(tab + '.click()')
     else { if (!await run("!!document.querySelector('.directory')")) await run("document.querySelector('.view-choice').click()"); await until(() => run('!!' + item), 'listed ' + file); await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))") }
@@ -560,13 +562,62 @@ async function test(win) {
   await mouse("[...document.querySelectorAll('.pop button')].find(b=>b.innerText==='打开原表')")
   name = '角色.csv'
   await until(() => run("document.querySelector('.plugin-page:not([hidden])')?.getAttribute('aria-label').endsWith('角色.csv')"), 'the other table')
-  await until(() => at('started && !!document.querySelector(".row[data-flash]") && order[at.r]===0').catch(() => false), 'its record')
+  await until(() => at('typeof started!=="undefined" && started && !!document.querySelector(".row[data-flash]") && order[at.r]===0').catch(() => false), 'its record')
   await formula('场次数', 'COUNT(LINKED("../场次.csv"))')
   await press('Enter')
   await same(() => column('场次数'), ['2', '2', '1'])
   await formula('工作天数', 'SUM(LINKED("../场次.csv", "工作日"))')
   await press('Enter')
   await same(() => column('工作天数'), ['8', '9', '4'])
+
+  // Both directions: the characters list their scenes. The link itself stays in the scenes.
+  const people = cast(), plays = () => csv('场次.csv')
+  await mouse("head.querySelector('.plus')")
+  await mouse("[...document.querySelectorAll('.pop .kinds button')].find(b=>b.innerText==='双向关联')")
+  await mouse("[...document.querySelectorAll('.pop .end button')].at(-1)")
+  await until(() => at("[...document.querySelectorAll('.pop .values button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim()).join()==='../场次.csv 角色'"), 'tables that link here')
+  await mouse("document.querySelector('.pop .values button')")
+  const names = () => at("rows.map(r=>plainText(r,columns.find(c=>c.back)))")
+  await same(names, ['第一场、第二场', '第一场、第四场', '第四场'])
+  await until(() => at("document.querySelectorAll('.cell[data-type=link] .link').length===5"), 'scenes as links')
+  assert.equal(await run("document.querySelector('.plugin-page:not([hidden]) .plugin-errors pre')?.textContent ?? ''"), '')
+  await shot('two-way')
+  // Change it from this side. The other file is written, this one is not.
+  await at("go(2,cols.findIndex(c=>c.back))"); await press('Enter')
+  await until(() => at("document.querySelectorAll('.pop .values button').length===4"), 'scenes to choose from')
+  await type('第二'); await press('Enter')
+  await until(async () => /第二场,资料\/角色\.csv#R01\|资料\/角色\.csv#R03,/.test(plays()), 'added over there')
+  await press('Escape')
+  await same(names, ['第一场、第二场', '第一场、第四场', '第二场、第四场'])
+  await same(() => column('工作天数'), ['8', '9', '7'])
+  await press('z', [command])
+  await until(async () => /第二场,资料\/角色\.csv#R01,/.test(plays()), 'taken back over there')
+  await same(names, ['第一场、第二场', '第一场、第四场', '第四场'])
+  await press('z', [command, 'shift'])
+  await until(async () => /第二场,资料\/角色\.csv#R01\|资料\/角色\.csv#R03,/.test(plays()), 'done again')
+  assert.equal(cast(), people, 'this table was never written')
+  // Emptying the cell lets go of all of them.
+  await at("go(2,cols.findIndex(c=>c.back))"); await press('Delete')
+  await until(async () => !/R03/.test(plays()), 'let go')
+  await press('z', [command])
+  await until(async () => (plays().match(/R03/g) ?? []).length === 2, 'back again')
+  // A new number is followed by everything that points here.
+  await mouse(cell(0, '编号')); await type('A01'); await press('Enter')
+  await until(async () => (plays().match(/#A01/g) ?? []).length === 2 && !/#R01/.test(plays()), 'references follow the number')
+  await same(names, ['第一场、第二场', '第一场、第四场', '第二场、第四场'])
+  await settled()
+  assert.equal(cast(), people.replace('R01', 'A01'))
+  await press('z', [command])
+  await until(async () => (plays().match(/#R01/g) ?? []).length === 2 && cast() === people, 'both back')
+
+  // The same from the table that holds the link, while the other one is open.
+  await at("book.backs=[];settle();remembered()"); await wait(600)
+  await open('场次.csv')
+  await at("showThere(columns.find(c=>c.type==='link'))"); await wait(400)
+  await at("reshape(Csv.renameColumn(doc,1,'演员'),['角色\\n0','演员\\n0'])"); await settled(); await wait(400)
+  await open('角色.csv')
+  await until(() => at("book.backs.map(b=>[b.name,b.file,b.field].join(' ')).join()==='场次 ../场次.csv 演员'"), 'shown over there, under the new name')
+  await same(names, ['第一场、第二场', '第一场、第四场', '第二场、第四场'])
 
   // A comment export: moments become local dates, addresses open in the app, and nothing is written by looking.
   await open('评论.csv')

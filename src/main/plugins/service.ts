@@ -237,16 +237,25 @@ export class PluginService {
       case 'project.siblings': return this.siblings(grant)
       case 'storage.get': return (await this.storage(grant.plugin.id))[a] ?? null
       case 'storage.set': return this.setStorage(grant.plugin.id, a, b)
-      case 'settings.get': return plain(new Companion(grant.path, grant.plugin.id).get())
+      case 'settings.get': return plain(new Companion(a ? await this.other(grant, a, false) : grant.path, grant.plugin.id).get())
       case 'settings.set': {
         if (grant.view.readonly) throw Error('此视图只能查看，不能修改')
-        return plain(new Companion(grant.path, grant.plugin.id).set(a, b))
+        const path = c ? await this.other(grant, c, true) : grant.path, result = await plain(new Companion(path, grant.plugin.id).set(a, b))
+        for (const [open, g] of this.grants) if (g !== grant && g.plugin.id === grant.plugin.id && await fs.realpath(g.path).catch(() => '') === await fs.realpath(path)) g.caller?.send('plugins:event', open, 'settings', null)
+        return result
       }
       case 'settings.lost': return plain(new Companion(grant.path, grant.plugin.id).lost())
       case 'settings.adopt': return plain(new Companion(grant.path, grant.plugin.id).adopt(a))
       case 'presets.list': return this.presets(grant.plugin.id)
       case 'backend.call': return (await this.backend(grant, token)).call(a, b, grant.stop.signal)
     }
+  }
+  /** Another file of the project whose settings a page may read or change. */
+  private async other(grant: Grant, path: string, write: boolean) {
+    if (!path.startsWith('project:')) throw Error('请使用 project: 开头的路径')
+    const full = await grant.files.locate(path, write)
+    if (!(await fs.stat(full).catch(() => null))?.isFile()) throw Error('文件不存在')
+    return full
   }
   /** Data other plugins offer. The most specific place comes first. */
   private async presets(id: string) {
