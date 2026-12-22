@@ -1,6 +1,6 @@
 import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { basename, dirname, extname, join, relative, sep } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { createSuffix, matchesName, pluginCalls, pluginGuide, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView } from '@core/plugins'
 import { compareEntries } from '@core/directoryUpdates'
@@ -10,6 +10,7 @@ import { atomicFile } from '../projectStorage'
 import { freeName } from '../localSource'
 import { pathWithin } from '../pathWithin'
 import { streamFile } from '../streamFile'
+import type { HostedTools } from '../agents/hostedTools'
 import type { Broadcast, Caller, Registry } from '../host'
 import { presetProblem } from '@core/draftPreset'
 import { Companion } from './companion'
@@ -25,7 +26,7 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8',
 }
 export interface CheckResult { problems: string[]; notes: string[] }
-interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number }
+interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true }
 
 export interface PluginOptions {
   userData: string
@@ -33,6 +34,10 @@ export interface PluginOptions {
   builtin?: string
   /** Address of one opened page, ending with a slash. A host of its own gives the page a process of its own. */
   pages(token: string): string
+  /** Address of a page that gets an origin. It must not be the one of the application. Without this, no page gets one. */
+  origins?(token: string): string
+  /** Such a page is gone, and what the browser kept for it can go too. */
+  forget?(token: string): void
   root(): string | null
   broadcast: Broadcast
   tools?(): Promise<Record<string, string>>
@@ -45,6 +50,7 @@ export interface PluginOptions {
 export class PluginService {
   store!: PluginStore
   private grants = new Map<string, Grant>()
+  private answers = new Map<string, (result: { value?: unknown; error?: string }) => void>()
   private checks = new Map<string, (result: { errors: string[]; text: string; ready: boolean }) => void>()
   private runnerFile = ''
   private callers = new WeakSet<Caller>()
@@ -182,8 +188,10 @@ export class PluginService {
       this.callers.add(caller)
       caller.onClose(() => { for (const [token, grant] of [...this.grants]) if (grant.caller === caller) this.revoke(token) })
     }
-    return { token, base: this.options.pages(token), page: view.entry, key, view: viewId, title: view.title, readonly: !!view.readonly, folder, ...(view.bare && plugin.scope === 'builtin' && { bare: true }), name: basename(path), ...this.whereabouts(plugin, path), version: plugin.digest.slice(0, 12) }
+    const origin = this.originOf(plugin, view)
+    return { token, base: (origin ? this.options.origins! : this.options.pages)(token), page: view.entry, key, view: viewId, title: view.title, readonly: !!view.readonly, folder, ...(view.bare && plugin.scope === 'builtin' && { bare: true }), ...(origin && { origin: true }), name: basename(path), ...this.whereabouts(plugin, path), version: plugin.digest.slice(0, 12) }
   }
+  private originOf(plugin: ActivePlugin, view: PluginView) { return !!view.origin && !!this.options.origins && plugin.scope === 'builtin' }
   private whereabouts(plugin: ActivePlugin, path: string) {
     return plugin.permissions.some((p) => p.startsWith('project:')) ? { path: relative(this.options.root()!, path).split(sep).join('/') } : {}
   }
@@ -195,6 +203,7 @@ export class PluginService {
     grant.watcher?.close()
     for (const { watcher } of grant.others.values()) watcher.close()
     void grant.process?.close()
+    if (this.originOf(grant.plugin, grant.view)) this.options.forget?.(token)
   }
   private use(caller: Caller, token: string) {
     const grant = this.grants.get(token)
@@ -226,10 +235,7 @@ export class PluginService {
         grant.wrote = Date.now()
         const result = method === 'files.write' ? await plain(files.write(a, b, c)) : undefined
         if (!result) await plain(files.remove(a))
-        grant.wrote = Date.now()
-        this.options.onEdit?.(grant.root, path, 'after')
-        // A plugin folder is not watched by the canvas, so its picture would stay behind.
-        this.options.broadcast('fs:changed', { root: grant.root, paths: [dirname(grant.path), ...(pathWithin(await fs.realpath(grant.path), path) ? [] : [dirname(path)])] })
+        await this.wrote(grant, path)
         return result && { revision: result.revision }
       }
       case 'project.media': return this.media(grant, a)
@@ -247,8 +253,26 @@ export class PluginService {
       case 'settings.lost': return plain(new Companion(grant.path, grant.plugin.id).lost())
       case 'settings.adopt': return plain(new Companion(grant.path, grant.plugin.id).adopt(a))
       case 'presets.list': return this.presets(grant.plugin.id)
+      case 'agent.ready': grant.answers = true; return
+      case 'agent.answer': return void this.answers.get(a)?.(b)
       case 'backend.call': return (await this.backend(grant, token)).call(a, b, grant.stop.signal)
     }
+  }
+  private async wrote(grant: Grant, path: string) {
+    grant.wrote = Date.now()
+    this.options.onEdit?.(grant.root, path, 'after')
+    // A plugin folder is not watched by the canvas, so its picture would stay behind.
+    this.options.broadcast('fs:changed', { root: grant.root, paths: [dirname(grant.path), ...(pathWithin(await fs.realpath(grant.path), path) ? [] : [dirname(path)])] })
+  }
+  /** Bytes a page sends to its own address, in pieces. A message would have to carry them as text. */
+  private async receive(grant: Grant, req: Request, url: URL, path: string) {
+    const data = Buffer.from(await req.arrayBuffer()), at = Number(url.searchParams.get('at')), total = Number(url.searchParams.get('total'))
+    if (data.length > 32 * 1024 * 1024) throw Error('每次最多写入 32 MB')
+    if (!at) await this.options.onEdit?.(grant.root, await grant.files.locate(path, true), 'before')
+    grant.wrote = Date.now()
+    const file = await grant.files.writePart(path, { id: url.searchParams.get('id') ?? '', at, total }, data)
+    grant.wrote = Date.now()
+    if (file) await this.wrote(grant, file)
   }
   /** Another file of the project whose settings a page may read or change. */
   private async other(grant: Grant, path: string, write: boolean) {
@@ -274,15 +298,17 @@ export class PluginService {
   }
   private async search(grant: Grant, wanted: (name: string) => boolean) {
     if (!grant.plugin.permissions.some((p) => p.startsWith('project:'))) throw Error('插件没有访问整个项目的权限')
-    const found: { name: string; path: string; size: number }[] = []
+    const found: { name: string; path: string; size: number; mtime: number }[] = []
     const walk = async (dir: string, depth: number): Promise<void> => {
       for (const item of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
         if (found.length >= 2000) return
         if (item.name.startsWith('.') || IGNORED_DIRS.has(item.name)) continue
         const full = join(dir, item.name)
         if (item.isDirectory()) { if (depth < 12) await walk(full, depth + 1) }
-        else if (item.isFile() && wanted(item.name))
-          found.push({ name: item.name, path: 'project:' + relative(grant.root, full).split(sep).join('/'), size: (await fs.stat(full)).size })
+        else if (item.isFile() && wanted(item.name)) {
+          const { size, mtimeMs } = await fs.stat(full)
+          found.push({ name: item.name, path: 'project:' + relative(grant.root, full).split(sep).join('/'), size, mtime: mtimeMs })
+        }
       }
     }
     await walk(grant.root, 0)
@@ -336,14 +362,21 @@ export class PluginService {
     let path: string
     try { path = rest.slice(next + 1).split('/').map(decodeURIComponent).join('/') } catch { return new Response('bad path', { status: 400 }) }
     const url = new URL(req.url), base = url.href.slice(0, url.href.indexOf(rest.slice(0, at)) + at) + '/'
+    // The same page under the application's own address stays without an origin.
+    const own = this.originOf(grant.plugin, grant.view) && url.href.startsWith(this.options.origins!(rest.slice(0, at)))
     const online = grant.plugin.permissions.includes('network') ? ' https: wss:' : ''
     const headers = {
       'Content-Security-Policy': [`default-src 'none'`, `script-src ${base} 'unsafe-inline' 'wasm-unsafe-eval' blob:`, `style-src ${base} 'unsafe-inline'`, `img-src ${base} blob: data:${online}`,
-        `media-src ${base} blob: data:${online}`, `font-src ${base} data:`, `connect-src ${base} blob: data:${online}`, `worker-src ${base} blob:`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock'].join('; '),
+        `media-src ${base} blob: data:${online}`, `font-src ${base} data:`, `connect-src ${base} blob: data:${online}`, `worker-src ${base} blob:`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock' + (own ? ' allow-same-origin' : '')].join('; '),
       // The page has no origin of its own, so even its own files count as cross-origin.
       'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     }
     try {
+      if (req.method === 'POST') {
+        if (area !== 'file') return new Response('not found', { status: 404, headers })
+        try { await this.receive(grant, req, url, path) } catch (error) { return new Response(error instanceof Error ? error.message : String(error), { status: 400, headers }) }
+        return new Response(null, { status: 204, headers })
+      }
       let file: string
       if (area === 'ui') {
         if (basename(path) === 'bohu.js') return new Response(pageLibrary, { headers: { ...headers, 'Content-Type': TYPES['.js'] } })
@@ -481,6 +514,59 @@ export class PluginService {
         },
       },
     }
+  }
+
+  /**
+   * One tool for everything plugins can do in a conversation. It names them in a line each, and how one works is
+   * only read when the user wants something from it. Without such a plugin there is no tool.
+   */
+  agentTool(cwd: string, signal: AbortSignal): HostedTools['tools'] {
+    const root = this.options.root()
+    const offers = root && this.store ? this.store.active().flatMap((plugin) => plugin.manifest.views.flatMap((view) => view.agent && plugin.scope === 'builtin' ? [{ plugin, view, agent: view.agent }] : [])) : []
+    if (!root || !offers.length) return {}
+    const schema = z.strictObject({
+      plugin: z.enum(offers.map((o) => o.plugin.id) as [string, ...string[]]),
+      path: z.string().min(1).max(1000).optional().describe('The item to work on, relative to the working directory. Leave out to read the guide.'),
+      method: z.string().min(1).max(60).optional(),
+      input: z.record(z.string(), z.unknown()).optional(),
+    })
+    return {
+      plugin_use: {
+        description: 'Work with an item that a plugin of this application opens. Use it only when the user asks for that. First call it with plugin alone to read the guide.\n' + offers.map((o) => `- ${o.plugin.id}: ${o.agent.use}`).join('\n'),
+        schema,
+        call: async (args) => {
+          const { plugin: id, path, method, input } = schema.parse(args), { plugin, view, agent } = offers.find((o) => o.plugin.id === id)!
+          if (!path || !method) return { success: true, text: await fs.readFile(join(plugin.dir, agent.guide), 'utf8') }
+          const full = resolve(cwd, path)
+          if (!this.allowed(full)) throw Error('请使用当前项目内的路径')
+          if (!this.find(basename(full), !!view.folders)) throw Error('这个插件不能打开 ' + basename(full))
+          if (view.folders && !(await fs.stat(full).catch(() => null))) { await fs.mkdir(full); this.options.broadcast('fs:changed', { root, paths: [dirname(full)] }) }
+          return { success: true, text: JSON.stringify(await this.ask(plugin, view, full, method, input ?? {}, relative(root, cwd).split(sep).join('/'), signal)) }
+        },
+      },
+    }
+  }
+  /** The page the user sees does the work, so every step shows up there and can be undone. It is opened when needed. */
+  private async ask(plugin: ActivePlugin, view: PluginView, path: string, method: string, input: unknown, cwd: string, signal: AbortSignal) {
+    const opened = () => [...this.grants].find(([, g]) => g.path === path && g.plugin.key === plugin.key && g.view.id === view.id && g.caller && g.answers && !g.stop.signal.aborted)
+    if (!opened()) {
+      const entry = await this.decorateOne(path)
+      this.options.broadcast('plugins:show', entry)
+      for (let n = 0; n < 300 && !opened() && !signal.aborted; n++) await new Promise((done) => setTimeout(done, 100))
+    }
+    const page = opened()
+    if (!page) throw Error('没有打开的窗口，无法操作')
+    const [token, grant] = page, id = randomUUID()
+    const result = await new Promise<{ value?: unknown; error?: string }>((done) => {
+      const end = (error: string) => () => done({ error })
+      this.answers.set(id, done)
+      signal.addEventListener('abort', end('任务已停止'), { once: true })
+      grant.stop.signal.addEventListener('abort', end('页面已关闭'), { once: true })
+      setTimeout(end('页面没有响应'), 10 * 60_000).unref()
+      grant.caller!.send('plugins:event', token, 'agent', { id, method, input, cwd })
+    }).finally(() => this.answers.delete(id))
+    if (result.error !== undefined) throw Error(result.error)
+    return result.value
   }
 
   private register({ handle }: Registry) {

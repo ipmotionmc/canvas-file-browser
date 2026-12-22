@@ -141,6 +141,8 @@ export function usePluginHost() {
         void run.link.text(1500).then(end)
       }
     })
-    return () => { changed(); check() }
+    // A conversation works on an item the user can watch.
+    const show = window.desktop.plugins.onShow((entry) => useUi.getState().open([entry], 0))
+    return () => { changed(); check(); show() }
   }, [])
 }

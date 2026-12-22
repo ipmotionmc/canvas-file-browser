@@ -40,6 +40,19 @@ export const pageLibrary = `(() => {
     },
     url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
     thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
+    /** Writes a Blob of any size piece by piece. */
+    async save(path, blob, progress) {
+      const id = crypto.randomUUID ? crypto.randomUUID() : '00000000-0000-4000-8000-' + String(Date.now()).slice(-12), step = 8 * 1024 * 1024
+      let at = 0
+      do {
+        // Without a type the request stays a simple one, which a page without an origin may send.
+        const part = new Blob([await blob.slice(at, at + step).arrayBuffer()])
+        const response = await fetch(api.url(path) + '?id=' + id + '&at=' + at + '&total=' + blob.size, { method: 'POST', body: part })
+        if (!response.ok) throw Error(await response.text() || '保存失败')
+        at += step
+        if (progress) progress(Math.min(1, at / (blob.size || 1)))
+      } while (at < blob.size)
+    },
     async thumbnail(source) {
       let canvas = source
       if (typeof source === 'string') {
@@ -61,6 +74,13 @@ export const pageLibrary = `(() => {
     const [group, method] = name.split('.')
     ;(api[group] = api[group] || {})[method] = (...args) => call(name, args)
   }
+  // Methods a conversation may call on this page, one at a time.
+  api.agent.serve = methods => { api.on('agent', async ({ id, method, input, cwd }) => {
+    try {
+      if (!Object.hasOwn(methods, method)) throw Error('没有名为 ' + method + ' 的方法')
+      await api.agent.answer(id, { value: await methods[method](input, { cwd }) })
+    } catch (error) { await api.agent.answer(id, { error: String(error && error.message || error).slice(0, 4000) }) }
+  }); return api.agent.ready() }
   addEventListener('message', event => {
     if (event.source !== parent || port || !event.data || event.data.bohu !== 'connect') return
     port = event.ports[0]

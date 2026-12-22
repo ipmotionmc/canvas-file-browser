@@ -17,3 +17,6 @@ prototype/**/.history/
 !.env.example
 *.sqlite.media/
 *.thumbs.sqlite*
+
+# Sources and results of npm run editor:build
+.cache/

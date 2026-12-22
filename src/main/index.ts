@@ -5,7 +5,7 @@ import { PRODUCT_NAME } from '@core/brand'
 import { registerHistoryIpc } from './recording/historyIpc'
 import { attachBrowser } from './browser'
 import { attachWindowResize } from './windowResize'
-import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type { MenuItem } from '@core/types'
@@ -68,6 +68,8 @@ const broadcast = (channel: string, ...args: unknown[]) => {
 
 // 页面来自 file:// 或 dev server，对 cfb:// 属于跨源；只读、且只给根目录内的文件，放开即可
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' }
+/** A page's address is used once. What the browser kept under it would only pile up. */
+const forgetPage = (token: string) => void setTimeout(() => void session.defaultSession.clearStorageData({ origin: 'cfb://plugin-' + token }).catch(() => {}), 2000)
 async function serveFile(req: Request): Promise<Response> {
   const url = new URL(req.url)
   const page = /^plugin-([a-f0-9]+)$/.exec(url.host)?.[1]
@@ -156,7 +158,7 @@ async function startWorkspace() {
   const keys = new MediaSettingsStore(userData, config.credentials, safeStorage)
   const host = workspace = new Workspace({
     userData, registry, broadcast, assets: 'cfb://', thumbnail,
-    plugins: { pages: token => 'cfb://plugin-' + token + '/', builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
+    plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),
     openExternal: url => shell.openExternal(url),
     media: observe => createMediaService(userData, observe, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
@@ -169,6 +171,8 @@ async function startWorkspace() {
       return browserTask.web(...args)
     },
   })
+  // Nothing else here uses these, so what pages left behind after a crash can go.
+  void session.defaultSession.clearStorageData({ storages: ['filesystem', 'indexdb', 'cachestorage'] }).catch(() => {})
   protocol.handle(SCHEME, serveFile)
   const root = () => host.root
   registerHistoryIpc(host.history, root)

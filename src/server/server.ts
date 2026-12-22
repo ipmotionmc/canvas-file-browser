@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -43,7 +44,7 @@ class Tab implements Caller {
   }
 }
 
-async function body(req: IncomingMessage) {
+async function bytes(req: IncomingMessage) {
   const parts: Buffer[] = []
   let size = 0
   for await (const part of req) {
@@ -51,8 +52,9 @@ async function body(req: IncomingMessage) {
     if (size > MAX_BODY) throw Error('请求内容过大')
     parts.push(part)
   }
-  return Buffer.concat(parts).toString()
+  return Buffer.concat(parts)
 }
+const body = async (req: IncomingMessage) => (await bytes(req)).toString()
 
 export interface ServerOptions {
   publicDir: string
@@ -79,7 +81,7 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
   }
   const allowed = (value: string | undefined) => !!value && timingSafeEqual(digest(value), digest(key))
 
-  const server = createServer(async (req, res) => {
+  const answer = async (req: IncomingMessage, res: ServerResponse) => {
     const json = (value: unknown, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(value))
@@ -91,19 +93,20 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     try {
       // The exact host defeats DNS rebinding; the origin defeats requests from other local pages.
-      const host = '127.0.0.1:' + req.socket.localPort
+      const host = '127.0.0.1:' + req.socket.localPort, own = req.socket.localPort === portOf(pages)
       // A plugin page is sandboxed and says "null". Its one-time address is what lets it read its own files.
       const plugin = /^\/plugin\//.test(req.url ?? '')
+      if (own && !plugin) return json(null, 404)
       if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host && !(plugin && req.headers.origin === 'null'))) return json({ error: '请求来源无效' }, 403)
       const url = new URL(req.url ?? '/', 'http://' + host)
       if (plugin) {
-        if (req.method !== 'GET' && req.method !== 'HEAD') return json(null, 405)
+        if (!['GET', 'HEAD', 'POST'].includes(req.method!)) return json(null, 405)
         const range = req.headers.range, closed = new AbortController()
         res.once('close', () => closed.abort())
-        const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {} }), 'plugin', url.pathname.slice('/plugin/'.length))
+        const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), 'plugin', url.pathname.slice('/plugin/'.length))
         res.removeHeader('X-Frame-Options')
         for (const [name, value] of response.headers) res.setHeader(name, value)
-        res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + "; frame-ancestors 'self'")
+        res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + "; frame-ancestors 'self' http://127.0.0.1:" + portOf(server))
         res.writeHead(response.status)
         if (!response.body) return res.end()
         await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {})
@@ -120,7 +123,7 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
         if (asset !== '/web.html' && !/^\/assets\/[\w.-]+$/.test(asset)) return json(null, 404)
         const data = await readFile(join(publicDir, asset)).catch(() => null)
         if (!data) return json(null, 404)
-        res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'self' http://127.0.0.1:" + portOf(pages) + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         res.writeHead(200, { 'Content-Type': PAGE[extname(asset)] ?? 'application/octet-stream' })
         return res.end(data)
       }
@@ -168,6 +171,13 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
       if (res.headersSent) return void res.destroy()
       json({ error: error instanceof Error ? error.message : String(error) }, 500)
     }
-  })
-  return { server, registry, broadcast, key, close: () => { for (const tab of [...tabs.values()]) tab.close(); server.close(); server.closeAllConnections() } }
+  }
+  const server = createServer(answer)
+  // Another port is another origin: a page served there can have storage and codecs, but nothing of this application.
+  const pages = createServer(answer), portOf = (from: typeof server) => (from.address() as AddressInfo | null)?.port ?? 0
+  const listen = async (port: number) => {
+    for (const [one, at] of [[server, port], [pages, 0]] as const) await new Promise<void>((ok, fail) => one.once('error', fail).listen(at, '127.0.0.1', ok))
+  }
+  return { server, registry, broadcast, key, listen, pageOrigin: () => 'http://127.0.0.1:' + portOf(pages),
+    close: () => { for (const tab of [...tabs.values()]) tab.close(); for (const one of [server, pages]) { one.close(); one.closeAllConnections() } } }
 }

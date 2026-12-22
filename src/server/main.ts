@@ -37,7 +37,7 @@ async function start() {
   // Keys saved by the client are encrypted for it. Leave its unfinished jobs alone without them.
   const locked = await fs.access(join(userData, '.media-keys.enc')).then(() => true, () => false)
   workspace = new Workspace({
-    userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/', plugins: { pages: token => '/plugin/' + token + '/', builtin: join(__dirname, 'plugins') }, clipboard: memoryClipboard(),
+    userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/', plugins: { pages: token => '/plugin/' + token + '/', origins: token => local.pageOrigin() + '/plugin/' + token + '/', builtin: join(__dirname, 'plugins') }, clipboard: memoryClipboard(),
     trash: async () => { throw Error('请在客户端中删除文件') },
     thumbnail: thumbnailCache(() => join(userData, 'thumbs'), async (path, file, size, type) =>
       type === 'image' && process.platform === 'darwin' && await sips(path, file, size) ? fs.readFile(file) : null),
@@ -47,7 +47,7 @@ async function start() {
     },
   })
   await workspace.start()
-  await new Promise<void>((ok, fail) => local.server.once('error', fail).listen(port, '127.0.0.1', ok))
+  await local.listen(port)
     .catch(error => { throw error.code === 'EADDRINUSE' ? Error(`端口 ${port} 已被占用，可用 PORT=端口号 指定其他端口`) : error })
   const link = url + '/?key=' + local.key
   console.log('浏览器版已启动，按 Ctrl+C 停止\n' + link)

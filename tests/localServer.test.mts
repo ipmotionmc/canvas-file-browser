@@ -30,7 +30,7 @@ test('the browser edition serves real project files and agents only to the holde
     media: observe => createMediaService(userData, observe, { credentials: {}, protectedPaths: [] }),
   })
   await workspace.start()
-  await new Promise<void>(ok => local.server.listen(0, '127.0.0.1', ok))
+  await local.listen(0)
   const port = (local.server.address() as { port: number }).port, url = 'http://127.0.0.1:' + port
   t.after(async () => { local.close(); await workspace.dispose(); await fs.rm(base, { recursive: true, force: true }) })
 
@@ -46,6 +46,10 @@ test('the browser edition serves real project files and agents only to the holde
   assert.equal(await status({ host: 'evil.test:' + port }), 403)
   assert.equal(await status({ origin: 'http://127.0.0.1:1' }), 403)
   assert.equal((await fetch(url + '/assets/..%2f..%2fdata%2fconfig.json')).status, 404)
+  // The second port is only there to give a plugin page an origin of its own.
+  assert.notEqual(local.pageOrigin(), url)
+  for (const path of ['/', '/api/session', '/?key=' + local.key]) assert.equal((await fetch(local.pageOrigin() + path, { headers: { cookie }, redirect: 'manual' })).status, 404, path)
+  assert.match((await fetch(url + '/')).headers.get('content-security-policy') ?? '', new RegExp("frame-src 'self' " + local.pageOrigin()))
 
   const client = randomUUID()
   const invoke = async (channel: string, ...args: unknown[]) => {

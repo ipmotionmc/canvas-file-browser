@@ -1,9 +1,9 @@
 {
   "id": "cut",
   "name": "剪辑台",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "api": 1,
-  "description": "一个文件夹就是一条片子。从项目里挑素材，排序、裁剪、分割，再合成 MP4。",
+  "description": "多轨剪辑：转场、字幕、关键帧、调色和混音，导出 MP4。素材留在原处，也可以在对话里让 Agent 来剪。基于开源软件 FreeCut。",
   "views": [
     {
       "id": "main",
@@ -11,9 +11,10 @@
       "entry": "ui/index.html",
       "folders": ["*.cut"],
       "thumbnail": { "entry": "ui/thumb.html" },
-      "create": "剪辑工程"
+      "create": "剪辑工程",
+      "origin": true,
+      "agent": { "use": "剪辑 *.cut 工程：按顺序拼接、掐头去尾、转场、字幕、配乐、导出成片", "guide": "agent.md" }
     }
   ],
-  "main": "main.mjs",
-  "permissions": ["project:read", "process"]
+  "permissions": ["project:read"]
 }

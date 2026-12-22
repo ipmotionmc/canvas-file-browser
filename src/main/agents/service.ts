@@ -11,7 +11,7 @@ import { basename, join } from 'node:path'
 import { agentBusy, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
-import { hostedTools, type HostedTools } from './hostedTools'
+import { hostedTools, withTools, type HostedTools } from './hostedTools'
 import { MAX_IMAGES, saveToolImage, toolImageFile } from './toolImages'
 import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
@@ -37,6 +37,8 @@ interface Dependencies {
   media?: MediaService
   /** Tools for a session that works inside a plugin's folder. */
   plugins?: (cwd: string) => HostedTools | undefined
+  /** What enabled plugins can do in any conversation. */
+  pluginTools?: (cwd: string, signal: AbortSignal) => HostedTools['tools']
 }
 // Passed to the CLI as an argument value, so it must never look like a flag.
 function modelId(value: unknown) {
@@ -327,7 +329,7 @@ export class AgentService {
         message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
         tool: (id, title, text, state, files, images) => {
           if (this.deps.media && redundantMediaTool(title, state)) return
-          title = title.replace(/^(?:mcp__canvas_media__)?plugin_check$/, '检查插件')
+          title = title.replace(/^(?:mcp__canvas_media__)?plugin_check$/, '检查插件').replace(/^(?:mcp__canvas_media__)?plugin_use$/, '使用插件')
           const references = files && before ? sourceReferences(session.cwd,files,before.files) : []
           upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}) })
           const message = images?.length && session.messages.find(m => m.id === `${prefix}:${id}`)
@@ -377,7 +379,7 @@ export class AgentService {
       })
       // A plugin is written with its own tools instead of the ones for creative work.
       const building = this.deps.plugins?.(session.cwd)
-      const tools = building ? hostedTools(building) : media
+      const tools = building ? hostedTools(building) : withTools(media, this.deps.pluginTools?.(session.cwd, signal) ?? {})
       const browser: AgentBrowser | undefined = this.deps.browser && !building ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
         if (step.state === 'failed') browserError = step.text
         else if (step.state === 'completed' && step.browserStep?.file) browserError = undefined

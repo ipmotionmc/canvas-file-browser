@@ -69,6 +69,24 @@ export class PluginFiles {
     } finally { await fs.unlink(temporary).catch(() => {}) }
     return { path: file, revision: digest(data) }
   }
+  /** One piece of a large file. The last piece puts it in place, so a half-written file is never seen. */
+  async writePart(path: string, { id, at, total }: { id: string; at: number; total: number }, data: Buffer) {
+    const file = await this.locate(path, true)
+    if (this.scope.folder && file === this.scope.target) throw Error('请填写文件名')
+    if (!/^[0-9a-f-]{36}$/.test(id) || !(at >= 0) || !(total >= 0) || at + data.length > total) throw Error('写入请求无效')
+    const temporary = join(dirname(file), '.' + id + '.part')
+    await fs.mkdir(dirname(file), { recursive: true })
+    try {
+      const handle = await fs.open(temporary, at ? 'r+' : 'wx')
+      try {
+        if ((await handle.stat()).size !== at) throw Error('写入顺序不对')
+        await handle.write(data, 0, data.length, at)
+      } finally { await handle.close() }
+      if (at + data.length < total) return
+      await fs.rename(temporary, file)
+      return file
+    } catch (error) { await fs.unlink(temporary).catch(() => {}); throw error }
+  }
   async list(path?: string) {
     const dir = await this.locate(path)
     const prefix = path?.startsWith('project:') ? 'project:' : ''

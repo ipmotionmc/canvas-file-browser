@@ -1,16 +1,16 @@
-import { cpSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { copyPlugins } from './scripts/build-editor.mjs'
 import { macLauncher } from './scripts/macLauncher'
 
 /** Plugins that come with the application stay ordinary files next to the main process. */
 const builtinPlugins = () => {
-  let out = ''
+  let out = '', building = true
   return {
     name: 'builtin-plugins',
-    configResolved(config: { root: string; build: { outDir: string } }) { out = resolve(config.root, config.build.outDir, '../plugins') },
-    closeBundle() { cpSync(resolve(__dirname, 'plugins'), out, { recursive: true }) },
+    configResolved(config: { root: string; build: { outDir: string; watch: unknown } }) { building = !config.build.watch; out = resolve(config.root, config.build.outDir, '../plugins') },
+    closeBundle() { copyPlugins(out, building && process.env.NODE_ENV_ELECTRON_VITE !== 'development') },
   }
 }
 

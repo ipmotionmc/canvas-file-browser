@@ -2,7 +2,7 @@
 // The real local server in plain Node, opened in a plain Chromium window without a preload script.
 const { app, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
 const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, delimiter } = require('node:path')
@@ -119,17 +119,39 @@ app.whenReady().then(async () => {
   assert.deepEqual(reach, { r: ['blocked', 'blocked'], origin: 'null' })
   const address = page.url.split('?')[0]
   const outside = await fetch(address)
-  assert.match(outside.headers.get('content-security-policy'), /sandbox allow-scripts[^;]*; frame-ancestors 'self'/)
+  assert.match(outside.headers.get('content-security-policy'), /sandbox allow-scripts[^;]*; frame-ancestors 'self' http:\/\/127\.0\.0\.1:\d+$/)
   assert.equal((await fetch(address, { headers: { Origin: 'https://example.com' } })).status, 403)
   assert.equal((await fetch(address.replace(/plugin\/[a-f0-9]+/, 'plugin/' + '0'.repeat(48)))).status, 404)
   await run("[...document.querySelectorAll('.wb-tab button')].at(-1).click()")
   for (let n = 0; n < 40 && (await fetch(address)).status !== 404; n++) await wait(50)
   assert.equal((await fetch(address)).status, 404, 'the address ends with the tab')
+
+  // The editor needs codecs in workers, so its page comes from a port, and with it an origin, of its own.
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=640x360:r=30:d=3', '-f', 'lavfi', '-i', 'sine=d=3', '-pix_fmt', 'yuv420p', join(root, '素材', '镜头.mp4')], { env: { ...process.env, PATH: process.env.PATH + ':/opt/homebrew/bin:/usr/local/bin' } })
+  mkdirSync(join(root, '片子.cut'))
+  const folder = "document.querySelector('.directory-entry[title=\"片子.cut\"]')"
+  await until(folder)
+  await run(folder + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+  let editor
+  for (let n = 0; n < 300 && !editor; n++) {
+    await wait(50)
+    for (const f of web.mainFrame.framesInSubtree) if (f.url.includes('/plugin/') && !f.url.includes('thumb.html') && await f.executeJavaScript('!!globalThis.bohuCut?.ready').catch(() => false)) editor = f
+  }
+  assert.ok(editor, 'editor page')
+  const place = new URL(editor.url)
+  assert.ok(place.port !== String(port), 'another port')
+  assert.deepEqual(await editor.executeJavaScript(`(async()=>{const can=async f=>{try{await f();return true}catch{return false}};return{origin:self.origin===${JSON.stringify(place.origin)},parent:await can(()=>parent.document.body),
+    api:await can(()=>fetch('http://127.0.0.1:${port}/api/session')),image:await new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.onerror=()=>r(false);i.src='http://127.0.0.1:${port}/api/asset/local/'+encodeURIComponent(${JSON.stringify(join(root, '海报.png'))})})}})()`), { origin: true, parent: false, api: false, image: false })
+  for (const path of ['/', '/api/session', '/assets/x.js']) assert.equal((await fetch(place.origin + path)).status, 404, path)
+  const cut = await editor.executeJavaScript("bohuCut.edit({steps:[{op:'append',source:'素材/镜头.mp4',in:0.5,out:2.5}]}).then(async r=>({...r,film:await bohuCut.export({quality:'low'})}))")
+  assert.deepEqual([cut.applied, cut.film.file], [1, '成片/片子.mp4'])
+  assert.ok(existsSync(join(root, '片子.cut', '成片', '片子.mp4')) && readFileSync(join(root, '片子.cut', 'project.json'), 'utf8').includes('"items"'))
+  if (process.env.BOHU_TEST_SHOT) { await wait(1500); writeFileSync(join(process.env.BOHU_TEST_SHOT, 'web-cut.png'), (await web.capturePage()).toPNG()) }
   const exited = new Promise(ok => server.once('exit', ok))
   server.removeAllListeners('exit'); server.once('exit', code => { console.log('server exit', code) })
   server.kill('SIGINT')
   await Promise.race([new Promise(ok => server.once('exit', ok)), exited, wait(5000)])
   assert.notEqual(server.exitCode, null)
-  console.log('PASS key, real folder, hidden entries, menu, approval across reload, picture, plugins, shutdown')
+  console.log('PASS key, real folder, hidden entries, menu, approval across reload, picture, plugins, editor, shutdown')
   finish()
 }).catch(finish)

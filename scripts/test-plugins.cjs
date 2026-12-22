@@ -3,7 +3,7 @@
 const { app, Menu } = require('electron')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } = require('node:fs')
+const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -11,7 +11,7 @@ const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-plugins-')))
 const profile = join(tmp, 'profile'), root = join(tmp, '项目 1')
 mkdirSync(profile)
 mkdirSync(join(root, '素材'), { recursive: true })
-mkdirSync(join(root, '旅行.cut'))
+mkdirSync(join(root, '旅行.reel'))
 app.setPath('userData', profile)
 app.setPath('sessionData', profile)
 app.dock?.hide()
@@ -20,6 +20,8 @@ for (const [name, color] of [['开场', 'red'], ['结尾', 'blue']])
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=640x360:d=4`, '-f', 'lavfi', '-i', 'sine=d=4', '-vf', `drawbox=c=${color}:t=40`, '-pix_fmt', 'yuv420p', join(root, '素材', name + '.mp4')])
 writeFileSync(join(root, '对白.srt'), '1\n00:00:01,000 --> 00:00:03,000\n你好\n\n2\n00:00:02,000 --> 00:00:04,000\n重叠的一句\n\n坏掉的一段\n')
 writeFileSync(join(root, '看板.board'), 'todo: 写脚本')
+// A folder plugin with a program of its own. The application used to ship it.
+cpSync(join(__dirname, '../tests/fixtures/reel'), join(root, '.bohu', 'plugins', 'reel'), { recursive: true })
 const board = join(root, '.bohu', 'plugins', 'board')
 mkdirSync(board, { recursive: true })
 const manifest = { id: 'board', name: '看板', version: '0.1.0', api: 1, views: [{ id: 'main', title: '看板', entry: 'index.html', files: ['*.board'] }] }
@@ -63,9 +65,10 @@ async function test(win) {
   }
   const text = (selector) => run(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`)
   await until(() => run("!!document.querySelector('.view-choice') && !!document.querySelector('#stage')"), 'workbench')
+  await run("window.desktop.plugins.list().then(l=>l.find(p=>p.id==='reel')).then(p=>window.desktop.plugins.enable(p.key,true,p.permissions))")
   // Entries the canvas receives: a folder plugin is one item with a picture.
   const list = await run(`window.desktop.list(${JSON.stringify(root)})`)
-  const cut = list.find((e) => e.name === '旅行.cut')
+  const cut = list.find((e) => e.name === '旅行.reel')
   assert.deepEqual([cut.kind, cut.fileType, cut.plugin.folder], ['file', 'plugin', true])
   assert.equal(list.find((e) => e.name === '看板.board').plugin, undefined)
   const thumbs = () => existsSync(join(profile, 'thumbs')) ? readdirSync(join(profile, 'thumbs')).filter((n) => n.startsWith('plugin-')) : []
@@ -135,12 +138,12 @@ async function test(win) {
   await until(async () => (await card("document.getElementById('out').textContent.length")) > 10, 'works again')
 
   // Cutting: add clips, split, keep the edit while another tab is open, export with its own process.
-  await open('旅行.cut')
+  await open('旅行.reel')
   await until(() => at("document.querySelectorAll('#media button').length===2 && [...document.querySelectorAll('#media small')].every(s=>s.textContent.includes(':'))"), 'media list with lengths')
   for (const i of [0, 1]) { await at(`document.querySelectorAll('#media button')[${i}].click()`); await until(() => at(`document.querySelectorAll('.clip').length===${i + 1}`), 'clip ' + i) }
   await at("project.clips[0].out=2; at=1; document.getElementById('split').click()")
   await until(() => at("document.querySelectorAll('.clip').length===3"), 'split')
-  const file = join(root, '旅行.cut', 'timeline.json')
+  const file = join(root, '旅行.reel', 'timeline.json')
   await until(() => existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).clips.length === 3, 'autosave')
   await at("document.getElementById('play').click()")
   await until(() => at('at>1.3 && !video.paused'), 'plays across clips')
@@ -148,11 +151,11 @@ async function test(win) {
   await shot('cutting')
   await open('对白.srt')
   await until(() => run("document.querySelector('.plugin-page:not([hidden])').getAttribute('aria-label').includes('对白')"), 'other tab')
-  await open('旅行.cut')
+  await open('旅行.reel')
   assert.equal(await at("document.querySelectorAll('.clip').length"), 3)
   await at("document.getElementById('export').click()")
-  await until(() => existsSync(join(root, '旅行.cut', '成片.mp4')), 'export')
-  const length = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(root, '旅行.cut', '成片.mp4')]).toString())
+  await until(() => existsSync(join(root, '旅行.reel', '成片.mp4')), 'export')
+  const length = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(root, '旅行.reel', '成片.mp4')]).toString())
   assert.ok(Math.abs(length - 6) < 0.3, 'exported ' + length + ' s')
   await until(() => text('.pv-name').then((t) => t === '成片.mp4'), 'result opens')
 

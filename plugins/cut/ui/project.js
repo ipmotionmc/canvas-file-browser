@@ -27,3 +27,16 @@ function cover(ctx, { node, width, height }, x, y, w, h) {
   ctx.drawImage(node, x + (w - width * k) / 2, y + (h - height * k) / 2, width * k, height * k)
   ctx.restore()
 }
+async function picture(path) {
+  const response = await fetch(bohu.url(path)).catch(() => null)
+  if (!response?.ok) return null
+  const node = await createImageBitmap(await response.blob()).catch(() => null)
+  return node && { node, width: node.width, height: node.height }
+}
+/** How long the film is, from the editor's own file. */
+async function filmLength() {
+  try {
+    const { metadata, timeline } = JSON.parse((await bohu.files.read('project.json')).text), items = timeline?.items ?? []
+    return items.filter((i) => i.type === 'video' || i.type === 'image').length + ' 段 · ' + clock(Math.max(0, ...items.map((i) => i.from + i.durationInFrames)) / metadata.fps)
+  } catch { return undefined }
+}

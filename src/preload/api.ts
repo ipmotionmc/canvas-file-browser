@@ -152,6 +152,11 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
       ipc.on('plugins:event', handler)
       return () => { ipc.removeListener('plugins:event', handler) }
     },
+    onShow: (listener: (entry: Entry) => void) => {
+      const handler = (_event: unknown, entry: Entry) => listener(entry)
+      ipc.on('plugins:show', handler)
+      return () => { ipc.removeListener('plugins:show', handler) }
+    },
     onCheck: (listener: (id: string, page: import('@core/plugins').PluginPage) => void) => {
       const handler = (_event: unknown, id: string, page: import('@core/plugins').PluginPage) => listener(id, page)
       ipc.on('plugins:check', handler)

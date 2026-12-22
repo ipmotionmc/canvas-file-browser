@@ -4,12 +4,15 @@
 <script src="project.js"></script>
 <script>
   bohu.ready.then(async ({ target }) => {
+    // The editor keeps a picture of its first frame. A project of the older plugin only has its list of clips.
+    const shown = await picture('thumbnail.jpg')
     let project = blankProject()
     try { project = readProject((await bohu.files.read('timeline.json')).text) } catch { /* A new project has no timeline yet. */ }
     const canvas = document.createElement('canvas'), c = canvas.getContext('2d')
     canvas.width = 640; canvas.height = 400
     c.fillStyle = '#14181f'; c.fillRect(0, 0, 640, 400)
-    const first = project.clips[0] && await frameOf(project.clips[0], project.clips[0].in + Math.min(1, (project.clips[0].out - project.clips[0].in) / 2))
+    const length = shown && await filmLength()
+    const first = shown ?? (project.clips[0] && await frameOf(project.clips[0], project.clips[0].in + Math.min(1, (project.clips[0].out - project.clips[0].in) / 2)))
     if (first) cover(c, first, 0, 0, 640, 304)
     else {
       // A strip of film, so an empty project is still recognizable.
@@ -33,7 +36,7 @@
     c.fillStyle = '#fff'; c.font = '600 30px system-ui, "PingFang SC", sans-serif'
     c.fillText(target.name.replace(/\.cut$/i, ''), 24, 268, 430)
     c.font = '22px system-ui, sans-serif'; c.textAlign = 'right'; c.globalAlpha = .85
-    c.fillText(project.clips.length ? project.clips.length + ' 段 · ' + clock(lengthOf(project.clips)) : '空时间线', 616, 268, 170)
+    c.fillText(length ?? (project.clips.length ? project.clips.length + ' 段 · ' + clock(lengthOf(project.clips)) : '空时间线'), 616, 268, 170)
     bohu.thumbnail(canvas)
   })
 </script>

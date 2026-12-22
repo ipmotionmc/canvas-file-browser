@@ -48,7 +48,7 @@ export interface WorkspaceOptions {
   browser?: BrowserTask
   web?: WebTask
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
-  plugins: { pages(token: string): string; builtin?: string }
+  plugins: { pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string }
 }
 
 /** Everything behind the interface that does not need a native window. */
@@ -93,7 +93,7 @@ export class Workspace {
     await this.plugins.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
     this.agents = new AgentService({
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), browser: this.options.browser, web: this.options.web,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), browser: this.options.browser, web: this.options.web,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()

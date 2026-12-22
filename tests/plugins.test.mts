@@ -1,5 +1,6 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,13 +22,14 @@ async function setup(t: TestContext, plugins: Record<string, Record<string, stri
   for (const [id, files] of Object.entries(plugins)) await put(join(root, '.bohu', 'plugins', id), files)
   const handlers = new Map<string, (caller: Caller, ...args: any[]) => any>(), sent: unknown[][] = []
   let current: string | null = root
-  const service = new PluginService({ userData, builtin: join(import.meta.dirname, '../plugins'), pages: (token) => 'cfb://plugin/' + token + '/', root: () => current, broadcast: (...args) => { sent.push(args) } })
+  const options: ConstructorParameters<typeof PluginService>[0] = { userData, builtin: join(import.meta.dirname, '../plugins'), pages: (token) => 'cfb://plugin/' + token + '/', root: () => current, broadcast: (...args) => { sent.push(args) } }
+  const service = new PluginService(options)
   await service.start({ handle: (name, fn) => { handlers.set(name, fn) } })
   t.after(async () => { await service.dispose(); await fs.rm(base, { recursive: true, force: true }) })
   const window = (id: string): Caller & { events: unknown[][]; leave(): void } => { const events: unknown[][] = [], ends: (() => void)[] = []; return { id, events, send: (...args) => { events.push(args) }, onClose: (fn) => { ends.push(fn) }, leave: () => ends.forEach((f) => f()) } }
   const me = window('1')
   const call = (name: string, ...args: unknown[]) => Promise.resolve().then(() => handlers.get(name)!(me, ...args))
-  return { base, root, userData, service, sent, put, call, me, window, handlers, move: (path: string | null) => { current = path } }
+  return { base, root, userData, options, service, sent, put, call, me, window, handlers, move: (path: string | null) => { current = path } }
 }
 const files = (m: object = manifest, more: Record<string, string> = {}) => ({ 'plugin.json': JSON.stringify(m), 'index.html': '<p>hi</p>', ...more })
 
@@ -270,6 +272,91 @@ test('links cannot lead out of an opened folder', async t => {
   assert.ok((await box.write('new/a.txt', 'x', null)).revision)
   await assert.rejects(box.write('new/a.txt', 'y', null), /已存在/)
   assert.deepEqual((await box.list()).map((i) => i.name), ['new'])
+})
+
+test('large files arrive in pieces and appear only when complete', async t => {
+  const { root, call, service, sent } = await setup(t)
+  const dir = join(root, '片.cut')
+  await fs.mkdir(dir)
+  const page: PluginPage = await call('plugins:open', 'builtin:cut', 'main', dir)
+  const send = (path: string, query: Record<string, unknown>, body: string) => { const rest = page.token + '/' + path; return service.serve(new Request('cfb://plugin/' + rest + '?' + new URLSearchParams(query as any), { method: 'POST', body }), rest) }
+  const id = randomUUID()
+  assert.equal((await send('file/成片/a.mp4', { id, at: 0, total: 6 }, 'abc')).status, 204)
+  assert.deepEqual((await fs.readdir(join(dir, '成片'))).filter((n) => !n.startsWith('.')), [])
+  sent.length = 0
+  assert.equal((await send('file/成片/a.mp4', { id, at: 3, total: 6 }, 'def')).status, 204)
+  assert.deepEqual(await fs.readdir(join(dir, '成片')), ['a.mp4'])
+  assert.equal(await fs.readFile(join(dir, '成片/a.mp4'), 'utf8'), 'abcdef')
+  assert.ok(sent.some((s) => s[0] === 'fs:changed'))
+  const refused = async (path: string, query: Record<string, unknown>, body = 'x') => assert.equal((await send(path, { id: randomUUID(), at: 0, total: 1, ...query }, body)).status >= 400, true, path + JSON.stringify(query))
+  await refused('file/b', { at: 5, total: 9 })
+  await refused('file/b', { id: '../x' })
+  await refused('file/b', { total: 0 }, 'too long')
+  for (const path of ['file/..%2f..%2fb', 'file/project:b', 'file/.hidden', 'ui/index.html']) await refused(path, {})
+  assert.deepEqual((await fs.readdir(dir)).filter((n) => n !== '成片'), [], 'nothing is left of refused pieces')
+  const file: PluginPage = await call('plugins:open', 'builtin:cut', 'main', dir), read = await call('plugins:call', file.token, 'project.find', [['a.mp4']])
+  assert.deepEqual([read[0].path, read[0].size, typeof read[0].mtime], ['project:片.cut/成片/a.mp4', 6, 'number'])
+})
+
+test('only a plugin that comes with the application gets an origin, and only from an address of its own', async t => {
+  const forgotten: string[] = [], { root, call, service, options, put } = await setup(t)
+  const dir = join(root, '片.cut'), view = { id: 'main', title: '片', entry: 'index.html', folders: ['*.mine'], origin: true }
+  await fs.mkdir(dir)
+  const policy = async (page: PluginPage, base = page.base) => { const path = 'ui/' + page.page, shared = base.includes(page.token + '/') ? '' : page.token + '/'; return (await service.serve(new Request(base + shared + path), page.token + '/' + path)).headers.get('Content-Security-Policy')! }
+  const plain: PluginPage = await call('plugins:open', 'builtin:cut', 'main', dir)
+  assert.equal(plain.origin, undefined)
+  assert.doesNotMatch(await policy(plain), /allow-same-origin/)
+  options.origins = (token) => 'cfb://plugin-' + token + '/'
+  options.forget = (token) => { forgotten.push(token) }
+  const page: PluginPage = await call('plugins:open', 'builtin:cut', 'main', dir)
+  assert.deepEqual([page.origin, page.base], [true, 'cfb://plugin-' + page.token + '/'])
+  assert.match(await policy(page), /sandbox allow-scripts allow-forms allow-pointer-lock allow-same-origin/)
+  assert.doesNotMatch(await policy(page), /https:/)
+  assert.doesNotMatch(await policy(page, 'cfb://plugin/'), /allow-same-origin/, 'not under the address other pages use')
+  await call('plugins:close', page.token)
+  assert.deepEqual(forgotten, [page.token])
+  await put(join(root, '.bohu/plugins/mine'), { 'plugin.json': JSON.stringify({ id: 'mine', name: '我的', version: '0.1.0', api: 1, views: [view] }), 'index.html': '' })
+  const key = (await call('plugins:list')).find((p: any) => p.id === 'mine').key
+  await call('plugins:enable', key, true, [])
+  await fs.mkdir(join(root, 'a.mine'))
+  const theirs: PluginPage = await call('plugins:open', key, 'main', join(root, 'a.mine'))
+  assert.equal(theirs.origin, undefined)
+  assert.doesNotMatch(await policy(theirs), /allow-same-origin/)
+})
+
+test('a conversation learns how a plugin works only when it asks, and works on the page the user sees', async t => {
+  const { root, call, service, sent, me } = await setup(t)
+  await fs.mkdir(join(root, '第一集'))
+  const stop = new AbortController(), tools = service.agentTool(join(root, '第一集'), stop.signal)
+  assert.deepEqual(Object.keys(tools), ['plugin_use'])
+  const { description, call: use } = tools.plugin_use
+  assert.match(description, /\n- cut: 剪辑/)
+  assert.ok(description.length < 400, 'one line for each plugin, not its guide')
+  assert.match((await use({ plugin: 'cut' })).text, /"op": "append"/)
+  await assert.rejects(use({ plugin: 'cut', path: '../../x.cut', method: 'describe' }), /当前项目内/)
+  await assert.rejects(use({ plugin: 'cut', path: 'a.txt', method: 'describe' }), /不能打开/)
+  await assert.rejects(use({ plugin: 'table' }))
+  // The window opens the item, the page says it is ready and answers.
+  const asked = use({ plugin: 'cut', path: '新片.cut', method: 'edit', input: { steps: [1] } })
+  const until = async (find: () => any) => { for (let n = 0; n < 100; n++) { const value = find(); if (value) return value; await wait(20) } throw Error('nothing came') }
+  const [, entry] = await until(() => sent.find((s) => s[0] === 'plugins:show'))
+  assert.equal(entry.path, join(root, '第一集', '新片.cut'))
+  const page: PluginPage = await call('plugins:open', 'builtin:cut', 'main', entry.path)
+  await call('plugins:call', page.token, 'agent.ready', [])
+  const [, , , request] = await until(() => me.events.find((g) => g[2] === 'agent'))
+  assert.deepEqual([request.method, request.input, request.cwd], ['edit', { steps: [1] }, '第一集'])
+  await call('plugins:call', page.token, 'agent.answer', [request.id, { value: { applied: 1 } }])
+  assert.deepEqual(await asked, { success: true, text: '{"applied":1}' })
+  const again = use({ plugin: 'cut', path: '新片.cut', method: 'edit' })
+  const next = await until(() => me.events.filter((g) => g[2] === 'agent')[1])
+  await call('plugins:call', page.token, 'agent.answer', [next[3].id, { error: '第 1 步失败' }])
+  await assert.rejects(again, /第 1 步失败/)
+  const last = use({ plugin: 'cut', path: '新片.cut', method: 'describe' })
+  await until(() => me.events.filter((g) => g[2] === 'agent')[2])
+  await call('plugins:close', page.token)
+  await assert.rejects(last, /页面已关闭/)
+  await call('plugins:enable', 'builtin:cut', false)
+  assert.deepEqual(service.agentTool(root, stop.signal), {}, 'nothing at all without such a plugin')
 })
 
 async function backend(t: TestContext, source: string, more: Partial<ConstructorParameters<typeof PluginProcess>[0]> = {}) {

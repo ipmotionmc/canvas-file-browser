@@ -1,0 +1,253 @@
+{
+ "toolbar": {
+  "workspaces": {
+   "motion": "动效"
+  }
+ },
+ "settings": {
+  "feedback": {
+   "noMediaNeededUpdating": "项目里的素材都是最新的。",
+   "couldntProcessItems_one": "{{action}}：{{count}} 项未能处理{{detail}}",
+   "couldntProcessItems_other": "{{action}}：{{count}} 项未能处理{{detail}}",
+   "partialOutcome": "{{action}}：完成 {{succeeded}}/{{total}}，需要处理：{{failed}}。"
+  }
+ },
+ "editor": {
+  "colorPanel": {
+   "dockLabel": "调色工作区",
+   "dockTitle": "调色"
+  }
+ },
+ "effects": {
+  "wheels": {
+   "adjustWheel": "调整{{name}}色轮",
+   "balance": "平衡",
+   "primaries": "一级校色",
+   "primariesColorWheels": "一级校色 · 色轮"
+  },
+  "qualifier": {
+   "key": "选区",
+   "matte": "遮罩",
+   "correction": "校正",
+   "hueBand": "色相范围"
+  },
+  "params": {
+   "angle": "角度",
+   "radius": "半径",
+   "samples": "采样",
+   "centerX": "中心 X",
+   "centerY": "中心 Y",
+   "exposure": "曝光 (EV)",
+   "offset": "偏移",
+   "gamma": "伽马",
+   "contrast": "对比度",
+   "pivot": "轴心",
+   "lift": "暗部",
+   "gain": "亮部",
+   "blackPoint": "黑点",
+   "whitePoint": "白点",
+   "midDetail": "中间调细节",
+   "colorBoost": "色彩增强",
+   "lumMix": "亮度混合",
+   "offsetHue": "偏移色相",
+   "offsetAmount": "偏移量",
+   "inputBlack": "输入黑位",
+   "inputWhite": "输入白位",
+   "outputBlack": "输出黑位",
+   "outputWhite": "输出白位",
+   "temperature": "色温",
+   "tint": "色调",
+   "saturation": "饱和度",
+   "shift": "偏移",
+   "horizontal": "水平",
+   "vertical": "垂直",
+   "scale": "缩放",
+   "offsetX": "偏移 X",
+   "offsetY": "偏移 Y",
+   "strength": "强度",
+   "invert": "反转",
+   "rings": "环数",
+   "samplesPerRing": "每环采样",
+   "density": "密度",
+   "opacity": "不透明度",
+   "level": "级别",
+   "roundness": "圆度",
+   "keyColor": "抠像颜色",
+   "tolerance": "容差",
+   "spillSuppression": "溢色抑制",
+   "charSet": "字符集",
+   "fontSize": "字号",
+   "letterSpacing": "字间距",
+   "lineHeight": "行高",
+   "matchSourceColor": "沿用画面颜色",
+   "textColor": "文字颜色",
+   "bgColor": "背景",
+   "colorSaturation": "饱和度",
+   "asciiOpacity": "字符不透明度",
+   "originalOpacity": "原画不透明度",
+   "colorBack": "背景色",
+   "colorShadow": "阴影颜色",
+   "colorHighlight": "高光颜色",
+   "shadows": "阴影",
+   "highlights": "高光",
+   "distortionShape": "扭曲形状",
+   "distortion": "扭曲",
+   "stretch": "拉伸",
+   "blur": "模糊",
+   "edges": "边缘",
+   "margin": "边距",
+   "marginLeft": "左边距",
+   "marginRight": "右边距",
+   "marginTop": "上边距",
+   "marginBottom": "下边距",
+   "grainMixer": "颗粒混合",
+   "grainOverlay": "颗粒叠加",
+   "segments": "分段",
+   "rotation": "旋转",
+   "amplitudeX": "水平幅度",
+   "amplitudeY": "垂直幅度",
+   "frequencyX": "水平频率",
+   "frequencyY": "垂直频率",
+   "colorFront": "前景色",
+   "originalColors": "保留原色",
+   "inverted": "反相",
+   "grid": "网格",
+   "type": "类型",
+   "grainSize": "颗粒大小",
+   "sizeX": "宽度",
+   "sizeY": "高度",
+   "feather": "羽化",
+   "hueCenter": "色相中心",
+   "hueWidth": "色相宽度",
+   "hueSoftness": "色相柔化",
+   "satLow": "饱和度下限",
+   "satHigh": "饱和度上限",
+   "satSoftness": "饱和度柔化",
+   "lumaLow": "亮度下限",
+   "lumaHigh": "亮度上限",
+   "lumaSoftness": "亮度柔化",
+   "invertMask": "反转遮罩",
+   "showMask": "显示遮罩"
+  },
+  "options": {
+   "standard": "标准",
+   "simple": "简单",
+   "blocks": "方块",
+   "dots": "圆点",
+   "minimal": "极简",
+   "halftone": "半调",
+   "lines": "线条",
+   "crosses": "十字",
+   "grid": "网格",
+   "scales": "鳞片",
+   "hex": "六边形",
+   "classic": "经典",
+   "gooey": "黏稠",
+   "holes": "孔洞",
+   "soft": "柔和",
+   "green": "绿幕",
+   "blue": "蓝幕",
+   "linesIrregular": "不规则线条",
+   "wave": "波浪",
+   "zigzag": "锯齿",
+   "prism": "棱镜",
+   "lens": "透镜",
+   "contour": "等高线",
+   "cascade": "层叠",
+   "flat": "平面"
+  },
+  "colorPanel": {
+   "compareMode": "调色对比",
+   "compareAfter": "调色后",
+   "compareAfterTooltip": "显示调色后的画面",
+   "compareBefore": "调色前",
+   "compareBeforeTooltip": "显示没有调色的画面",
+   "compareSplit": "分屏",
+   "compareSplitTooltip": "左边显示调色前，右边显示调色后",
+   "compareSplitDisabledTooltip": "添加或启用调色后才能分屏对比",
+   "gallery": "预设",
+   "applyPresetTooltip": "应用{{name}}",
+   "deletePresetTooltip": "删除{{name}}"
+  }
+ },
+ "export": {
+  "settings": {
+   "rateControl": "码率控制",
+   "rateControlAuto": "自动（参考素材）",
+   "rateControlCbr": "固定码率 (CBR)",
+   "rateControlVbr": "可变码率 (VBR)",
+   "targetBitrate": "目标码率",
+   "useSourceBitrate": "与素材相同",
+   "smartCopy": "可以时直接复制",
+   "smartCopyPath": "直接复制 · 不重新编码",
+   "estimatedSize": "预计 {{size}}",
+   "sourceBitrate": "素材 {{bitrate}} Mbps",
+   "smartCopyStatus": {
+    "eligible": "可用：原样复制素材，没有画质损失。",
+    "disabled": "已关闭，时间线会重新渲染和编码。",
+    "not-video": "只能用于导出视频。",
+    "range": "导出一段范围时不可用。",
+    "timeline-layout": "只有一段完整素材、没有其他图层时才能使用。",
+    "source-unavailable": "找不到原始素材。",
+    "trimmed-or-retimed": "素材经过裁剪、分割、倒放或变速，不能直接复制。",
+    "visual-processing": "有画面调整、字幕、转场或关键帧，需要渲染。",
+    "audio-processing": "声音或混音有改动，不能直接复制。",
+    "project-mismatch": "工程的分辨率或帧率与素材不同。",
+    "format-mismatch": "所选格式或编码与素材不同。"
+   }
+  },
+  "preflight": {
+   "smartCopyPath": "直接复制",
+   "checks": {
+    "smart-copy-ready": {
+     "title": "可以直接复制",
+     "detail": "原样复制素材，不渲染也不重新编码。"
+    }
+   }
+  }
+ },
+ "timeline": {
+  "keyframeEditor": {
+   "editLane": {
+    "property": "关键帧属性",
+    "position": "位置",
+    "scale": "缩放",
+    "anchor": "锚点",
+    "previous": "上一个关键帧",
+    "next": "下一个关键帧",
+    "show": "显示关键帧面板",
+    "hide": "隐藏关键帧面板"
+   },
+   "bezierPreset": {
+    "snap": "急停"
+   }
+  }
+ },
+ "media": {
+  "info": {
+   "fpsValue": "{{value}} 帧/秒",
+   "source": "来源",
+   "sourceStatus": {
+    "app-storage": "应用存储",
+    "changed": "素材文件已改变",
+    "checking": "检查中…",
+    "linked": "项目里的文件",
+    "needs-permission": "需要授权",
+    "unavailable": "不可用",
+    "workspace-copy": "工程里的副本"
+   }
+  }
+ },
+ "preview": {
+  "stage": {
+   "gradeComparisonSplit": "分屏对比调色",
+   "gradeComparisonBefore": "调色前",
+   "gradeComparisonAfter": "调色后",
+   "gradeComparisonWipe": "调整分屏位置"
+  }
+ },
+ "recording": {
+  "rec": "录音",
+  "fileNamePrefix": "配音"
+ }
+}

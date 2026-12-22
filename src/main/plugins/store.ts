@@ -46,6 +46,7 @@ async function contents(dir: string) {
 export class PluginStore {
   private plugins = new Map<string, LoadedPlugin>()
   private state: z.infer<typeof saved> = { version: 1, enabled: {}, disabled: [], plain: [] }
+  private shipped = new Map<string, ReturnType<typeof contents>>()
   private watchers: FSWatcher[] = []
   private timer?: NodeJS.Timeout
   private root: string | null = null
@@ -66,7 +67,10 @@ export class PluginStore {
     const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[] }
     if (!pluginId.safeParse(id).success) return { ...base, state: 'invalid', problems: ['文件夹名称需与插件编号一致，只用小写字母、数字和短横线'] }
     try {
-      const { digest, files } = await contents(dir)
+      // What came with the application was unpacked at the start and stays as it is.
+      const known = scope === 'builtin' ? this.shipped.get(dir) ?? contents(dir) : contents(dir)
+      if (scope === 'builtin') this.shipped.set(dir, known)
+      const { digest, files } = await known
       if (!files.has('plugin.json')) return { ...base, state: 'invalid', problems: ['缺少 plugin.json'] }
       let raw: unknown
       try { raw = JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')) } catch (error) { return { ...base, state: 'invalid', problems: ['plugin.json 不是有效的 JSON：' + (error as Error).message] } }

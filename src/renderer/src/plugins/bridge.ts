@@ -21,7 +21,7 @@ export interface PageHandlers {
 export interface PageLink { send(event: string, value: unknown): void; alive(ms: number): Promise<boolean>; /** What the page shows, for checking it. */ text(ms: number): Promise<string>; close(): void }
 
 /**
- * Connect one sandboxed page. It has no origin and no access to this window, so it can only ask through a private
+ * Connect one sandboxed page. It has no origin, or one of its own, and no access to this window, so it can only ask through a private
  * port, and every request goes to the host with the token of the file it was opened with.
  */
 export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers: PageHandlers): PageLink {
@@ -77,8 +77,8 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
 }
 export function pageFrame(page: PluginPage) {
   const frame = document.createElement('iframe')
-  // Never allow-same-origin: the page would then share this window's origin.
-  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock')
+  // allow-same-origin only for a page the host serves from an address of its own, never from this window's.
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock' + (page.origin && new URL(page.base, location.href).host !== location.host ? ' allow-same-origin' : ''))
   frame.setAttribute('allow', 'autoplay; fullscreen; clipboard-write')
   frame.title = page.title
   frame.src = pageAddress(page)
