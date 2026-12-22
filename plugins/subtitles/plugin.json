@@ -1,0 +1,17 @@
+{
+  "id": "subtitles",
+  "name": "字幕",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "查看和修改 SRT 字幕，检查时间重叠和语速。",
+  "views": [
+    {
+      "id": "main",
+      "title": "字幕",
+      "entry": "ui/index.html",
+      "files": ["*.srt"],
+      "thumbnail": { "entry": "ui/thumb.html" },
+      "create": "字幕文件"
+    }
+  ]
+}

@@ -22,6 +22,8 @@ import { ProjectHistoryService } from './recording/history'
 import { ReplayJournal } from './recording/journal'
 import { RecordingService } from './recording/service'
 import { streamFile } from './streamFile'
+import { binary } from './media/ffmpeg'
+import { PluginService } from './plugins/service'
 import type { BrowserTask } from './douyin/agent'
 import type { WebTask } from './web/navigation'
 
@@ -45,6 +47,8 @@ export interface WorkspaceOptions {
   openExternal?(url: string): Promise<void>
   browser?: BrowserTask
   web?: WebTask
+  /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
+  plugins: { pages(token: string): string; builtin?: string }
 }
 
 /** Everything behind the interface that does not need a native window. */
@@ -54,6 +58,7 @@ export class Workspace {
   media!: MediaService
   readonly capture: RecordingService
   readonly history?: ProjectHistoryService
+  readonly plugins: PluginService
   private watchers = new Map<string, DirectoryWatcher>()
   private fileTasks = new Map<string, FileTaskProgress>()
   constructor(private options: WorkspaceOptions) {
@@ -61,6 +66,14 @@ export class Workspace {
     try {
       this.history = new ProjectHistoryService(new ReplayJournal(join(options.userData, 'project-history')), () => this.historyStatus())
     } catch (error) { console.warn('Automatic project history unavailable', error) }
+    this.plugins = new PluginService({
+      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
+      tools: async () => {
+        const [BOHU_FFMPEG, BOHU_FFPROBE] = await Promise.all([binary('ffmpeg').catch(() => ''), binary('ffprobe').catch(() => '')])
+        return { BOHU_FFMPEG, BOHU_FFPROBE }
+      },
+      onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
+    })
   }
 
   async start() {
@@ -75,9 +88,10 @@ export class Workspace {
     })
     this.media.onCapabilities = () => this.options.broadcast('media:configured')
     this.registerFiles(registry)
+    await this.plugins.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
     this.agents = new AgentService({
-      directory: userData, currentRoot: () => this.root, media: this.media, browser: this.options.browser, web: this.options.web,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), browser: this.options.browser, web: this.options.web,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
@@ -99,6 +113,7 @@ export class Workspace {
   async openRoot(path: string) {
     await this.agents?.openProject(path)
     this.root = path
+    await this.plugins.openRoot(path)
     this.historyStatus()
     for (const watcher of this.watchers.values()) watcher.reset(path)
     await fs.mkdir(this.options.userData, { recursive: true })
@@ -116,6 +131,7 @@ export class Workspace {
   /** 原文件支持 Range，视频可以拖进度。kind 为 local 或 agent-image。 */
   async serve(req: Request, kind: string, rest: string): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204 })
+    if (kind === 'plugin') return this.plugins.serve(req, rest)
     if (kind === 'agent-image') {
       const [session, name] = rest.split('/')
       try {
@@ -173,7 +189,10 @@ export class Workspace {
     // The root is immediately listed by the canvas. Counting it here would
     // block the project switch on a second full directory enumeration.
     handle('fs:root', async () => (this.root ? statEntry(this.root, false) : null))
-    handle('fs:resolve', (_, input: string) => resolveInput(input, this.root))
+    handle('fs:resolve', async (_, input: string) => {
+      const found = await resolveInput(input, this.root)
+      return found.entry && found.inRoot && found.path !== this.root ? { ...found, entry: (await this.plugins.decorate([found.entry]))[0] } : found
+    })
     handle('fs:complete', (_, input: string) => complete(input, this.root))
     handle('fs:setRoot', async (_, path: string) => {
       path = await fs.realpath(path).catch(() => path)
@@ -226,14 +245,14 @@ export class Workspace {
     handle('fs:list', async (_, path: string) => {
       if (!this.inRoot(path)) throw new Error('路径不在当前根目录内')
       const root = this.root!
-      return media.cards(root, await listDir(path))
+      return this.plugins.decorate(await media.cards(root, await listDir(path)))
     })
     handle('fs:listUpdates', async (_, path: string, names: string[]) => {
       if (!this.inRoot(path)) throw new Error('路径不在当前根目录内')
       const root = this.root!
       const update = await listUpdates(path, names)
       if (!update || root !== this.root) return null
-      return { names: update.names, changed: await media.cards(root, update.changed) }
+      return { names: update.names, changed: await this.plugins.decorate(await media.cards(root, update.changed)) }
     })
     handle('fs:watch', (caller, root: string, paths: string[]) => {
       if (!this.root || root !== this.root || !Array.isArray(paths)) return
@@ -255,6 +274,7 @@ export class Workspace {
   closeWatchers() { for (const watcher of this.watchers.values()) watcher.dispose() }
   async dispose() {
     this.closeWatchers()
+    await this.plugins.dispose()
     await this.agents?.dispose().catch(error => console.error('Unable to save agent sessions', error))
     await Promise.all([this.capture.flush(), this.history?.close()]).catch(error => console.error('Unable to save replay', error))
   }

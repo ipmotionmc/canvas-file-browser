@@ -11,6 +11,7 @@ import { basename, join } from 'node:path'
 import { agentBusy, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
+import { hostedTools, type HostedTools } from './hostedTools'
 import { MAX_IMAGES, saveToolImage, toolImageFile } from './toolImages'
 import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
@@ -34,6 +35,8 @@ interface Dependencies {
   browser?: BrowserTask
   web?: WebTask
   media?: MediaService
+  /** Tools for a session that works inside a plugin's folder. */
+  plugins?: (cwd: string) => HostedTools | undefined
 }
 // Passed to the CLI as an argument value, so it must never look like a flag.
 function modelId(value: unknown) {
@@ -324,6 +327,7 @@ export class AgentService {
         message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
         tool: (id, title, text, state, files, images) => {
           if (this.deps.media && redundantMediaTool(title, state)) return
+          title = title.replace(/^(?:mcp__canvas_media__)?plugin_check$/, '检查插件')
           const references = files && before ? sourceReferences(session.cwd,files,before.files) : []
           upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}) })
           const message = images?.length && session.messages.find(m => m.id === `${prefix}:${id}`)
@@ -371,7 +375,10 @@ export class AgentService {
           if (session.status === 'running') sink.activity(state === 'running' ? text : '正在核对剪辑结果')
         },
       })
-      const browser: AgentBrowser | undefined = this.deps.browser ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
+      // A plugin is written with its own tools instead of the ones for creative work.
+      const building = this.deps.plugins?.(session.cwd)
+      const tools = building ? hostedTools(building) : media
+      const browser: AgentBrowser | undefined = this.deps.browser && !building ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
         if (step.state === 'failed') browserError = step.text
         else if (step.state === 'completed' && step.browserStep?.file) browserError = undefined
         upsert(id, { role: 'tool', ...step })
@@ -387,7 +394,7 @@ export class AgentService {
         })
       }
       const invoke = (env?: NodeJS.ProcessEnv) =>
-        runner(executable, session, prompt, sink, signal, references, media, browser, retry === 'defaultModel', env, {
+        runner(executable, session, prompt, sink, signal, references, tools, browser, retry === 'defaultModel', env, {
           compatibility: this.verifiedTransport, fork: retry === 'fork',
         })
       if (media) await withMediaCommands(executable, invoke)

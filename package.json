@@ -12,7 +12,7 @@
     "test": "node --experimental-transform-types --import ./tests/register.mjs --test tests/*.test.mts",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.website.json",
     "web": "npm run web:build && npm run web:start --",
-    "web:build": "vite build --config vite.web.config.ts && esbuild src/server/main.ts --bundle --platform=node --target=node22 --tsconfig=tsconfig.node.json --external:@anthropic-ai/claude-agent-sdk --outfile=dist/web/server.cjs",
+    "web:build": "vite build --config vite.web.config.ts && esbuild src/server/main.ts --bundle --platform=node --target=node22 --tsconfig=tsconfig.node.json --external:@anthropic-ai/claude-agent-sdk --outfile=dist/web/server.cjs && node -e \"require('fs').cpSync('plugins','dist/web/plugins',{recursive:true})\"",
     "web:start": "node --disable-warning=ExperimentalWarning dist/web/server.cjs",
     "website:dev": "vite --config vite.website.config.ts",
     "website:build": "npm run website:fixtures && vite build --config vite.website.config.ts",

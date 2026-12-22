@@ -1,0 +1,470 @@
+import { promises as fs, watch, type FSWatcher } from 'node:fs'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { basename, dirname, extname, join, relative, sep } from 'node:path'
+import { z } from 'zod'
+import { createSuffix, matchesName, pluginCalls, pluginGuide, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView } from '@core/plugins'
+import { compareEntries } from '@core/directoryUpdates'
+import { entryRevision, fileTypeOf, IGNORED_DIRS, type Entry } from '@core/types'
+import { atomicFile } from '../projectStorage'
+import { freeName } from '../localSource'
+import { pathWithin } from '../pathWithin'
+import { streamFile } from '../streamFile'
+import type { Broadcast, Caller, Registry } from '../host'
+import { PluginFiles } from './files'
+import { pageLibrary, runner } from './page'
+import { PluginProcess } from './process'
+import { PluginStore, type ActivePlugin } from './store'
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8',
+}
+export interface CheckResult { problems: string[]; notes: string[] }
+interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; stop: AbortController; wrote: number }
+
+export interface PluginOptions {
+  userData: string
+  /** Plugins shipped with the application. They are copied out, since a process cannot start inside an archive. */
+  builtin?: string
+  /** Address of one opened page, ending with a slash. A host of its own gives the page a process of its own. */
+  pages(token: string): string
+  root(): string | null
+  broadcast: Broadcast
+  tools?(): Promise<Record<string, string>>
+  onEdit?(root: string, path: string, phase: 'before' | 'after'): unknown
+}
+
+export class PluginService {
+  store!: PluginStore
+  private grants = new Map<string, Grant>()
+  private checks = new Map<string, (result: { errors: string[]; text: string; ready: boolean }) => void>()
+  private runnerFile = ''
+  private callers = new WeakSet<Caller>()
+  constructor(private options: PluginOptions) {}
+
+  async start(registry: Registry) {
+    const { userData, builtin } = this.options
+    const runtime = join(userData, 'plugin-runtime')
+    await fs.mkdir(runtime, { recursive: true, mode: 0o700 })
+    this.runnerFile = join(runtime, 'runner-' + createHash('sha256').update(runner).digest('hex').slice(0, 12) + '.mjs')
+    await atomicFile(this.runnerFile, runner)
+    this.store = new PluginStore(userData, builtin && await this.unpack(builtin, join(runtime, 'builtin')).catch((error) => { console.warn('Built-in plugins unavailable', error); return undefined }), (keys) => {
+      // A page keeps the files it was opened with only in memory. Reopen it with the new version.
+      for (const grant of this.grants.values()) if (keys.includes(grant.plugin.key)) void grant.process?.stop()
+      this.options.broadcast('plugins:changed', keys)
+    })
+    await this.store.start()
+    this.register(registry)
+    await this.store.scan(this.options.root())
+  }
+  private async unpack(from: string, to: string) {
+    await fs.rm(to, { recursive: true, force: true })
+    // Copy by reading: the source may be inside an application archive.
+    const copy = async (source: string, target: string) => {
+      await fs.mkdir(target, { recursive: true })
+      for (const name of await fs.readdir(source)) {
+        const at = join(source, name)
+        if ((await fs.stat(at)).isDirectory()) await copy(at, join(target, name))
+        else await fs.writeFile(join(target, name), await fs.readFile(at))
+      }
+    }
+    await copy(from, to)
+    return fs.realpath(to)
+  }
+
+  async openRoot(root: string) {
+    for (const token of [...this.grants.keys()]) this.revoke(token)
+    await this.store.scan(root)
+  }
+
+  // ---- What the canvas and the directory views see ----
+
+  private find(name: string, folder: boolean, names?: Set<string>) {
+    for (const plugin of this.store.active()) for (const view of plugin.manifest.views) {
+      if (view.native) continue
+      if (folder ? view.folders?.some((g) => matchesName(g, name)) || (view.folderWith && names?.has(view.folderWith)) : view.files?.some((g) => matchesName(g, name)))
+        return { plugin, view }
+    }
+  }
+  private get readsFolders() { return this.store.active().some((p) => p.manifest.views.some((v) => v.folderWith)) }
+
+  /** Marks files a plugin opens and turns plugin folders into one item. */
+  async decorate(entries: Entry[]): Promise<Entry[]> {
+    if (!this.store || !this.store.active().length) return entries
+    let folders = false
+    const result = await Promise.all(entries.map(async (entry) => {
+      const folder = entry.kind === 'dir'
+      if (entry.seed || entry.seedSlot || (folder && IGNORED_DIRS.has(entry.name))) return entry
+      let names: string[] | undefined
+      let found = this.find(entry.name, folder)
+      if (folder && (found || this.readsFolders)) {
+        names = await fs.readdir(entry.path).catch(() => [])
+        found ??= this.find(entry.name, true, new Set(names))
+      }
+      if (!found) return entry
+      if (this.store.isPlain(entry.path)) return folder ? { ...entry, plainFolder: true as const } : entry
+      const { plugin, view } = found
+      const mark: EntryPlugin = { key: plugin.key, view: view.id, name: plugin.manifest.name, version: plugin.digest.slice(0, 12), ...(folder && { folder: true as const }), ...(view.thumbnail && { picture: true as const }) }
+      if (!folder) return { ...entry, plugin: mark, ...(view.thumbnail && { fileType: 'plugin' as const }) }
+      folders = true
+      // The folder's own time does not change when a file inside is saved.
+      const inside = await Promise.all(names!.filter((n) => !n.startsWith('.')).slice(0, 200).map((n) => fs.stat(join(entry.path, n)).catch(() => null)))
+      const files = inside.filter((s) => s?.isFile())
+      return { ...entry, kind: 'file' as const, childCount: undefined, plugin: mark, fileType: 'plugin' as const,
+        mtime: Math.max(entry.mtime, ...inside.map((s) => s?.mtimeMs ?? 0)), size: files.reduce((n, s) => n + s!.size, 0) }
+    }))
+    return folders ? result.sort(compareEntries) : result
+  }
+
+  // ---- Opened pages ----
+
+  private async grant(plugin: ActivePlugin, view: PluginView, path: string, caller?: Caller, hidden = false) {
+    const root = this.options.root()
+    if (!root || !(hidden || this.allowed(path))) throw Error('文件不在当前项目内')
+    const [target, project] = await Promise.all([fs.realpath(path), fs.realpath(root)])
+    if (!pathWithin(project, target)) throw Error('文件不在当前项目内')
+    const folder = (await fs.stat(target)).isDirectory()
+    const has = (p: string) => plugin.permissions.includes(p as never)
+    const token = randomBytes(24).toString('hex')
+    const files = new PluginFiles({ target, folder, project, readonly: !!view.readonly, readProject: has('project:read') || has('project:write'), writeProject: has('project:write') })
+    const grant: Grant = { plugin, view, path, files, caller, root, stop: new AbortController(), wrote: 0 }
+    this.grants.set(token, grant)
+    if (caller) {
+      let timer: NodeJS.Timeout | undefined
+      const changed = () => { clearTimeout(timer); timer = setTimeout(() => { if (Date.now() - grant.wrote > 400) caller.send('plugins:event', token, 'change', null) }, 150) }
+      try { grant.watcher = watch(target, { recursive: folder, persistent: false }, changed); grant.watcher.on('error', () => grant.watcher?.close()) } catch { /* The page can still reload by itself. */ }
+    }
+    return { token, folder }
+  }
+  private allowed(path: string) {
+    const root = this.options.root()
+    return !!root && typeof path === 'string' && pathWithin(root, path) && !relative(root, path).split(sep).some((s) => s.startsWith('.'))
+  }
+  private enabled(key: string) {
+    const plugin = this.store.active().find((p) => p.key === key)
+    if (!plugin) throw Error('插件未启用')
+    return plugin
+  }
+  async open(caller: Caller | undefined, key: string, viewId: string, path: string, hidden = false): Promise<PluginOpen> {
+    // The files may have changed since the last look, and agreement covers exact content.
+    if (!key.startsWith('builtin:')) await this.store.scan()
+    const plugin = this.enabled(key), view = plugin.manifest.views.find((v) => v.id === viewId)
+    if (!view?.entry) throw Error('插件没有这个视图')
+    const { token, folder } = await this.grant(plugin, view, path, caller, hidden)
+    if (caller && !this.callers.has(caller)) {
+      this.callers.add(caller)
+      caller.onClose(() => { for (const [token, grant] of [...this.grants]) if (grant.caller === caller) this.revoke(token) })
+    }
+    return { token, base: this.options.pages(token), page: view.entry, key, view: viewId, title: view.title, readonly: !!view.readonly, folder, name: basename(path), version: plugin.digest.slice(0, 12) }
+  }
+  private revoke(token: string) {
+    const grant = this.grants.get(token)
+    if (!grant) return
+    this.grants.delete(token)
+    grant.stop.abort()
+    grant.watcher?.close()
+    void grant.process?.close()
+  }
+  private use(caller: Caller, token: string) {
+    const grant = this.grants.get(token)
+    if (!grant || (grant.caller && grant.caller !== caller) || grant.root !== this.options.root()) throw Error('插件页面已失效，请重新打开')
+    return grant
+  }
+
+  private async call(caller: Caller, token: string, method: PluginCall, raw: unknown[]) {
+    const grant = this.use(caller, token), spec = Object.hasOwn(pluginCalls, method) ? pluginCalls[method] : undefined
+    if (!spec || 'ui' in spec) throw Error('没有这个接口：' + method)
+    const parsed = (spec.args as z.ZodType<any[]>).safeParse(Array.isArray(raw) ? raw : [])
+    if (!parsed.success) throw Error(method + ' 的参数无效：' + parsed.error.issues.map((i) => i.message).join('；'))
+    const [a, b, c] = parsed.data, { files } = grant
+    const plain = <T>(work: Promise<T>) => work.catch((error) => {
+      // System errors name the full path on this computer.
+      const code = (error as NodeJS.ErrnoException).code
+      throw code && code !== 'ERR_ACCESS_DENIED' ? Error(code === 'ENOENT' ? '文件不存在' : code === 'EACCES' || code === 'EPERM' ? '没有权限' : '文件操作失败（' + code + '）') : error
+    })
+    switch (method) {
+      case 'files.read': return plain(files.read(a))
+      case 'files.list': return plain(files.list(a))
+      case 'files.write': case 'files.remove': {
+        const path = await files.locate(a, true)
+        await this.options.onEdit?.(grant.root, path, 'before')
+        grant.wrote = Date.now()
+        const result = method === 'files.write' ? await plain(files.write(a, b, c)) : undefined
+        if (!result) await plain(files.remove(a))
+        grant.wrote = Date.now()
+        this.options.onEdit?.(grant.root, path, 'after')
+        // A plugin folder is not watched by the canvas, so its picture would stay behind.
+        this.options.broadcast('fs:changed', { root: grant.root, paths: [dirname(grant.path)] })
+        return result && { revision: result.revision }
+      }
+      case 'project.media': return this.media(grant, a)
+      case 'storage.get': return (await this.storage(grant.plugin.id))[a] ?? null
+      case 'storage.set': return this.setStorage(grant.plugin.id, a, b)
+      case 'backend.call': return (await this.backend(grant, token)).call(a, b, grant.stop.signal)
+    }
+  }
+  private async media(grant: Grant, types: string[] = ['image', 'video', 'audio']) {
+    if (!grant.plugin.permissions.some((p) => p.startsWith('project:'))) throw Error('插件没有访问整个项目的权限')
+    const found: { name: string; path: string; type: string; size: number }[] = []
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      for (const item of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (found.length >= 2000) return
+        if (item.name.startsWith('.') || IGNORED_DIRS.has(item.name)) continue
+        const full = join(dir, item.name)
+        if (item.isDirectory()) { if (depth < 12) await walk(full, depth + 1) }
+        else if (item.isFile() && types.includes(fileTypeOf(item.name)))
+          found.push({ name: item.name, path: 'project:' + relative(grant.root, full).split(sep).join('/'), type: fileTypeOf(item.name), size: (await fs.stat(full)).size })
+      }
+    }
+    await walk(grant.root, 0)
+    return found
+  }
+  private async dataDir(id: string) {
+    const dir = join(this.options.userData, 'plugin-data', id)
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+    return fs.realpath(dir)
+  }
+  private stores = new Map<string, Promise<unknown>>()
+  private async storage(id: string): Promise<Record<string, unknown>> {
+    try { return JSON.parse(await fs.readFile(join(await this.dataDir(id), 'storage.json'), 'utf8')) } catch { return {} }
+  }
+  private setStorage(id: string, key: string, value: unknown) {
+    const run = (this.stores.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const text = JSON.stringify({ ...await this.storage(id), [key]: value })
+      if (text.length > 1024 * 1024) throw Error('插件设置合计不能超过 1 MB')
+      await atomicFile(join(await this.dataDir(id), 'storage.json'), text)
+    })
+    this.stores.set(id, run)
+    return run
+  }
+  private async backend(grant: Grant, token: string) {
+    const { plugin } = grant
+    if (!plugin.manifest.main) throw Error('插件没有后台程序')
+    if (grant.process) return grant.process
+    const [data, dir, runnerFile, target, project, tools] = await Promise.all([this.dataDir(plugin.id), fs.realpath(plugin.dir), fs.realpath(this.runnerFile),
+      fs.realpath(grant.path), fs.realpath(grant.root), plugin.permissions.includes('process') ? this.options.tools?.() : undefined])
+    return grant.process ??= new PluginProcess({ runner: runnerFile, dir, main: join(dir, plugin.manifest.main), data, target, project, permissions: plugin.permissions, tools,
+      onEvent: (name, value) => {
+        grant.wrote = 0
+        grant.caller?.send('plugins:event', token, name, value)
+      } })
+  }
+
+  // ---- Page and file addresses ----
+
+  /** @param rest token/ui/… for the plugin's own files, token/file/… for what it may read */
+  async serve(req: Request, rest: string): Promise<Response> {
+    const at = rest.indexOf('/'), next = rest.indexOf('/', at + 1)
+    const grant = this.grants.get(rest.slice(0, at))
+    if (!grant || next < 0 || grant.root !== this.options.root()) return new Response('expired', { status: 404 })
+    const area = rest.slice(at + 1, next)
+    let path: string
+    try { path = rest.slice(next + 1).split('/').map(decodeURIComponent).join('/') } catch { return new Response('bad path', { status: 400 }) }
+    const url = new URL(req.url), base = url.href.slice(0, url.href.indexOf(rest.slice(0, at)) + at) + '/'
+    const online = grant.plugin.permissions.includes('network') ? ' https: wss:' : ''
+    const headers = {
+      'Content-Security-Policy': [`default-src 'none'`, `script-src ${base} 'unsafe-inline' 'wasm-unsafe-eval' blob:`, `style-src ${base} 'unsafe-inline'`, `img-src ${base} blob: data:${online}`,
+        `media-src ${base} blob: data:${online}`, `font-src ${base} data:`, `connect-src ${base} blob: data:${online}`, `worker-src ${base} blob:`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock'].join('; '),
+      // The page has no origin of its own, so even its own files count as cross-origin.
+      'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    }
+    try {
+      let file: string
+      if (area === 'ui') {
+        if (basename(path) === 'bohu.js') return new Response(pageLibrary, { headers: { ...headers, 'Content-Type': TYPES['.js'] } })
+        const dir = await fs.realpath(grant.plugin.dir)
+        file = await fs.realpath(join(dir, path))
+        if (!pathWithin(dir, file) || relative(dir, file).split(sep).some((s) => s.startsWith('.'))) return new Response('forbidden', { status: 403, headers })
+      } else if (area === 'file') file = await grant.files.locate(path)
+      else return new Response('not found', { status: 404, headers })
+      const stat = await fs.stat(file)
+      if (!stat.isFile()) return new Response('not a file', { status: 400, headers })
+      const response = streamFile(req, file, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', stat.size)
+      for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
+      return response
+    } catch { return new Response('not found', { status: 404, headers }) }
+  }
+
+  // ---- Pictures ----
+
+  private async pictureFile(entry: Entry) {
+    const dir = join(this.options.userData, 'thumbs')
+    await fs.mkdir(dir, { recursive: true })
+    return join(dir, 'plugin-' + createHash('sha256').update(JSON.stringify([entry.plugin, entryRevision(entry)])).digest('hex').slice(0, 40) + '.png')
+  }
+  /** Ready bytes, or a page the window has to draw once. */
+  async picture(caller: Caller, entry: Entry): Promise<Uint8Array | PluginOpen | null> {
+    if (!entry?.plugin || !this.allowed(entry.path)) return null
+    const cached = await fs.readFile(await this.pictureFile(entry)).catch(() => null)
+    if (cached) return cached
+    const plugin = this.enabled(entry.plugin.key), view = plugin.manifest.views.find((v) => v.id === entry.plugin!.view)
+    if (!view?.thumbnail) return null
+    if ('file' in view.thumbnail) {
+      const { token } = await this.grant(plugin, view, entry.path)
+      try {
+        const file = await this.grants.get(token)!.files.locate(view.thumbnail.file)
+        return (await fs.stat(file)).size <= 20 * 1024 * 1024 ? await fs.readFile(file) : null
+      } catch { return null } finally { this.revoke(token) }
+    }
+    const readable = { ...view, readonly: true as const }
+    const { token, folder } = await this.grant(plugin, readable, entry.path)
+    this.grants.get(token)!.caller = caller
+    setTimeout(() => this.revoke(token), 30_000).unref()
+    return { token, base: this.options.pages(token), page: view.thumbnail.entry, key: plugin.key, view: view.id, title: view.title, readonly: true, folder, name: basename(entry.path), version: plugin.digest.slice(0, 12) }
+  }
+  private async keepPicture(caller: Caller, token: string, entry: Entry, base64: string) {
+    const grant = this.use(caller, token)
+    if (grant.path !== entry.path || typeof base64 !== 'string') return
+    const data = Buffer.from(base64, 'base64')
+    if (data.length <= 8 * 1024 * 1024 && data.subarray(1, 4).toString() === 'PNG') await atomicFile(await this.pictureFile(entry), data)
+  }
+
+  // ---- Making plugins ----
+
+  /** Loads the page in a window and runs the backend once, the way a user would. */
+  async check(key: string, sample?: string): Promise<CheckResult> {
+    await this.store.scan()
+    const plugin = this.store.get(key)
+    if (!plugin) return { problems: ['找不到插件'], notes: [] }
+    if (plugin.problems.length) return { problems: plugin.problems, notes: [] }
+    const notes: string[] = []
+    if (plugin.state === 'changed') return { problems: [], notes: ['清单有效。插件新增了权限（' + plugin.permissions.join('、') + '），需要用户在「插件」中确认后才能运行。请告诉用户去确认，然后再检查。'] }
+    if (plugin.state !== 'on' || !plugin.manifest) return { problems: ['插件未启用，请让用户在「插件」中启用'], notes }
+    const root = this.options.root()!, active = plugin as ActivePlugin
+    let made: string | undefined
+    try {
+      let view = active.manifest.views[0], path = sample && join(root, sample)
+      if (path) {
+        const folder = await fs.stat(path).then((s) => s.isDirectory(), () => { throw Error('样例不存在：' + sample) })
+        const names = folder ? new Set(await fs.readdir(path)) : undefined
+        view = active.manifest.views.find((v) => folder ? v.folders?.some((g) => matchesName(g, basename(path!))) || (v.folderWith && names!.has(v.folderWith)) : v.files?.some((g) => matchesName(g, basename(path!))))!
+        if (!view) return { problems: [`没有视图匹配 ${sample}，请检查 files、folders 或 folderWith`], notes }
+      } else {
+        // An empty item is what a new one looks like. It lives inside the plugin's own data.
+        const suffix = createSuffix(view)
+        notes.push('没有提供样例，用空内容检查。请再用项目中的真实文件检查一次。')
+        const place = join(root, '.bohu', 'check')
+        await fs.mkdir(place, { recursive: true })
+        path = made = join(place, randomUUID().slice(0, 8) + (suffix ?? ''))
+        if (view.files) await fs.writeFile(made, '', { flag: 'wx' }); else await fs.mkdir(made)
+      }
+      const opened = await this.open(undefined, key, view.id, path, !!made)
+      try {
+        const id = randomUUID()
+        const outcome = await new Promise<{ errors: string[]; text: string; ready: boolean } | null>((resolve) => {
+          this.checks.set(id, resolve)
+          this.options.broadcast('plugins:check', id, opened)
+          setTimeout(() => resolve(null), 12_000).unref()
+        })
+        this.checks.delete(id)
+        if (!outcome) notes.push('没有打开的窗口，只检查了清单，没有运行页面。')
+        else {
+          const problems = [...new Set(outcome.errors)]
+          if (!outcome.ready) problems.unshift('页面没有引入 bohu.js，或在加载时中断')
+          if (!outcome.text.trim()) notes.push('页面没有显示任何文字，请确认不是空白。')
+          else notes.push('页面显示的文字（节选）：' + outcome.text.slice(0, 600))
+          if (active.manifest.main) {
+            try { await (await this.backend(this.grants.get(opened.token)!, opened.token)).call('__check__', null) }
+            catch (error) { const text = (error as Error).message; if (!text.startsWith('没有名为')) problems.push('后台：' + text) }
+          }
+          return { problems, notes }
+        }
+      } finally { this.revoke(opened.token) }
+      return { problems: [], notes }
+    } catch (error) { return { problems: [(error as Error).message], notes } }
+    finally { if (made) await fs.rm(made, { recursive: true, force: true }) }
+  }
+
+  /** Tools for a conversation that works inside a plugin's folder. */
+  bridge(cwd: string) {
+    const root = this.options.root()
+    const plugin = root && this.store?.list().find((p) => p.scope === 'project' && p.dev && (p.dir === cwd || pathWithin(p.dir, cwd)))
+    if (!plugin) return
+    const input = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('A file or folder in the project to open, relative to the project root. Leave out for an empty one.') })
+    return {
+      instructions: `你正在开发唐伯虎插件「${plugin.id}」。当前目录就是插件文件夹，项目根目录是 ${root}，可以读取其中的文件了解真实格式，但只修改插件文件夹。保存后，打开的标签会自动重新载入。先读懂用户的样例文件，再动手。每次修改后调用 plugin_check。\n\n${pluginGuide}`,
+      tools: {
+        plugin_check: {
+          description: 'Validate plugin.json, load the page in the application and start the backend. Returns problems, script errors and the visible text. Run it after every change, with a real sample file when there is one.',
+          schema: input,
+          call: async (args: unknown) => {
+            const result = await this.check(plugin.key, input.parse(args).sample)
+            return { success: !result.problems.length, text: JSON.stringify(result) }
+          },
+        },
+      },
+    }
+  }
+
+  private register({ handle }: Registry) {
+    const store = this.store
+    handle('plugins:list', () => store.scan(this.options.root()))
+    handle('plugins:enable', (_, key: string, on: boolean, seen?: string[]) => store.enable(key, !!on, Array.isArray(seen) ? seen : []))
+    handle('plugins:open', (caller, key: string, view: string, path: string) => this.open(caller, key, view, path))
+    handle('plugins:close', (caller, token: string) => { if (this.grants.get(token)?.caller === caller) this.revoke(token) })
+    handle('plugins:call', (caller, token: string, method: PluginCall, args: unknown[]) => this.call(caller, token, method, args))
+    handle('plugins:resolve', async (caller, token: string, path: string) => (await this.decorateOne(await this.use(caller, token).files.locate(path))))
+    handle('plugins:log', (caller, token: string) => this.use(caller, token).process?.log ?? [])
+    handle('plugins:picture', (caller, entry: Entry) => this.picture(caller, entry).catch(() => null))
+    handle('plugins:keepPicture', (caller, token: string, entry: Entry, data: string) => this.keepPicture(caller, token, entry, data).finally(() => this.revoke(token)))
+    handle('plugins:checked', (_, id: string, result: { errors: string[]; text: string; ready: boolean }) => this.checks.get(id)?.(z.object({ errors: z.string().array().max(100), text: z.string().max(5000), ready: z.boolean() }).parse(result)))
+    handle('plugins:plain', (_, path: string, plain: boolean) => {
+      if (!this.allowed(path)) throw Error('文件不在当前项目内')
+      return store.setPlain(path, !!plain).then(() => this.options.broadcast('plugins:changed', []))
+    })
+    handle('plugins:create', async (_, dir: string, key: string, viewId: string) => {
+      const root = this.options.root()
+      if (!root || (dir !== root && !this.allowed(dir))) throw Error('请选择项目内的文件夹')
+      const view = this.enabled(key).manifest.views.find((v) => v.id === viewId), suffix = view?.create && createSuffix(view)
+      if (!view || !suffix) throw Error('插件不能新建此类内容')
+      const path = await freeName(dir, '未命名' + suffix)
+      if (view.files) await fs.writeFile(path, '', { flag: 'wx' }); else await fs.mkdir(path)
+      return path
+    })
+    handle('plugins:develop', async (_, name: string, id: string) => {
+      const title = z.string().trim().min(1).max(40).parse(name)
+      const plugin = await store.develop(id, starter(id, title)).catch((error) => { throw error.code === 'EEXIST' ? Error('项目里已有同名插件') : error })
+      return { key: plugin.key, dir: plugin.dir }
+    })
+  }
+  private async decorateOne(path: string) {
+    const { statEntry } = await import('../localSource')
+    const entry = await statEntry(path, false)
+    return entry && (await this.decorate([entry]))[0]
+  }
+
+  async dispose() {
+    this.store?.dispose()
+    const stopping = [...this.grants.values()].map((g) => g.process?.close())
+    for (const token of [...this.grants.keys()]) this.revoke(token)
+    await Promise.all(stopping)
+  }
+}
+
+/** A working page to change, rather than an empty folder. The pattern matches nothing until it is edited. */
+const starter = (id: string, name: string): Record<string, string> => ({
+  'plugin.json': JSON.stringify({ id, name, version: '0.1.0', api: 1, views: [{ id: 'main', title: name, entry: 'ui/index.html', files: ['*.' + id] }] }, null, 2) + '\n',
+  'ui/index.html': `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 14px/1.6 system-ui, sans-serif; }
+  pre { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: auto; }
+</style>
+<h1 id="name"></h1>
+<pre id="content"></pre>
+<script src="bohu.js"></script>
+<script>
+  async function show() {
+    const { target } = await bohu.ready
+    document.getElementById('name').textContent = target.name
+    try { document.getElementById('content').textContent = (await bohu.files.read()).text || '空文件' }
+    catch (error) { document.getElementById('content').textContent = '读取失败：' + error.message }
+  }
+  show()
+  bohu.on('change', show)
+</script>
+`,
+})

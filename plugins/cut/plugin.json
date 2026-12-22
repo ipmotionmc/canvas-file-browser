@@ -1,0 +1,19 @@
+{
+  "id": "cut",
+  "name": "剪辑台",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "一个文件夹就是一条片子。从项目里挑素材，排序、裁剪、分割，再合成 MP4。",
+  "views": [
+    {
+      "id": "main",
+      "title": "剪辑",
+      "entry": "ui/index.html",
+      "folders": ["*.cut"],
+      "thumbnail": { "entry": "ui/thumb.html" },
+      "create": "剪辑工程"
+    }
+  ],
+  "main": "main.mjs",
+  "permissions": ["project:read", "process"]
+}

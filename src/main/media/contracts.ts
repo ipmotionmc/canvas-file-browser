@@ -70,7 +70,10 @@ export type VideoInput = z.infer<typeof videoSchema>
 export type AudioInput = z.infer<typeof audioSchema>
 export interface MediaReference { path: string; relativePath: string; mime: string; kind: 'image' | 'video' | 'audio'; bytes: number; duration?: number; width?: number; height?: number; purpose?: string }
 export interface MediaToolBridge {
-  specs: { type: 'function'; name: MediaToolName; description: string; inputSchema: Record<string, unknown> }[]
+  /** Set when other tools take this place, such as the ones for writing a plugin. */
+  instructions?: string
+  tools?: { name: string; description: string; shape: z.ZodRawShape }[]
+  specs: { type: 'function'; name: MediaToolName | (string & {}); description: string; inputSchema: Record<string, unknown> }[]
   call(name: string, input: unknown): Promise<{ success: boolean; text: string }>
 }
 export const descriptions: Record<MediaToolName, string> = {

@@ -70,7 +70,8 @@ const broadcast = (channel: string, ...args: unknown[]) => {
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' }
 async function serveFile(req: Request): Promise<Response> {
   const url = new URL(req.url)
-  const res = await workspace!.serve(req, url.host, url.pathname.slice(1))
+  const page = /^plugin-([a-f0-9]+)$/.exec(url.host)?.[1]
+  const res = await (page ? workspace!.serve(req, 'plugin', page + url.pathname) : workspace!.serve(req, url.host, url.pathname.slice(1)))
   for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v)
   return res
 }
@@ -154,7 +155,8 @@ async function startWorkspace() {
   const config = await loadMediaConfig(userData)
   const keys = new MediaSettingsStore(userData, config.credentials, safeStorage)
   const host = workspace = new Workspace({
-    userData, registry, broadcast, assets: 'cfb://', thumbnail, clipboard: fileClipboard,
+    userData, registry, broadcast, assets: 'cfb://', thumbnail,
+    plugins: { pages: token => 'cfb://plugin-' + token + '/', builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),
     openExternal: url => shell.openExternal(url),
     media: observe => createMediaService(userData, observe, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),

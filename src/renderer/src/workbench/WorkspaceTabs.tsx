@@ -7,6 +7,7 @@ import { closeFileTabs, tabActions, tabTargets, type TabAction } from './tabActi
 import { jumpToPath, toast } from '../ui/ops'
 import { useUi } from '../ui/store'
 import { FileIcon } from './Directory'
+import { usePlugins } from '../plugins/store'
 
 /** The workspace and browser launcher stay reachable when file tabs overflow. */
 export function WorkspaceTabs({ root }: { root: Entry }) {
@@ -15,6 +16,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
   const editing = useUi((s) => s.editingTab)
   const preview = useUi((s) => s.preview)
   const browser = useUi((s) => s.browser)
+  const dirty = usePlugins((s) => s.dirty)
   const active = preview?.files[preview.index]
   const browsing = browser === 'visible'
   const { open, set } = useUi.getState()
@@ -60,6 +62,8 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     const state = useUi.getState()
     if (state.root !== root) return
     const targets = tabTargets(tabs, file, action)
+    const unsaved = targets.filter((t) => usePlugins.getState().dirty.has(t.path))
+    if (unsaved.length && !confirm(tr('插件中有未保存的修改，仍要关闭吗？') + '\n' + unsaved.map((t) => t.name).join('\n'))) return
     const visible = state.preview?.files[state.preview.index]
     const update = closeFileTabs(state.tabs, targets, visible?.path, state.editingTab)
     if (update.tabs.length !== state.tabs.length) state.set(update)
@@ -212,7 +216,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
           onClick={() => activate(file)}
         >
           {file ? <FileIcon entry={file} /> : <Globe2 />}
-          <span>{title}</span>
+          <span>{title}{file && dirty.has(file.path) && <b className="tab-dirty" title={tr('有未保存的修改')}> •</b>}</span>
         </button>
         <button title={hint} aria-label={hint} disabled={locked} onClick={close}>
           <X />

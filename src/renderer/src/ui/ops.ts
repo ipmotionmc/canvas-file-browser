@@ -7,6 +7,7 @@ import { parentPath } from '@core/fileGroup'
 import { createCanvasGroup, dissolveFolder, moveCanvasEntries, undoCanvasTransfer, redoCanvasTransfer, replaceTransferId, type CanvasTransfer } from '@core/canvasGroups'
 import type { CanvasScene } from '@core/canvasScene'
 import { taskFinished } from '@core/fileTask'
+import { creators } from '../plugins/store'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
 import { showCanvasMenu } from './CanvasMenu'
 import { fileMenu, type FileMenuContext } from './fileMenu'
@@ -286,7 +287,8 @@ async function undoFiles(current: () => boolean) {
 async function revisionAt(path: string) {
   const resolved = await host.resolve(path)
   if (!resolved.entry) throw new Error('文件已不存在，请刷新')
-  return entryRevision(resolved.entry)
+  // The host compares the plain file, without the plugin that opens it.
+  return entryRevision({ ...resolved.entry, plugin: undefined })
 }
 
 export function resetFileHistory() { undoStack.length = 0; redoStack.length = 0; publishHistory() }
@@ -332,6 +334,18 @@ export async function newFile(dir: Entry, kind: NewFileKind = 'text') {
     }
     useUi.getState().set({ renaming: { path: r.path, name: baseOf(r.path), kind: 'file', created: true } })
     toast('文件已创建，输入名称后按回车', { undo: true })
+  })
+}
+
+/** An empty file or folder that its plugin opens and fills. */
+export async function newPluginItem(dir: Entry, id: string) {
+  const item = creators().find((c) => c.id === id)
+  if (!item) return
+  await fileAction(async current => {
+    const path = await window.desktop.plugins.create(dir.path, item.key, item.view)
+    await engine?.afterCreate(dir.path, path)
+    const { entry } = await host.resolve(path)
+    if (entry && current()) useUi.getState().open([entry], 0)
   })
 }
 
@@ -396,11 +410,12 @@ export async function contextMenu(ctx: FileMenuContext) {
     if (engine !== active || useUi.getState().root !== state.root) return
     const mac = host.platform === 'darwin'
     const canMoveUp = state.mode === 'canvas' && ctx.target?.kind === 'dir' && !ctx.selection && !!active.folderExitFor(ctx.target)
-    const items = fileMenu({ ...ctx, canMoveUp }, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, mac, desktop, usePreferences.getState().locale, native)
+    const items = fileMenu({ ...ctx, canMoveUp, creators: creators() }, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, mac, desktop, usePreferences.getState().locale, native)
     const id = await showCanvasMenu({ items, x: ctx.x, y: ctx.y, mac, desktop: native })
     if (!id || engine !== active || useUi.getState().root !== state.root) return
     if (ctx.selection && useUi.getState().multiSelection !== state.multiSelection) return
     const t = ctx.target ?? ctx.dir
+    if (id.startsWith('plugin:')) return await newPluginItem(ctx.dir, id)
     if (id.startsWith('new:')) {
       const template = FILE_TEMPLATES.find(t => t.id === id.slice(4))
       if (template) await newFile(ctx.dir, template.id)
@@ -408,6 +423,10 @@ export async function contextMenu(ctx: FileMenuContext) {
     }
     if (['details','arrange','gallery','compact'].includes(id)) useUi.getState().set({mode:'canvas'})
     switch (id) {
+      case 'plugin-plain': case 'plugin-show':
+        await window.desktop.plugins.plain(t.path, id === 'plugin-plain')
+        await active.refreshLoaded()
+        break
       case 'move-up': {
         const exit = active.folderExitFor(t)
         if (!exit) return toast('目录已变化，请重新选择')

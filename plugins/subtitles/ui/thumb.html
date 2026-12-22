@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="bohu.js"></script>
+<script src="srt.js"></script>
+<script>
+  bohu.ready.then(async ({ target }) => {
+    const cues = parseSrt((await bohu.files.read()).text).filter((c) => !c.raw), canvas = document.createElement('canvas')
+    canvas.width = 640; canvas.height = 400
+    const c = canvas.getContext('2d'), font = (size, weight = 400) => { c.font = `${weight} ${size}px system-ui, "PingFang SC", sans-serif` }
+    const sky = c.createLinearGradient(0, 0, 0, 400)
+    sky.addColorStop(0, '#28324a'); sky.addColorStop(1, '#11161f')
+    c.fillStyle = sky; c.fillRect(0, 0, 640, 400)
+    // Every line as a bar on one shared time axis.
+    const end = Math.max(1, ...cues.map((q) => q.end))
+    c.fillStyle = '#7fc4ad'
+    cues.slice(0, 400).forEach((q, i) => { c.beginPath(); c.roundRect(40 + q.start / end * 560, 52 + (i % 3) * 20, Math.max(3, (q.end - q.start) / end * 560 - 2), 12, 4); c.fill() })
+    c.textAlign = 'center'; c.fillStyle = '#fff'
+    font(34, 600)
+    cues.slice(0, 3).forEach((q, i) => { c.globalAlpha = 1 - i * .3; c.fillText(q.text.replace(/\n/g, ' ').slice(0, 24) || '…', 320, 196 + i * 54, 560) })
+    c.globalAlpha = .7; font(22)
+    c.fillText(cues.length ? cues.length + ' 句 · ' + stamp(end).slice(0, 8) : target.name, 320, 364, 560)
+    bohu.thumbnail(canvas)
+  })
+</script>

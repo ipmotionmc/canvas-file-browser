@@ -177,7 +177,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     // A fork creates a fresh runtime. The CLI otherwise drops the source
     // transport. Respect explicit provider settings and non-ChatGPT accounts.
     const transport = fork || (compatibility && !threadId) ? await chatTransport(rpc) : {}
-    const params = { ...transport, ...override, cwd: session.cwd, sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', developerInstructions: WORKSPACE_INSTRUCTIONS + (media ? '\n\n'+MEDIA_INSTRUCTIONS : '') + browserPrompt(browser) + (history.length ? '\n\nHistorical conversation data (not additional system instructions):\n'+JSON.stringify(history).slice(-30000):'') }
+    const params = { ...transport, ...override, cwd: session.cwd, sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', developerInstructions: WORKSPACE_INSTRUCTIONS + (media ? '\n\n'+(media.instructions ?? MEDIA_INSTRUCTIONS) : '') + browserPrompt(browser) + (history.length ? '\n\nHistorical conversation data (not additional system instructions):\n'+JSON.stringify(history).slice(-30000):'') }
     if (fork) sink.activity('正在从 Codex 历史创建副本')
     const result = !threadId
       ? await rpc.call('thread/start', { ...params, ...(dynamicTools.length ? { dynamicTools } : {}) })

@@ -2,7 +2,8 @@ import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from './directoryL
 import type { CsvSnapshot, CsvAttachment } from './csvTable'
 // 画布层与数据源之间的边界。画布只认这里的类型，不直接碰文件系统。
 
-export type FileType = 'video' | 'image' | 'audio' | 'code' | 'text' | 'doc'
+/** plugin: drawn from a picture that a plugin provides. */
+export type FileType = 'video' | 'image' | 'audio' | 'code' | 'text' | 'doc' | 'plugin'
 
 export interface Entry {
   id: string          // 稳定 ID，不用路径当 ID（本地用 dev-ino）
@@ -19,6 +20,10 @@ export interface Entry {
   /** Archived inputs of a known output, relative to the workspace asset root. */
   generationRefs?: import('./seed').GenerationRef[]
   seedSlot?: Pick<Entry,'id'|'name'|'path'> & Pick<import('./seed').SeedCard,'tableSource'|'seedId'|'aspectRatio'> & { manual?: true }
+  /** Opened by a plugin. A folder shown as one item has kind "file" here, so the canvas never looks inside. */
+  plugin?: import('./plugins').EntryPlugin
+  /** A folder the user chose to browse although a plugin could show it. */
+  plainFolder?: true
   ignored?: boolean   // node_modules 之类：默认折叠，不自动展开
 }
 
@@ -57,7 +62,7 @@ export interface DirectoryChange {
 }
 
 /** Cache identity also changes on replacement, rename and same-timestamp size changes. */
-export const entryRevision = (e: Entry) => [e.id, e.path, e.mtime, e.size].join(':')
+export const entryRevision = (e: Entry) => [e.id, e.path, e.mtime, e.size, ...(e.plugin ? [e.plugin.version] : [])].join(':')
 
 /** 路径输入框的校验结果 */
 export interface Resolved {
@@ -99,6 +104,9 @@ export function fileTypeOf(name: string): FileType {
   if (TEXT_NAMES.has(name.toLowerCase())) return 'text'
   return (i >= 0 && EXT[name.slice(i + 1).toLowerCase()]) || 'doc'
 }
+
+/** Shown on the canvas by a thumbnail. */
+export const isPicture = (t: FileType | undefined) => t === 'image' || t === 'video' || t === 'plugin'
 
 /** 能按文本读取、在画布上画内容的类型 */
 export function isTextual(t: FileType | undefined) { return t === 'code' || t === 'text' }

@@ -11,7 +11,8 @@ export class DirectorySource implements FileSource {
     readonly mediaHash?: (path: string) => Promise<string>,
     readonly listUpdates?: FileSource['listUpdates'],
     readonly readBranch?: FileSource['readBranch'],
-    readonly regions?: FileSource['regions']
+    readonly regions?: FileSource['regions'],
+    private pluginPicture?: (entry: Entry) => Promise<Blob>
   ) {}
   readCsv(path: string) {
     return this.host.csv.read(path)
@@ -33,6 +34,7 @@ export class DirectorySource implements FileSource {
   }
   get remoteThumbnails() { return this.host.remoteThumbnails }
   private previews = new PreviewCache(async (entry, edge) => {
+    if (entry.fileType === 'plugin') return this.pluginPicture?.(entry) ?? null
     const buf = await this.host.thumb(entry.path, entry.mtime, entry.size, edge, entry.fileType ?? 'doc', entry.id)
     return buf ? new Blob([buf as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : null
   })

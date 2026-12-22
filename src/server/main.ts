@@ -37,7 +37,7 @@ async function start() {
   // Keys saved by the client are encrypted for it. Leave its unfinished jobs alone without them.
   const locked = await fs.access(join(userData, '.media-keys.enc')).then(() => true, () => false)
   workspace = new Workspace({
-    userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/', clipboard: memoryClipboard(),
+    userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/', plugins: { pages: token => '/plugin/' + token + '/', builtin: join(__dirname, 'plugins') }, clipboard: memoryClipboard(),
     trash: async () => { throw Error('请在客户端中删除文件') },
     thumbnail: thumbnailCache(() => join(userData, 'thumbs'), async (path, file, size, type) =>
       type === 'image' && process.platform === 'darwin' && await sips(path, file, size) ? fs.readFile(file) : null),

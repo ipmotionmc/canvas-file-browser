@@ -1,0 +1,8 @@
+{
+  "id": "table",
+  "name": "表格",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "查看和编辑 CSV、TSV，可从分镜行生成图片和视频。",
+  "views": [{ "id": "main", "title": "表格", "native": "table", "files": ["*.csv", "*.tsv"] }]
+}

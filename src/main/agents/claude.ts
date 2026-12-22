@@ -23,7 +23,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
   const textMessages = new ClaudeTextMessages(sink.message)
   const tools = new Map<string, { name: string; title: string; input: string }>()
   await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
-  const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],inputSchema:schema.shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
+  const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
   const webTools = browserTools(browser)
   const isBrowserTool = (name?: string) => webTools.some(({ spec }) => name === 'mcp__canvas_browser__' + spec.name)
   const browserServer = webTools.length ? createSdkMcpServer({
@@ -46,14 +46,14 @@ export async function runClaude(executable: string, session: AgentSession, promp
     settingSources: ['user', 'project', 'local'],
     permissionMode: 'default',
     includePartialMessages: true,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+MEDIA_INSTRUCTIONS:'') + browserPrompt(browser) },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+(media.instructions??MEDIA_INSTRUCTIONS):'') + browserPrompt(browser) },
     mcpServers:{...(mediaServer?{canvas_media:mediaServer}:{}),...(browserServer?{canvas_browser:browserServer}:{})},
     stderr: data => { stderr = (stderr + data).slice(-4000) },
     canUseTool: async (name, input) => {
       if (signal.aborted) return { behavior: 'deny', message: '用户已停止任务' }
       if (isBrowserTool(name))
         return { behavior: 'allow', updatedInput: input }
-      if (media && name.startsWith('mcp__canvas_media__') && Object.hasOwn(schemas,name.slice('mcp__canvas_media__'.length))) return {behavior:'allow',updatedInput:input}
+      if (media && name.startsWith('mcp__canvas_media__') && media.specs.some(spec=>name==='mcp__canvas_media__'+spec.name)) return {behavior:'allow',updatedInput:input}
       // Normal file creation/editing is the user's request. Resolve symlinks before
       // auto-accepting; commands and changes outside cwd still get a visible decision.
       if (['Write', 'Edit', 'NotebookEdit'].includes(name)) {

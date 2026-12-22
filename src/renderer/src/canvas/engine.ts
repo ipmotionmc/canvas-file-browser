@@ -37,7 +37,7 @@ import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@c
 import { frameHandles, resizeCursor } from './resizeHandles'
 import { LayoutEditor, type LayoutEditState } from './layoutEditor'
 import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum, geometry, type FolderShape } from './spatialLayout'
-import { entryRevision, isTextual, type DirectorySnapshot, type DirectoryChange, type Entry, type FileSource, type FileType } from '@core/types'
+import { entryRevision, isPicture, isTextual, type DirectorySnapshot, type DirectoryChange, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, PAD, HEAD, GAP, PORTRAIT_RATIO, uniformGrid, planMap, planGroupRows, planWorkbench, spanFor, type Layout } from './layout'
 import { planGallery, planPortraitColumn, planPortraitRows } from './galleryLayout'
 import { fitMediaCaption, mediaBounds, mediaCaption, seedAspect, seedBounds, type MediaRect } from './mediaGeometry'
@@ -188,8 +188,8 @@ export class Node {
   get fileType(): FileType { return this.entry?.fileType ?? 'doc' }
 }
 
-const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8' }
-const TYPE_LABEL: Record<FileType, string> = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文档' }
+const TYPE_COLOR: Record<FileType, string> = { video: '#e8a33c', image: '#3fb8af', audio: '#9b7be8', code: '#6c9ef8', text: '#c9b27c', doc: '#8a96a8', plugin: '#7a80d8' }
+const TYPE_LABEL: Record<FileType, string> = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文档', plugin: '插件' }
 const DIR_FILL = ['#1b2025', '#1d2329', '#20262c']
 const BRANCH_COLORS = ['#6684af', '#459c8a', '#c89250', '#947bbd', '#bf748d']
 const DIRECTORY_COLORS = ['#86bfb3', '#9aafd4', '#c5ae83', '#b2a1c9', '#8fb9cf', '#b5bc8e']
@@ -216,6 +216,7 @@ function sameEntry(a: Entry | null, b: Entry) {
   return !!a && a.id === b.id && a.path === b.path && a.name === b.name &&
     a.kind === b.kind && a.size === b.size && a.mtime === b.mtime && a.csvRevision === b.csvRevision &&
     a.childCount === b.childCount && a.fileType === b.fileType && a.ignored === b.ignored &&
+    a.plainFolder === b.plainFolder && JSON.stringify(a.plugin) === JSON.stringify(b.plugin) &&
     (a.seed === b.seed || JSON.stringify(a.seed) === JSON.stringify(b.seed)) &&
     (a.seedSlot === b.seedSlot || JSON.stringify(a.seedSlot) === JSON.stringify(b.seedSlot)) &&
     (a.generationRefs === b.generationRefs || JSON.stringify(a.generationRefs) === JSON.stringify(b.generationRefs))
@@ -680,7 +681,7 @@ export class CanvasEngine {
         if (child.kind === 'dir') {
           titles = true
           limit = Math.min(limit, this.fitZ(child) * .94 / child.s)
-        } else if (child.fileType === 'image' || child.fileType === 'video') captions = true
+        } else if (isPicture(child.fileType)) captions = true
       }
       if (right > x && bottom > y) return projectOverview({ x, y, w: right - x, h: bottom - y },
         this.VW, this.VH, this.bottomInset, titles, captions, limit, this.viewInsets)
@@ -999,7 +1000,7 @@ export class CanvasEngine {
       if (shape === 'map') adaptive = planFolderColumns(kids.map(k => k.initialCount))
       else if (!folders) {
         const ratios = kids.map(k => k.seedRatio ?? (k.fileType === 'video' ? 16/9 :
-          k.fileType === 'audio' ? 2.5 : k.fileType === 'image' ? 4/3 : null))
+          k.fileType === 'audio' ? 2.5 : k.fileType === 'plugin' ? 8/5 : k.fileType === 'image' ? 4/3 : null))
         if (node.parent && !node.virtual && kids.length <= 4)
           compact = planSmallFolder(ratios, shape === 'portrait')
         if (!compact && ratios.some(r => r !== null)) {
@@ -1760,7 +1761,7 @@ export class CanvasEngine {
       ctx.save()
       this.roundRect(px, coverY, cw, coverH, 4)
       ctx.fillStyle = child.kind === 'dir' ? directoryColor(child) + '25' : '#10181e'; ctx.fill(); ctx.clip()
-      const media = child.entry && child.kind === 'file' && ['image', 'video'].includes(child.fileType)
+      const media = child.entry && child.kind === 'file' && isPicture(child.fileType)
       const thumb = media ? this.thumbs.get(child.entry!) : null
       const text = child.entry && child.kind === 'file' && isTextual(child.fileType) ? this.texts.get(child.entry) : null
       if (thumb) {
@@ -1875,7 +1876,7 @@ export class CanvasEngine {
     const { ctx } = this
     const type = node.fileType, entry = node.entry!
     const color = TYPE_COLOR[type]
-    const media = type === 'image' || type === 'video'
+    const media = isPicture(type)
     const detailSize = media ? Math.max(sw, sh) : sw
     const revision = media ? (node.mediaRevision ??= entryRevision(entry)) : ''
     const cachedPreview = media ? this.thumbs.peek(entry, revision) : null
@@ -2172,7 +2173,7 @@ export class CanvasEngine {
   private previewable(hit: Hit | null): boolean {
     if (!hit || !this.workbench || !hit.node.entry) return false
     if (hit.node.entry.seed) return hit.sw < 196 || hit.sh < 104
-    return (hit.node.fileType === 'image' || hit.node.fileType === 'video') && Math.max(hit.sw, hit.sh) < 132
+    return isPicture(hit.node.fileType) && Math.max(hit.sw, hit.sh) < 132
   }
 
   /** A deliberate hover loads just one small thumbnail, never an entire row. */
@@ -2648,7 +2649,7 @@ export class CanvasEngine {
   }
 
   private mediaDimensions(n: Node) {
-    if (n.kind !== 'file' || !n.entry || !['image', 'video'].includes(n.entry.fileType ?? '')) return null
+    if (n.kind !== 'file' || !n.entry || !isPicture(n.entry.fileType)) return null
     return n.mediaSize?.revision === entryRevision(n.entry) ? n.mediaSize : this.thumbs.peek(n.entry)
   }
 
@@ -2787,7 +2788,7 @@ export class CanvasEngine {
         // A missing video poster must never block navigation on browser decoding.
         const peer = shot.companion ? this.findLoaded(shot.companion) : null
         for (const item of [node,peer]) {
-          if (item?.entry && ['image','video'].includes(item.entry.fileType ?? '')) this.thumbs.get(item.entry)
+          if (item?.entry && isPicture(item.entry.fileType)) this.thumbs.get(item.entry)
         }
         this.focusShot(node,peer ?? undefined)
         return null
@@ -3858,7 +3859,7 @@ export class CanvasEngine {
     const revision = n.layoutSnapshot.revision, children = n.children
     this.galleryPreparing = true
     try {
-      const media = files.filter(c => c.fileType === 'image' || c.fileType === 'video')
+      const media = files.filter(c => isPicture(c.fileType))
       const previews = await this.thumbs.prepare(media.map(c => c.entry!))
       if (root !== this.root || this.disposed || !this.attached(n)) return
       if (this.layoutEditor.interacting || !this.layoutEditor.active || n.children !== children || n.layoutSnapshot.revision !== revision) {

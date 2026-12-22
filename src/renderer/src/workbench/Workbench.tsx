@@ -4,8 +4,8 @@ import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare } from 'lucide-react'
-import { isTextual, type Entry } from '@core/types'
+import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
+import { fileTypeOf, isTextual, type Entry } from '@core/types'
 import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
 import { useAgent } from '../agent/store'
@@ -27,6 +27,9 @@ import { WorkspaceTabs } from './WorkspaceTabs'
 import { Directory } from './Directory'
 import type { DirectoryPosition } from './directoryWindow'
 import { isSeed } from '@core/seed'
+import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
+import { PluginCenter } from '../plugins/PluginCenter'
+import { pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
@@ -58,6 +61,12 @@ function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void;
   )
 }
 
+/** Only where plugins run. The hosted workspace has none. */
+function PluginHost() {
+  usePluginHost()
+  return <PluginCenter />
+}
+
 export function Workbench({
   children,
   conversationTools,
@@ -80,6 +89,10 @@ export function Workbench({
   const browser = useUi((s) => s.browser)
   const browsing = browser === 'visible'
   const active = preview?.files[preview.index]
+  const plain = usePlugins((s) => s.plain)
+  const byPlugin = desktop && !!pluginView(active, plain)
+  // The ordinary viewer goes by the name, not by the picture a plugin draws.
+  const ordinary = useMemo(() => active?.fileType === 'plugin' ? { ...active, fileType: fileTypeOf(active.name) } : active, [active])
   const mode = useUi((s) => s.mode)
   const draft = useUi((s) => s.seedDraft)
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
@@ -183,6 +196,7 @@ export function Workbench({
           )}
         </div>
       )}
+      {desktop && <PluginHost />}
       {settings && <Settings close={() => showSettings(false)} />}
       {skills&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
@@ -193,12 +207,14 @@ export function Workbench({
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
-          {preview && active && (
+          {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
+          {preview && active && !byPlugin && (
             <div className="wb-preview">
+              {desktop && active.plugin && <button type="button" className="plugin-return" onClick={() => showPlain(active.path, false)}><Puzzle />{tr('用插件打开')}</button>}
               {isSeed(active) ? (
                 <SeedDetail key={active.path} entry={active} />
-              ) : isTextual(active.fileType) ? (
-                <CodeView tab={active} />
+              ) : isTextual(ordinary!.fileType) ? (
+                <CodeView tab={ordinary} />
               ) : (
                 <Preview
                   autoPlay={!preview.restored}

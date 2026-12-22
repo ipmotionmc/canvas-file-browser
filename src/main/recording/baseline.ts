@@ -110,7 +110,7 @@ export async function openingSnapshot(
   }
   // Keep small source files readable even if a directory contains many heavy renders.
   const priority = (entry: Entry) =>
-    ({ code: 0, text: 1, doc: 2, image: 3, audio: 4, video: 5 })[fileTypeOf(entry.name)]
+    ({ code: 0, text: 1, doc: 2, image: 3, audio: 4, video: 5, plugin: 6 })[fileTypeOf(entry.name)]
   contents.sort((a, b) => priority(a) - priority(b))
   for (const file of contents) await check(file)
   for (const dir of directories) {

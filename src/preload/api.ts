@@ -127,6 +127,37 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
       return () => { ipc.removeListener('agent:event', handler) }
     },
   },
+  plugins: {
+    list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
+    /** seen: the permissions the user was shown. */
+    enable: (key: string, on: boolean, seen?: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:enable', key, on, seen),
+    open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
+    close: (token: string): Promise<void> => ipc.invoke('plugins:close', token),
+    call: (token: string, method: string, args: unknown[]): Promise<unknown> => ipc.invoke('plugins:call', token, method, args),
+    resolve: (token: string, path: string): Promise<Entry | null> => ipc.invoke('plugins:resolve', token, path),
+    log: (token: string): Promise<string[]> => ipc.invoke('plugins:log', token),
+    picture: (entry: Entry): Promise<Uint8Array | import('@core/plugins').PluginPage | null> => ipc.invoke('plugins:picture', entry),
+    keepPicture: (token: string, entry: Entry, base64: string): Promise<void> => ipc.invoke('plugins:keepPicture', token, entry, base64),
+    checked: (id: string, result: { errors: string[]; text: string; ready: boolean }): Promise<void> => ipc.invoke('plugins:checked', id, result),
+    plain: (path: string, plain: boolean): Promise<void> => ipc.invoke('plugins:plain', path, plain),
+    create: (dir: string, key: string, view: string): Promise<string> => ipc.invoke('plugins:create', dir, key, view),
+    develop: (name: string, id: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id),
+    onChange: (listener: (keys: string[]) => void) => {
+      const handler = (_event: unknown, keys: string[]) => listener(keys)
+      ipc.on('plugins:changed', handler)
+      return () => { ipc.removeListener('plugins:changed', handler) }
+    },
+    onEvent: (listener: (token: string, name: string, value: unknown) => void) => {
+      const handler = (_event: unknown, token: string, name: string, value: unknown) => listener(token, name, value)
+      ipc.on('plugins:event', handler)
+      return () => { ipc.removeListener('plugins:event', handler) }
+    },
+    onCheck: (listener: (id: string, page: import('@core/plugins').PluginPage) => void) => {
+      const handler = (_event: unknown, id: string, page: import('@core/plugins').PluginPage) => listener(id, page)
+      ipc.on('plugins:check', handler)
+      return () => { ipc.removeListener('plugins:check', handler) }
+    },
+  },
   readLayout: (path: string): Promise<LayoutSnapshot> => ipc.invoke('layout:read', path),
   saveLayouts: (writes: LayoutWrite[]): Promise<LayoutSaveResult> => ipc.invoke('layout:save', writes),
   root: (): Promise<Entry | null> => ipc.invoke('fs:root'),

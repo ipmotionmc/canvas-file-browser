@@ -4,7 +4,8 @@ import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
-import { newFolder, newFile, toast, importFiles, composeSeed } from './ops'
+import { newFolder, newFile, newPluginItem, toast, importFiles, composeSeed } from './ops'
+import { creators } from '../plugins/store'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { taskFinished } from '@core/fileTask'
 import { Icon } from './Icon'
@@ -100,11 +101,13 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
         { type: 'separator' },
         ...FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label),
           ...(template.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) })),
+        ...(creators().length ? [{ type: 'separator' as const }, ...creators()] : []),
       ], Math.round(rect.left), Math.round(rect.bottom + 5))
       if (engine !== active || useUi.getState().root !== originalRoot) return
       if (id && (preview || browsing)) set({ preview: null })
       if (id === 'seed') composeSeed({ dir: dir.path })
       else if (id === 'folder') await newFolder(dir)
+      else if (id?.startsWith('plugin:')) await newPluginItem(dir, id)
       else {
         const template = FILE_TEMPLATES.find(template => template.id === id)
         if (template) await newFile(dir, template.id)

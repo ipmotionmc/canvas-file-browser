@@ -1,0 +1,171 @@
+import { watch, promises as fs, type FSWatcher } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { basename, dirname, join, relative, sep } from 'node:path'
+import { z } from 'zod'
+import { lintManifest, pluginId, requiredPermissions, type PluginInfo, type PluginManifest, type PluginPermission, type PluginScope } from '@core/plugins'
+import { atomicFile } from '../projectStorage'
+
+const MAX_FILES = 2000, MAX_BYTES = 100 * 1024 * 1024
+export const projectPlugins = (root: string) => join(root, '.bohu', 'plugins')
+
+const grant = z.object({ permissions: z.string().array(), digest: z.string(), dev: z.boolean().optional() })
+const saved = z.object({
+  version: z.literal(1),
+  /** What the user agreed to, by plugin key. A project plugin's key contains the project path. */
+  enabled: z.record(z.string(), grant),
+  disabled: z.string().array(),
+  /** Items the user chose to see the ordinary way. */
+  plain: z.string().array(),
+})
+export interface LoadedPlugin extends PluginInfo { digest: string }
+export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
+
+/** Regular files only: a link could point at anything on this computer. */
+async function contents(dir: string) {
+  const files: string[] = []
+  let bytes = 0
+  async function walk(at: string) {
+    for (const item of (await fs.readdir(at, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : 1)) {
+      if (item.name.startsWith('.')) continue
+      const path = join(at, item.name)
+      if (item.isDirectory()) await walk(path)
+      else if (item.isFile()) {
+        bytes += (await fs.stat(path)).size
+        files.push(path)
+        if (files.length > MAX_FILES || bytes > MAX_BYTES) throw Error('插件过大，最多 2000 个文件、100 MB')
+      } else throw Error('插件不能包含链接：' + relative(dir, path))
+    }
+  }
+  await walk(dir)
+  const hash = createHash('sha256')
+  for (const file of files) hash.update(relative(dir, file).split(sep).join('/') + '\0').update(createHash('sha256').update(await fs.readFile(file)).digest())
+  return { digest: hash.digest('hex'), files: new Set(files.map((f) => relative(dir, f).split(sep).join('/'))) }
+}
+
+/** Finds plugins and remembers which ones the user allowed. Nothing in a project can enable itself. */
+export class PluginStore {
+  private plugins = new Map<string, LoadedPlugin>()
+  private state: z.infer<typeof saved> = { version: 1, enabled: {}, disabled: [], plain: [] }
+  private watchers: FSWatcher[] = []
+  private timer?: NodeJS.Timeout
+  private root: string | null = null
+  private file: string
+  private tail: Promise<unknown> = Promise.resolve()
+  constructor(readonly userData: string, private builtin: string | undefined, private onChange: (keys: string[]) => void) { this.file = join(userData, 'plugins.json') }
+
+  async start() {
+    try { this.state = saved.parse(JSON.parse(await fs.readFile(this.file, 'utf8'))) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Plugin choices could not be read, all are off', error) }
+  }
+  private queue<T>(work: () => Promise<T>) { const run = this.tail.then(work, work); this.tail = run.catch(() => {}); return run }
+  private save() { return fs.mkdir(this.userData, { recursive: true }).then(() => atomicFile(this.file, JSON.stringify(this.state, null, 2))) }
+
+  private key = (scope: PluginScope, id: string) => scope === 'project' ? 'project:' + createHash('sha256').update(this.root!).digest('hex').slice(0, 16) + ':' + id : scope + ':' + id
+  private async read(scope: PluginScope, dir: string): Promise<LoadedPlugin> {
+    const id = basename(dir), key = this.key(scope, id)
+    const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[] }
+    if (!pluginId.safeParse(id).success) return { ...base, state: 'invalid', problems: ['文件夹名称需与插件编号一致，只用小写字母、数字和短横线'] }
+    try {
+      const { digest, files } = await contents(dir)
+      if (!files.has('plugin.json')) return { ...base, state: 'invalid', problems: ['缺少 plugin.json'] }
+      let raw: unknown
+      try { raw = JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')) } catch (error) { return { ...base, state: 'invalid', problems: ['plugin.json 不是有效的 JSON：' + (error as Error).message] } }
+      const { manifest, problems } = lintManifest(raw, (path) => files.has(path), scope)
+      if (manifest && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
+      if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: this.state.enabled[key]?.dev }
+      const permissions = requiredPermissions(manifest), allowed = this.state.enabled[key]
+      const state = scope === 'builtin' ? this.state.disabled.includes(key) ? 'off' as const : 'on' as const
+        : !allowed ? 'off' as const
+          // A plugin being written here changes all the time. New permissions still need an answer.
+          : permissions.every((p) => allowed.permissions.includes(p)) && (allowed.dev || allowed.digest === digest) ? 'on' as const : 'changed' as const
+      return { ...base, digest, manifest, permissions, state, problems: [], dev: allowed?.dev }
+    } catch (error) { return { ...base, state: 'invalid', problems: [(error as Error).message] } }
+  }
+
+  /** Later places win, so a project can pin its own version of a plugin. */
+  scan(root = this.root) {
+    return this.queue(async () => {
+      const moved = root !== this.root
+      this.root = root
+      const found = new Map<string, LoadedPlugin>()
+      const places: [PluginScope, string | undefined][] = [['builtin', this.builtin], ['user', join(this.userData, 'plugins')], ['project', root ? projectPlugins(root) : undefined]]
+      for (const [scope, place] of places) {
+        if (!place) continue
+        const names = await fs.readdir(place, { withFileTypes: true }).catch(() => [])
+        for (const item of names) if (item.isDirectory() && !item.name.startsWith('.')) { const p = await this.read(scope, join(place, item.name)); found.set(p.key, p) }
+      }
+      const before = this.plugins
+      this.plugins = found
+      const sign = (p?: LoadedPlugin) => p && [p.digest, p.state, p.problems.join()].join()
+      const keys = [...new Set([...before.keys(), ...found.keys()])].filter((key) => sign(before.get(key)) !== sign(found.get(key)))
+      if (moved || !this.watchers.length) this.watch(places.slice(1).flatMap(([, place]) => place ?? []))
+      if (keys.length) this.onChange(keys)
+      return this.list()
+    })
+  }
+  private watch(places: string[]) {
+    for (const watcher of this.watchers.splice(0)) watcher.close()
+    for (const place of places) {
+      try {
+        const watcher = watch(place, { recursive: true, persistent: false }, () => {
+          clearTimeout(this.timer)
+          this.timer = setTimeout(() => void this.scan().catch(() => {}), 250)
+        })
+        watcher.on('error', () => watcher.close())
+        this.watchers.push(watcher)
+      } catch { /* The folder does not exist yet. Creating a plugin scans again. */ }
+    }
+  }
+  private rewatch() { this.watch([join(this.userData, 'plugins'), ...(this.root ? [projectPlugins(this.root)] : [])]) }
+
+  list(): PluginInfo[] { return [...this.plugins.values()].map(({ digest: _, ...info }) => info) }
+  get(key: string) { return this.plugins.get(key) }
+  /** Enabled plugins, the most specific place first. A disabled copy does not hide an enabled one. */
+  active(): ActivePlugin[] {
+    const order: PluginScope[] = ['project', 'user', 'builtin'], ids = new Set<string>()
+    return [...this.plugins.values()].filter((p): p is ActivePlugin => p.state === 'on' && !!p.manifest)
+      .sort((a, b) => order.indexOf(a.scope) - order.indexOf(b.scope))
+      .filter((p) => !ids.has(p.id) && ids.add(p.id))
+  }
+
+  /** @param seen the permissions shown to the user. Agreement covers exactly those. */
+  async enable(key: string, on: boolean, seen: string[] = []) {
+    await this.scan()
+    const plugin = this.plugins.get(key)
+    if (!plugin) throw Error('插件不存在，请刷新')
+    if (on && plugin.state === 'invalid') throw Error('插件有问题，暂时不能启用')
+    if (on && plugin.scope !== 'builtin' && !plugin.permissions.every((p) => seen.includes(p))) throw Error('插件权限已变化，请重新确认')
+    await this.queue(async () => {
+      if (plugin.scope === 'builtin') this.state.disabled = [...this.state.disabled.filter((k) => k !== key), ...(on ? [] : [key])]
+      else if (on) this.state.enabled[key] = { permissions: plugin.permissions, digest: plugin.digest, ...(plugin.dev && { dev: true }) }
+      else delete this.state.enabled[key]
+      await this.save()
+    })
+    return this.scan()
+  }
+  /** Written on this computer, so edits do not ask again. It starts without any permission. */
+  async develop(id: string, files: Record<string, string>) {
+    if (!this.root) throw Error('请先打开项目')
+    pluginId.parse(id)
+    const dir = join(projectPlugins(this.root), id)
+    await fs.mkdir(dirname(dir), { recursive: true })
+    await fs.mkdir(dir)
+    for (const [path, text] of Object.entries(files)) {
+      await fs.mkdir(dirname(join(dir, path)), { recursive: true })
+      await fs.writeFile(join(dir, path), text, { flag: 'wx' })
+    }
+    const key = this.key('project', id)
+    await this.queue(async () => { this.state.enabled[key] = { permissions: [], digest: '', dev: true }; await this.save() })
+    this.rewatch()
+    await this.scan()
+    return this.plugins.get(key)!
+  }
+  isPlain(path: string) { return this.state.plain.includes(path) }
+  async setPlain(path: string, plain: boolean) {
+    await this.queue(async () => {
+      this.state.plain = [...this.state.plain.filter((p) => p !== path), ...(plain ? [path] : [])].slice(-2000)
+      await this.save()
+    })
+  }
+  dispose() { clearTimeout(this.timer); for (const watcher of this.watchers.splice(0)) watcher.close() }
+}

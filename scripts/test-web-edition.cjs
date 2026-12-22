@@ -101,11 +101,35 @@ app.whenReady().then(async () => {
   assert.ok(existsSync(join(root, '.canvas', 'sessions')))
   writeFileSync(join(root, 'late.md'), 'x')
   await until("window.desktop.list(" + JSON.stringify(root) + ").then(f=>f.some(e=>e.name==='late.md'))")
+
+  // Plugins run here too. Their page has no origin, so it cannot use this session or read the workbench.
+  writeFileSync(join(root, '对白.srt'), '1\n00:00:01,000 --> 00:00:02,000\n浏览器里的字幕\n')
+  const menu = async (label) => { await run("document.querySelector('.view-choice').click()"); const item = `[...document.querySelectorAll('.cloud-menu button')].find(b=>b.textContent.trim().startsWith('${label}'))`; await until(item); await run(item + '.click()') }
+  await menu(await run("document.documentElement.lang") === 'en' ? 'List' : '列表')
+  const file = "document.querySelector('.directory-entry[title=\"对白.srt\"]')"
+  await until(file)
+  await run(file + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+  let page
+  for (let n = 0; n < 200 && !page; n++) {
+    await wait(50)
+    for (const f of web.mainFrame.framesInSubtree) if (f.url.includes('/plugin/') && !f.url.includes('thumb.html') && await f.executeJavaScript("document.body.innerText.includes('1 句')").catch(() => false)) page = f
+  }
+  assert.ok(page, 'plugin page')
+  const reach = await page.executeJavaScript(`Promise.all(['/api/session','/api/asset/local/x'].map(u=>fetch('http://127.0.0.1:${port}'+u).then(r=>r.status,()=>'blocked'))).then(r=>({r,origin:self.origin}))`)
+  assert.deepEqual(reach, { r: ['blocked', 'blocked'], origin: 'null' })
+  const address = page.url.split('?')[0]
+  const outside = await fetch(address)
+  assert.match(outside.headers.get('content-security-policy'), /sandbox allow-scripts[^;]*; frame-ancestors 'self'/)
+  assert.equal((await fetch(address, { headers: { Origin: 'https://example.com' } })).status, 403)
+  assert.equal((await fetch(address.replace(/plugin\/[a-f0-9]+/, 'plugin/' + '0'.repeat(48)))).status, 404)
+  await run("[...document.querySelectorAll('.wb-tab button')].at(-1).click()")
+  for (let n = 0; n < 40 && (await fetch(address)).status !== 404; n++) await wait(50)
+  assert.equal((await fetch(address)).status, 404, 'the address ends with the tab')
   const exited = new Promise(ok => server.once('exit', ok))
   server.removeAllListeners('exit'); server.once('exit', code => { console.log('server exit', code) })
   server.kill('SIGINT')
   await Promise.race([new Promise(ok => server.once('exit', ok)), exited, wait(5000)])
   assert.notEqual(server.exitCode, null)
-  console.log('PASS key, real folder, hidden entries, menu, approval across reload, picture, shutdown')
+  console.log('PASS key, real folder, hidden entries, menu, approval across reload, picture, plugins, shutdown')
   finish()
 }).catch(finish)

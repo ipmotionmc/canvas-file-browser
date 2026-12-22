@@ -92,8 +92,23 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
     try {
       // The exact host defeats DNS rebinding; the origin defeats requests from other local pages.
       const host = '127.0.0.1:' + req.socket.localPort
-      if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host)) return json({ error: '请求来源无效' }, 403)
+      // A plugin page is sandboxed and says "null". Its one-time address is what lets it read its own files.
+      const plugin = /^\/plugin\//.test(req.url ?? '')
+      if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host && !(plugin && req.headers.origin === 'null'))) return json({ error: '请求来源无效' }, 403)
       const url = new URL(req.url ?? '/', 'http://' + host)
+      if (plugin) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return json(null, 405)
+        const range = req.headers.range, closed = new AbortController()
+        res.once('close', () => closed.abort())
+        const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {} }), 'plugin', url.pathname.slice('/plugin/'.length))
+        res.removeHeader('X-Frame-Options')
+        for (const [name, value] of response.headers) res.setHeader(name, value)
+        res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + "; frame-ancestors 'self'")
+        res.writeHead(response.status)
+        if (!response.body) return res.end()
+        await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {})
+        return
+      }
       const cookie = 'bohu' + req.socket.localPort
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') return json(null, 405)
@@ -105,7 +120,7 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
         if (asset !== '/web.html' && !/^\/assets\/[\w.-]+$/.test(asset)) return json(null, 404)
         const data = await readFile(join(publicDir, asset)).catch(() => null)
         if (!data) return json(null, 404)
-        res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         res.writeHead(200, { 'Content-Type': PAGE[extname(asset)] ?? 'application/octet-stream' })
         return res.end(data)
       }

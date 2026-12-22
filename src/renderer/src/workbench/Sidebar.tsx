@@ -12,6 +12,7 @@ import {
   Pause,
   PanelLeft,
   PanelRight,
+  Puzzle,
   Search,
   SquarePen,
   Settings2,
@@ -21,6 +22,7 @@ import type { ConversationSummary } from '@core/cloud'
 import { desktop, native, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
+import { usePlugins } from '../plugins/store'
 import type { Entry } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
@@ -195,6 +197,7 @@ export function Sidebar({
         <SquarePen />
         {tr('新建会话')}</button>
       <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>
+      {desktop && <button onClick={() => usePlugins.setState({ center: true })}><Puzzle/>{tr('插件')}</button>}
       {query === null ? (
         <button onClick={() => search('')}>
           <Search />

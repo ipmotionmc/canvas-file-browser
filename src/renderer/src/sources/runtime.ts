@@ -2,6 +2,7 @@ import { cloud, rpc, type DirectoryHost } from './cloud'
 import { CLOUD_ROOT, cloudUrl } from '@core/cloud'
 import { entryRevision, type Entry } from '@core/types'
 import { DirectorySource } from './directorySource'
+import { pluginPicture } from '../plugins/picture'
 
 export const desktop = typeof window !== 'undefined' && !!window.desktop
 /** The client window: system dialogs, Finder, trash, built-in browser, recording and updates. The local
@@ -53,4 +54,4 @@ export const directorySource = new DirectorySource(host, contentUrl, async path 
     overview: path => rpc('canvasOverview', path, Intl.DateTimeFormat().resolvedOptions().timeZone),
     files: (path, index, { offset, count }) => rpc('canvasFiles', path, index.directory, index.version, { offset, count }),
     position: (path, index) => rpc('canvasPosition', path, index.directory, index.version),
-  })
+  }, desktop ? pluginPicture : undefined)

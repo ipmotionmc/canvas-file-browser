@@ -1,7 +1,18 @@
+import { cpSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { macLauncher } from './scripts/macLauncher'
+
+/** Plugins that come with the application stay ordinary files next to the main process. */
+const builtinPlugins = () => {
+  let out = ''
+  return {
+    name: 'builtin-plugins',
+    configResolved(config: { root: string; build: { outDir: string } }) { out = resolve(config.root, config.build.outDir, '../plugins') },
+    closeBundle() { cpSync(resolve(__dirname, 'plugins'), out, { recursive: true }) },
+  }
+}
 
 const alias = { '@core': resolve(__dirname, 'src/core') }
 
@@ -12,7 +23,7 @@ const { BOHU_MEDIA_SERVICE_URL: url, BOHU_MEDIA_SERVICE_TOKEN: token } = process
 const mediaService = url && token ? { url, token } : null
 
 export default defineConfig({
-  main: { resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
+  main: { plugins: [builtinPlugins()], resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
   preload: {
     resolve: { alias },
     build: {
