@@ -56,8 +56,9 @@ export const patches: [file: string, find: RegExp | string, put: string][] = [
   ['src/features/preview/components/timecode-display.tsx', 'style={{ width: reservedDisplayWidth }}', 'data-bohu-time $&'],
   ['src/features/editor/components/properties-sidebar/clip-panel/fill-section.tsx', '{BLEND_MODE_LABELS[mode]}', '{(globalThis as any).__bohuName(BLEND_MODE_LABELS[mode])}'],
   ['src/features/editor/components/compose-workspace/motion-layer-row-cells.tsx', '{BLEND_MODE_LABELS[mode]}', '{(globalThis as any).__bohuName(BLEND_MODE_LABELS[mode])}'],
-  // Two tracks and a line of titles should be in sight without dragging.
-  ['src/config/editor-layout.ts', 'timelineDefaultSize: 28,', 'timelineDefaultSize: 38,'],
+  // Several tracks should be in sight without dragging.
+  ['src/config/editor-layout.ts', 'timelineDefaultSize: 28,', 'timelineDefaultSize: 48,'],
+  ['src/shared/state/editor/store.ts', "return 'medium'", "return 'compact'"],
   // Copying in, addresses and archives make no sense where the media already belongs to the project.
   ['src/features/media-library/components/media-library.tsx', '<HeaderActionTooltip label={t(\'media.library.importMediaFromUrl\')}>', '<HeaderActionTooltip label="">'],
   ['src/features/media-library/components/media-library.tsx', 'onClick={() => setShowImportUrlDialog(true)}', '$& hidden data-bohu-hide'],
