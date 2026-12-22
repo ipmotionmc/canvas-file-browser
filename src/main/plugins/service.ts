@@ -26,7 +26,8 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.avif': 'image/avif', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml',
 }
 export interface CheckResult { problems: string[]; notes: string[] }
-interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true }
+const markOf = (file: string) => fs.stat(file).then((s) => s.mtimeMs + ':' + s.size, () => '')
+interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; /** Files the page saved a moment ago, as it left them. */ saved: Map<string, string>; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true }
 
 export interface PluginOptions {
   userData: string
@@ -46,6 +47,10 @@ export interface PluginOptions {
   thumbnail?(path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Uint8Array | null>
   onEdit?(root: string, path: string, phase: 'before' | 'after'): unknown
 }
+
+/** A page in a frame has no windows of its own. The plugin around it is asked to open what would be one. */
+const OPENS = Buffer.from(`<script>(()=>{const go=u=>{try{parent.postMessage({open:new URL(u,document.baseURI).href},'*')}catch{}return null};window.open=go
+addEventListener('click',e=>{const a=!e.defaultPrevented&&e.target.closest?.('a[href][target=_blank]');if(a){e.preventDefault();go(a.href)}})})()</script>`)
 
 export class PluginService {
   store!: PluginStore
@@ -140,11 +145,19 @@ export class PluginService {
     const has = (p: string) => plugin.permissions.includes(p as never)
     const token = randomBytes(24).toString('hex')
     const files = new PluginFiles({ target, folder, project, readonly: !!view.readonly, readProject: has('project:read') || has('project:write'), writeProject: has('project:write') })
-    const grant: Grant = { plugin, view, path, files, caller, root, stop: new AbortController(), wrote: 0, others: new Map() }
+    const grant: Grant = { plugin, view, path, files, caller, root, stop: new AbortController(), wrote: 0, saved: new Map(), others: new Map() }
     this.grants.set(token, grant)
     if (caller) {
       let timer: NodeJS.Timeout | undefined
-      const changed = () => { clearTimeout(timer); timer = setTimeout(() => { if (Date.now() - grant.wrote > 400) caller.send('plugins:event', token, 'change', null) }, 150) }
+      const changed = () => {
+        clearTimeout(timer)
+        timer = setTimeout(async () => {
+          // What the page saved itself is no news, unless someone else changed it right after.
+          const own = Date.now() - grant.wrote <= 400, saved = [...grant.saved]
+          grant.saved.clear()
+          if (!own || (await Promise.all(saved.map(async ([file, mark]) => await markOf(file) !== mark))).some(Boolean)) caller.send('plugins:event', token, 'change', null)
+        }, 150)
+      }
       // Saving replaces a file, so a watch on the file itself would stay with the old one. Its folder sees every change.
       const name = basename(target).normalize(), seen = (_: string, file: string | null) => { if (folder || !file || file.normalize() === name) changed() }
       try { grant.watcher = watch(folder ? target : dirname(target), { recursive: folder, persistent: false }, seen); grant.watcher.on('error', () => grant.watcher?.close()) } catch { /* The page can still reload by itself. */ }
@@ -260,6 +273,7 @@ export class PluginService {
   }
   private async wrote(grant: Grant, path: string) {
     grant.wrote = Date.now()
+    grant.saved.set(path, await markOf(path))
     this.options.onEdit?.(grant.root, path, 'after')
     // A plugin folder is not watched by the canvas, so its picture would stay behind.
     this.options.broadcast('fs:changed', { root: grant.root, paths: [dirname(grant.path), ...(pathWithin(await fs.realpath(grant.path), path) ? [] : [dirname(path)])] })
@@ -421,7 +435,7 @@ export class PluginService {
       if (!stat.isFile()) return new Response('not a file', { status: 404, headers })
       const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', old = /^text\/html/.test(TYPES[extname(file).toLowerCase()] ?? '') || /\.htm$/i.test(file)
       // Older pages are often saved as GBK and do not say so.
-      const response = old && stat.size < 32 * 1024 * 1024 ? await fs.readFile(file).then((data) => new Response(data, { headers: { 'Content-Type': 'text/html; charset=' + (data.equals(Buffer.from(data.toString('utf8'))) ? 'utf-8' : 'gb18030') } })) : streamFile(req, file, type, stat.size)
+      const response = old && stat.size < 32 * 1024 * 1024 ? await fs.readFile(file).then((data) => new Response(Buffer.concat([data, OPENS]), { headers: { 'Content-Type': 'text/html; charset=' + (data.equals(Buffer.from(data.toString('utf8'))) ? 'utf-8' : 'gb18030') } })) : streamFile(req, file, type, stat.size)
       response.headers.delete('Access-Control-Allow-Origin')
       for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
       return response

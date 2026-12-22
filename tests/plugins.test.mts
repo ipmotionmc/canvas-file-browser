@@ -149,6 +149,15 @@ test('a table sees its neighbours, its encoding and changes made after a save', 
   await fs.writeFile(join(root, '片', '表.csv'), '名称\n丙\n')
   for (let n = 0; n < 60 && !me.events.length; n++) await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(me.events[0]?.slice(1, 3), [page.token, 'change'])
+  // Its own save is no news. Someone else writing a moment later is.
+  me.events.length = 0
+  await ask('files.write', '', '名称\n丁\n', (await ask('files.read')).revision)
+  await new Promise((r) => setTimeout(r, 700))
+  assert.equal(me.events.length, 0)
+  await ask('files.write', '', '名称\n戊\n', (await ask('files.read')).revision)
+  await fs.writeFile(join(root, '片', '表.csv'), '名称\n别人改的\n')
+  for (let n = 0; n < 60 && !me.events.length; n++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(me.events[0]?.slice(1, 3), [page.token, 'change'])
   assert.deepEqual((await ask('project.find', ['*.csv'])).map((f: { path: string }) => f.path).sort(), ['project:片/旧.csv', 'project:片/表.csv'])
   await assert.rejects(ask('project.find', []), /参数无效/)
   // Another file is followed once it was read.

@@ -22,7 +22,7 @@ writeFileSync(join(root, '对白.srt'), '1\n00:00:01,000 --> 00:00:03,000\n你�
 writeFileSync(join(root, '看板.board'), 'todo: 写脚本')
 mkdirSync(join(root, '页面'))
 writeFileSync(join(root, '页面', '首页.css'), 'body{background:rgb(1,2,3)}')
-writeFileSync(join(root, '首页.html'), '<!doctype html><link rel="stylesheet" href="页面/首页.css"><img src="素材/图.png"><script src="https://example.com/x.js"></script><h1>首页</h1><p id="a"></p><script>fetch("看板.board").then(r=>r.text()).then(t=>a.textContent=t,()=>a.textContent="读不到")</script>')
+writeFileSync(join(root, '首页.html'), '<!doctype html><link rel="stylesheet" href="页面/首页.css"><img src="素材/图.png"><script src="https://example.com/x.js"></script><h1>首页</h1><a href="页面/首页.css" target="_blank">样式</a><p id="a"></p><script>fetch("看板.board").then(r=>r.text()).then(t=>a.textContent=t,()=>a.textContent="读不到")</script>')
 // A folder plugin with a program of its own. The application used to ship it.
 cpSync(join(__dirname, '../tests/fixtures/reel'), join(root, '.bohu', 'plugins', 'reel'), { recursive: true })
 const board = join(root, '.bohu', 'plugins', 'board')
@@ -142,6 +142,15 @@ async function test(win) {
   await until(async () => /\/site\//.test(site()?.url ?? ''), 'offline again')
   writeFileSync(join(root, '页面', '首页.css'), 'body{background:rgb(4,5,6)}')
   await until(async () => await look("getComputedStyle(document.body).backgroundColor") === 'rgb(4, 5, 6)', 'follows its style')
+
+  // A link to a new window opens a tab, once someone clicks it.
+  const tabs = () => run("[...document.querySelectorAll('.wb-tab [role=tab]')].map(t=>t.getAttribute('aria-label')).join()")
+  await look("document.querySelector('a').click()")
+  await wait(500)
+  assert.doesNotMatch(await tabs(), /首页\.css/)
+  await (await frame('网页')).executeJavaScript('0', true) // What a real click leaves behind.
+  await look("document.querySelector('a').click()")
+  await until(async () => /首页\.css/.test(await tabs()), 'the link in a tab')
 
   // An endless loop stops the page, not the application.
   await open('看板.board')

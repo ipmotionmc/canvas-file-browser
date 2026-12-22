@@ -44,6 +44,7 @@
     const frame = document.createElement('iframe')
     // No origin, no way out of its frame. What it may load is decided by the address.
     frame.sandbox = 'allow-scripts allow-forms allow-modals allow-pointer-lock'
+    frame.allow = 'fullscreen *; autoplay *'
     frame.title = $('name').textContent
     frame.src = bohu.site(path, { online }) + '?' + Date.now()
     stage.replaceChildren(frame)
@@ -73,6 +74,8 @@
     if (!text.trim()) return missing('这是一个空网页，点「源代码」开始编写。')
     const needs = await follow(text)
     $('note').hidden = online || !needs || sessionSkip
+    $('allow').hidden = false
+    $('skip').textContent = $('allow').textContent === 'Allow' ? 'No' : '不用'
     $('note').firstElementChild.textContent = '这个网页用到了网上的样式或脚本，现在没有联网，显示可能不完整。'
     show()
   }
@@ -92,6 +95,14 @@
     $('net').ariaPressed = String(online)
     void load()
   })
+  // A link to another window. Files of the project open in a tab, for a real click only.
+  addEventListener('message', ({ source, data }) => {
+    if (source !== stage.firstElementChild?.contentWindow || typeof data?.open !== 'string' || !navigator.userActivation.isActive) return
+    const base = bohu.site('', { online })
+    if (data.open.startsWith(base)) return void bohu.ui.open('project:' + decodeURIComponent(data.open.slice(base.length).split(/[?#]/)[0])).catch((error) => say('无法打开：' + error.message))
+    if (/^https?:/.test(data.open)) say('这个链接指向外部网站，请在浏览器里打开：' + data.open.slice(0, 300))
+  })
+  function say(text) { $('note').hidden = false; $('note').firstElementChild.textContent = text; $('allow').hidden = true; $('skip').textContent = '知道了' }
   for (const b of document.querySelectorAll('[data-width]')) b.onclick = () => { width = b.dataset.width; fit() }
   $('net').onclick = () => allow(!online)
   $('allow').onclick = () => allow(true)
