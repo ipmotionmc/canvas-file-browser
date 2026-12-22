@@ -13,6 +13,7 @@ const el = (tag, props = {}, ...children) => {
 }
 function put(node, children) { node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)); return node }
 const shapes = {
+  link: 'M8 7H5v10h3M16 7h3v10h-3M8 12h8', formula: 'M16 5h-2.5a2 2 0 0 0-2 1.7L9.5 17.3a2 2 0 0 1-2 1.7H6M8 11h7M14.5 14l4.5 5M19 14l-4.5 5',
   grid: 'M4 5h16v14H4zM4 10h16M10 5v14', board: 'M4 5h4.5v14H4zM10 5h4.5v9H10zM16 5h4v12h-4z', gallery: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z', calendar: 'M4 6h16v14H4zM4 11h16M8 3v5M16 3v5M8 15h.01M12 15h.01M16 15h.01', left: 'M14 7l-5 5 5 5', lane: 'M4 5h4.5v14H4zM10 5h4.5v9H10zM16 5h4v12h-4z', card: 'M4 5h16v14H4zM4 13h16M7 16h6',
   plus: 'M12 5v14M5 12h14', fields: 'M4 6h16M4 12h16M4 18h10', filter: 'M3 5h18l-7 8v6l-4 2v-8z', sort: 'M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4', height: 'M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   undo: 'M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3', chat: 'M4 5h16v11H9l-5 4z', more: 'M5 12h.01M12 12h.01M19 12h.01', down: 'M7 10l5 5 5-5', close: 'M6 6l12 12M18 6L6 18', open: 'M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6',
@@ -27,9 +28,10 @@ const tag = (text) => el('span', { className: 'tag', textContent: text, title: t
 
 /** References are written relative to the table. The page API wants them relative to the project. */
 let home = ''
-function toProject(reference) {
+/** @param from the folder of the table the reference stands in */
+function toProject(reference, from = home) {
   if (/^(?:[a-z][\w+.-]*:|[/\\])/i.test(reference)) return null
-  const parts = home ? home.split('/') : []
+  const parts = from ? from.split('/') : []
   for (const part of reference.replace(/\\/g, '/').split('/')) {
     if (part === '..') { if (!parts.length) return null; parts.pop() } else if (part && part !== '.') parts.push(part)
   }
@@ -44,8 +46,8 @@ function fromProject(path) {
 const isClip = (path) => /\.(mp4|mov|m4v|webm)$/i.test(path), isSound = (path) => /\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(path)
 const joined = (items) => items.some((v) => v.includes('|') || v.startsWith('[')) ? JSON.stringify(items) : items.join('|')
 
-function attachment(reference, size, onclick) {
-  const path = toProject(reference), name = reference.split(/[/\\]/).at(-1)
+function attachment(reference, size, onclick, from) {
+  const path = toProject(reference, from), name = reference.split(/[/\\]/).at(-1)
   const plain = (lost) => { node.replaceChildren(icon(isSound(name) ? 'sound' : isClip(name) ? 'film' : 'file'), el('span', { textContent: name })); delete node.dataset.clip; node.dataset.file = ''; if (lost) node.dataset.lost = '' }
   const node = el('button', { className: 'shot', type: 'button', tabIndex: -1, title: reference, 'aria-label': name, data: { clip: isClip(name) }, onclick: path && onclick ? (e) => onclick(e, path, name) : null })
   if (!path || isSound(name)) plain(!path)
@@ -53,12 +55,14 @@ function attachment(reference, size, onclick) {
   return node
 }
 /** What a cell shows. Editing never depends on this. */
-function content(value, column, { size = 160, find = '', onfile } = {}) {
+function content(value, column, { size = 160, find = '', onfile, from, quiet, problem } = {}) {
+  if (problem) return el('p', { className: 'wrong', textContent: value, title: problem })
   if (column.type === 'checkbox') return value.trim() || column.always ? el('div', { className: 'tick', data: { on: Csv.isChecked(value) } }, icon('check')) : null
   if (!value) return null
   if (column.type === 'singleSelect') return el('div', { className: 'tags' }, tag(value))
   if (column.type === 'multiSelect') return el('div', { className: 'tags', data: { many: true } }, ...Csv.csvValues(value).map(tag))
-  if (column.type === 'attachment') return el('div', { className: 'files' }, ...Csv.csvValues(value).map((r) => attachment(r, size, onfile)))
+  if (column.type === 'attachment') return el('div', { className: 'files' }, ...Csv.csvValues(value).map((r) => attachment(r, size, onfile, from)))
+  if (column.type === 'link') return el('div', { className: 'tags' }, ...linksIn(value, column, from).map((l) => chip(l, { quiet })))
   if (column.type === 'percent' && /^[+-]?\d+(\.\d+)?%$/.test(value.trim())) return el('div', { className: 'meter', textContent: value.trim(), style: { '--part': Math.min(100, Math.max(0, parseFloat(value))) + '%' } })
   const node = el('p'), at = find ? value.toLowerCase().indexOf(find) : -1
   if (at < 0) node.textContent = value

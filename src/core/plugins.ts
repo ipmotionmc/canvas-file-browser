@@ -123,6 +123,7 @@ export const pluginCalls = {
   'files.list': { args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
   'files.remove': { args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
   'project.media': { args: z.tuple([z.enum(['image', 'video', 'audio']).array().optional()]), doc: 'project.media(types?) → [{ name, path, type, size }]。项目里的媒体文件，最多 2000 个。需要 project:read。' },
+  'project.find': { args: z.tuple([z.string().min(3).max(80).array().min(1).max(10)]), doc: 'project.find(["*.csv"]) → [{ name, path, size }]。按文件名查找整个项目，最多 2000 个。需要 project:read。' },
   'project.siblings': { args: z.tuple([]), doc: 'project.siblings() → [{ name, path, type, mtime, id, seed?, status? }]。与当前文件同一层的文件。seed 是生成种子的摘要，status 是它的状态文字。需要 project:read。' },
   'storage.get': { args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
   'storage.set': { args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
@@ -134,7 +135,7 @@ export const pluginCalls = {
   'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成草稿，需要 project:write。' },
   'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
-  'ui.open': { ui: true, args: z.tuple([path]), doc: 'ui.open(path)。在应用里打开当前文件夹中的文件，project: 路径同样可用。' },
+  'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
 } satisfies Record<string, { args: z.ZodType; doc: string; ui?: true }>
 export type PluginCall = keyof typeof pluginCalls
 
@@ -174,6 +175,7 @@ ${Object.values(pluginCalls).map((c) => '- bohu.' + c.doc).join('\n')}
 - bohu.url(path?)：文件地址，可用于 img、video、audio 和 fetch，支持拖动进度。同步返回。
 - bohu.thumb(path, 尺寸)：图片或视频的小图地址，用于列表和表格。没有小图时返回原图或 404。
 - bohu.on('change', () => {})：当前文件或文件夹被别处修改，应重新读取。
+- bohu.on('related', path => {})：用 files.read 读过的 project: 文件有变化。
 - bohu.on(名称, 数据 => {})：接收后台用 emit 发出的事件。
 
 路径相对于打开的文件夹；文件视图里省略 path 就是当前文件，且只能访问这一个文件。有 project:read 时可用 "project:素材/a.mp4" 访问项目里的其他文件。

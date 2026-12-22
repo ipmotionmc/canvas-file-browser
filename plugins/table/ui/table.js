@@ -13,6 +13,8 @@ let siblings = [], made = new Map(), index, story = false, remember = false, wai
 let merged = false, saving = null, stale = false, timer, status = '', trouble = null, started = false
 const nodes = new Map()
 
+/** Fields that are in the file. Formulas come after them. */
+const real = () => columns.filter((c) => !c.formula).length
 const isGrid = () => view.kind === 'grid'
 const locked = () => readonly || !utf8 || !!trouble
 const say = (error, kind = 'bad') => bohu.ui.toast(String(error?.message ?? error).slice(0, 300), kind)
@@ -50,7 +52,10 @@ function settle(fresh) {
     if (type && type !== c.type) { c.type = type; c.options = undefined }
     if (/Select$/.test(c.type)) c.options = [...new Set([...(c.options ?? []), ...rows.flatMap((r) => c.type === 'multiSelect' ? Csv.csvValues(r[c.index]) : r[c.index] ? [r[c.index]] : [])])]
     c.always = true
+    if (c.type === 'link') c.file = fileOf(c, rows) ?? book.links[keyOf(c)]
   }
+  for (const f of book.formulas) columns.push({ name: f.name, label: f.name, index: columns.length, type: before.get('=' + f.id) ?? 'text', formula: f, always: true })
+  compute()
   layout()
   sift()
   relate()
@@ -69,7 +74,7 @@ function layout() {
 }
 function sift(top) {
   const before = order.join()
-  order = arrange(rows, columns, view, find)
+  order = arrange(rows, columns, view, find, plainText)
   group()
   if (top && order.join() !== before) at.r = grid.scrollTop = 0
   at.r = Math.max(0, Math.min(at.r, order.length - 1)); from = { ...at }
@@ -100,7 +105,7 @@ function measure() {
 }
 /** The record at a height inside the grid, or the nearest one below a band. */
 function rowAt(y) { let a = 0, b = order.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (tops[m] <= y) a = m; else b = m - 1 } return Math.max(0, a) }
-const remembered = () => { if (doc && columns.length) storeBook(target.path, columns.map((c) => c.name), book) }
+const remembered = () => { if (doc && columns.length) storeBook(target.path, columns.filter((c) => !c.formula).map((c) => c.name), book) }
 
 function changed(next, note) {
   undo.push({ doc, checked: [...checked] })
@@ -181,7 +186,8 @@ function notice() {
 /** @param cells [{ row, column, value }] with positions in the file */
 function edit(cells) {
   if (locked()) return trouble ? undefined : say('这个文件目前只能查看')
-  const real = cells.filter(({ row, column, value }) => rows[row]?.[column] !== value)
+  const mine = cells.filter(({ column }) => !columns[column]?.formula), real = mine.filter(({ row, column, value }) => rows[row]?.[column] !== value)
+  if (!mine.length && cells.length) return say('公式由表格计算，不能直接修改')
   if (!real.length) return
   try { changed(Csv.setCells(doc, real)) } catch (error) { return say(error) }
   const touched = new Set()
@@ -194,6 +200,7 @@ function edit(cells) {
     const type = Csv.csvColumns({ headers: [c.name], rows: rows.map((r) => [r[c.index]]) }, { version: 1, columns: [] })[0].type
     if (type !== c.type && !/Select$/.test(type)) { c.type = type; delete c.fit; retyped = true }
   }
+  if (book.formulas.length) { if (compute()) retyped = true; for (const n of nodes.values()) n.remove(); nodes.clear() } else { own = undefined; resolved.clear() }
   if (retyped) { layout(); redraw() } else if (isGrid()) render(); else drawCards()
   if (record !== null) panel()
 }
@@ -246,7 +253,8 @@ function reshape(next, rename) {
   changed(next)
   if (rename) {
     const [a, b] = rename, swap = (k) => k === a ? b : k
-    for (const part of [book.types, ...book.list.map((v) => v.widths)]) if (a in part) { part[b] = part[a]; delete part[a] }
+    for (const f of book.formulas) f.text = renameInFormula(f.text, a.split('\n')[0], b.split('\n')[0])
+    for (const part of [book.types, book.links, ...book.list.map((v) => v.widths)]) if (a in part) { part[b] = part[a]; delete part[a] }
     for (const v of book.list) {
       v.hidden = v.hidden.map(swap); v.order = v.order.map(swap)
       for (const one of ['group', 'lane', 'cover', 'date']) if (v[one]) v[one] = swap(v[one])
@@ -281,7 +289,7 @@ function redraw() {
   if (none) rowsBox.append(el('div', { className: 'add', style: { top: '14px' } }, el('span', {}, t('没有匹配的记录'), button('', '清除筛选和搜索', clearFilters))))
   else if (!locked()) rowsBox.append(el('button', { type: 'button', className: 'add', tabIndex: -1, style: { top: height + 'px' }, onclick: () => addRows(rows.length, [[]]) }, el('span', {}, icon('plus'), t('添加记录'))))
   rowsBox.append(...bands.map((b) => el('div', { className: 'band', style: { top: b.top + 'px' } }, el('button', { type: 'button', 'aria-expanded': String(!b.folded), onclick: () => { view.folded = b.folded ? view.folded.filter((v) => v !== b.value) : [...view.folded, b.value]; const y = grid.scrollTop; remembered(); sift(); grid.scrollTop = y; render() } },
-    icon(b.folded ? 'right' : 'down'), el('small', { textContent: b.field.label }), b.value ? content(b.value, { ...b.field, type: /Select$/.test(b.field.type) ? b.field.type : 'text' }) : el('em', { textContent: t('空') }), el('small', { textContent: b.count })))))
+    icon(b.folded ? 'right' : 'down'), el('small', { textContent: b.field.label }), b.value ? content(b.value, { ...b.field, type: /Select$|link/.test(b.field.type) ? b.field.type : 'text' }, { quiet: true }) : el('em', { textContent: t('空') }), el('small', { textContent: b.count })))))
   render(); placeKeys()
 }
 function clearFind() { find = ''; $('search').value = '' }
@@ -294,13 +302,13 @@ function heading(records) {
     wide.onpointerdown = (e) => resize(e, c, wide)
     wide.ondblclick = (e) => { e.stopPropagation(); delete view.widths[k]; delete c.fit; c.width = undefined; remembered(); layout(); redraw() }
     const tool = (name, label, on, run) => iconOnly(name, label, (e) => { e.stopPropagation(); run(e.currentTarget.closest('.field'), e) }, { tabIndex: -1, data: { on, header: label } })
-    return el('div', { className: 'field' + pin(i), role: 'columnheader', tabIndex: 0, title: c.label + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]), 'aria-sort': rule ? rule.down ? 'descending' : 'ascending' : 'none', data: { c: i }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) },
+    return el('div', { className: 'field' + pin(i), role: 'columnheader', tabIndex: 0, title: c.label + ' · ' + (c.formula ? t('公式') + ' · ' + c.formula.text : t(Csv.CSV_FIELD_LABELS[c.type])), 'aria-sort': rule ? rule.down ? 'descending' : 'ascending' : 'none', data: { c: i }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) },
       onpointerdown: (e) => grab(e, c), oncontextmenu: (e) => { e.preventDefault(); fieldMenu(e.currentTarget, c) }, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fieldMenu(e.currentTarget, c) } } },
-      icon(c.type), el('span', { textContent: c.label }), el('div', { className: 'tools' },
+      icon(c.formula ? 'formula' : c.type), el('span', { textContent: c.label }), el('div', { className: 'tools' },
         tool(rule ? rule.down ? 'sortDown' : 'sortUp' : 'sortBoth', '排序', !!rule, (_, e) => cycle(k, e.shiftKey)), rule && view.sorts.length > 1 && el('sup', { textContent: sort + 1 }),
         tool('filter', '筛选', filtered, (anchor) => quickFilter(anchor, c)), tool('dots', '字段菜单', false, (anchor) => fieldMenu(anchor, c))), wide)
   }), records && el('div', { className: 'made', style: { width: MADE + 'px' } }, icon('image'), el('span', { textContent: t('生成记录') })),
-  !locked() && el('button', { type: 'button', className: 'plus', title: t('添加字段'), 'aria-label': t('添加字段'), onclick: (e) => addField(e.currentTarget, columns.length) }, icon('plus'))])
+  !locked() && el('button', { type: 'button', className: 'plus', title: t('添加字段'), 'aria-label': t('添加字段'), onclick: (e) => addField(e.currentTarget, real()) }, icon('plus'))])
 }
 /** One click sorts, a second reverses, a third returns to the order of the file. Shift adds another field. */
 function cycle(k, more) {
@@ -362,8 +370,8 @@ function line(r) {
   return el('div', { className: 'row', role: 'row', 'aria-rowindex': r + 2, data: { row }, style: { top: tops[r] + 'px', height: H + 'px' } },
     el('div', { className: 'num' }, el('span', { textContent: row + 1 }), checkbox, iconOnly('open', '展开记录', () => { record = row; panel() }, { tabIndex: -1 })),
     ...cols.map((c, i) => el('div', { className: 'cell' + pin(i), role: 'gridcell', data: { r, c: i, type: c.type }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) } },
-      content(rows[row][c.index], c, { size: H > 100 ? 320 : 160, find, onfile: (e, path, name) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) lightbox(path, name) } }),
-      c.type === 'attachment' && !locked() && iconOnly('plus', '附件', () => openCell(), { className: 'put', tabIndex: -1 }))),
+      content(rows[row][c.index], c, { size: H > 100 ? 320 : 160, find, problem: c.problems?.get(row), onfile: (e, path, name) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) lightbox(path, name) } }),
+      /attachment|link/.test(c.type) && !c.formula && !locked() && iconOnly('plus', c.type === 'link' ? '关联' : '附件', () => openCell(), { className: 'put', tabIndex: -1 }))),
     hasMade() && madeCell(row))
 }
 function render() {
@@ -462,14 +470,14 @@ function fieldMenu(anchor, c) {
   finish(true)
   const k = keyOf(c), field = () => head.querySelector(`[data-c="${cols.indexOf(c)}"]`), sort = (down) => { view.sorts = [{ column: k, down }]; applyView() }
   pop(anchor, [
-    el('h4', { textContent: t(book.types[k] ? '字段' : '自动识别') + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]) }),
-    el('div', { className: 'kinds' }, ...kinds.map((type) => item(type, Csv.CSV_FIELD_LABELS[type], () => setType(c, type), { data: { on: type === c.type } }))), book.types[k] && item('', '自动识别', () => setType(c)), el('hr'),
+    el('h4', { textContent: c.formula ? t('公式') + ' · ' + c.formula.text : t(book.types[k] ? '字段' : '自动识别') + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]) }),
+    c.formula ? item('formula', '编辑公式', () => editFormula(field(), c)) : el('div', { className: 'kinds' }, ...kinds.map((type) => item(type, Csv.CSV_FIELD_LABELS[type], () => { setType(c, type); if (type === 'link') { const next = columns.find((o) => keyOf(o) === k); if (!next.file) void pickTable(field(), next) } }, { data: { on: type === c.type } }))), book.types[k] && item('', '自动识别', () => setType(c)), el('hr'),
     item('sortUp', '升序', () => sort(false)), item('sortDown', '降序', () => sort(true)),
     item('filter', '按此字段筛选', () => quickFilter(field(), c)),
     item('group', view.group === k ? '取消分组' : '按此字段分组', () => { view.group = view.group === k ? undefined : k; view.folded = []; applyView() }), el('hr'),
     item('pin', cols.indexOf(c) === pinned - 1 ? '取消冻结' : '冻结到此字段', () => { const i = cols.indexOf(c); view.frozen = i === pinned - 1 ? 0 : i + 1; applyView(); if (pinned < view.frozen) say('窗口太窄，放宽后会冻结到此字段', 'ok') }),
     item('fields', '适应内容宽度', () => { delete view.widths[k]; delete c.fit; c.width = undefined; applyView() }), item('eye', '隐藏字段', () => { if (cols.length < 2) return say('至少保留一个字段'); view.hidden.push(k); applyView() }),
-    ...(locked() ? [] : [item('text', '重命名', () => nameField(field(), c)), item('plus', '在左侧插入字段', () => addField(field(), c.index, k)), item('plus', '在右侧插入字段', () => addField(field(), c.index + 1)), el('hr'),
+    ...(c.formula ? [el('hr'), item('trash', '删除字段', () => { book.formulas = book.formulas.filter((f) => f !== c.formula); settle(); remembered() }, { data: { bad: true } })] : locked() ? [] : [item('text', '重命名', () => nameField(field(), c)), item('plus', '在左侧插入字段', () => addField(field(), c.index, k)), item('plus', '在右侧插入字段', () => addField(field(), c.index + 1)), item('formula', '在右侧插入公式', () => editFormula(field(), null, { beside: k })), el('hr'),
       item('trash', '删除字段', () => { try { reshape(Csv.removeColumn(doc, c.index)) } catch (error) { say(error) } }, { data: { bad: true } })])], { width: 330, keep: true })
 }
 function nameField(anchor, c) {
@@ -491,6 +499,7 @@ function addField(anchor, place, before) {
   let type = 'text'
   const taken = new Set(columns.map((c) => c.name))
   const done = () => {
+    if (type === 'formula') return editFormula(anchor.isConnected ? anchor : head.querySelector('.plus'), null, { name: input.value.trim() })
     let name = input.value.trim() || t('新字段'), n = 2
     if (!input.value.trim()) while (taken.has(name)) name = t('新字段') + ' ' + n++
     closePop?.()
@@ -499,17 +508,18 @@ function addField(anchor, place, before) {
     if (before && view.order.length) view.order.splice(Math.max(0, view.order.indexOf(before)), 0, name + '\n' + same)
     try { reshape(Csv.insertColumn(doc, place, name)) } catch (error) { return say(error) }
     at.c = from.c = Math.max(0, cols.findIndex((c) => c.index === place)); shown = true; marks(); reveal(); keys.focus({ preventScroll: true })
+    if (type === 'link') { const made = columns.find((c) => c.index === place); void pickTable(head.querySelector(`[data-c="${cols.indexOf(made)}"]`) ?? $('bar'), made) }
   }
   const input = el('input', { type: 'text', placeholder: t('字段名称'), 'aria-label': t('字段名称'), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) done() } })
-  const choices = el('div', { className: 'kinds' }, ...kinds.map((k) => button(k, Csv.CSV_FIELD_LABELS[k], (e) => { type = k; for (const b of choices.children) b.toggleAttribute('data-on', b === e.currentTarget); input.focus() }, { data: { on: k === type } })))
+  const choices = el('div', { className: 'kinds' }, ...[...kinds, 'formula'].map((k) => button(k, Csv.CSV_FIELD_LABELS[k] ?? '公式', (e) => { type = k; for (const b of choices.children) b.toggleAttribute('data-on', b === e.currentTarget); input.focus() }, { data: { on: k === type } })))
   pop(anchor, [input, choices, el('div', { className: 'end' }, button('', '添加', done, { className: 'main' }))], { width: 320 })
 }
 function fieldsMenu(anchor) {
   finish(true)
   const toggle = (c, on) => { const k = keyOf(c); if (!on && cols.length < 2) { say('至少保留一个字段'); return false } view.hidden = on ? view.hidden.filter((h) => h !== k) : [...view.hidden, k]; keepOpen(applyView, anchor, fieldsMenu); return true }
-  pop(anchor, [...columns.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: cols.includes(c), onchange: (e) => { if (!toggle(c, e.target.checked)) e.target.checked = true } }), icon(c.type), c.label)),
+  pop(anchor, [...columns.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: cols.includes(c), onchange: (e) => { if (!toggle(c, e.target.checked)) e.target.checked = true } }), icon(c.formula ? 'formula' : c.type), c.label)),
     made.size > 0 && el('hr'), made.size > 0 && el('label', {}, el('input', { type: 'checkbox', checked: !view.noRecords, onchange: (e) => { view.noRecords = !e.target.checked; keepOpen(applyView, anchor, fieldsMenu) } }), icon('image'), t('生成记录')),
-    el('hr'), cols.length < columns.length && item('eye', '显示全部字段', () => { view.hidden = []; applyView() }), !locked() && button('plus', '添加字段', () => addField($('bar').querySelector('[data-tool=fields]'), columns.length))], { width: 240, keep: true })
+    el('hr'), cols.length < columns.length && item('eye', '显示全部字段', () => { view.hidden = []; applyView() }), !locked() && button('plus', '添加字段', () => addField($('bar').querySelector('[data-tool=fields]'), real()))], { width: 240, keep: true })
 }
 /** Menus that change the table live are drawn again on the new toolbar. */
 function keepOpen(change, anchor, menu) { const name = anchor.dataset.tool, top = document.querySelector('.pop')?.scrollTop; change(); menu($('bar').querySelector(`[data-tool=${name}]`)); const node = document.querySelector('.pop'); if (node && top) node.scrollTop = top }
@@ -523,7 +533,7 @@ function quickFilter(anchor, c) {
   const set = (values) => {
     view.filters = view.filters.filter((f) => f !== kept())
     if (values.length < all.length) view.filters.push({ column: k, test: 'in', value: values })
-    remembered(); order = arrange(rows, columns, view, find); group(); at.r = 0; from = { ...at }; grid.scrollTop = 0
+    remembered(); order = arrange(rows, columns, view, find, plainText); group(); at.r = 0; from = { ...at }; grid.scrollTop = 0
     // The table behind is drawn again while this stays open.
     const close = closePop; closePop = null; redraw(); closePop = close
     draw()
@@ -533,7 +543,7 @@ function quickFilter(anchor, c) {
     const word = input.value.trim().toLowerCase(), on = kept()?.value ?? all.map(([v]) => v), found = all.filter(([v]) => v.toLowerCase().includes(word)), few = found.slice(0, 300)
     const every = found.length > 0 && found.every(([v]) => on.includes(v))
     put(list, [el('label', {}, el('input', { type: 'checkbox', checked: every, indeterminate: !every && found.some(([v]) => on.includes(v)), onchange: () => { const names = found.map(([v]) => v); set(every ? on.filter((v) => !names.includes(v)) : [...new Set([...(kept() ? on : []), ...names])]) } }), t('全选')),
-      ...few.map(([v, n]) => el('label', { ondblclick: () => set([v]) }, el('input', { type: 'checkbox', checked: on.includes(v), onchange: (e) => set(e.target.checked ? [...on, v] : on.filter((o) => o !== v)) }), v ? /Select$/.test(c.type) ? tag(v) : el('span', { textContent: v.split(/[/\\]/).at(c.type === 'attachment' ? -1 : 0) || v }) : el('em', { textContent: t('空') }), el('small', { textContent: n }))),
+      ...few.map(([v, n]) => el('label', { ondblclick: () => set([v]) }, el('input', { type: 'checkbox', checked: on.includes(v), onchange: (e) => set(e.target.checked ? [...on, v] : on.filter((o) => o !== v)) }), v ? /Select$/.test(c.type) ? tag(v) : c.type === 'link' ? el('span', { textContent: linkTo(v, c).text }) : el('span', { textContent: v.split(/[/\\]/).at(c.type === 'attachment' ? -1 : 0) || v }) : el('em', { textContent: t('空') }), el('small', { textContent: n }))),
       !found.length && el('p', { textContent: t('没有匹配的记录') }), found.length > 300 && el('p', { textContent: `… ${found.length}` })])
   }
   draw()
@@ -553,7 +563,7 @@ function filterMenu(anchor) {
     const c = columns.find((o) => keyOf(o) === f.column)
     if (!c) return null
     if (f.test === 'in') return el('div', { className: 'rule' }, pick(fields, f.column, (v) => { Object.assign(f, { column: v, test: testsFor(columns.find((o) => keyOf(o) === v).type)[0], value: '' }); again() }, t('字段')), button('', `${t('是其中之一')} · ${f.value.length}`, () => quickFilter($('bar').querySelector('[data-tool=filter]'), c)), iconOnly('close', '删除', () => { view.filters.splice(i, 1); again() }))
-    const needs = !['empty', 'full'].includes(f.test), set = (value) => { f.value = value; remembered(); order = arrange(rows, columns, view, find); group(); at = { r: 0, c: at.c }; from = { ...at }; grid.scrollTop = 0; const close = closePop; closePop = null; redraw(); closePop = close }
+    const needs = !['empty', 'full'].includes(f.test), set = (value) => { f.value = value; remembered(); order = arrange(rows, columns, view, find, plainText); group(); at = { r: 0, c: at.c }; from = { ...at }; grid.scrollTop = 0; const close = closePop; closePop = null; redraw(); closePop = close }
     const value = !needs ? null : c.type === 'checkbox' ? pick([['', '…'], ['yes', '✓'], ['no', '✗']], f.value, set, t('输入内容'))
       : c.options?.length ? pick([['', '…'], ...c.options.map((o) => [o, o])], f.value, set, t('输入内容'))
       : el('input', { type: c.type === 'date' ? 'date' : 'text', value: f.value ?? '', placeholder: t('输入内容'), 'aria-label': t('输入内容'), oninput: (e) => set(e.target.value) })
@@ -620,6 +630,8 @@ function openCell(typed) {
   if (row === undefined || editing) return
   if (locked()) { keys.value = ''; if (typed === undefined && !['attachment', 'checkbox'].includes(column.type)) { record = row; panel() } return }
   const cell = nodes.get(row)?.querySelectorAll('.cell')[at.c], set = (next) => edit([{ row, column: column.index, value: next }])
+  if (column.formula) { keys.value = ''; return typed === undefined ? editFormula(cell, column) : say('公式由表格计算，不能直接修改') }
+  if (column.type === 'link') { keys.value = ''; return chooseLinks(cell, column, value, set, typed) }
   if (column.type === 'checkbox') { keys.value = ''; return typed === undefined || typed === ' ' ? set(toggled(column, value)) : undefined }
   if (column.type === 'attachment') { keys.value = ''; return choosePictures(cell, value, set, typed) }
   if (column.type === 'date' && typed === undefined) return chooseDate(cell, column, value, set)
@@ -694,7 +706,7 @@ async function choosePictures(anchor, value, set, typed = '', done = back) {
   const input = el('input', { type: 'text', placeholder: t('搜索项目素材'), 'aria-label': t('搜索项目素材'), value: typed.trim(), oninput: () => draw() }), list = el('div', { className: 'media' }), note = el('p', { hidden: true })
   const draw = () => {
     if (!library) return
-    const word = input.value.trim().toLowerCase(), paths = current.map(toProject)
+    const word = input.value.trim().toLowerCase(), paths = current.map((r) => toProject(r))
     const found = library.filter((m) => m.path.toLowerCase().includes(word)).sort((a, b) => paths.includes(b.path) - paths.includes(a.path)).slice(0, 120)
     note.hidden = found.length > 0; note.textContent = t(library.length ? '没有匹配的素材' : '项目里还没有素材')
     list.replaceChildren(...found.map((m) => el('button', { type: 'button', title: m.path.slice(8), 'aria-pressed': String(paths.includes(m.path)), onclick: () => {
@@ -734,11 +746,11 @@ function paste(text) {
   // What does not fit gets its own rows and fields instead of being dropped.
   const extraColumns = Math.max(0, b.left + wide - cols.length), extraRows = Math.max(0, b.top + block.length - order.length)
   try {
-    const fields = [...cols.map((c) => c.index)], taken = new Set(columns.map((c) => c.name))
-    for (let i = 0; i < extraColumns; i++) { let name = t('新字段'), n = 2; while (taken.has(name)) name = t('新字段') + ' ' + n++; taken.add(name); next = Csv.insertColumn(next, columns.length + i, name); fields.push(columns.length + i) }
+    const fields = cols.map((c) => c.formula ? -1 : c.index), taken = new Set(columns.map((c) => c.name))
+    for (let i = 0; i < extraColumns; i++) { let name = t('新字段'), n = 2; while (taken.has(name)) name = t('新字段') + ' ' + n++; taken.add(name); next = Csv.insertColumn(next, real() + i, name); fields.push(real() + i) }
     if (extraRows) next = Csv.insertRows(next, rows.length, Array.from({ length: extraRows }, () => []))
     where = [...order, ...Array.from({ length: extraRows }, (_, i) => rows.length + i)]
-    next = Csv.setCells(next, block.flatMap((l, r) => l.map((value, c) => ({ row: where[b.top + r], column: fields[b.left + c], value }))))
+    next = Csv.setCells(next, block.flatMap((l, r) => l.map((value, c) => ({ row: where[b.top + r], column: fields[b.left + c], value }))).filter(({ column }) => column >= 0))
     undo.push(old); redo = []; doc = next
     settle(); if (!view.group) { order = where; measure() }
   } catch (error) { return say(error) }
@@ -759,7 +771,7 @@ function check(r, on, range) {
 }
 const picked = () => order.filter((r) => checked.has(r)).concat([...checked].filter((r) => !order.includes(r)))
 
-keys.addEventListener('compositionstart', () => { if (!editing && shown && !['attachment', 'checkbox'].includes(here().column?.type)) openCell('') })
+keys.addEventListener('compositionstart', () => { if (!editing && shown && !['attachment', 'checkbox', 'link'].includes(here().column?.type) && !here().column?.formula) openCell('') })
 keys.addEventListener('input', (e) => {
   if (!editing && !e.isComposing) openCell(keys.value)
   if (!editing) { if (!e.isComposing) keys.value = ''; return }
@@ -795,7 +807,7 @@ keys.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); return openCell() }
   if (e.key === ' ' && here().column?.type !== 'text') { e.preventDefault(); if (here().column?.type === 'checkbox') openCell(' '); return }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); return fill('') }
-  if (e.key === 'Escape') { if (record !== null) { record = null; return panel() } checked.clear(); picks = []; from = { ...at }; marks() }
+  if (e.key === 'Escape') { if (closePop) { e.preventDefault(); return closePop() } if (record !== null) { record = null; return panel() } checked.clear(); picks = []; from = { ...at }; marks() }
 })
 addEventListener('keydown', (e) => {
   if ((mac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('search').focus(); $('search').select() }
@@ -850,18 +862,20 @@ function panel() {
     iconOnly('close', '关闭', () => { record = null; panel(); back() })), el('main', {}, ...columns.map((c) => {
     const value = rows[row][c.index], set = (next) => edit([{ row, column: c.index, value: next }]), refocus = () => $('record').querySelector(`[data-field="${c.index}"]`)?.focus()
     let field
-    if (/Select$|attachment|checkbox|date/.test(c.type)) {
+    if (c.formula) field = el('div', { className: 'value', data: { formula: true } }, content(value, c, { size: 320, problem: c.problems?.get(row), onfile: (e, path, name) => lightbox(path, name) }) ?? '\u00a0')
+    else if (/Select$|attachment|checkbox|date|link/.test(c.type)) {
       field = el('div', { className: 'value', role: 'button', tabIndex: 0, data: { field: c.index }, 'aria-label': c.label, onclick: (e) => {
         if (locked()) return
         const anchor = e.currentTarget
         if (c.type === 'checkbox') return set(toggled(c, value)); if (c.type === 'attachment') return void choosePictures(anchor, value, set, '', refocus)
         if (c.type === 'date') return chooseDate(anchor, c, value, set, refocus)
+        if (c.type === 'link') return chooseLinks(anchor, c, value, set, '', refocus)
         chooseOption(anchor, c, value, set, refocus)
       }, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.currentTarget.click() } } }, content(value, c, { size: 320, onfile: (e, path, name) => { e.stopPropagation(); lightbox(path, name) } }) ?? ' ')
     } else {
       field = el('textarea', { rows: 1, value, readOnly: locked(), 'aria-label': c.label, data: { field: c.index }, onchange: (e) => set(e.target.value), onkeydown: (e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); e.target.value = value; e.target.blur(); record = null; panel(); back() } } })
     }
-    return el('section', {}, el('h5', {}, icon(c.type), c.label), field)
+    return el('section', {}, el('h5', {}, icon(c.formula ? 'formula' : c.type), c.label), field)
   }), made.get(row)?.length > 0 && el('section', {}, el('h5', {}, icon('image'), t('生成记录')), ...versions(row))))
   if (scroll) side.querySelector('main').scrollTop = scroll
   if (active) side.querySelector(`[data-field="${active}"]`)?.focus({ preventScroll: true })
@@ -903,7 +917,9 @@ function pickCell({ r, c }) {
   at = { r, c }; from = { ...at }; shown = false
   marks()
 }
-const material = () => picks.map((p) => Csv.material(p.row, columns[p.column], rows[p.row][p.column]))
+const material = () => picks.map((p) => Csv.material(p.row, columns[p.column], plainText(rows[p.row], columns[p.column])))
+/** Pictures of the characters, places and so on that a record links to. They keep a look consistent between shots. */
+const linkedPictures = (row, list = columns) => list.filter((c) => c.type === 'link').flatMap((c) => linksIn(rows[row][c.index], c).flatMap((l) => l.row === undefined ? [] : pictureIn(l.table, l.row) ?? []))
 function dock() {
   const side = $('dock'), n = picks.length || checked.size
   side.hidden = !n
@@ -928,13 +944,14 @@ async function compose(kind) {
     const chosen = picked(), free = picks.length > 0
     if (chosen.length > 20) throw Error('每次最多新建 20 份草稿，请减少选择')
     const drafts = free ? [Csv.materialDraft(kind, material())] : chosen.map((row) => {
-      try { return Csv.shotDraft(kind, columns, { index: row, cells: rows[row] }, story) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
+      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => plainText(rows[row], c)) }, story) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
     })
     // The source is recorded together with the version of the file it was read from.
     await flush(); await look()
     const made = drafts.map((draft, i) => {
       const source = !remember ? undefined : free ? index.materials(me(), picks) : index.link(me(), chosen[i])
-      return { ...draft, refs: draft.refs.map((r) => toProject(r) ?? (() => { throw Error('参考素材不在项目里：' + r) })()), source }
+      const linked = free ? picks.flatMap((p) => linkedPictures(p.row, [columns[p.column]])) : linkedPictures(chosen[i])
+      return { ...draft, refs: [...new Set([...draft.refs.map((r) => toProject(r) ?? (() => { throw Error('参考素材不在项目里：' + r) })()), ...linked])], source }
     })
     await bohu.ui.compose(made)
     if (made.length > 1) { checked.clear(); marks(); void look() }
@@ -942,12 +959,12 @@ async function compose(kind) {
 }
 function point(focus) {
   if (!started || !doc) { waitingFocus = focus; return }
-  const found = index.resolve(focus.link)
+  const one = focus.record === undefined ? undefined : tableAt(ownPath()).find(focus.record), found = focus.record === undefined ? index.resolve(focus.link) : one === undefined ? [] : [one]
   if (!found.length) return say('表格已经变化，找不到来源记录')
   // Only a table can point at single cells.
   if (!isGrid()) { const table = book.list.find((v) => v.kind === 'grid'); if (table) show(table.id); else { record = found[0]; return panel() } }
   if (found.some((r) => !order.includes(r))) { clearFind(); view.filters = []; view.folded = []; sift() }
-  const cell = focus.link.cells?.[0], c = cell ? cols.findIndex((o) => o.index === cell[1]) : 0
+  const cell = focus.link?.cells?.[0], c = cell ? cols.findIndex((o) => o.index === cell[1]) : 0
   go(order.indexOf(found[0]), Math.max(0, c))
   for (const r of found) { const node = nodes.get(r); if (node) { delete node.dataset.flash; void node.offsetWidth; node.dataset.flash = '' } }
 }
@@ -955,7 +972,8 @@ function point(focus) {
 // ---------------------------------------------------------------- start
 bohu.on('focus', point)
 let looking
-bohu.on('folder', () => { clearTimeout(looking); looking = setTimeout(() => void look(), 250) })
+bohu.on('folder', () => { clearTimeout(looking); looking = setTimeout(() => { void look(); for (const [path, table] of tables) if (table.state === 'lost') void loadTable(path) }, 250) })
+bohu.on('related', (path) => { if (tables.has(path)) void loadTable(path) })
 async function refresh() {
   // An unfinished edit goes first. Saving it notices the newer file.
   if (doc !== saved || saving || editing) { stale = true; return }

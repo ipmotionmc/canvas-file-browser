@@ -82,7 +82,7 @@ export function CsvGrid({
   const anchor = useRef<number | undefined>(undefined)
   const index = useMemo(() => shotIndex(columns, snapshot.data.rows, revision), [columns, snapshot.data.rows, revision])
   const { versions, detached, error } = useShotVersions(entry, index, refresh, records)
-  const [target] = useState(() => useUi.getState().preview?.shotFocus)
+  const [target] = useState(() => { const focus = useUi.getState().preview?.shotFocus; return focus?.link ? focus : undefined })
   const initial = useRef(false)
   const targets = target ? index.resolve(target.link) : []
   const rowTarget = targets[0] ?? -1

@@ -147,6 +147,15 @@ test('a table sees its neighbours, its encoding and changes made after a save', 
   await fs.writeFile(join(root, '片', '表.csv'), '名称\n丙\n')
   for (let n = 0; n < 60 && !me.events.length; n++) await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(me.events[0]?.slice(1, 3), [page.token, 'change'])
+  assert.deepEqual((await ask('project.find', ['*.csv'])).map((f: { path: string }) => f.path).sort(), ['project:片/旧.csv', 'project:片/表.csv'])
+  await assert.rejects(ask('project.find', []), /参数无效/)
+  // Another file is followed once it was read.
+  await put(root, { '资料/角色.csv': '名称\n甲\n' })
+  await ask('files.read', 'project:资料/角色.csv')
+  me.events.length = 0
+  await fs.writeFile(join(root, '资料', '角色.csv'), '名称\n乙\n')
+  for (let n = 0; n < 60 && !me.events.length; n++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(me.events[0]?.slice(1, 4), [page.token, 'related', 'project:资料/角色.csv'])
   const old: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '片', '旧.csv'))
   assert.deepEqual(await call('plugins:call', old.token, 'files.read', []).then(({ text, utf8 }: any) => [text, utf8]), ['名称\n中文\n', false])
 })

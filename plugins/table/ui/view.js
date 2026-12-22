@@ -1,11 +1,11 @@
 // How a table is shown on this computer: types, widths, filters. It never becomes part of the project.
 const heights = { short: 36, medium: 56, tall: 76, extra: 136 }
-const kinds = ['text', 'number', 'percent', 'date', 'checkbox', 'singleSelect', 'multiSelect', 'url', 'attachment']
-const keyOf = (column) => column.name + '\n' + (column.occurrence ?? 0)
+const kinds = ['text', 'number', 'percent', 'date', 'checkbox', 'singleSelect', 'multiSelect', 'url', 'attachment', 'link']
+const keyOf = (column) => column.formula ? '=' + column.formula.id : column.name + '\n' + (column.occurrence ?? 0)
 const layouts = { grid: '表格', board: '看板', gallery: '画廊', calendar: '日历' }
 const emptyView = (kind = 'grid', name = '') => ({ id: Math.random().toString(36).slice(2, 10), kind, name, widths: {}, hidden: [], order: [], sorts: [], filters: [], group: undefined, folded: [], frozen: 1, lanes: [], size: 'medium' })
 /** All views of one table. What a field holds is the same in each of them, everything else is theirs. */
-const newBook = (name) => { const first = emptyView('grid', name); return { types: {}, active: first.id, list: [first] } }
+const newBook = (name) => { const first = emptyView('grid', name); return { types: {}, links: {}, formulas: [], active: first.id, list: [first] } }
 
 /** Fields in the order they were dragged to. A new one follows its neighbour in the file. */
 function inOrder(columns, order) {
@@ -17,7 +17,7 @@ function inOrder(columns, order) {
 /** What one cell counts as when values are listed. An empty cell counts too. */
 function valuesOf(value, column) {
   if (column.type === 'checkbox') return [Csv.isChecked(value) ? '✓' : '✗']
-  if (column.type !== 'multiSelect' && column.type !== 'attachment') return [value.trim()]
+  if (!/^(multiSelect|attachment|link)$/.test(column.type)) return [value.trim()]
   const list = Csv.csvValues(value)
   return list.length ? list : ['']
 }
@@ -32,10 +32,10 @@ function storedFor(stored, key, path, headers) {
 function toBook(value, name) {
   if (!value) return newBook(name)
   // Before there were several views, the settings of the only one were kept directly.
-  if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, active: only.id, list: [only] } }
+  if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, links: {}, formulas: [], active: only.id, list: [only] } }
   const list = value.list.filter((v) => v && layouts[v.kind]).map((v) => ({ ...emptyView(v.kind, name), ...v }))
   if (!list.length) return newBook(name)
-  return { types: value.types ?? {}, list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
+  return { types: value.types ?? {}, links: value.links ?? {}, formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
 }
 let stored = {}, storing
 async function loadBook(path, headers, name) { stored = await bohu.storage.get('views').catch(() => null) ?? {}; return toBook(storedFor(stored, viewKey(path, headers), path, headers), name) }
@@ -55,7 +55,7 @@ const freshName = (name, list) => { let n = 2, next = name; while (list.some((v)
 const shotField = (columns) => columns.find((c) => /^(镜号|镜头号|编号|序号|shot(?: id)?|id)$/i.test(c.name.trim()))
 const titleField = (columns) => columns.find((c) => /^(名称|标题|姓名|画面|画面描述|画面内容|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
 /** Fields a card can be sorted into by dragging, the likeliest first. */
-const laneFields = (columns) => columns.filter((c) => !/multiSelect|attachment/.test(c.type)).sort((a, b) => laneRank(a) - laneRank(b))
+const laneFields = (columns) => columns.filter((c) => !c.formula && !/multiSelect|attachment|link/.test(c.type)).sort((a, b) => laneRank(a) - laneRank(b))
 const laneRank = (c) => (/^(状态|阶段|进度|status|stage)$/i.test(c.name.trim()) ? 0 : 1) + (c.type === 'singleSelect' ? 0 : c.type === 'checkbox' ? 2 : 4)
 /** Lanes keep the order they were put in, and stay when their last card leaves. An empty value comes last. */
 function lanesOf(order, rows, column, saved) {
@@ -89,6 +89,7 @@ function fitWidth(column, rows, lines) {
   const values = rows.slice(0, 200).map((r) => r[column.index]).filter(Boolean)
   if (column.type === 'attachment') return fit(Math.min(3, Math.max(1, ...values.map((v) => Csv.csvValues(v).length))) * 119 + 17, 110, 380)
   if (column.type === 'percent') return fit(130, 110, 220)
+  if (column.type === 'link') { const n = values.map((v) => linksIn(v, column).reduce((w, l) => w + textWidth(l.text) + 40, 0)).sort((a, b) => a - b); return fit((n[Math.floor(n.length * .9)] ?? 90) + 22, 110, 300) }
   const wide = values.map((v) => column.type === 'multiSelect' ? Csv.csvValues(v).reduce((n, tag) => n + textWidth(tag) + 20, 0)
     : Math.max(...v.slice(0, 600).split('\n').map((line) => textWidth(line)))).sort((a, b) => a - b)
   const usual = wide[Math.floor(wide.length * .9)] ?? 90
@@ -118,11 +119,11 @@ const tests = {
   empty: ['为空', (v) => !v.trim()], full: ['不为空', (v) => !!v.trim()],
 }
 const testsFor = (type) => ({ number: ['is', 'isnt', 'more', 'less', 'empty', 'full'], percent: ['is', 'more', 'less', 'empty', 'full'], date: ['is', 'more', 'less', 'empty', 'full'],
-  singleSelect: ['is', 'isnt', 'empty', 'full'], multiSelect: ['has', 'not', 'empty', 'full'], checkbox: ['is', 'isnt'], attachment: ['full', 'empty', 'has'] })[type] ?? ['has', 'not', 'is', 'isnt', 'empty', 'full']
+  singleSelect: ['is', 'isnt', 'empty', 'full'], multiSelect: ['has', 'not', 'empty', 'full'], checkbox: ['is', 'isnt'], attachment: ['full', 'empty', 'has'], link: ['has', 'not', 'empty', 'full'] })[type] ?? ['has', 'not', 'is', 'isnt', 'empty', 'full']
 const testLabel = (test, type) => type === 'date' && test === 'more' ? '晚于' : type === 'date' && test === 'less' ? '早于' : tests[test][0]
 
 /** Row numbers in the order shown. An unfinished condition filters nothing. */
-function arrange(rows, columns, view, find) {
+function arrange(rows, columns, view, find, textOf = (row, c) => row[c.index]) {
   const by = new Map(columns.map((c) => [keyOf(c), c]))
   const rules = view.filters.flatMap((f) => {
     const c = by.get(f.column)
@@ -130,14 +131,14 @@ function arrange(rows, columns, view, find) {
     if (!c || !tests[f.test] || (!['empty', 'full'].includes(f.test) && !f.value)) return []
     if (c.type === 'checkbox') return [(r) => Csv.isChecked(r[c.index]) === (f.value === 'yes') === (f.test === 'is')]
     if (c.type === 'multiSelect' && c.options.includes(f.value)) return [(r) => Csv.csvValues(r[c.index]).includes(f.value) === (f.test === 'has')]
-    return [(r) => tests[f.test][1](r[c.index], f.value ?? '', c.type)]
+    return [(r) => tests[f.test][1](textOf(r, c), f.value ?? '', c.type)]
   })
   const shown = columns.filter((c) => !view.hidden.includes(keyOf(c)))
-  let order = rows.map((_, i) => i).filter((i) => rules.every((rule) => rule(rows[i])) && (!find || shown.some((c) => rows[i][c.index].toLowerCase().includes(find))))
+  let order = rows.map((_, i) => i).filter((i) => rules.every((rule) => rule(rows[i])) && (!find || shown.some((c) => textOf(rows[i], c).toLowerCase().includes(find))))
   const sorts = view.sorts.flatMap((s) => by.get(s.column) ? [{ ...s, field: by.get(s.column) }] : [])
   if (sorts.length) order = order.sort((a, b) => {
     for (const { field, down } of sorts) {
-      const x = rows[a][field.index], y = rows[b][field.index]
+      const x = textOf(rows[a], field), y = textOf(rows[b], field)
       if (!x.trim() !== !y.trim()) return x.trim() ? -1 : 1
       const n = compare(x, y, field.type)
       if (n) return down ? -n : n

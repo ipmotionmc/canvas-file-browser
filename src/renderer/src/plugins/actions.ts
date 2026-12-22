@@ -12,7 +12,7 @@ import { useUi } from '../ui/store'
 import { markDirty, usePlugins } from './store'
 
 /** What a page may ask the window to do. Nothing here submits a paid task or sends a message. */
-export async function pageAction(entry: Entry, token: string, method: string, [value, kind]: any[]) {
+export async function pageAction(entry: Entry, token: string, method: string, [value, kind]: any[]): Promise<unknown> {
   const resolve = async () => {
     const file = await window.desktop.plugins.resolve(token, value)
     if (!file) throw Error('找不到文件')
@@ -23,7 +23,7 @@ export async function pageAction(entry: Entry, token: string, method: string, [v
     case 'ui.dirty': return markDirty(entry.path, value)
     case 'ui.copy': return host.copyText(value)
     case 'ui.reference': return void referenceEntry(entry, value)
-    case 'ui.open': return useUi.getState().open([await resolve()], 0)
+    case 'ui.open': return useUi.getState().open([await resolve()], 0, kind)
     case 'ui.locate': {
       const file = await resolve(), active = engine
       if (!active) return

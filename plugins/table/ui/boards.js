@@ -121,7 +121,7 @@ const coverColumn = () => view.cover === 'none' ? undefined : byKey(view.cover) 
 /** The picture of a record: its own first, otherwise the newest one made from it. */
 function pictureOf(row, column = coverColumn()) {
   if (view.cover === 'none') return null
-  const own = column && Csv.csvValues(rows[row][column.index]).map(toProject).find((p) => p && !isSound(p) && Csv.isMediaReference(p))
+  const own = column && Csv.csvValues(rows[row][column.index]).map((r) => toProject(r)).find((p) => p && !isSound(p) && Csv.isMediaReference(p))
   const result = made.get(row)?.find((v) => v.result)?.result
   return own ?? (view.cover && view.cover !== 'auto' ? null : result ? result.path : null)
 }
@@ -143,7 +143,7 @@ function cardNode(row, { covers, labels }) {
     el('input', { type: 'checkbox', className: 'check', tabIndex: -1, checked: checked.has(row), 'aria-label': t('已选') + ' ' + (row + 1), onchange: (e) => { e.target.checked ? checked.add(row) : checked.delete(row); marks() } }),
     covers && el('div', { className: 'cover' }, picture ? pictureNode(picture, view.kind === 'gallery' && view.size === 'large' ? 640 : 320) : icon('image')),
     el('div', { className: 'in' }, el('h6', {}, shot && el('small', { textContent: shot }), name),
-      ...facts.map((c) => el('div', { className: 'fact', title: c.label }, (labels || c.type === 'checkbox') && el('small', { textContent: c.label }), content(rows[row][c.index], c, { size: 160, find }))),
+      ...facts.map((c) => el('div', { className: 'fact', title: c.label }, (labels || c.type === 'checkbox') && el('small', { textContent: c.label }), content(rows[row][c.index], c, { size: 160, find, quiet: view.kind === 'board', problem: c.problems?.get(row) }))),
       list?.length > 0 && !view.noRecords && el('div', { className: 'was' }, list[0].result ? pictureNode(list[0].result.path, 160) : icon(list[0].seed.seed.kind === 'video' ? 'film' : 'image'), [list[0].seed.status, list.length > 1 && '× ' + list.length].filter(Boolean).join(' '))))
   node.toggleAttribute('data-checked', checked.has(row))
   return node

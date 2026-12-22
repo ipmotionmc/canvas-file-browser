@@ -23,7 +23,7 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8',
 }
 export interface CheckResult { problems: string[]; notes: string[] }
-interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; stop: AbortController; wrote: number }
+interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number }
 
 export interface PluginOptions {
   userData: string
@@ -132,7 +132,7 @@ export class PluginService {
     const has = (p: string) => plugin.permissions.includes(p as never)
     const token = randomBytes(24).toString('hex')
     const files = new PluginFiles({ target, folder, project, readonly: !!view.readonly, readProject: has('project:read') || has('project:write'), writeProject: has('project:write') })
-    const grant: Grant = { plugin, view, path, files, caller, root, stop: new AbortController(), wrote: 0 }
+    const grant: Grant = { plugin, view, path, files, caller, root, stop: new AbortController(), wrote: 0, others: new Map() }
     this.grants.set(token, grant)
     if (caller) {
       let timer: NodeJS.Timeout | undefined
@@ -142,6 +142,21 @@ export class PluginService {
       try { grant.watcher = watch(folder ? target : dirname(target), { recursive: folder, persistent: false }, seen); grant.watcher.on('error', () => grant.watcher?.close()) } catch { /* The page can still reload by itself. */ }
     }
     return { token, folder }
+  }
+  /** Tells a page when another file it has read changes. Files of one folder share a watch. */
+  private follow(grant: Grant, token: string, path: string, full: string) {
+    const { caller } = grant, dir = dirname(full), known = grant.others.get(dir)
+    if (!caller || grant.stop.signal.aborted) return
+    if (known) return void known.names.set(basename(full).normalize(), path)
+    if (grant.others.size >= 20) return
+    const names = new Map([[basename(full).normalize(), path]]), waiting = new Map<string, NodeJS.Timeout>()
+    try {
+      const watcher = watch(dir, { persistent: false }, (_, file) => {
+        for (const [name, path] of names) if (!file || file.normalize() === name) { clearTimeout(waiting.get(name)); waiting.set(name, setTimeout(() => caller.send('plugins:event', token, 'related', path), 150)) }
+      })
+      watcher.on('error', () => watcher.close())
+      grant.others.set(dir, { watcher, names })
+    } catch { /* The page can still read again by itself. */ }
   }
   private allowed(path: string) {
     const root = this.options.root()
@@ -173,6 +188,7 @@ export class PluginService {
     this.grants.delete(token)
     grant.stop.abort()
     grant.watcher?.close()
+    for (const { watcher } of grant.others.values()) watcher.close()
     void grant.process?.close()
   }
   private use(caller: Caller, token: string) {
@@ -193,7 +209,11 @@ export class PluginService {
       throw code && code !== 'ERR_ACCESS_DENIED' ? Error(code === 'ENOENT' ? '文件不存在' : code === 'EACCES' || code === 'EPERM' ? '没有权限' : '文件操作失败（' + code + '）') : error
     })
     switch (method) {
-      case 'files.read': return plain(files.read(a))
+      case 'files.read': {
+        const result = await plain(files.read(a))
+        if (typeof a === 'string' && a.startsWith('project:')) this.follow(grant, token, a, await files.locate(a))
+        return result
+      }
       case 'files.list': return plain(files.list(a))
       case 'files.write': case 'files.remove': {
         const path = await files.locate(a, true)
@@ -204,10 +224,11 @@ export class PluginService {
         grant.wrote = Date.now()
         this.options.onEdit?.(grant.root, path, 'after')
         // A plugin folder is not watched by the canvas, so its picture would stay behind.
-        this.options.broadcast('fs:changed', { root: grant.root, paths: [dirname(grant.path)] })
+        this.options.broadcast('fs:changed', { root: grant.root, paths: [dirname(grant.path), ...(pathWithin(await fs.realpath(grant.path), path) ? [] : [dirname(path)])] })
         return result && { revision: result.revision }
       }
       case 'project.media': return this.media(grant, a)
+      case 'project.find': return this.search(grant, (name) => a.some((pattern: string) => matchesName(pattern, name)))
       case 'project.siblings': return this.siblings(grant)
       case 'storage.get': return (await this.storage(grant.plugin.id))[a] ?? null
       case 'storage.set': return this.setStorage(grant.plugin.id, a, b)
@@ -215,16 +236,19 @@ export class PluginService {
     }
   }
   private async media(grant: Grant, types: string[] = ['image', 'video', 'audio']) {
+    return (await this.search(grant, (name) => types.includes(fileTypeOf(name)))).map((f) => ({ ...f, type: fileTypeOf(f.name) }))
+  }
+  private async search(grant: Grant, wanted: (name: string) => boolean) {
     if (!grant.plugin.permissions.some((p) => p.startsWith('project:'))) throw Error('插件没有访问整个项目的权限')
-    const found: { name: string; path: string; type: string; size: number }[] = []
+    const found: { name: string; path: string; size: number }[] = []
     const walk = async (dir: string, depth: number): Promise<void> => {
       for (const item of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
         if (found.length >= 2000) return
         if (item.name.startsWith('.') || IGNORED_DIRS.has(item.name)) continue
         const full = join(dir, item.name)
         if (item.isDirectory()) { if (depth < 12) await walk(full, depth + 1) }
-        else if (item.isFile() && types.includes(fileTypeOf(item.name)))
-          found.push({ name: item.name, path: 'project:' + relative(grant.root, full).split(sep).join('/'), type: fileTypeOf(item.name), size: (await fs.stat(full)).size })
+        else if (item.isFile() && wanted(item.name))
+          found.push({ name: item.name, path: 'project:' + relative(grant.root, full).split(sep).join('/'), size: (await fs.stat(full)).size })
       }
     }
     await walk(grant.root, 0)

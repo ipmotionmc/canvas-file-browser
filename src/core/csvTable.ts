@@ -1,7 +1,7 @@
 /** Small, native delimited files. No database or vendor-specific document format. */
-export type CsvFieldType = 'text' | 'number' | 'percent' | 'date' | 'checkbox' | 'singleSelect' | 'multiSelect' | 'url' | 'attachment'
-export const CSV_FIELD_LABELS: Record<CsvFieldType, string> = { text: '文本', number: '数字', percent: '进度', date: '日期', checkbox: '勾选', singleSelect: '单选', multiSelect: '多选', url: '链接', attachment: '附件' }
-export const CSV_FIELD_SYMBOLS: Record<CsvFieldType, string> = { text: 'Aa', number: '#', percent: '%', date: '◷', checkbox: '✓', singleSelect: '●', multiSelect: '≡', url: '↗', attachment: '▧' }
+export type CsvFieldType = 'text' | 'number' | 'percent' | 'date' | 'checkbox' | 'singleSelect' | 'multiSelect' | 'url' | 'attachment' | 'link'
+export const CSV_FIELD_LABELS: Record<CsvFieldType, string> = { text: '文本', number: '数字', percent: '进度', date: '日期', checkbox: '勾选', singleSelect: '单选', multiSelect: '多选', url: '链接', attachment: '附件', link: '关联' }
+export const CSV_FIELD_SYMBOLS: Record<CsvFieldType, string> = { text: 'Aa', number: '#', percent: '%', date: '◷', checkbox: '✓', singleSelect: '●', multiSelect: '≡', url: '↗', attachment: '▧', link: '⇄' }
 export interface CsvField { name: string; occurrence?: number; type: CsvFieldType; options?: string[]; width?: number }
 export interface CsvSchema { version: 1; columns: CsvField[] }
 export interface CsvData { headers: string[]; rows: string[][]; warning?: string }
@@ -65,6 +65,13 @@ const checks = /^(?:true|false|yes|no|是|否|✓|✔|✗|✘|√|×|☑|☐)$/i
 export const isChecked = (value: string) => /^(?:true|yes|是|✓|✔|√|☑)$/i.test(value.trim())
 const dates = /^\d{4}(?:[-/.]\d{1,2}[-/.]\d{1,2}|年\d{1,2}月\d{1,2}日)(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/
 
+/** A record of another table: its file relative to this one, then # and the number or name of the record. */
+export interface CsvLink { file: string; key: string }
+export function csvLink(value: string): CsvLink | undefined {
+  const m = /^([^#|]+\.(?:csv|tsv))#(.+)$/is.exec(value.trim())
+  return m ? { file: m[1].trim().replace(/\\/g, '/'), key: m[2].trim() } : undefined
+}
+
 /** A few short values that repeat read as labels. Sentences, names and numbers do not. */
 function looksLikeLabels(values: string[]) {
   const kinds = new Set(values.map(v => v.trim()))
@@ -75,6 +82,7 @@ function looksLikeLabels(values: string[]) {
 /** The type follows from the content. A column name only decides where the content leaves it open. */
 export function inferField(name: string, values: string[]): CsvFieldType {
   const nonempty = values.filter(v => v.trim()), every = (test: (v: string) => boolean) => nonempty.length > 0 && nonempty.every(test)
+  if (every(v => csvValues(v).length > 0 && csvValues(v).every(csvLink))) return 'link'
   if (/附件|图片|参考图|缩略图|attachment|image|photo/i.test(name) || every(v => csvValues(v).every(isMediaReference) && csvValues(v).length > 0)) return 'attachment'
   if (every(v => /^https?:\/\/\S+$/i.test(v.trim()))) return 'url'
   if (/标签|多选|tags/i.test(name) || nonempty.some(v => v.includes('|') || /^\s*\["/.test(v))) return 'multiSelect'

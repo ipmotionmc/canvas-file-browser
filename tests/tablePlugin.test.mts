@@ -39,7 +39,7 @@ test('types follow from the content', () => {
   const cases: [string, string[], string][] = [
     ['镜号', ['01', '02'], 'text'], ['数量', ['1', '2.5', ''], 'number'], ['完成度', ['10%', '100%'], 'percent'], ['拍摄', ['2026-1-5', '2026/12/25', '2026年3月1日'], 'date'],
     ['通过', ['是', '否', ''], 'checkbox'], ['素材', ['a/1.png', 'b.mp4|c.wav'], 'attachment'], ['网址', ['https://a.com/x', 'http://b.cn'], 'url'], ['场景', ['室内', '室外', '室内', '室内'], 'singleSelect'],
-    ['人物', ['甲|乙', '丙'], 'multiSelect'], ['台词', ['你好。', '再见。', '你好。', '你好。'], 'text'], ['电话', ['13800138000123456', '13800138000123457'], 'text'], ['空', ['', ''], 'text'], ['版本', ['1.0.1', '1.0.2'], 'text'],
+    ['人物', ['甲|乙', '丙'], 'multiSelect'], ['台词', ['你好。', '再见。', '你好。', '你好。'], 'text'], ['电话', ['13800138000123456', '13800138000123457'], 'text'], ['空', ['', ''], 'text'], ['角色', ['../资料/角色.csv#R01', '角色.csv#阿宁|角色.csv#老周', ''], 'link'], ['参考图', ['角色.csv#阿宁'], 'link'], ['备注', ['见 角色.csv#1', '无'], 'text'], ['版本', ['1.0.1', '1.0.2'], 'text'],
   ]
   for (const [name, values, type] of cases) assert.equal(inferField(name, values), type, name)
 })
@@ -54,7 +54,7 @@ test('the bundled table functions are current', async () => {
 })
 test('sorting, filtering and field order are computed from the rows alone', () => {
   const read = (name: string) => readFileSync(join(root, 'plugins/table/ui', name), 'utf8')
-  const page = runInNewContext(read('csv.js').replace('"use strict";', '') + read('view.js') + '\n;({ Csv, arrange, inOrder, emptyView, keyOf, toBook, storedFor, lanesOf, writeDay, monthDays })', { document: { createElement: () => ({ getContext: () => ({}) }) } })
+  const page = runInNewContext(read('csv.js').replace('"use strict";', '') + 'const linksIn = () => [];' + read('view.js') + '\n;({ Csv, arrange, inOrder, emptyView, keyOf, toBook, storedFor, lanesOf, writeDay, monthDays })', { document: { createElement: () => ({ getContext: () => ({}) }) } })
   const rows = [['a', '10', '甲|乙', '2026-1-9'], ['b', '9', '', '2026-01-10'], ['c', '', '乙', '2025-12-31'], ['B2', '10', '丙', '']]
   const columns = page.Csv.csvColumns({ headers: ['名称', '数', '标签', '日期'], rows }, { version: 1, columns: [] })
   const see = (part: object, find = '') => [...page.arrange(rows, columns, { ...page.emptyView(), ...part }, find)]
@@ -84,4 +84,27 @@ test('sorting, filtering and field order are computed from the rows alone', () =
   assert.deepEqual(JSON.parse(JSON.stringify(lanes)), { lanes: [{ value: 'a', list: [2] }, { value: '空的', list: [] }, { value: 'b', list: [0, 3] }, { value: '', list: [1] }], fresh: ['b'] })
   for (const [value, sample, day] of [['2026/1/5', '', '2026/2/9'], ['', '2026年1月5日', '2026年2月9日'], ['2026-01-05 08:30', '', '2026-02-09 08:30'], ['', undefined, '2026-02-09']]) assert.equal(page.writeDay('2026-02-09', value, sample), day)
   assert.deepEqual([page.monthDays('2026-12')[0], page.monthDays('2026-12').length, page.monthDays('2026-02').length], ['2026-11-30', 35, 35])
+})
+
+test('formulas compute numbers, text, days and lists, and explain what is wrong', () => {
+  const page = runInNewContext(readFileSync(join(root, 'plugins/table/ui/formula.js'), 'utf8') + '\n;({ compileFormula, asText, renameInFormula, asDate })')
+  const values: Record<string, unknown> = { 名称: '雪山', 数量: 3, 单价: 2.5, 完成: true, 空: null, 标签: page.asText && ['画面', '航拍'], 日期: page.asDate('2026-07-03'), 截止: page.asDate('2026/7/10'), '角色.片酬': [100, 250, null], 进度: 0.6 }
+  const env = { field: (n: string) => { if (!(n in values)) throw Error('没有字段 ' + n); return values[n] }, all: () => [1, 2, 3, null], once: (_: unknown, run: () => unknown) => run(), linked: (file: string, field?: string) => file === '分镜.csv' ? field ? [5, 6] : ['一', '二'] : [] }
+  const run = (text: string) => { const v = page.compileFormula(text).run(env); return typeof v === 'boolean' || v === null ? v : page.asText(v) }
+  for (const [text, expected] of [
+    ['1 + 2 * 3', '7'], ['(1 + 2) * 3', '9'], ['10 % 3', '1'], ['-{数量} + 1', '-2'], ['0.1 + 0.2', '0.3'], ['{空} + 1', '1'], ['{数量} * {单价}', '7.5'],
+    ['{名称} & "-" & {数量}', '雪山-3'], ["'引' & \"号\"", '引号'], ['{数量} >= 3 && {完成}', true], ['FALSE && 1 / 0 > 0', false], ['!{完成}', false], ['{标签} = "航拍"', true], ['{空} = ""', true], ['{名称} != "湖"', true],
+    ['IF({数量} > 2, "多", 1 / 0)', '多'], ['IF({数量} > 5, "多")', null], ['SUM({角色.片酬}, 50)', '400'], ['AVERAGE({角色.片酬})', '175'], ['COUNT({角色.片酬})', '2'], ['MAX({角色.片酬})', '250'], ['MIN({日期}, {截止})', '2026-07-03'],
+    ['JOIN({标签})', '画面、航拍'], ['JOIN({标签}, " / ")', '画面 / 航拍'], ['PAD({数量}, 3)', '003'], ['LEFT({名称}, 1)', '雪'], ['MID("abcdef", 2, 3)', 'bcd'], ['CONTAINS("Hello", "ELL")', true], ['LEN({名称})', '2'], ['SUBSTITUTE("a-b-c", "-", "+")', 'a+b+c'],
+    ['{截止} - {日期}', '7'], ['DAYS({截止}, {日期})', '7'], ['{日期} + 30', '2026-08-02'], ['YEAR({日期}) & "/" & MONTH({日期})', '2026/7'], ['WEEKDAY({日期})', '5'], ['WORKDAY({日期}, 1)', '2026-07-06'], ['{日期} < {截止}', true],
+    ['ROUND({数量} / SUM(ALL({数量})) * 100, 1) & "%"', '50%'], ['COUNT(LINKED("分镜.csv"))', '2'], ['SUM(LINKED("分镜.csv", "时长"))', '11'], ['ＳＵＭ', '#NAME?'], ['IF（{完成}，“是”，“否”）', '是'],
+  ] as const) {
+    let got: unknown
+    try { got = run(text) } catch (error) { got = (error as { code: string }).code }
+    assert.equal(got, expected, text)
+  }
+  const why = (text: string) => { try { page.compileFormula(text).run(env); return '' } catch (error) { return (error as { code: string; message: string }).code + ' ' + (error as Error).message } }
+  assert.match(why('1 / 0'), /^#DIV\/0! 除数/); assert.match(why('{名称} * 2'), /^#VALUE! 「雪山」不是数字/); assert.match(why('FOO(1)'), /没有函数 FOO/); assert.match(why('SUM(1'), /缺少「\)」/)
+  assert.match(why('{数量'), /缺少 }/); assert.match(why('"没有结束'), /引号/); assert.match(why('1 2'), /缺少运算符/); assert.match(why('ROUND()'), /参数个数/); assert.match(why('数量 * 2'), /写成 \{数量\}/); assert.match(why('1 ~ 2'), /无法识别/)
+  assert.equal(page.renameInFormula('{角色.名称} & {角色} & "{角色}" & {角色名}', '角色', '人物'), '{人物.名称} & {人物} & "{角色}" & {角色名}')
 })
