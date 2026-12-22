@@ -2,7 +2,10 @@
 const heights = { short: 36, medium: 56, tall: 76, extra: 136 }
 const kinds = ['text', 'number', 'percent', 'date', 'checkbox', 'singleSelect', 'multiSelect', 'url', 'attachment']
 const keyOf = (column) => column.name + '\n' + (column.occurrence ?? 0)
-const emptyView = () => ({ types: {}, widths: {}, hidden: [], order: [], sorts: [], filters: [], group: undefined, folded: [], frozen: 1 })
+const layouts = { grid: '表格', board: '看板', gallery: '画廊', calendar: '日历' }
+const emptyView = (kind = 'grid', name = '') => ({ id: Math.random().toString(36).slice(2, 10), kind, name, widths: {}, hidden: [], order: [], sorts: [], filters: [], group: undefined, folded: [], frozen: 1, lanes: [], size: 'medium' })
+/** All views of one table. What a field holds is the same in each of them, everything else is theirs. */
+const newBook = (name) => { const first = emptyView('grid', name); return { types: {}, active: first.id, list: [first] } }
 
 /** Fields in the order they were dragged to. A new one follows its neighbour in the file. */
 function inOrder(columns, order) {
@@ -19,19 +22,62 @@ function valuesOf(value, column) {
   return list.length ? list : ['']
 }
 
-let views = {}
 const viewKey = (path, headers) => { let n = 5381; for (const c of path + '\n' + headers.join('\n')) n = (n * 33 ^ c.codePointAt(0)) >>> 0; return n.toString(36) }
-async function loadView(key) { views = await bohu.storage.get('views').catch(() => null) ?? {}; return { ...emptyView(), ...views[key]?.view } }
-let storing
-function storeView(key, view) {
+/** Settings of the same table. When its header changed elsewhere, the latest ones that still share half of the fields are used. */
+function storedFor(stored, key, path, headers) {
+  if (stored[key]) return stored[key].view
+  const like = Object.values(stored).filter((s) => s.path === path && s.headers?.filter((h) => headers.includes(h)).length * 2 >= Math.max(1, headers.length))
+  return like.sort((a, b) => b.at - a.at)[0]?.view
+}
+function toBook(value, name) {
+  if (!value) return newBook(name)
+  // Before there were several views, the settings of the only one were kept directly.
+  if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, active: only.id, list: [only] } }
+  const list = value.list.filter((v) => v && layouts[v.kind]).map((v) => ({ ...emptyView(v.kind, name), ...v }))
+  if (!list.length) return newBook(name)
+  return { types: value.types ?? {}, list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
+}
+let stored = {}, storing
+async function loadBook(path, headers, name) { stored = await bohu.storage.get('views').catch(() => null) ?? {}; return toBook(storedFor(stored, viewKey(path, headers), path, headers), name) }
+function storeBook(path, headers, book) {
   clearTimeout(storing)
   storing = setTimeout(async () => {
     // Another tab may have stored its own table since.
-    views = await bohu.storage.get('views').catch(() => null) ?? views
-    views[key] = { view, at: Date.now() }
-    const recent = Object.entries(views).sort((a, b) => b[1].at - a[1].at).slice(0, 200)
-    await bohu.storage.set('views', views = Object.fromEntries(recent)).catch(() => {})
+    stored = await bohu.storage.get('views').catch(() => null) ?? stored
+    stored[viewKey(path, headers)] = { view: book, path, headers, at: Date.now() }
+    stored = Object.fromEntries(Object.entries(stored).sort((a, b) => b[1].at - a[1].at).slice(0, 200))
+    await bohu.storage.set('views', stored).catch(() => {})
   }, 300)
+}
+const freshName = (name, list) => { let n = 2, next = name; while (list.some((v) => v.name === next)) next = name + ' ' + n++; return next }
+
+/** The field that names a record, and the short number before it. */
+const shotField = (columns) => columns.find((c) => /^(镜号|镜头号|编号|序号|shot(?: id)?|id)$/i.test(c.name.trim()))
+const titleField = (columns) => columns.find((c) => /^(名称|标题|姓名|画面|画面描述|画面内容|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
+/** Fields a card can be sorted into by dragging, the likeliest first. */
+const laneFields = (columns) => columns.filter((c) => !/multiSelect|attachment/.test(c.type)).sort((a, b) => laneRank(a) - laneRank(b))
+const laneRank = (c) => (/^(状态|阶段|进度|status|stage)$/i.test(c.name.trim()) ? 0 : 1) + (c.type === 'singleSelect' ? 0 : c.type === 'checkbox' ? 2 : 4)
+/** Lanes keep the order they were put in, and stay when their last card leaves. An empty value comes last. */
+function lanesOf(order, rows, column, saved) {
+  const of = (r) => column.type === 'checkbox' ? Csv.isChecked(rows[r][column.index]) ? '✓' : '✗' : rows[r][column.index].trim()
+  const found = new Map((column.type === 'checkbox' ? ['✗', '✓'] : saved).filter(Boolean).map((v) => [v, []])), fresh = []
+  for (const r of order) { const v = of(r); if (!found.has(v)) { found.set(v, []); fresh.push(v) } found.get(v).push(r) }
+  const empty = found.get('')
+  found.delete('')
+  return { lanes: [...found].concat(empty ? [['', empty]] : []).map(([value, list]) => ({ value, list })), fresh: fresh.filter(Boolean) }
+}
+const dayOf = (value) => { const p = dateParts(value); return p ? [p[1], p[2].padStart(2, '0'), p[3].padStart(2, '0')].join('-') : '' }
+/** Writes a day the way the table already writes its dates. A time after it is kept. */
+function writeDay(day, value, sample) {
+  if (!day) return ''
+  const like = dateParts(value) ? value.trim() : sample?.trim() || '2000-01-01', [y, m, d] = day.split('-'), s = dateParts(like), rest = dateParts(value)?.[4]?.replace(/^日/, '') ?? ''
+  const padded = s[2].length > 1 || !/[/.]/.test(like), n = (v) => padded ? v : String(+v)
+  return (like.includes('年') ? `${y}年${+m}月${+d}日` : [y, n(m), n(d)].join(like[4])) + rest
+}
+/** Whole weeks from Monday that cover a month. */
+function monthDays(month) {
+  const [y, m] = month.split('-').map(Number), first = new Date(y, m - 1, 1), start = 1 - (first.getDay() + 6) % 7, count = Math.ceil((new Date(y, m, 0).getDate() + 1 - start) / 7) * 7
+  return Array.from({ length: count }, (_, i) => { const d = new Date(y, m - 1, start + i); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') })
 }
 
 const pen = document.createElement('canvas').getContext('2d')

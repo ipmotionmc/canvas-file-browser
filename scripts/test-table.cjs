@@ -53,7 +53,7 @@ async function test(win) {
   }
   // Real input: positions are measured in the page and moved by the place of its frame.
   const spot = async (selector) => {
-    await at(`grid.style.scrollPadding='40px 20px 0 '+(lefts[1]+10)+'px';(${selector})?.closest('.cell')?.scrollIntoView({block:'nearest',inline:'nearest'})`)
+    await at(`grid.style.scrollPadding='40px 20px 0 '+(lefts[1]+10)+'px';(${selector})?.closest('.cell,.card,.event')?.scrollIntoView({block:'nearest',inline:'nearest'})`)
     await wait(60)
     const inner = await at(`(b=>b&&[b.left+b.width/2,b.top+b.height/2])((${selector})?.getBoundingClientRect())`), outer = await run("(b=>[b.left,b.top])(document.querySelector('.plugin-page:not([hidden]) iframe').getBoundingClientRect())")
     if (!inner) console.log(await at('JSON.stringify({n:[...nodes.keys()],top:grid.scrollTop,h:grid.clientHeight,order:order.length,hidden:grid.hidden,view})'))
@@ -63,7 +63,11 @@ async function test(win) {
   // Only the debugging protocol routes input into a frame that lives in another process.
   web.debugger.attach('1.3')
   const send = (method, params) => web.debugger.sendCommand('Input.' + method, params)
-  await web.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  // Someone working in another window must not take the focus away from a page under test.
+  const focused = { enabled: true }
+  web.debugger.on('message', (_e, method, { sessionId }) => { if (method === 'Target.attachedToTarget') void web.debugger.sendCommand('Emulation.setFocusEmulationEnabled', focused, sessionId).catch(() => {}) })
+  await web.debugger.sendCommand('Emulation.setFocusEmulationEnabled', focused)
+  await web.debugger.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
   const bits = (modifiers) => modifiers.reduce((n, m) => n | { alt: 1, control: 2, meta: 4, shift: 8 }[m], 0)
   const mouse = async (selector, { clicks = 1, modifiers = [], button = 'left' } = {}) => {
     const p = { ...await spot(selector), modifiers: bits(modifiers) }
@@ -198,11 +202,11 @@ async function test(win) {
   await shot('filter')
   await press('Escape')
   await at('view.filters=[];view.sorts=[];applyView()')
-  await mouse("document.querySelector('#bar input')")
+  await mouse("document.querySelector('#search')")
   await type('望远')
   await same('order.length', 15 - 1)
-  await same("document.activeElement===document.querySelector('#bar input')", true)
-  await at("find='';sift()")
+  await same("document.activeElement===document.querySelector('#search')", true)
+  await at("clearFind();sift()")
   assert.equal(csv(), kept)
 
   // The header itself: hover shows its tools, one click sorts, the next reverses, the third returns to the file.
@@ -296,6 +300,87 @@ async function test(win) {
   await until(() => at("document.querySelectorAll('.row .made button').length===2"), 'shown in the row')
   await at('grid.scrollLeft=9999')
   await shot('made')
+  // Other views of the same records. Each keeps its own settings, and all of them edit the same file.
+  const card = (row) => `document.querySelector('.card[data-row="${row}"]')`, lane = (name) => `document.querySelector('.lane[data-lane="${name}"]')`
+  const add = async (label) => { await mouse("document.querySelector('#another')"); await mouse(`[...document.querySelectorAll('.pop button')].find(b=>b.innerText==='${label}')`) }
+  const move = async (a, b) => {
+    const p = await spot(a), q = await spot(b)
+    await send('dispatchMouseEvent', { type: 'mousePressed', ...p, button: 'left', buttons: 1, clickCount: 1 })
+    for (const n of [.2, .6, 1]) await send('dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(p.x + (q.x - p.x) * n), y: Math.round(p.y + (q.y - p.y) * n), button: 'left', buttons: 1 })
+    await wait(60)
+    if (move.shot) { await shot(move.shot); move.shot = '' }
+    await send('dispatchMouseEvent', { type: 'mouseReleased', ...q, button: 'left', clickCount: 1 })
+    await wait(80)
+  }
+  await run(`document.querySelector('button[aria-label="收起 Agent 对话"]')?.click()`)
+  await wait(300)
+  await add('看板')
+  await same("[view.kind,document.querySelectorAll('#views button').length,laneColumn().name]", ['board', 2, '状态'])
+  await until(() => at("[...document.querySelectorAll('.lane .cover img')].filter(i=>i.naturalWidth>0).length>=3"), 'covers')
+  assert.ok(await at("document.querySelectorAll('.lane .card').length<=60"), 'lanes load in parts')
+  await shot('board')
+  await mouse(`${card(1)}.querySelector('h6')`)
+  await same('record', 1)
+  await press('Escape')
+  await same('record', null)
+  move.shot = 'board-drag'
+  await move(`${card(1)}.querySelector('h6')`, `${lane('待')}.querySelector('header')`)
+  await same(() => value(1, '状态'), '待')
+  await same(`!!${lane('待')}.querySelector('[data-row="1"]')`, true)
+  await same('record', null)
+  await press('z', [command])
+  await same(() => value(1, '状态'), '制作中')
+  await at(`${card(2)}.querySelector('.check').click()`)
+  await at(`${card(6)}.querySelector('.check').click()`)
+  await move(`${card(2)}.querySelector('h6')`, `${lane('待')}.querySelector('header')`)
+  await same('[rows[2][5],rows[6][5]]', ['待', '待'])
+  await press('z', [command])
+  await press('Escape')
+  await same('[rows[2][5],rows[6][5],checked.size]', ['未开始', '未开始', 0])
+  const lanes = await at("[...document.querySelectorAll('.lane[data-lane]')].map(l=>l.dataset.lane)")
+  await move(`${lane(lanes[1])}.querySelector('header small')`, `${lane(lanes[0])}.querySelector('header .tag')`)
+  await same("[...document.querySelectorAll('.lane[data-lane]')].slice(0,2).map(l=>l.dataset.lane)", [lanes[1], lanes[0]])
+  await mouse(`${lane('待')}.querySelector('[aria-label=添加记录]')`)
+  await same('[rows.length,rows[60][5],record]', [61, '待', 60])
+  await at('record=null;panel()')
+  await press('z', [command])
+  await same('rows.length', 60)
+
+  await add('画廊')
+  await same('[view.kind,order.length]', ['gallery', 60])
+  await until(() => at("[...document.querySelectorAll('.gallery .cover img')].filter(i=>i.naturalWidth>0).length>=4"), 'gallery pictures')
+  await shot('gallery')
+  await at("view.filters=[{column:keyOf(columns[5]),test:'is',value:'制作中'}];applyView()")
+  await same("document.querySelectorAll('.card').length", 30)
+
+  await add('日历')
+  await same("[view.kind,document.querySelector('.calendar strong').textContent,document.querySelectorAll('.day').length]", ['calendar', '2026年12月', 35])
+  await shot('calendar')
+  await mouse("document.querySelector('.day[data-day=\"2026-12-05\"] .rest')")
+  await same("document.querySelectorAll('.pop .event').length", 15)
+  await press('Escape')
+  await move("document.querySelector('.day[data-day=\"2026-12-08\"] .event')", "document.querySelector('.day[data-day=\"2026-12-22\"]')")
+  await same(() => value(3, '日期'), '2026-12-22')
+  await press('z', [command])
+  await same(() => value(3, '日期'), '2026-12-08')
+
+  // Back in the table nothing of that is left, and a view can be renamed, copied and removed.
+  await mouse("document.querySelectorAll('#views button')[0]")
+  await same('[view.kind,view.filters.length,order.length]', ['grid', 0, 60])
+  await mouse("document.querySelectorAll('#views button')[2]")
+  await same('order.length', 30)
+  await mouse("document.querySelectorAll('#views button')[2]")
+  await shot('view-menu')
+  await mouse("[...document.querySelectorAll('.pop button')].find(b=>b.innerText==='创建副本')")
+  await same('book.list.map(v=>v.name)', ['表格', '看板', '画廊', '画廊 2', '日历'])
+  await mouse("document.querySelectorAll('#views button')[3]")
+  await mouse("[...document.querySelectorAll('.pop button')].find(b=>b.innerText==='删除视图')")
+  await mouse("[...document.querySelectorAll('.pop button')].find(b=>b.innerText==='再点一次删除')")
+  await same('book.list.length', 4)
+  await move("document.querySelectorAll('#views button')[3].querySelector('span')", "document.querySelectorAll('#views button')[0]")
+  await same('book.list.map(v=>v.kind)', ['calendar', 'grid', 'board', 'gallery'])
+  await at("show(book.list.find(v=>v.kind==='board').id)")
+
   // From a draft back to its row, even when a filter hides it.
   await at("view.filters=[{column:keyOf(columns[0]),test:'is',value:'09'}];applyView()")
   const seed = readdirSync(film).filter((n) => /seed/i.test(n)).sort()[1], item = `document.querySelector('.directory button.directory-entry[title="${seed}"]')`
@@ -304,7 +389,7 @@ async function test(win) {
   await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
   await until(() => run("!!document.querySelector('button[aria-label=回到表格]')"), 'link back')
   await run("document.querySelector('button[aria-label=回到表格]').click()")
-  await until(() => at('view.filters.length===0 && order[at.r]===1').catch(() => false), 'its row')
+  await until(() => at('isGrid() && view.filters.length===0 && order[at.r]===1').catch(() => false), 'its row')
   await same("!!document.querySelector('.row[data-flash]')", true)
   await at('grid.scrollLeft=0')
   await mouse(cell(3, '画面内容'), { modifiers: [command] })
@@ -344,7 +429,7 @@ async function test(win) {
   await at("view.hidden=[keyOf(columns[7])];applyView()")
   await wait(500)
   assert.equal(existsSync(table + '.schema.json'), false)
-  assert.match(readFileSync(join(profile, 'plugin-data', 'table', 'storage.json'), 'utf8'), /日期/)
+  assert.deepEqual(Object.values(JSON.parse(readFileSync(join(profile, 'plugin-data', 'table', 'storage.json'), 'utf8')).views).find((v) => v.path === '分镜.csv' && v.headers.includes('画面内容')).view.list.map((v) => v.kind), ['calendar', 'grid', 'board', 'gallery'])
 
   assert.equal(await run("document.querySelector('.plugin-page:not([hidden]) .plugin-errors pre')?.textContent ?? ''"), '')
   await open('空.csv')
@@ -370,7 +455,7 @@ async function test(win) {
   console.log('PASS types, direct editing, undo, choices, pictures, ranges, filters, records, drafts, conflicts, encodings')
 }
 const fail = async (error) => { console.error(step, error); const w = require('electron').BrowserWindow.getAllWindows()[0]; console.error(await w?.webContents.executeJavaScript("document.querySelector('.plugin-errors pre')?.textContent")); if (process.env.BOHU_TEST_SHOT && w) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'failed.png'), (await w.webContents.capturePage()).toPNG()); app.exit(1) }
-setTimeout(() => fail(Error('Test timed out')), 90000)
+setTimeout(() => fail(Error('Test timed out')), 150000)
 app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
 app.once('browser-window-created', (_event, win) => {
   win.setBounds({ x: 0, y: 0, width: 1600, height: 950 })

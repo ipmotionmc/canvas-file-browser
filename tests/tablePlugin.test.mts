@@ -54,7 +54,7 @@ test('the bundled table functions are current', async () => {
 })
 test('sorting, filtering and field order are computed from the rows alone', () => {
   const read = (name: string) => readFileSync(join(root, 'plugins/table/ui', name), 'utf8')
-  const page = runInNewContext(read('csv.js').replace('"use strict";', '') + read('view.js') + '\n;({ Csv, arrange, inOrder, emptyView, keyOf })', { document: { createElement: () => ({ getContext: () => ({}) }) } })
+  const page = runInNewContext(read('csv.js').replace('"use strict";', '') + read('view.js') + '\n;({ Csv, arrange, inOrder, emptyView, keyOf, toBook, storedFor, lanesOf, writeDay, monthDays })', { document: { createElement: () => ({ getContext: () => ({}) }) } })
   const rows = [['a', '10', '甲|乙', '2026-1-9'], ['b', '9', '', '2026-01-10'], ['c', '', '乙', '2025-12-31'], ['B2', '10', '丙', '']]
   const columns = page.Csv.csvColumns({ headers: ['名称', '数', '标签', '日期'], rows }, { version: 1, columns: [] })
   const see = (part: object, find = '') => [...page.arrange(rows, columns, { ...page.emptyView(), ...part }, find)]
@@ -70,4 +70,18 @@ test('sorting, filtering and field order are computed from the rows alone', () =
   assert.deepEqual(see({}, 'b'), [1, 3])
   assert.deepEqual(see({ hidden: [name] }, 'b'), [], 'hidden fields are not searched')
   assert.deepEqual([...page.inOrder(columns, [tags, name])].map((c: any) => c.name), ['标签', '日期', '名称', '数'])
+
+  // The settings from before there were several views become the first one.
+  const old = page.toBook({ types: { a: 'date' }, widths: { a: 90 }, hidden: [], order: [], sorts: [], filters: [], folded: [] }, '表格')
+  assert.deepEqual([old.list.length, old.list[0].name, old.list[0].kind, old.list[0].widths.a, old.types.a, old.active === old.list[0].id], [1, '表格', 'grid', 90, 'date', true])
+  assert.equal(page.toBook({ list: [{ id: 'x', kind: 'gone' }] }, '表格').list[0].kind, 'grid')
+  // A header changed elsewhere keeps the views while half of the fields are the same.
+  const stored = { k: { path: 'a.csv', headers: ['一', '二', '三'], at: 1, view: 'kept' } }
+  assert.equal(page.storedFor(stored, 'other', 'a.csv', ['一', '二', '四']), 'kept')
+  assert.equal(page.storedFor(stored, 'other', 'a.csv', ['甲', '乙', '一']), undefined)
+  assert.equal(page.storedFor(stored, 'other', 'b.csv', ['一', '二', '三']), undefined)
+  const lanes = page.lanesOf([0, 1, 2, 3], [['b'], [''], ['a'], ['b']], { index: 0, type: 'singleSelect' }, ['a', '空的'])
+  assert.deepEqual(JSON.parse(JSON.stringify(lanes)), { lanes: [{ value: 'a', list: [2] }, { value: '空的', list: [] }, { value: 'b', list: [0, 3] }, { value: '', list: [1] }], fresh: ['b'] })
+  for (const [value, sample, day] of [['2026/1/5', '', '2026/2/9'], ['', '2026年1月5日', '2026年2月9日'], ['2026-01-05 08:30', '', '2026-02-09 08:30'], ['', undefined, '2026-02-09']]) assert.equal(page.writeDay('2026-02-09', value, sample), day)
+  assert.deepEqual([page.monthDays('2026-12')[0], page.monthDays('2026-12').length, page.monthDays('2026-02').length], ['2026-11-30', 35, 35])
 })

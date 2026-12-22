@@ -66,3 +66,5 @@ dialog.plugin-center::backdrop { background:#10161d52; }
 .plugin-center button.plugin-switch[aria-checked=true] { background:var(--ui-accent,#167c5f); }
 .plugin-switch[aria-checked=true] i { transform:translateX(15px); }
 @media (max-width:560px) { .plugin-center-body>ul>li { flex-wrap:wrap; } .plugin-actions { width:100%; justify-content:flex-end; } }
+/* The top of a page is its toolbar. */
+.wb:has(.plugin-page:not([hidden])) .toast { top:auto; bottom:40px; }

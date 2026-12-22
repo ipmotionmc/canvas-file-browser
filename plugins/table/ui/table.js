@@ -4,7 +4,7 @@ const NUMBER = 52, HEAD = 36, MADE = 132, mac = /Mac/.test(navigator.platform)
 
 let target, readonly = false
 let doc, saved, rows = [], columns = [], revision, utf8 = true, broken = '', schema = { version: 1, columns: [] }
-let view = emptyView(), key = '', find = ''
+let book = newBook(''), view = book.list[0], find = ''
 let order = [], cols = [], lefts = [], H = 36, pinned = 0, bands = [], tops = [], height = 0
 let at = { r: 0, c: 0 }, from = { r: 0, c: 0 }, editing = null, shown = false
 const checked = new Set()
@@ -13,6 +13,7 @@ let siblings = [], made = new Map(), index, story = false, remember = false, wai
 let merged = false, saving = null, stale = false, timer, status = '', trouble = null, started = false
 const nodes = new Map()
 
+const isGrid = () => view.kind === 'grid'
 const locked = () => readonly || !utf8 || !!trouble
 const say = (error, kind = 'bad') => bohu.ui.toast(String(error?.message ?? error).slice(0, 300), kind)
 const button = (name, label, onclick, props = {}) => el('button', { type: 'button', onclick, ...props }, name && icon(name), label && el('span', { textContent: t(label) }))
@@ -33,8 +34,8 @@ async function read(keep) {
       const value = JSON.parse(text)
       return { version: 1, columns: value.columns.filter((c) => typeof c.name === 'string' && Object.hasOwn(Csv.CSV_FIELD_LABELS, c.type)) }
     }).catch(() => schema)
-    key = viewKey(target.path, Csv.csvData(doc).headers)
-    view = await loadView(key)
+    book = await loadBook(target.path, Csv.csvData(doc).headers, t('表格'))
+    view = book.list.find((v) => v.id === book.active)
   }
   checked.clear(); picks = []
   settle(true)
@@ -45,7 +46,7 @@ function settle(fresh) {
   rows = data.rows
   columns = Csv.csvColumns(data, schema)
   for (const c of columns) {
-    const type = view.types[keyOf(c)] ?? (fresh || !c.inferred ? undefined : before.get(keyOf(c)))
+    const type = book.types[keyOf(c)] ?? (fresh || !c.inferred ? undefined : before.get(keyOf(c)))
     if (type && type !== c.type) { c.type = type; c.options = undefined }
     if (/Select$/.test(c.type)) c.options = [...new Set([...(c.options ?? []), ...rows.flatMap((r) => c.type === 'multiSelect' ? Csv.csvValues(r[c.index]) : r[c.index] ? [r[c.index]] : [])])]
     c.always = true
@@ -77,7 +78,7 @@ function sift(top) {
 /** Splits the order into bands. Folded ones keep their count and leave the list. */
 function group() {
   bands = []
-  const c = columns.find((o) => keyOf(o) === view.group)
+  const c = isGrid() && columns.find((o) => keyOf(o) === view.group)
   if (c) {
     const found = new Map(), of = (r) => c.type === 'checkbox' ? Csv.isChecked(rows[r][c.index]) ? '✓' : '✗' : rows[r][c.index].trim()
     for (const r of order) { const v = of(r); if (!found.has(v)) found.set(v, []); found.get(v).push(r) }
@@ -99,7 +100,7 @@ function measure() {
 }
 /** The record at a height inside the grid, or the nearest one below a band. */
 function rowAt(y) { let a = 0, b = order.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (tops[m] <= y) a = m; else b = m - 1 } return Math.max(0, a) }
-const remembered = () => { if (key) storeView(key, view) }
+const remembered = () => { if (doc && columns.length) storeBook(target.path, columns.map((c) => c.name), book) }
 
 function changed(next, note) {
   undo.push({ doc, checked: [...checked] })
@@ -189,11 +190,11 @@ function edit(cells) {
   for (const c of touched) {
     if (c.options) for (const { column, value } of real) if (column === c.index) for (const v of c.type === 'multiSelect' ? Csv.csvValues(value) : value ? [value] : []) if (!c.options.includes(v)) c.options.push(v)
     // Content decides, but only between plain kinds. A list of labels stays one.
-    if (!c.inferred || view.types[keyOf(c)] || /Select$|attachment/.test(c.type)) continue
+    if (!c.inferred || book.types[keyOf(c)] || /Select$|attachment/.test(c.type)) continue
     const type = Csv.csvColumns({ headers: [c.name], rows: rows.map((r) => [r[c.index]]) }, { version: 1, columns: [] })[0].type
     if (type !== c.type && !/Select$/.test(type)) { c.type = type; delete c.fit; retyped = true }
   }
-  if (retyped) { layout(); redraw() } else render()
+  if (retyped) { layout(); redraw() } else if (isGrid()) render(); else drawCards()
   if (record !== null) panel()
 }
 function step(back) {
@@ -207,7 +208,7 @@ function step(back) {
   settle(); later(); bar()
   if (record !== null) { if (record >= rows.length) record = null; panel() }
 }
-const blank = (row) => columns.map((c) => row !== undefined && keyOf(c) === view.group ? rows[row][c.index] : '')
+const blank = (row) => columns.map((c) => row !== undefined && isGrid() && keyOf(c) === view.group ? rows[row][c.index] : '')
 const shift = (list, map) => list.map(map).filter((r) => r >= 0)
 function addRows(index, values, position = order.length) {
   if (locked()) return
@@ -221,7 +222,10 @@ function addRows(index, values, position = order.length) {
   settle()
   // New rows stay where they were made, even when a filter would hide them. Bands place them by their value.
   if (!view.group) { order = next; measure() }
-  redraw(); go(Math.max(0, order.indexOf(index)), 0)
+  redraw()
+  // A card has no room to type in, so a new one opens as a record.
+  if (isGrid()) go(Math.max(0, order.indexOf(index)), 0)
+  else if (n === 1) { record = index; panel(); $('record').querySelector('[data-field]')?.focus() }
 }
 function removeRows(list) {
   if (locked() || !list.length) return
@@ -242,13 +246,15 @@ function reshape(next, rename) {
   changed(next)
   if (rename) {
     const [a, b] = rename, swap = (k) => k === a ? b : k
-    for (const part of ['types', 'widths']) if (a in view[part]) { view[part][b] = view[part][a]; delete view[part][a] }
-    view.hidden = view.hidden.map(swap); view.order = view.order.map(swap); view.group = view.group && swap(view.group)
-    for (const list of [view.sorts, view.filters]) for (const item of list) item.column = swap(item.column)
+    for (const part of [book.types, ...book.list.map((v) => v.widths)]) if (a in part) { part[b] = part[a]; delete part[a] }
+    for (const v of book.list) {
+      v.hidden = v.hidden.map(swap); v.order = v.order.map(swap)
+      for (const one of ['group', 'lane', 'cover', 'date']) if (v[one]) v[one] = swap(v[one])
+      for (const list of [v.sorts, v.filters]) for (const item of list) item.column = swap(item.column)
+    }
   }
-  key = viewKey(target.path, Csv.csvData(doc).headers)
-  remembered()
   settle()
+  remembered()
 }
 
 // ---------------------------------------------------------------- drawing
@@ -256,27 +262,30 @@ function redraw() {
   closePop?.()
   nodes.clear(); rowsBox.replaceChildren(); shown = false
   const bad = !doc, blank = doc && !columns.length, none = doc && !blank && !order.length && !bands.length && rows.length > 0
-  grid.hidden = bad || blank; $('empty').hidden = !(bad || blank)
+  grid.hidden = bad || blank || !isGrid(); $('cards').hidden = bad || blank || isGrid(); $('empty').hidden = !(bad || blank)
   if (bad || blank) put($('empty'), [icon('table'), ...(bad
     ? [el('strong', { textContent: broken || t('无法读取这个文件') }), el('span', { textContent: t('原文件没有改动，可以在「更多」里以纯文本查看。') })]
     : [el('strong', { textContent: t('这是一张空表格') }), !locked() && button('plus', '建立表格', () => {
         const mark = /\.tsv$/i.test(target.name) ? '\t' : ','
         changed(Csv.openCsv(target.name, [t('名称'), t('状态'), t('备注')].join(mark) + ('\n' + mark + mark).repeat(3) + '\n'))
-        key = viewKey(target.path, Csv.csvData(doc).headers); settle(true)
+        settle(true)
       }, { className: 'main' })])])
   bar(); notice(); foot(); dock()
+  if (!$('cards').hidden) return drawCards(none)
   if (grid.hidden) return
   const records = hasMade(), width = lefts.at(-1) + (records ? MADE : 0) + 44
   $('sheet').style.width = width + 'px'
   $('sheet').style.height = HEAD + height + 36 + 56 + 'px'
   rowsBox.style.setProperty('--lines', Math.max(1, Math.floor((H - 12) / 20)))
   heading(records)
-  if (none) rowsBox.append(el('div', { className: 'add', style: { top: '14px' } }, el('span', {}, t('没有匹配的记录'), button('', '清除筛选和搜索', () => { find = ''; view.filters = []; remembered(); sift() }))))
+  if (none) rowsBox.append(el('div', { className: 'add', style: { top: '14px' } }, el('span', {}, t('没有匹配的记录'), button('', '清除筛选和搜索', clearFilters))))
   else if (!locked()) rowsBox.append(el('button', { type: 'button', className: 'add', tabIndex: -1, style: { top: height + 'px' }, onclick: () => addRows(rows.length, [[]]) }, el('span', {}, icon('plus'), t('添加记录'))))
   rowsBox.append(...bands.map((b) => el('div', { className: 'band', style: { top: b.top + 'px' } }, el('button', { type: 'button', 'aria-expanded': String(!b.folded), onclick: () => { view.folded = b.folded ? view.folded.filter((v) => v !== b.value) : [...view.folded, b.value]; const y = grid.scrollTop; remembered(); sift(); grid.scrollTop = y; render() } },
     icon(b.folded ? 'right' : 'down'), el('small', { textContent: b.field.label }), b.value ? content(b.value, { ...b.field, type: /Select$/.test(b.field.type) ? b.field.type : 'text' }) : el('em', { textContent: t('空') }), el('small', { textContent: b.count })))))
   render(); placeKeys()
 }
+function clearFind() { find = ''; $('search').value = '' }
+function clearFilters() { clearFind(); view.filters = []; remembered(); sift() }
 const pin = (i) => i < pinned ? i === pinned - 1 ? ' pin last' : ' pin' : ''
 function heading(records) {
   const all = el('input', { type: 'checkbox', title: t('全选'), 'aria-label': t('全选'), checked: order.length > 0 && order.every((r) => checked.has(r)), onchange: (e) => { checked.clear(); picks = []; if (e.target.checked) order.forEach((r) => checked.add(r)); marks() } })
@@ -380,32 +389,32 @@ function marks(quiet) {
       if (n >= 0) cell.dataset.pick = n + 1; else delete cell.dataset.pick
     }
   }
+  for (const card of document.querySelectorAll('#cards [data-row], .pop [data-row]')) { const on = checked.has(+card.dataset.row); card.toggleAttribute('data-checked', on); const box = card.querySelector('.check'); if (box) box.checked = on }
   if (!quiet) { const all = head.querySelector('.num input'); if (all) all.checked = order.length > 0 && order.every((r) => checked.has(r)); foot(); dock() }
 }
 function bar() {
   const tool = (name, label, onclick, on, props = {}) => button(name, label, onclick, { title: t(label), 'aria-label': t(label), data: { on, tool: name }, ...props })
-  const search = el('input', { type: 'search', placeholder: t('搜索'), 'aria-label': t('搜索'), value: find, oninput: (e) => { find = e.target.value.trim().toLowerCase(); const text = e.target.value, c = e.target.selectionStart; if (e.isComposing) return; sift(true); refocus(text, c) }, oncompositionend: (e) => { find = e.target.value.trim().toLowerCase(); const text = e.target.value; sift(true); refocus(text, text.length) } })
-  const refocus = (text, c) => { const next = $('bar').querySelector('input'); next.value = text; next.focus(); next.setSelectionRange(c, c) }
-  const active = document.activeElement?.closest?.('#bar input'), text = active?.value, ready = !!doc && columns.length > 0
+  const ready = !!doc && columns.length > 0
   const filters = view.filters.length, sorts = view.sorts.length, hidden = columns.filter((c) => view.hidden.includes(keyOf(c))).length
   const counted = (node, n) => { if (n) node.append(el('span', { className: 'n', textContent: n })); return node }
-  $('bar').replaceChildren(
+  const named = (node, c) => { if (c) node.append(el('span', { className: 'n', textContent: c.label })); return node }
+  put($('bar'), [
     iconOnly('undo', '撤销', () => step(true), { disabled: !undo.length || locked() }), iconOnly('redo', '重做', () => step(false), { disabled: !redo.length || locked() }),
     tool('plus', '添加记录', () => addRows(rows.length, [[]]), false, { disabled: !ready || locked() }), el('i'),
     counted(tool('filter', '筛选', (e) => filterMenu(e.currentTarget), filters > 0, { disabled: !ready }), filters),
-    tool('group', '分组', (e) => groupMenu(e.currentTarget), !!view.group, { disabled: !ready }),
+    isGrid() && tool('group', '分组', (e) => groupMenu(e.currentTarget), !!view.group, { disabled: !ready }),
+    view.kind === 'board' && named(tool('lane', '分组', (e) => laneMenu(e.currentTarget), false, { disabled: !ready }), laneColumn()),
+    view.kind === 'calendar' && named(tool('date', '日期', (e) => dateMenu(e.currentTarget), false, { disabled: !ready }), dateColumn()),
     counted(tool('sort', '排序', (e) => sortMenu(e.currentTarget), sorts > 0, { disabled: !ready }), sorts),
-    tool('height', '行高', (e) => heightMenu(e.currentTarget), false, { disabled: !ready }),
-    counted(tool('fields', '字段', (e) => fieldsMenu(e.currentTarget), hidden > 0, { disabled: !ready }), hidden && `${cols.length}/${columns.length}`),
-    el('b'),
-    el('div', { className: 'find' }, icon('search'), search),
-    tool('chat', '引用到对话', () => void bohu.ui.reference().catch(say), false),
-    ...extra(), iconOnly('more', '更多', (e) => pop(e.currentTarget, [item('text', '以纯文本查看', () => void flush().then(() => bohu.ui.plain()).catch(say))], { width: 180 })))
+    isGrid() ? tool('height', '行高', (e) => heightMenu(e.currentTarget), false, { disabled: !ready }) : view.kind !== 'calendar' && tool('card', '卡片', (e) => cardMenu(e.currentTarget), false, { disabled: !ready }),
+    counted(tool('fields', '字段', (e) => fieldsMenu(e.currentTarget), hidden > 0, { disabled: !ready }), hidden && `${cols.length}/${columns.length}`)])
+  put($('side'), [tool('chat', '引用到对话', () => void bohu.ui.reference().catch(say), false), ...extra(),
+    iconOnly('more', '更多', (e) => pop(e.currentTarget, [item('text', '以纯文本查看', () => void flush().then(() => bohu.ui.plain()).catch(say))], { width: 180 }))])
+  tabs(ready)
   fitBar()
-  if (active) { const next = $('bar').querySelector('input'); next.value = text; next.focus() }
 }
 /** Labels give way to icons only when they really do not fit. */
-function fitBar() { const node = $('bar'); node.removeAttribute('data-tight'); node.toggleAttribute('data-tight', node.scrollWidth > node.clientWidth) }
+function fitBar() { for (const [node, inner] of [[$('bar'), $('bar')], [$('tabs'), $('views')]]) { node.removeAttribute('data-tight'); node.toggleAttribute('data-tight', inner.scrollWidth > inner.clientWidth) } }
 function extra() {
   if (!rows.length) return []
   const list = []
@@ -430,11 +439,21 @@ function foot() {
 }
 
 // ---------------------------------------------------------------- menus
+/** The parts of the top row that never change. */
+function prepare() {
+  const input = $('search'), run = () => { find = input.value.trim().toLowerCase(); sift(true) }
+  input.placeholder = t('搜索'); input.setAttribute('aria-label', t('搜索'))
+  $('find').prepend(icon('search'))
+  input.oninput = (e) => { if (!e.isComposing) run() }
+  input.addEventListener('compositionend', run)
+  put($('another'), [icon('plus')]); $('another').title = t('添加视图'); $('another').setAttribute('aria-label', t('添加视图'))
+  $('another').onclick = (e) => addView(e.currentTarget)
+}
 const item = (name, label, run, props = {}) => button(name, label, () => { closePop?.(); run() }, props)
 const chosen = (on) => on && el('em', { textContent: '✓' })
 function applyView() { remembered(); layout(); sift(true) }
 function setType(c, type) {
-  if (type) view.types[keyOf(c)] = type; else delete view.types[keyOf(c)]
+  if (type) book.types[keyOf(c)] = type; else delete book.types[keyOf(c)]
   c.type = undefined; delete c.fit
   columns = columns.filter((other) => other !== c)
   remembered(); settle()
@@ -443,8 +462,8 @@ function fieldMenu(anchor, c) {
   finish(true)
   const k = keyOf(c), field = () => head.querySelector(`[data-c="${cols.indexOf(c)}"]`), sort = (down) => { view.sorts = [{ column: k, down }]; applyView() }
   pop(anchor, [
-    el('h4', { textContent: t(view.types[k] ? '字段' : '自动识别') + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]) }),
-    el('div', { className: 'kinds' }, ...kinds.map((type) => item(type, Csv.CSV_FIELD_LABELS[type], () => setType(c, type), { data: { on: type === c.type } }))), view.types[k] && item('', '自动识别', () => setType(c)), el('hr'),
+    el('h4', { textContent: t(book.types[k] ? '字段' : '自动识别') + ' · ' + t(Csv.CSV_FIELD_LABELS[c.type]) }),
+    el('div', { className: 'kinds' }, ...kinds.map((type) => item(type, Csv.CSV_FIELD_LABELS[type], () => setType(c, type), { data: { on: type === c.type } }))), book.types[k] && item('', '自动识别', () => setType(c)), el('hr'),
     item('sortUp', '升序', () => sort(false)), item('sortDown', '降序', () => sort(true)),
     item('filter', '按此字段筛选', () => quickFilter(field(), c)),
     item('group', view.group === k ? '取消分组' : '按此字段分组', () => { view.group = view.group === k ? undefined : k; view.folded = []; applyView() }), el('hr'),
@@ -476,7 +495,7 @@ function addField(anchor, place, before) {
     if (!input.value.trim()) while (taken.has(name)) name = t('新字段') + ' ' + n++
     closePop?.()
     const same = columns.filter((c) => c.name === name && c.index < place).length
-    view.types[name + '\n' + same] = type
+    book.types[name + '\n' + same] = type
     if (before && view.order.length) view.order.splice(Math.max(0, view.order.indexOf(before)), 0, name + '\n' + same)
     try { reshape(Csv.insertColumn(doc, place, name)) } catch (error) { return say(error) }
     at.c = from.c = Math.max(0, cols.findIndex((c) => c.index === place)); shown = true; marks(); reveal(); keys.focus({ preventScroll: true })
@@ -555,13 +574,13 @@ function heightMenu(anchor) {
   finish(true)
   pop(anchor, [['short', '紧凑'], ['medium', '标准'], ['tall', '宽松'], ['extra', '特高']].map(([k, label]) => { const b = item('', label, () => { view.height = k; for (const c of columns) delete c.fit; applyView() }); if (heights[k] === H) b.append(chosen(true)); return b }), { width: 150 })
 }
-function cellMenu(e, r) {
-  const row = order[r], list = checked.has(row) ? [...checked] : [...new Set(order.slice(box().top, box().bottom + 1))]
+function cellMenu(e, r, card) {
+  const row = order[r], list = checked.has(row) ? [...checked] : card ? [row] : [...new Set(order.slice(box().top, box().bottom + 1))]
   const lots = list.length > 1 ? ' ' + list.length : ''
   const named = (node) => { if (lots) node.append(el('span', { textContent: lots })); return node }
   pop({ left: e.clientX, top: e.clientY, bottom: e.clientY }, [
-    item('open', '展开记录', () => { record = row; panel() }), item('copy', '复制', () => void bohu.ui.copy(copied()).then(() => say('已复制所选内容', 'ok'), say)), named(item('chat', '引用到对话', () => refer(list))),
-    ...(locked() ? [] : [el('hr'), item('plus', '在下方插入', () => addRows(row + 1, [blank(row)], r + 1)), named(item('copy', '创建副本', () => copyRecords(list))), el('hr'), named(item('trash', '删除', () => removeRows(list), { data: { bad: true } }))])], { width: 190 })
+    item('open', '展开记录', () => { record = row; panel() }), item('copy', '复制', () => void bohu.ui.copy(card ? Csv.copyRows(list.map((r) => cols.map((c) => rows[r][c.index]))) : copied()).then(() => say('已复制所选内容', 'ok'), say)), named(item('chat', '引用到对话', () => refer(list))),
+    ...(locked() ? [] : [el('hr'), !card && item('plus', '在下方插入', () => addRows(row + 1, [blank(row)], r + 1)), named(item('copy', '创建副本', () => copyRecords(list))), el('hr'), named(item('trash', '删除', () => removeRows(list), { data: { bad: true } }))])], { width: 190 })
 }
 
 // ---------------------------------------------------------------- moving around and editing
@@ -592,7 +611,7 @@ function go(r, c, extend) {
   if (!extend) from = { ...at }
   shown = true
   reveal(); marks()
-  keys.focus({ preventScroll: true })
+  back()
 }
 const here = () => ({ row: order[at.r], column: cols[at.c], value: rows[order[at.r]]?.[cols[at.c]?.index] ?? '' })
 /** Typing starts here too: the text box is always under the active cell, so the first key, or an input method, lands in it. */
@@ -661,18 +680,14 @@ function chooseOption(anchor, column, value, set, done, input) {
   draw()
   return { key, filter: () => { focus = 0; draw() }, node }
 }
-const back = () => keys.focus({ preventScroll: true })
+const back = () => isGrid() ? keys.focus({ preventScroll: true }) : $('cards').querySelector(`[data-row="${back.row}"]`)?.focus({ preventScroll: true })
 function chooseDate(anchor, column, value, set, done = back) {
-  const part = dateParts(value), sample = part ? value : rows.map((r) => r[column.index]).find(dateParts) ?? '2000-01-01'
-  const write = (iso) => {
-    if (!iso) return ''
-    const [y, m, d] = iso.split('-'), s = dateParts(sample), padded = s[2].length > 1 || !/[/.]/.test(sample), n = (v) => padded ? v : String(+v), rest = part?.[4]?.replace(/^日/, '') ?? ''
-    return (sample.includes('年') ? `${y}年${+m}月${+d}日` : [y, n(m), n(d)].join(sample.trim()[4])) + rest
-  }
-  const input = el('input', { type: 'date', 'aria-label': column.label, value: part ? [part[1], part[2].padStart(2, '0'), part[3].padStart(2, '0')].join('-') : '', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finishDate(input.value) } } })
-  const finishDate = (v) => { closePop?.(); set(write(v)) }, now = new Date(), today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
-  pop(anchor, [input, el('div', { className: 'end' }, button('', '清空日期', () => finishDate('')), button('', '今天', () => finishDate(today)), button('', '确定', () => finishDate(input.value), { className: 'main' }))], { width: 230, onclose: done })
+  const write = (day) => writeDay(day, value, rows.map((r) => r[column.index]).find(dateParts))
+  const input = el('input', { type: 'date', 'aria-label': column.label, value: dayOf(value), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finishDate(input.value) } } })
+  const finishDate = (v) => { closePop?.(); set(write(v)) }
+  pop(anchor, [input, el('div', { className: 'end' }, button('', '清空日期', () => finishDate('')), button('', '今天', () => finishDate(today())), button('', '确定', () => finishDate(input.value), { className: 'main' }))], { width: 230, onclose: done })
 }
+const today = () => { const now = new Date(); return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-') }
 let library
 async function choosePictures(anchor, value, set, typed = '', done = back) {
   let current = Csv.csvValues(value)
@@ -725,14 +740,14 @@ function paste(text) {
     where = [...order, ...Array.from({ length: extraRows }, (_, i) => rows.length + i)]
     next = Csv.setCells(next, block.flatMap((l, r) => l.map((value, c) => ({ row: where[b.top + r], column: fields[b.left + c], value }))))
     undo.push(old); redo = []; doc = next
-    if (extraColumns) key = viewKey(target.path, Csv.csvData(doc).headers)
     settle(); if (!view.group) { order = where; measure() }
   } catch (error) { return say(error) }
   from = { r: b.top, c: b.left }; at = { r: Math.min(order.length - 1, b.top + block.length - 1), c: Math.min(cols.length - 1, b.left + wide - 1) }
   // Fresh fields take the kind of what was pasted.
-  for (const c of columns) if (c.inferred && !view.types[keyOf(c)] && c.type === 'text') c.type = Csv.csvColumns({ headers: [c.name], rows: rows.map((r) => [r[c.index]]) }, { version: 1, columns: [] })[0].type
+  for (const c of columns) if (c.inferred && !book.types[keyOf(c)] && c.type === 'text') c.type = Csv.csvColumns({ headers: [c.name], rows: rows.map((r) => [r[c.index]]) }, { version: 1, columns: [] })[0].type
   const a = at, f = from
-  settle(); if (!view.group) { order = where; measure() }
+  settle(); if (extraColumns) remembered()
+  if (!view.group) { order = where; measure() }
   at = a; from = f; later(); redraw(); shown = true; marks()
 }
 function check(r, on, range) {
@@ -783,7 +798,9 @@ keys.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (record !== null) { record = null; return panel() } checked.clear(); picks = []; from = { ...at }; marks() }
 })
 addEventListener('keydown', (e) => {
-  if ((mac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); const input = $('bar').querySelector('input'); input.focus(); input.select() }
+  if ((mac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('search').focus(); $('search').select() }
+  else if (!isGrid() && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && (mac ? e.metaKey : e.ctrlKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); step(e.key.toLowerCase() === 'z' && !e.shiftKey) }
+  else if (!isGrid() && e.key === 'Escape' && record === null && !e.defaultPrevented && !document.querySelector('.pop')) { checked.clear(); marks() }
   else if (e.key === 'Escape' && record !== null && !e.defaultPrevented && e.target !== keys && !document.querySelector('.pop')) { record = null; panel(); back() }
 })
 keys.addEventListener('copy', (e) => { if (editing) return; e.preventDefault(); e.clipboardData.setData('text/plain', copied()) })
@@ -818,6 +835,7 @@ rowsBox.addEventListener('dblclick', (e) => { if (cellAt(e) && !e.target.closest
 rowsBox.addEventListener('contextmenu', (e) => { const cell = cellAt(e); e.preventDefault(); if (cell) cellMenu(e, cell.r) })
 grid.addEventListener('scroll', () => requestAnimationFrame(() => { render(); if (editing || document.activeElement === keys) placeKeys() }))
 new ResizeObserver(() => requestAnimationFrame(() => { const before = pinned; layout(); if (before !== pinned) redraw(); else { render(); fitBar() } })).observe(grid)
+new ResizeObserver(() => requestAnimationFrame(() => { fitBar(); if (view.kind === 'calendar' && !$('cards').hidden) drawCards() })).observe($('cards'))
 
 // ---------------------------------------------------------------- one record
 function panel() {
@@ -825,7 +843,8 @@ function panel() {
   side.hidden = record === null
   if (record === null) return side.replaceChildren()
   const active = side.contains(document.activeElement) && document.activeElement.dataset.field, row = record, r = order.indexOf(row), step = (n) => { document.activeElement?.blur?.(); record = order[r + n]; panel() }
-  const title = columns.find((c) => /^(名称|标题|姓名|画面|name|title)$/i.test(c.name.trim())) ?? columns[0]
+  const title = titleField(columns)
+  back.row = row
   side.setAttribute('aria-label', t('展开记录'))
   side.replaceChildren(el('header', {}, el('strong', { textContent: `${row + 1} · ${rows[row][title.index].split('\n')[0] || t('未命名')}` }), iconOnly('up', '上一条', () => step(-1), { disabled: r <= 0 }), iconOnly('down', '下一条', () => step(1), { disabled: r < 0 || r >= order.length - 1 }),
     iconOnly('close', '关闭', () => { record = null; panel(); back() })), el('main', {}, ...columns.map((c) => {
@@ -861,6 +880,7 @@ function relate() {
   made = next
   relate.last = JSON.stringify([...next].map(([r, l]) => [r, l.map((v) => [v.seed.path, v.seed.mtime, v.result?.mtime])]))
   if (before !== made.size > 0 && started && !editing) redraw()
+  else if (!same && !isGrid()) { if (started && !$('cards').hidden) drawCards() }
   else if (!same) { nodes.forEach((n) => n.remove()); nodes.clear(); render() }
 }
 async function look() {
@@ -924,7 +944,9 @@ function point(focus) {
   if (!started || !doc) { waitingFocus = focus; return }
   const found = index.resolve(focus.link)
   if (!found.length) return say('表格已经变化，找不到来源记录')
-  if (found.some((r) => !order.includes(r))) { find = ''; view.filters = []; view.folded = []; sift() }
+  // Only a table can point at single cells.
+  if (!isGrid()) { const table = book.list.find((v) => v.kind === 'grid'); if (table) show(table.id); else { record = found[0]; return panel() } }
+  if (found.some((r) => !order.includes(r))) { clearFind(); view.filters = []; view.folded = []; sift() }
   const cell = focus.link.cells?.[0], c = cell ? cols.findIndex((o) => o.index === cell[1]) : 0
   go(order.indexOf(found[0]), Math.max(0, c))
   for (const r of found) { const node = nodes.get(r); if (node) { delete node.dataset.flash; void node.offsetWidth; node.dataset.flash = '' } }
@@ -948,6 +970,7 @@ void bohu.ready.then(async (context) => {
   english = /^en/i.test(context.locale); home = (target.path ?? '').split('/').slice(0, -1).join('/')
   try { await read(); await look() } catch (error) { broken = error.message; doc = null }
   started = true
+  prepare()
   redraw()
   if (waitingFocus) { point(waitingFocus); waitingFocus = null }
 })
