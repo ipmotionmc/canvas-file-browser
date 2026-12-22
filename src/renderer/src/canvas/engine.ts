@@ -435,6 +435,7 @@ export class CanvasEngine {
     this.layoutEditor = new LayoutEditor(source, {
       root: () => this.root,
       folderExit: (node, start, peers) => this.folderExit(node, start, peers),
+      picture: (node, slot) => this.visibleRect(node, slot),
       alignment: moving => this.createAlignment(moving),
       committed: cb.onLayoutCommit,
       currentNode: path => this.findLoaded(path),
@@ -3881,6 +3882,8 @@ export class CanvasEngine {
 
   private resizeHandles() {
     const n = this.selected
+    if (n && this.workbench && n.kind === 'file' && n.parent && ['image', 'video'].includes(n.entry?.fileType ?? '') && this.multiple.size < 2)
+      return frameHandles(this.visibleRect(n, this.screenRect(n))).filter(handle => handle.edge.length === 2).map(handle => ({ ...handle, node: n }))
     if (!n || (this.workbench && !n.parent) || n.kind !== 'dir' || n.state !== 'loaded') return []
     return frameHandles(this.screenRect(n)).map(handle => ({ ...handle, node: n }))
   }
@@ -3916,8 +3919,8 @@ export class CanvasEngine {
       this.roundRect(h.x - w / 2, h.y - height / 2, w, height, 2.5); ctx.fill(); ctx.stroke()
     }
     if (g?.resize && g.moved && mouse) {
-      const size = geometry(g.node)
-      const label = Math.round(size.width) + ' × ' + Math.round(size.height) + (g.limited ? '  ·  已达边界' : '')
+      const slot = geometry(g.node), size = g.node.kind === 'file' ? this.visibleRect(g.node, { x: 0, y: 0, w: slot.width, h: slot.height }) : { w: slot.width, h: slot.height }
+      const label = Math.round(size.w) + ' × ' + Math.round(size.h) + (g.limited ? '  ·  已达边界' : '')
       ctx.font = '500 11px ' + FONT
       const w = Math.ceil(ctx.measureText(label).width) + 18
       const x = Math.max(6, Math.min(this.VW - w - 6, mouse.x + 14))

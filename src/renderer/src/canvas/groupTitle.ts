@@ -11,9 +11,9 @@ export type GroupTitle = Header & { outside: boolean; opacity: number; scale: nu
 // positioned folders. Never scan siblings or move a saved frame to fit a label.
 export function groupTitle(group: Node, frame: HeaderRect, viewport: number, fit: number,
   width = frame.w): GroupTitle | null {
-  const x = Math.max(0, frame.x)
-  const w = Math.min(viewport, frame.x + frame.w) - x
-  if (w < 30) return null
+  // A title belongs to the corner of its folder. It leaves the view with it instead of sliding along the edge.
+  const { x, w } = frame
+  if (Math.min(viewport, x + w) - Math.max(0, x) < 30) return null
   const zoom = width / (group.width * group.s * fit)
   const spacious = detailOpacity(frame.w, 120, 240)
   const scale = Math.min(1.5, frame.w / 60, zoom + spacious * Math.max(0, Math.sqrt(zoom) - zoom))

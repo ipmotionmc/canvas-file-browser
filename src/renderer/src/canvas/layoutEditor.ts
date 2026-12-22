@@ -2,8 +2,9 @@ import { emptyLayout, replaceLayoutId, type DirectoryLayout, type LayoutWrite, t
 import type { FileSource } from '@core/types'
 import { FolderDrop } from './folderDrop'
 import type { FolderExit } from './folderExit'
+import type { MediaRect } from './mediaGeometry'
 import type { DragAlignment } from './dragAlignment'
-import { layoutById, geometry, dragExpansion, dragSnapshot, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, resizeFrame, contentBounds, type ResizeEdge, arrangeChildren, assignGeometry, frameBox, folderShape, type Geometry, type SpatialNode } from './spatialLayout'
+import { layoutById, geometry, dragExpansion, dragSnapshot, snapshotGeometry, restoreGeometry, sameGeometry, bubbleLayout, setFrame, resizeFrame, resizePicture, contentBounds, type ResizeEdge, arrangeChildren, assignGeometry, frameBox, folderShape, type Geometry, type SpatialNode } from './spatialLayout'
 import { seedPlacement, type SeedPoint } from './seedPlacement'
 import type { Node } from './engine'
 import { W0, GAP, type Layout } from './layout'
@@ -52,13 +53,15 @@ export class LayoutEditor {
     layoutChanged?(dir: Node): void
     committed?(): void
     currentNode?(path: string): Node | null
+    /** Where a picture shows inside its slot. */
+    picture?(node: Node, slot: MediaRect): MediaRect
     beginView?(): void; restoreView?(): void
     root(): Node | null; publish(state: LayoutEditState): void; notice(text: string): void
     refresh(paths: string[]): Promise<unknown>
   }) {}
   get interacting() { return !!this.gesture || this.busy }
   publish() { this.hooks.publish({ active: this.active, busy: this.busy, status: this.status, canUndo: !!this.undoStack.length, canRedo: !!this.redoStack.length }) }
-  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.redoStack = []; this.status = '拖动自由排版 · 选中文件夹可调整宽高'; this.publish() }
+  reset() { this.epoch++; this.busy = false; this.cancel(); this.active = !!this.source.saveLayouts; this.undoStack = []; this.redoStack = []; this.status = '拖动自由排版 · 选中文件夹、图片或视频可调整大小'; this.publish() }
   toggle() { if (this.busy) return; this.cancel(); this.active = !this.active; this.publish() }
   begin(node: Node, resize: ResizeEdge | false, x: number, y: number, zoom: number, peers?: Node[]) {
     const root = this.hooks.root()
@@ -70,7 +73,7 @@ export class LayoutEditor {
     const before = peers ? dragSnapshot(node, peers) : snapshotGeometry(root)
     this.gesture = { node, peers: peers?.length ? peers : [node], resize, x, y, zoom, before,
       moved: false, previousStatus: this.status, panX: 0, panY: 0, lastX: x, lastY: y, topZ: 0, bypass: false }
-    this.status = resize ? '调整尺寸 · 内容保持原大小' : '拖动排版 · 边缘自动扩展'; this.publish(); return true
+    this.status = resize ? node.kind === 'file' ? '调整大小 · 保持原比例' : '调整尺寸 · 内容保持原大小' : '拖动排版 · 边缘自动扩展'; this.publish(); return true
   }
   move(x: number, y: number, bypass = false) {
     const g = this.gesture
@@ -91,7 +94,11 @@ export class LayoutEditor {
     }
     const rawX = (x - g.x) / g.zoom + g.panX, rawY = (y - g.y) / g.zoom + g.panY
     const { dx, dy } = g.alignment?.move(rawX, rawY, g.panX, g.panY, bypass) ?? { dx: rawX, dy: rawY }
-    if (g.resize) {
+    if (g.resize && g.node.kind === 'file') {
+      const slot = frameBox(g.node), box = { x: slot.x, y: slot.y, w: slot.width, h: slot.height }, seen = this.hooks.picture?.(g.node, box) ?? box
+      g.limited = resizePicture(g.node, g.resize, dx, dy, { x: seen.x, y: seen.y, right: seen.x + seen.w, bottom: seen.y + seen.h })
+    }
+    else if (g.resize) {
       // A frame drag never edits the children. Scan them only on the first move.
       if (g.bounds === undefined) g.bounds = contentBounds(g.node)
       g.limited = resizeFrame(g.node, g.resize, dx, dy, g.bounds)
