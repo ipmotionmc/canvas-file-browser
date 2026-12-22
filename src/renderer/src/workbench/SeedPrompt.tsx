@@ -5,6 +5,7 @@ import { referenceLabel, referenceName } from '@core/seed'
 import { PromptEditor, type PromptHandle } from './PromptEditor'
 import { ReferenceThumb } from './ReferencePreview'
 import type { Entry } from '@core/types'
+import { kindOf, referenceLimit, type Mode } from './generation'
 import { assetRoot } from '../sources/runtime'
 import { useEntries } from './Directory'
 
@@ -18,7 +19,8 @@ export function SeedPrompt({
   attach,
   preview,
   images,
-  kind,
+  mode,
+  model,
   refs,
   value,
   change,
@@ -30,11 +32,14 @@ export function SeedPrompt({
   attach: (ref: SeedRef, entry: Entry) => void
   preview: (path: string) => void
   images: Map<string, Entry>
-  kind: Seed['kind']
+  mode: Mode
+  model: string
   refs: SeedRef[]
   value: string
   change: (text: string) => void
 }) {
+  const accept = mode === 'frames' ? 'image' : kindOf(mode)
+  const limit = referenceLimit(mode, model)
   const menu = useRef<HTMLDivElement>(null)
   const [cursor, move] = useState(-1)
   const [index, select] = useState(0)
@@ -48,10 +53,10 @@ export function SeedPrompt({
       if (ref.path.toLowerCase().includes(text) || label.includes(text) || label.replace('图片', '图') === text)
         matches.push({ ref })
     })
-    if (refs.length < (kind === 'image' ? 4 : 15))
+    if (refs.length < limit)
       for (const file of entries ?? []) {
         if (matches.length >= 15 && file.name.toLowerCase() !== text) continue
-        if (!canReference(kind, file) || !file.name.toLowerCase().includes(text)) continue
+        if (!canReference(accept, file) || !file.name.toLowerCase().includes(text)) continue
         const path = pathFrom(assetRoot(root), file.path)
         if (!refs.some((r) => r.path === path))
           matches.push({ ref: { kind: file.fileType as Seed['kind'], path }, file })
@@ -90,11 +95,8 @@ export function SeedPrompt({
           select(0)
         }}
         hint={
-          (kind === 'image'
-            ? '描述画面、构图与光线'
-            : kind === 'video'
-              ? '描述镜头运动、节奏与声音'
-              : '描述声音、氛围与节奏') + '，输入 @文件名 或拖入素材…'
+          { image: '描述画面、构图与光线', video: '描述镜头运动、节奏与声音', frames: '描述画面怎样从首帧变化到尾帧',
+            audio: '描述音乐、音效和台词，可写明时长或 [0s:5s] 这样的时间点' }[mode] + '，输入 @文件名 或拖入素材…'
         }
         onKey={(e) => {
           if (!matches.length || e.metaKey || e.ctrlKey) return false

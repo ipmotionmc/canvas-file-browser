@@ -2,7 +2,7 @@ import { useT } from '../preferences/i18n'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react'
 import { ChevronDown, Globe2, X } from 'lucide-react'
 import type { Entry, MenuItem } from '@core/types'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { closeFileTabs, tabActions, tabTargets, type TabAction } from './tabActions'
 import { jumpToPath, toast } from '../ui/ops'
 import { useUi } from '../ui/store'
@@ -224,7 +224,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     <>
       <div className="wb-tabs" role="tablist" aria-label={tr('已打开的预览')}>
         <div className="wb-file-tabs" ref={rail}>
-          {desktop && browser !== 'closed' && tab()}
+          {native && browser !== 'closed' && tab()}
           {tabs.map((t) => tab(t))}
         </div>
       </div>
@@ -233,7 +233,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
           <ChevronDown />
         </button>
       )}
-      {desktop && browser === 'closed' && (
+      {native && browser === 'closed' && (
         <button className="browser-add" title={tr('新建浏览器标签')} onClick={() => activate()}>
           <Globe2 />
         </button>

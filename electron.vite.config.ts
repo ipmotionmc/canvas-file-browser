@@ -7,8 +7,12 @@ const alias = { '@core': resolve(__dirname, 'src/core') }
 
 if (process.platform === 'darwin') process.env.ELECTRON_EXEC_PATH ??= macLauncher(__dirname)
 
+// Names the generation service in a release build. A token in an installer can be extracted, so give it daily limits.
+const { BOHU_MEDIA_SERVICE_URL: url, BOHU_MEDIA_SERVICE_TOKEN: token } = process.env
+const mediaService = url && token ? { url, token } : null
+
 export default defineConfig({
-  main: { resolve: { alias } },
+  main: { resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
   preload: {
     resolve: { alias },
     build: {

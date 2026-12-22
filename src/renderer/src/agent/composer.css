@@ -79,3 +79,49 @@
 .wb .agent-tools .agent-approval-confirm footer button:last-child {
   color:var(--ui-panel,#fff); background:var(--ui-ink,#192322);
 }
+
+.wb .agent-tools .agent-send.stop {
+  background:var(--night-inset,#eef1f4); color:var(--night-text,#45515d);
+  margin-left:0; border:none;
+}
+.wb .agent-tools .agent-send.stop:hover:not(:disabled) { color:#be4336; background:#d8544115; }
+.wb .agent-tools:has(.stop) .agent-directory span { display:none; }
+.wb .agent-tools:has(.stop) .agent-choice { min-width:0; flex-shrink:1; overflow:hidden; white-space:nowrap; }
+@container (max-width: 410px) {
+  .wb .agent-tools:has(.stop) .agent-approval :is(span,.lucide-chevron-down) { display:none; }
+}
+@container (max-width: 330px) {
+  .wb .agent-tools:has(.stop) button.agent-directory { display:none; }
+}
+.wb .prompt-queue {
+  margin:0 2px 10px; padding-bottom:8px; border-bottom:1px solid var(--night-line,#e8ebee);
+  font:12px/1.5 var(--font-ui); color:var(--night-text,#36424d);
+}
+.wb .prompt-queue header, .wb .queued-prompt { display:flex; gap:5px; align-items:center; }
+.wb .prompt-queue header, .wb .queued-prompt small {
+  font-size:11px; color:var(--night-muted,#697682); font-variant-numeric:tabular-nums;
+}
+.wb .prompt-queue header { margin:0 0 4px 1px; }
+.wb .prompt-queue>div { max-height:90px; overflow:auto; scrollbar-width:thin; }
+.wb .queued-prompt { height:29px; gap:2px; }
+.wb .queued-prompt small { min-width:16px; text-align:center; margin-right:4px; }
+.wb .queued-prompt>span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb .queued-prompt button {
+  display:grid; place-items:center; width:25px; height:25px; background:none; border:0;
+  border-radius:7px; cursor:pointer; color:var(--night-muted,#687787);
+}
+.wb .queued-prompt svg { width:14px; height:14px; }
+.wb .queued-prompt button:hover:enabled { background:var(--night-inset,#eef1f4); color:var(--night-text,#24313a); }
+.wb .queued-prompt button:last-child { color:var(--night-green,#16755b); }
+.wb .queued-prompt button:disabled { cursor:default; opacity:.4; }
+.wb .agent-tools .agent-model { flex:0 1 auto; min-width:0; max-width:150px; gap:3px; white-space:nowrap; }
+.wb .agent-tools .agent-model > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.wb .agent-tools .agent-model:disabled { opacity:.6; cursor:default; }
+/* The model name needs the room more than the default approval label, which keeps its icon and tooltip. */
+@container (max-width: 430px) {
+  .wb .agent-tools .agent-approval[data-value=ask] :is(span,.lucide-chevron-down) { display:none; }
+}
+@container (max-width: 410px) {
+  .wb .agent-tools .agent-model .lucide-chevron-down { display:none; }
+  .wb .agent-tools:has(.stop) .agent-model { display:none; }
+}

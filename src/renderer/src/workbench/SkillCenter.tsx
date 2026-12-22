@@ -34,7 +34,7 @@ import { defaultWorkLimit, maxWorks, shareAddress, targetPage } from '@core/douy
 import { maxSkillBytes, readSkillDocument, writeSkillDocument } from '@core/skillDocument'
 import { isCsv } from '@core/csvTable'
 import { referenceEntries } from '../agent/actions'
-import { desktop } from '../sources/runtime'
+import { desktop, native } from '../sources/runtime'
 import { draftKey, useAgent } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
 import './skills.css'
@@ -88,6 +88,7 @@ export function SkillCenter({ close }: { close: () => void }) {
   const selectedNames = selection.map((file) => file.name).join('、')
   const list = [...skills, ...applicationSkills].filter(
     (s) =>
+      (!s.capture || native || !desktop) &&
       (group === '全部' || s.group === group) &&
       [s.title, s.summary, tr(s.title), tr(s.summary), s.output ?? ''].join(' ').toLowerCase().includes(query.trim().toLowerCase())
   )

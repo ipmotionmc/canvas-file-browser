@@ -20,13 +20,17 @@ export const webInstructions = '根据用户目标自行决定是否浏览。需
 
 type Report = (id: string, message: Pick<AgentMessage, 'browserStep' | 'text' | 'title' | 'state'>) => void
 
-export function webBridge(task: WebTask, cwd: string, signal: AbortSignal, input: string,
-  sink: Pick<AgentSink, 'request'>, report: Report) {
-  const allowed = new Set<string>()
+export function addUserLinks(allowed: Set<string>, input: string) {
   for (const match of input.matchAll(/https?:\/\/[^\s<>"'，。！？【】]+/gi)) {
     const url = webAddress(match[0].replaceAll('\\&', '&').replace(/[)\]}>.,;]+$/, ''))
     if (url) allowed.add(url)
   }
+}
+
+export function webBridge(task: WebTask, cwd: string, signal: AbortSignal, input: string | Set<string>,
+  sink: Pick<AgentSink, 'request'>, report: Report) {
+  const allowed = typeof input === 'string' ? new Set<string>() : input
+  if (typeof input === 'string') addUserLinks(allowed, input)
   let last: WebObservation | undefined
   return async (input: unknown) => {
     const id = 'web-' + randomUUID()

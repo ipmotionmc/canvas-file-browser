@@ -1,4 +1,3 @@
-import { WelcomeMedia } from './MediaSettings'
 import { useState, useEffect, type ReactNode } from 'react'
 import { Check, FolderOpen, Languages } from 'lucide-react'
 import { builtins } from '@core/skins'
@@ -94,7 +93,6 @@ function Welcome({ folder, onFolder, done }: { folder: Entry | null; onFolder: (
             {t(folder ? '更换文件夹' : '选择文件夹')}
           </button>
         </div>
-        <WelcomeMedia />
         <CodexConnection enter={done} hasFolder={!!folder && !picking} />
       </div>
     </main>

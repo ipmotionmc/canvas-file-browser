@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { AgentMessage } from '@core/agent'
 import { MediaJobRow } from './MediaJobCard'
+import { VideoResult } from './MediaResult'
 import type { JobFile, SequenceSelection } from './sequenceLinks'
 import { locateShot, previewAgentFile, viewAgentFile } from './actions'
 import './workspaceStep.css'
@@ -103,6 +104,7 @@ export function WorkspaceStep({
         {cut?.sequenceId && loading && <StopSequence sessionId={sessionId} id={cut.sequenceId} />}
         <strong>{message.title}</strong>
         <span role="status">{message.text}</span>
+        {cut && file && !loading && !failed && <VideoResult path={file.path} name={file.name} />}
         {file && (
           <div
             className="browser-output"

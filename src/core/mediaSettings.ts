@@ -13,6 +13,8 @@ export interface MediaSettings {
   novita: boolean
   storage: boolean
   saved: boolean
+  /** Keys live in a separate generation service. Nothing to configure on this computer. */
+  service?: { url: string; connected: boolean }
   locked: boolean
   error?: 'invalid' | 'busy' | 'storage'
 }

@@ -16,7 +16,7 @@ export async function checkReferenceImages(refs: MediaReference[]) {
   for (const ref of refs) {
     if (ref.kind !== 'image') continue
     const { width, height } = await imageSizeFromFile(ref.path).catch(() => {
-      throw new MediaError(`读不到参考图「${ref.relativePath}」的尺寸，请检查图片或重新导出。未提交视频任务。`)
+      throw new MediaError(`读不到参考图「${ref.relativePath}」的尺寸，请检查图片或重新导出。未提交生成任务。`)
     })
     if (
       Math.min(width, height) < minSide ||
@@ -25,7 +25,7 @@ export async function checkReferenceImages(refs: MediaReference[]) {
       width / height > maxRatio
     ) {
       throw new MediaError(
-        `参考图「${ref.relativePath}」为 ${width}×${height}。生视频要求宽和高各为 ${minSide}–${maxSide} 像素，宽高比 ${minRatio}–${maxRatio}。请换用原图或重新构图。未提交视频任务。`
+        `参考图「${ref.relativePath}」为 ${width}×${height}。参考图要求宽和高各为 ${minSide}–${maxSide} 像素，宽高比 ${minRatio}–${maxRatio}。请换用原图或重新构图。未提交生成任务。`
       )
     }
   }

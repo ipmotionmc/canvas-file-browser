@@ -1,7 +1,7 @@
 import { hiddenInProject } from '@core/folderVisibility'
 import { usePreferences } from '../preferences/store'
 import { upload } from '../sources/cloud'
-import { host, desktop } from '../sources/runtime'
+import { host, desktop, native } from '../sources/runtime'
 import { entryRevision, type Entry } from '@core/types'
 import { parentPath } from '@core/fileGroup'
 import { createCanvasGroup, dissolveFolder, moveCanvasEntries, undoCanvasTransfer, redoCanvasTransfer, replaceTransferId, type CanvasTransfer } from '@core/canvasGroups'
@@ -396,8 +396,8 @@ export async function contextMenu(ctx: FileMenuContext) {
     if (engine !== active || useUi.getState().root !== state.root) return
     const mac = host.platform === 'darwin'
     const canMoveUp = state.mode === 'canvas' && ctx.target?.kind === 'dir' && !ctx.selection && !!active.folderExitFor(ctx.target)
-    const items = fileMenu({ ...ctx, canMoveUp }, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, mac, desktop, usePreferences.getState().locale)
-    const id = await showCanvasMenu({ items, x: ctx.x, y: ctx.y, mac, desktop })
+    const items = fileMenu({ ...ctx, canMoveUp }, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, mac, desktop, usePreferences.getState().locale, native)
+    const id = await showCanvasMenu({ items, x: ctx.x, y: ctx.y, mac, desktop: native })
     if (!id || engine !== active || useUi.getState().root !== state.root) return
     if (ctx.selection && useUi.getState().multiSelection !== state.multiSelection) return
     const t = ctx.target ?? ctx.dir

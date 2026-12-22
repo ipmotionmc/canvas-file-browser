@@ -1,3 +1,4 @@
+import { defaultModel, mediaModel } from './mediaModels'
 import { csvValues, type CsvColumn } from './csvTable'
 import { nextSeedName, seedFormat, seedSchema, type Seed } from './seed'
 
@@ -115,7 +116,7 @@ function buildSeed(
   }
   const unique = [...new Set(pathsForShot.values())]
   const references = unique.map((path) => ({ path, kind: 'image' as const }))
-  if (references.length > (kind === 'image' ? 4 : 9)) throw Error('参考图过多，请减少图片数量')
+  if (references.length > mediaModel(defaultModel[kind])!.references.image) throw Error('参考图过多，请减少图片数量')
   let prompt = text.replace(/@「([^」]+)」/g, (_, ref: string) => {
     const path = pathsForShot.get(ref) ?? unique.find((p) => p === ref)
     if (!path) throw Error('请一并选取参考图 ' + ref + ' 或移除引用')

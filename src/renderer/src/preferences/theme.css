@@ -32,7 +32,7 @@
 [data-theme] .wb :is(.agent-composer,.wb-search,.skill-page,.preferences) :is(input,textarea)::placeholder {color:var(--dim)}
 [data-theme] .wb .minimap-viewport {border-color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 9%,transparent)}
 [data-theme] .wb .csv-view {--sheet-accent:var(--ui-accent);--sheet-muted:var(--dim)}
-[data-theme] .wb .agent-tools .agent-send:not(:disabled),
+[data-theme] .wb .agent-tools .agent-send:not(:disabled):not(.stop),
 [data-theme] .wb .group-bar :is(.group-primary,.group-name) button,
 [data-theme] .wb :is(.ipvise-bar .ipvise-primary,.skill-page button.primary,.empty .primary),
 [data-theme] .wb .seed-composer .seed-primary,

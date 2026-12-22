@@ -1,0 +1,177 @@
+import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
+import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
+import type { NewFileKind } from '@core/fileTemplates'
+import type { FileTaskProgress } from '@core/fileTask'
+import type { ApprovalMode, AgentAnswer, AgentEvent, AgentInstallation, AgentModel, AgentProvider, AgentSendInput, FollowUp, AgentRetry, AgentSession, AgentSnapshot } from '@core/agent'
+import type { CsvAttachment, CsvSchema, CsvSchemaResult, CsvSnapshot } from '@core/csvTable'
+
+import type {Seed,SeedHistory} from '@core/seed'
+import type { UpdateAction, UpdateState } from '@core/updates'
+
+/** Electron IPC or the local server's HTTP and event stream. */
+export interface Transport {
+  invoke(channel: string, ...args: unknown[]): Promise<any>
+  send(channel: string, ...args: unknown[]): void
+  on(channel: string, listener: (event: unknown, ...args: any[]) => void): void
+  removeListener(channel: string, listener: (event: unknown, ...args: any[]) => void): void
+}
+export interface HostInfo { platform: string; shell: 'electron' | 'browser'; assets: string }
+
+export function createDesktopApi(ipc: Transport, { platform, shell, assets }: HostInfo) {
+  return {
+  updates: {
+    mounted: () => ipc.send('updates:mounted'),
+    action: (action?: UpdateAction): Promise<UpdateState> => ipc.invoke('updates:action', action),
+    listen: (fn: (state: UpdateState) => void) => {
+      const handle = (_: unknown, state: UpdateState) => fn(state)
+      ipc.on('updates:change', handle)
+      return () => { ipc.removeListener('updates:change', handle) }
+    },
+  },
+  mediaSettings: {
+    read: (): Promise<import('@core/mediaSettings').MediaSettings> => ipc.invoke('media:settings'),
+    save: (patch: import('@core/mediaSettings').MediaKeyPatch | null): Promise<import('@core/mediaSettings').MediaSettings> =>
+      ipc.invoke('media:settings', patch),
+    listen: (fn: () => void) => {
+      const handle = () => fn()
+      ipc.on('media:configured', handle)
+      return () => { ipc.removeListener('media:configured', handle) }
+    },
+  },
+  seeds:{
+    jobs:(_root:string):Promise<import('@core/media').ProjectJob[]>=>ipc.invoke('seeds:jobs'),
+    save:(dir:string,seed:Seed):Promise<string>=>ipc.invoke('seeds:save',dir,seed),
+    update:(path:string,expected:Seed,next:Seed):Promise<string>=>ipc.invoke('seeds:update',path,expected,next),
+    history:(path:string):Promise<SeedHistory>=>ipc.invoke('seeds:history',path),
+    attach:(path:string,seed:Seed):Promise<void>=>ipc.invoke('seeds:attach',path,seed),
+    snapshot:(id:string,index:number):Promise<Uint8Array>=>ipc.invoke('seeds:snapshot',id,index),
+    capabilities:():Promise<import('@core/referenceVideo').MediaCapabilities>=>ipc.invoke('seeds:capabilities'),
+    submit:(path:string,seed:Seed,sessionId?:string|null):Promise<boolean>=>ipc.invoke('seeds:submit',path,seed,sessionId),
+    resume:(id:string):Promise<void>=>ipc.invoke('seeds:resume',id)
+  },
+  browser: {
+    exportIpvise: (project: string, scope: import('@core/ipviseRoute').IpScope, originals: boolean): Promise<import('@core/ipviseRoute').IpExport | null> =>
+      ipc.invoke('ipvise:export', project, scope, originals),
+    finishIpvise: () => ipc.send('ipvise:finish'),
+    onIpviseProgress: (listener: (v: import('@core/ipviseRoute').IpProgress) => void) => {
+      const update = (_event: unknown, value: import('@core/ipviseRoute').IpProgress) => listener(value)
+      ipc.on('ipvise:progress', update)
+      return () => { ipc.removeListener('ipvise:progress', update) }
+    },
+    run: (request: import('@core/douyin').CaptureRequest | {kind:'open';url:string}):Promise<import('@core/douyin').CaptureResult|{opened:string}> => ipc.invoke('browser:run',request),
+    onFocus: (listener:()=>void)=>{
+      const update=()=>listener()
+      ipc.on('browser:focus',update)
+      return ()=>{ipc.removeListener('browser:focus',update)}
+    },
+    onProgress: (listener:(value:import('@core/douyin').CaptureProgress)=>void)=>{
+      const update=(_event:unknown,value:import('@core/douyin').CaptureProgress)=>listener(value)
+      ipc.on('browser:progress',update)
+      return ()=>{ipc.removeListener('browser:progress',update)}
+    },
+    action: (action: import('@core/browser').BrowserAction) => ipc.send('browser:action', action),
+    onState: (listener: (state: import('@core/browser').BrowserState) => void) => {
+      const update = (_event: unknown, state: import('@core/browser').BrowserState) => listener(state)
+      ipc.on('browser:state', update)
+      return () => { ipc.removeListener('browser:state', update) }
+    }
+  },
+  history: {
+    open: ():Promise<void>=>ipc.invoke('history:open'),
+    active: ():Promise<boolean>=>ipc.invoke('history:active'),
+    scene: (scene:import('@core/canvasScene').CanvasScene,viewer?:string|null):Promise<void>=>ipc.invoke('history:scene',scene,viewer),
+    subscribe:(listener:(on:boolean)=>void)=>{
+      const receive=(_event:unknown,on:boolean)=>listener(on)
+      ipc.on('history:active',receive)
+      return ()=>ipc.removeListener('history:active',receive)
+    }
+  },
+  recording: {
+    status: (): Promise<import('@core/canvasScene').RecordingStatus> => ipc.invoke('recording:status'),
+    start: (path: string, sessionId?: string): Promise<import('@core/canvasScene').RecordingStatus> => ipc.invoke('recording:start', path, sessionId),
+    resume: (path: string, sessionId?: string): Promise<import('@core/canvasScene').RecordingStatus|null> => ipc.invoke('recording:resume', path, sessionId),
+    scene: (scene: import('@core/canvasScene').CanvasScene, viewer?: string | null): Promise<void> => ipc.invoke('recording:scene', scene, viewer),
+    stop: (): Promise<{ path: string; status: import('@core/canvasScene').RecordingStatus }> => ipc.invoke('recording:stop'),
+    export: (): Promise<string | null> => ipc.invoke('recording:export'),
+  } satisfies import('@core/canvasScene').RecordingHost,
+  csv: {
+    read: (path: string): Promise<CsvSnapshot> => ipc.invoke('csv:read', path),
+    edit: (path: string, edit: import('@core/csvEdit').CsvEdit, revision: string): Promise<string> => ipc.invoke('csv:edit', path, edit, revision),
+    saveSchema: (path: string, schema: CsvSchema, revision: string | null): Promise<CsvSchemaResult> => ipc.invoke('csv:schema', path, schema, revision),
+    attachments: (path: string, references: string[]): Promise<CsvAttachment[]> => ipc.invoke('csv:attachments', path, references),
+  },
+  agent: {
+    setup: (action: import('@core/codexSetup').SetupAction): Promise<import('@core/codexSetup').CodexSetup> =>
+      ipc.invoke('agent:setup', action),
+    cancelSetup: (): Promise<void> => ipc.invoke('agent:cancelSetup'),
+    installGuide: (): Promise<void> => ipc.invoke('agent:installGuide'),
+    openDirectory: (target: { project: string } | { sessionId: string }): Promise<void> => ipc.invoke('agent:openDirectory', target),
+    revealSession: (id: string): Promise<void> => ipc.invoke('agent:revealSession', id),
+    referenceFiles: (cwd: string): Promise<{ files: import('@core/agent').AgentReference[]; partial: boolean }> =>
+      ipc.invoke('agent:referenceFiles', cwd),
+    pickImages: (cwd: string): Promise<import('@core/agent').AgentReference[]> => ipc.invoke('agent:pickImages',cwd),
+    snapshot: (): Promise<AgentSnapshot> => ipc.invoke('agent:snapshot'),
+    detect: (provider?: AgentProvider): Promise<AgentInstallation[]> => ipc.invoke('agent:detect', provider),
+    create: (provider: AgentProvider, cwd: string, model?: string): Promise<AgentSession> => ipc.invoke('agent:create', provider, cwd, model),
+    models: (provider: AgentProvider, refresh?: boolean): Promise<AgentModel[]> => ipc.invoke('agent:models', provider, refresh),
+    setModel: (sessionId: string, model: string): Promise<void> => ipc.invoke('agent:setModel', sessionId, model),
+    send: (input: AgentSendInput | AgentRetry): Promise<AgentSession> => ipc.invoke('agent:send', input),
+    followUp: (request: FollowUp): Promise<void> => ipc.invoke('agent:followUp', request),
+    stopSequence: (sessionId: string, id: string): Promise<void> => ipc.invoke('agent:stopSequence', sessionId, id),
+    stop: (sessionId: string): Promise<void> => ipc.invoke('agent:stop', sessionId),
+    setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipc.invoke('agent:approvalMode', sessionId, mode),
+    answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipc.invoke('agent:answer', sessionId, requestId, answer),
+    onEvent: (listener: (event: AgentEvent) => void) => {
+      const handler = (_event: unknown, event: AgentEvent) => listener(event)
+      ipc.on('agent:event', handler)
+      return () => { ipc.removeListener('agent:event', handler) }
+    },
+  },
+  readLayout: (path: string): Promise<LayoutSnapshot> => ipc.invoke('layout:read', path),
+  saveLayouts: (writes: LayoutWrite[]): Promise<LayoutSaveResult> => ipc.invoke('layout:save', writes),
+  root: (): Promise<Entry | null> => ipc.invoke('fs:root'),
+  pickRoot: (): Promise<Entry | null> => ipc.invoke('fs:pickRoot'),
+  resolve: (input: string): Promise<Resolved> => ipc.invoke('fs:resolve', input),
+  complete: (input: string): Promise<Completion> => ipc.invoke('fs:complete', input),
+  setRoot: (path: string): Promise<Entry | null> => ipc.invoke('fs:setRoot', path),
+  move: (src: string, destDir: string, exactName?: string): Promise<MoveResult> => ipc.invoke('fs:move', src, destDir, exactName),
+  mkdir: (dir: string, name?: string): Promise<MoveResult> => ipc.invoke('fs:mkdir', dir, name),
+  rename: (src: string, name: string): Promise<MoveResult> => ipc.invoke('fs:rename', src, name),
+  rmdirEmpty: (path: string): Promise<MoveResult> => ipc.invoke('fs:rmdirEmpty', path),
+  createFile: (dir: string, kind: NewFileKind): Promise<MoveResult> => ipc.invoke('fs:createFile', dir, kind),
+  trash: (path: string, expectedRevision?: string): Promise<MoveResult> => ipc.invoke('fs:trash', path, expectedRevision),
+  copyFiles: (path: string, mode: 'copy' | 'cut'): Promise<MoveResult> => ipc.invoke('clip:files', path, mode),
+  fileClipboardState: (): Promise<FileClipboardState> => ipc.invoke('clip:state'),
+  pasteFiles: (dir: string): Promise<PasteResult> => ipc.invoke('clip:paste', dir),
+  currentFileTask: (): Promise<FileTaskProgress | null> => ipc.invoke('fs:currentTask'),
+  onFileTask: (listener: (task: FileTaskProgress) => void) => {
+    const handler = (_event: unknown, task: FileTaskProgress) => listener(task)
+    ipc.on('fs:taskProgress', handler)
+    return () => { ipc.removeListener('fs:taskProgress', handler) }
+  },
+  copyText: (text: string): Promise<void> => ipc.invoke('clip:write', text),
+  popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipc.invoke('menu:popup', items, x, y),
+  searchProject: (request: import('@core/projectSearch').SearchRequest): Promise<import('@core/projectSearch').SearchPage> =>
+    ipc.invoke('fs:search', request),
+  list: (path: string): Promise<Entry[]> => ipc.invoke('fs:list', path),
+  listUpdates: (path: string, names: string[]): Promise<import('@core/types').DirectoryUpdate | null> =>
+    ipc.invoke('fs:listUpdates', path, names),
+  watchDirectories: (root: string, paths: string[]): Promise<void> => ipc.invoke('fs:watch', root, paths),
+  onDirectoryChange: (listener: (event: DirectoryChange) => void) => {
+    const handler = (_event: unknown, change: DirectoryChange) => listener(change)
+    ipc.on('fs:changed', handler)
+    return () => { ipc.removeListener('fs:changed', handler) }
+  },
+  thumb: (path: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string): Promise<Uint8Array | null> =>
+    ipc.invoke('fs:thumb', path, mtime, fileSize, size, fileType, id),
+  reveal: (path: string): Promise<void> => ipc.invoke('fs:reveal', path),
+  open: (path: string): Promise<string> => ipc.invoke('fs:open', path),
+  platform,
+  /** Actions that need a native window are hidden in the browser edition. */
+  shell,
+  /** Prefix for project files and saved tool pictures. */
+  assets,
+}
+}
+
+export type DesktopApi = ReturnType<typeof createDesktopApi>

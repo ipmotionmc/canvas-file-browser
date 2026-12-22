@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { join, isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { agentBusy, type AgentSession } from '@core/agent'
+import { agentBusy, TOOL_IMAGE_NAME, type AgentSession } from '@core/agent'
 import { jobActive, parseMediaJob } from '@core/media'
 import { atomicFile, localPath, missing, portablePath, projectDir, readPrivate } from '../projectStorage'
 import { pathWithin } from '../pathWithin'
@@ -32,9 +32,11 @@ const message = z.object({
   at: timestamp,
   text: str,
   title: str.optional(),
+  steering: z.boolean().optional(),
   role: z.enum(['user', 'assistant', 'tool', 'notice']),
   state: z.enum(['running', 'completed', 'failed']).optional(),
   references: ref.array().optional(),
+  images: str.regex(TOOL_IMAGE_NAME).array().max(12).optional(),
   skill: z.object({ title: str, instructions: str }).optional(),
   replyLanguage: z.enum(['en', 'zh-CN', 'zh-TW']).optional(),
   browserStep: z
@@ -58,8 +60,9 @@ const message = z.object({
 })
 // Allowlist the portable fields. In particular a project cannot supply CLI
 // thread handles, pending approvals, dispatch credentials or executable jobs.
-const portable = z.object({
+export const portable = z.object({
   version: z.literal(1),
+  origin: z.object({ session: z.uuid(), message: str, at: timestamp }).optional(),
   id: z.uuid(),
   cwd: str,
   provider: z.enum(['codex', 'claude']),
@@ -81,11 +84,18 @@ const binding = z.object({
   provider: str,
   thread: str.optional(),
   tools: z.number().optional(),
+  model: str.optional(),
+  usedModel: str.optional(),
+  // Unsent drafts stay on this device. Never deserialize permission to run.
+  queue: z.array(z.object({
+    id: z.uuid(), text: str, references: ref.array(),
+    skill: message.shape.skill, replyLanguage: message.shape.replyLanguage,
+  })).optional(),
   revision: str.optional(),
 })
 type Binding = z.infer<typeof binding>
 const registry = z.object({ version: z.literal(1), roots: str.array(), bindings: binding.array() })
-function mapPaths(session: z.infer<typeof portable>, transform: (path: string) => string) {
+export function mapPaths(session: z.infer<typeof portable>, transform: (path: string) => string) {
   session.cwd = transform(session.cwd)
   for (const f of session.changes) f.path = transform(f.path)
   for (const m of session.messages) {
@@ -95,12 +105,15 @@ function mapPaths(session: z.infer<typeof portable>, transform: (path: string) =
   return session
 }
 
-function restore(root: string, raw: unknown, local?: Binding): AgentSession {
+export function restore(root: string, raw: unknown, local?: Binding): AgentSession {
   const data = mapPaths(portable.parse(raw), (path) => localPath(root, path))
   const session: AgentSession = { ...data, projectRoot: root, requests: [] }
   if (local && local.cwd === data.cwd && local.provider === data.provider) {
     session.providerSessionId = local.thread
     session.mediaToolsVersion = local.tools
+    session.model = local.model
+    session.usedModel = local.usedModel
+    if (local.queue?.length) session.queue = local.queue
   }
   if (agentBusy(session.status)) {
     session.status = 'stopped'
@@ -239,6 +252,9 @@ export class ProjectSessions {
       provider: s.provider,
       thread: s.providerSessionId,
       tools: s.mediaToolsVersion,
+      model: s.model,
+      usedModel: s.usedModel,
+      queue: s.queue?.map(({ id, text, references, skill, replyLanguage }) => ({ id, text, references, skill, replyLanguage })),
       revision: this.revisions.get(s.id),
     }
   }
@@ -270,7 +286,7 @@ export class ProjectSessions {
     const turn = value.messages
       .slice()
       .reverse()
-      .find((m) => m.role === 'user')
+      .find((m) => m.role === 'user' && !m.steering)
     if (turn && !agentBusy(value.status) && value.changes.length) {
       const summary = {
         version: 1,

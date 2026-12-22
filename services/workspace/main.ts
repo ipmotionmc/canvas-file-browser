@@ -5,7 +5,7 @@ import { workspaceService } from './server'
 import { resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { loadMediaConfig, readMediaCredentials } from '../../src/main/media/credentials'
-import { CloudMediaProvider } from '../../src/main/media/provider'
+import { createProvider } from '../../src/main/media/provider'
 
 async function start() {
   if (process.env.WORKSPACE_ENV_FILE) process.loadEnvFile(process.env.WORKSPACE_ENV_FILE)
@@ -21,7 +21,7 @@ async function start() {
     useDesktop || env.WORKSPACE_MEDIA === '1'
       ? {
           directory: resolve(file + '.media'),
-          provider: new CloudMediaProvider(
+          provider: createProvider(
             useDesktop
               ? (await loadMediaConfig(resolve(homedir(), 'Library/Application Support/canvas-file-browser')))
                   .credentials

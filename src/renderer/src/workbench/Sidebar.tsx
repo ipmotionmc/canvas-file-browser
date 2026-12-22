@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import type { ConversationSummary } from '@core/cloud'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
 import type { Entry } from '@core/types'
@@ -86,7 +86,7 @@ function SessionLine({ session, active, choose }: {
     } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
   }
   return (
-    <button className="wb-session" onContextMenu={desktop ? menu : undefined} data-state={status} aria-pressed={active}
+    <button className="wb-session" onContextMenu={native ? menu : undefined} data-state={status} aria-pressed={active}
       aria-label={accessible.join('，')} title={accessible.join('\n')} onClick={() => choose(session.id)}>
       <span className="thread-label">{title}</span>
       <span className="thread-meta">
@@ -143,7 +143,7 @@ export function Sidebar({
     event.preventDefault()
     try {
       const label = tr(host.platform === 'darwin' ? '在 Finder 中打开' : '在资源管理器中打开')
-      const action = await window.desktop.popupMenu([{ id: 'open', label }, { id: 'copy', label: tr('复制路径') }], event.clientX, event.clientY)
+      const action = await window.desktop.popupMenu([...(native ? [{ id: 'open', label }] : []), { id: 'copy', label: tr('复制路径') }], event.clientX, event.clientY)
       if (action === 'open') await window.desktop.agent.openDirectory({ project })
       if (action === 'copy') await window.desktop.copyText(project).then(
         () => toast(tr('已复制路径'), { kind: 'ok' }),

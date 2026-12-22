@@ -1,18 +1,18 @@
-import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { dirname, join } from 'node:path'
 import type { Seed } from '@core/seed'
+import type { Broadcast, Registry } from '../host'
 import { within } from './files'
 import { saveSeed } from './seeds'
 import type { MediaService } from './service'
 
 export function registerSeedIpc(
+  { handle }: Registry,
+  broadcast: Broadcast,
   media: MediaService,
   currentRoot: () => string | null,
-  trusted: (event: IpcMainInvokeEvent) => void,
   sameWorkspace: (id: string, cwd: string) => boolean
 ) {
-  const root = (event: IpcMainInvokeEvent) => {
-    trusted(event)
+  const root = () => {
     const path = currentRoot()
     if (!path) throw new Error('请打开工作区')
     return path
@@ -21,26 +21,22 @@ export function registerSeedIpc(
     const base = currentRoot(),
       dir = dirname(join(cwd, path))
     if (!base || !within(base, dir)) return
-    for (const win of BrowserWindow.getAllWindows())
-      if (!win.webContents.isDestroyed()) win.webContents.send('fs:changed', { root: base, paths: [dir] })
+    broadcast('fs:changed', { root: base, paths: [dir] })
   }
-  ipcMain.handle('seeds:jobs', (e) => media.projectJobs(root(e)))
-  ipcMain.handle('seeds:capabilities', (e) => {
-    trusted(e)
-    return media.capabilities()
-  })
-  ipcMain.handle('seeds:save', (e, dir: string, seed: Seed) => saveSeed(root(e), dir, seed))
-  ipcMain.handle('seeds:update', (e, path: string, expected: Seed, next: Seed) =>
-    media.updateSeed(root(e), path, expected, next)
+  handle('seeds:jobs', () => media.projectJobs(root()))
+  handle('seeds:capabilities', () => media.capabilities())
+  handle('seeds:save', (_, dir: string, seed: Seed) => saveSeed(root(), dir, seed))
+  handle('seeds:update', (_, path: string, expected: Seed, next: Seed) =>
+    media.updateSeed(root(), path, expected, next)
   )
-  ipcMain.handle('seeds:attach', (e, path: string, seed: Seed) => media.archive.attach(root(e), path, seed))
-  ipcMain.handle('seeds:history', (e, path: string) => media.archive.history(root(e), path))
-  ipcMain.handle('seeds:snapshot', (e, id: string, i: number) => media.archive.snapshot(root(e), id, i))
-  ipcMain.handle('seeds:resume', async (e, id: string) => {
-    await media.resume(root(e), id)
+  handle('seeds:attach', (_, path: string, seed: Seed) => media.archive.attach(root(), path, seed))
+  handle('seeds:history', (_, path: string) => media.archive.history(root(), path))
+  handle('seeds:snapshot', (_, id: string, i: number) => media.archive.snapshot(root(), id, i))
+  handle('seeds:resume', async (_, id: string) => {
+    await media.resume(root(), id)
   })
-  ipcMain.handle('seeds:submit', async (e, path: string, expected: Seed, sessionId?: string) => {
-    const cwd = root(e)
+  handle('seeds:submit', async (_, path: string, expected: Seed, sessionId?: string) => {
+    const cwd = root()
     const linked = typeof sessionId === 'string' && sameWorkspace(sessionId, cwd) ? sessionId : undefined
     await media.submitSeed(cwd, path, expected, linked)
     return true

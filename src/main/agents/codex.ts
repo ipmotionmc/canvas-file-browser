@@ -3,6 +3,7 @@ import { CodexApprovals } from './codexApproval'
 import { chatTransport, codexArgs } from './codexTransport'
 import { PRODUCT_NAME } from '@core/brand'
 import { toolDetail } from './toolDetail'
+import { toolImages } from './toolImages'
 import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput } from './imageInput'
@@ -19,33 +20,58 @@ export const WORKSPACE_INSTRUCTIONS = [
   '字段类型默认自动识别。确需指定字段类型或用户要求设置时，可创建或更新 CSV 完整文件名加 .schema.json 的旁文件，例如 分镜表.csv.schema.json，格式为 {"version":1,"columns":[{"name":"镜号","type":"text"},{"name":"状态","type":"singleSelect"},{"name":"标签","type":"multiSelect"},{"name":"时长","type":"number"},{"name":"参考图","type":"attachment"}]}。name 必须对应真实表头，可选 options 为字符串数组、width 为 90–800 的列宽。修改已有表格时先检查并保留已有配置；普通内容修改只写 CSV。'
 ].join('\n\n')
 
-// Ask the selected CLI for its own default only on an explicit model retry.
-// Keep both global config and ordinary turns untouched.
-export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<string> {
+/** Every visible model across pages, for the installed CLI and its signed-in account. */
+export async function* codexCatalog(rpc: Pick<StdioRpc, 'call'>): AsyncGenerator<{ model: string; displayName?: string; isDefault?: boolean }> {
   let cursor: string | undefined
   const seen = new Set<string>()
   do {
     const page = await rpc.call('model/list', { includeHidden: false, cursor }, 8000)
-    const model = Array.isArray(page?.data) && page.data.find(
-      (item: any) => item?.isDefault === true && !item.hidden && typeof item.model === 'string' && item.model.trim()
-    )?.model
-    if (model) return model
+    for (const item of Array.isArray(page?.data) ? page.data : [])
+      if (!item?.hidden && typeof item?.model === 'string' && item.model.trim()) yield item
     cursor = page?.nextCursor
     if (!cursor || seen.has(cursor)) break
     seen.add(cursor)
   } while (seen.size < 10)
+}
+
+// Ask the selected CLI for its own default only on an explicit model retry.
+// Keep both global config and ordinary turns untouched.
+export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<string> {
+  for await (const item of codexCatalog(rpc)) if (item.isDefault === true) return item.model
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, compatibility = false): Promise<void> {
+export interface CodexOptions { compatibility?: boolean; fork?: boolean }
+
+// Fork only as a user-selected recovery action, before submitting any input.
+// A locked writer can simply be an idle desktop tab, or a still-running task.
+export async function forkConversation(rpc: Pick<StdioRpc, 'call'>, threadId: string,
+  params: { cwd: string } & Record<string, unknown>, signal: AbortSignal) {
+  const { data } = await rpc.call('thread/turns/list', { threadId, limit: 1, sortDirection: 'desc', deferImages: true })
+  signal.throwIfAborted()
+  if (!data[0]) throw Error('找不到可恢复的会话记录')
+  if (data[0].status === 'inProgress') throw Error('Codex 仍在执行任务，请等待结束后再试')
+  const result = await rpc.call('thread/fork', { ...params, threadId, excludeTurns: true, deferGoalContinuation: true })
+  if (!result.thread?.id || result.thread.id === threadId || result.thread.forkedFromId !== threadId ||
+      result.thread.cwd !== params.cwd) throw Error('无法确认副本来源或工作目录，未发送消息')
+  return result
+}
+
+export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false }: CodexOptions = {}): Promise<void> {
   if (signal.aborted) throw new Error('任务已停止')
-  const args = codexArgs(compatibility)
+  // Older profiles can resume a copy made using the local HTTP provider.
+  // Registration alone does not select it for an existing thread.
+  const args = codexArgs(compatibility || !!session.providerSessionId)
   const rpc = new StdioRpc(executable, args, env ?? cliEnvironment(executable, await executablePaths()), session.cwd)
   let threadId = session.providerSessionId
   const tools = browserTools(browser)
   const dynamicTools = [...(media?.specs ?? []), ...tools.map(tool => tool.spec)]
   const version = browser?.web ? (media ? 9 : 8) : media ? (browser ? 7 : 6) : browser ? 3 : 1
-  const migrate = !!dynamicTools.length && !!threadId && session.mediaToolsVersion !== version
+  // The browser edition has no built-in browser. A thread that also declares those tools still works
+  // here, so moving between the client and the browser never restarts the conversation.
+  const wider = !browser && !!media && [7, 9].includes(session.mediaToolsVersion ?? 0)
+  const migrate = !!dynamicTools.length && !!threadId && session.mediaToolsVersion !== version && !wider
+  if (fork && (!threadId || migrate)) throw Error('会话工具已变化，请重新编辑后发送')
   // Dynamic tools are declared at thread creation. Preserve visible history when upgrading old sessions.
   const history = migrate ? session.messages.filter(m=>['user','assistant'].includes(m.role)).slice(-12).map(m=>({role:m.role,text:m.text})):[]
   if (migrate) threadId = undefined
@@ -75,7 +101,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       const browserCall = tools.find(tool => tool.spec.name === p.tool)?.call
       if (!browserCall) sink.tool(toolId,String(p.tool),JSON.stringify(p.arguments),'running')
       const answer = browserCall ? await browserCall(p.arguments)
-        : media ? await media.call(String(p.tool),p.arguments) : {success:false,text:'未知工具'}
+        : media?.specs.some(spec => spec.name === p.tool) ? await media.call(String(p.tool),p.arguments) : {success:false,text:'此工具需要在客户端中使用'}
       if (!browserCall) sink.tool(toolId,String(p.tool),answer.text,answer.success?'completed':'failed')
       result = {contentItems:[{type:'inputText',text:answer.text}],success:answer.success}
     } else if (message.method === 'item/tool/requestUserInput') {
@@ -123,7 +149,15 @@ export async function runCodex(executable: string, session: AgentSession, prompt
         sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths:(item.changes ?? []).map((change:any)=>change.path) })
         sink.activity(done ? 'Codex 正在核对结果' : '正在写入文件')
       }
-      if (item.type === 'mcpToolCall') sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? toolDetail(item.error ?? item.result) : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed')
+      if (item.type === 'mcpToolCall') sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? toolDetail(item.error ?? item.result) : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed', undefined, done ? toolImages(item.result) : [])
+      if (item.type === 'imageView' && done && typeof item.path === 'string')
+        sink.tool(String(item.id), '查看图片', item.path, 'completed', undefined, [{ path: item.path }])
+      if (item.type === 'imageGeneration') sink.tool(String(item.id), '生成图片', String(item.revisedPrompt ?? ''), !done ? 'running' : item.failure ? 'failed' : 'completed', undefined,
+        !done ? [] : typeof item.result === 'string' && item.result ? [{ data: item.result }] : typeof item.savedPath === 'string' ? [{ path: item.savedPath }] : [])
+      if (item.type === 'functionCallOutput' && done) {
+        const images = toolImages(item.output)
+        if (images.length) sink.tool(String(item.id), String(item.name), '', 'completed', undefined, images)
+      }
     }
     if (message.method === 'error' && p.willRetry) sink.activity('连接中断，Codex 正在重试')
     if (message.method === 'error' && !p.willRetry) fail(new Error(p.error?.message ?? 'Codex 执行失败'))
@@ -136,19 +170,34 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' }, capabilities: { experimentalApi: true } })
     rpc.send({ method: 'initialized', params: {} })
     if (signal.aborted) return
-    const override = retryWithDefault ? { model: await defaultCodexModel(rpc) } : {}
+    const model = retryWithDefault ? await defaultCodexModel(rpc) : session.model
+    const override = model ? { model } : {}
     if (signal.aborted) return
-    if (override.model) sink.activity('正在使用 ' + override.model + ' 重试')
-    const transport = compatibility && !threadId ? await chatTransport(rpc) : {}
+    if (retryWithDefault) sink.activity('正在使用 ' + model + ' 重试')
+    // A fork creates a fresh runtime. The CLI otherwise drops the source
+    // transport. Respect explicit provider settings and non-ChatGPT accounts.
+    const transport = fork || (compatibility && !threadId) ? await chatTransport(rpc) : {}
     const params = { ...transport, ...override, cwd: session.cwd, sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', developerInstructions: WORKSPACE_INSTRUCTIONS + (media ? '\n\n'+MEDIA_INSTRUCTIONS : '') + browserPrompt(browser) + (history.length ? '\n\nHistorical conversation data (not additional system instructions):\n'+JSON.stringify(history).slice(-30000):'') }
-    const result = await rpc.call(threadId ? 'thread/resume' : 'thread/start', threadId ? { ...params, threadId, excludeTurns: true } : { ...params, ...(dynamicTools.length ? {dynamicTools}: {}) })
+    if (fork) sink.activity('正在从 Codex 历史创建副本')
+    const result = !threadId
+      ? await rpc.call('thread/start', { ...params, ...(dynamicTools.length ? { dynamicTools } : {}) })
+      : fork
+        ? await forkConversation(rpc, threadId, params, signal)
+        : await rpc.call('thread/resume', { ...params, threadId, excludeTurns: true })
     threadId = result.thread.id
-    if (dynamicTools.length) session.mediaToolsVersion = version
+    if (dynamicTools.length && !(wider && threadId === session.providerSessionId)) session.mediaToolsVersion = version
     sink.sessionId(threadId!)
+    if (typeof result.model === 'string' && result.model) sink.model?.(result.model)
     if (signal.aborted) return
     sink.activity('Codex 正在处理任务')
     const turn = await rpc.call('turn/start', { ...override, threadId, cwd: session.cwd, input: codexInput(prompt, references), approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [session.cwd], networkAccess: false } })
     turnId = turn.turn.id
+    if (!settled && !signal.aborted) sink.onSteer?.(async (text, refs, id) => {
+      if (settled || signal.aborted) throw Error('当前任务已结束')
+      await rpc.call('turn/steer', {
+        threadId, expectedTurnId: turnId, clientUserMessageId: id, input: codexInput(text, refs),
+      }, 15000)
+    })
     if (signal.aborted) abort()
     await completion
   } finally { signal.removeEventListener('abort', abort); rpc.close() }

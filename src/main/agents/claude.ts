@@ -3,8 +3,11 @@ import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
-import { claudeInput, imageReferences } from './imageInput'
+import { ClaudeInbox } from './claudeInbox'
+import { randomUUID } from 'node:crypto'
 import { ClaudeTextMessages } from './claudeText'
+import { claudeToolInput, claudeToolOutput, claudeToolTitle } from './claudeTools'
+import { toolImages } from './toolImages'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
@@ -12,13 +15,14 @@ export async function runClaude(executable: string, session: AgentSession, promp
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
-  const abort = () => controller.abort()
+  const inbox = new ClaudeInbox()
+  const abort = () => { inbox.close(); controller.abort() }
   signal.addEventListener('abort', abort, { once: true })
   let stderr = ''
   let receivedResult = false
   const textMessages = new ClaudeTextMessages(sink.message)
-  const tools = new Map<string, { title: string; input: string }>()
-  const message = await claudeInput(prompt, references)
+  const tools = new Map<string, { name: string; title: string; input: string }>()
+  await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
   const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],inputSchema:schema.shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
   const webTools = browserTools(browser)
   const isBrowserTool = (name?: string) => webTools.some(({ spec }) => name === 'mcp__canvas_browser__' + spec.name)
@@ -32,13 +36,13 @@ export async function runClaude(executable: string, session: AgentSession, promp
       },
     })),
   }) : undefined
-  async function* messages(): AsyncGenerator<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage> { yield { type:'user', session_id:session.providerSessionId ?? '', parent_tool_use_id:null, message:{ role:'user', content:message } } }
-  const run = query({ prompt: browserServer || mediaServer || imageReferences(references).length ? messages() : prompt, options: {
+  const run = query({ prompt: inbox.messages(), options: {
     pathToClaudeCodeExecutable: executable,
     cwd: session.cwd,
     env: env ?? cliEnvironment(executable, await executablePaths()),
     abortController: controller,
     resume: session.providerSessionId,
+    ...(session.model && { model: session.model }),
     settingSources: ['user', 'project', 'local'],
     permissionMode: 'default',
     includePartialMessages: true,
@@ -67,11 +71,15 @@ export async function runClaude(executable: string, session: AgentSession, promp
     },
   } })
   try {
+    sink.onSteer?.((text, refs, id) => inbox.push(session.providerSessionId ?? '', text, refs, id))
     for await (const event of run) {
       if (signal.aborted) break
       const data = event as any
       if (data.session_id) sink.sessionId(data.session_id)
-      if (data.type === 'system' && data.subtype === 'init') sink.activity('Claude Code 正在处理任务')
+      if (data.type === 'system' && data.subtype === 'init') {
+        if (typeof data.model === 'string' && data.model) sink.model?.(data.model)
+        sink.activity('Claude Code 正在处理任务')
+      }
       if (data.type === 'stream_event') {
         textMessages.stream(data.event)
       }
@@ -80,31 +88,33 @@ export async function runClaude(executable: string, session: AgentSession, promp
         textMessages.complete(data.message)
         for (const block of data.message?.content ?? []) {
           if (block.type === 'tool_use') {
-            const title = block.name
-            const input = JSON.stringify(block.input, null, 2)
-            tools.set(block.id, { title, input })
-            if (isBrowserTool(title)) continue
+            const { name } = block
+            const title = claudeToolTitle(name)
+            const input = claudeToolInput(name, block.input)
+            tools.set(block.id, { name, title, input })
+            if (isBrowserTool(name)) continue
             sink.tool(block.id, title, input, 'running', {
               paths: block.input?.file_path ? [block.input.file_path] : [],
-              command: title === 'Bash' ? block.input?.command : undefined
+              command: name === 'Bash' ? block.input?.command : undefined
             })
-            sink.activity(['Write', 'Edit'].includes(title) ? '正在写入文件' : `正在使用 ${title}`)
+            sink.activity(title === '修改文件' ? '正在写入文件' : title === '运行命令' ? '正在运行命令' : `正在使用 ${title}`)
           }
         }
       }
       if (data.type === 'user') for (const block of data.message?.content ?? []) {
         if (block.type !== 'tool_result') continue
         const tool = tools.get(block.tool_use_id)
-        if (isBrowserTool(tool?.title)) continue
-        const output = typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
-        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed')
+        if (isBrowserTool(tool?.name)) continue
+        const output = claudeToolOutput(block.content)
+        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, toolImages(block.content))
       }
       if (data.type === 'result') {
         receivedResult = true
+        if (!data.queued_turn_count) inbox.close()
         if (data.is_error || data.subtype !== 'success') throw new Error(data.errors?.join('\n') || data.result || 'Claude Code 未完成任务')
         if (Array.isArray(data.permission_denials) && data.permission_denials.length) sink.tool('permission-denials', '部分操作未获授权', data.permission_denials.map((d: any) => d.tool_name).join('、'), 'failed')
       }
     }
     if (!receivedResult && !signal.aborted) throw new Error(`Claude Code 未返回完成结果${stderr ? '\n' + stderr : ''}`)
-  } finally { signal.removeEventListener('abort', abort); run.close() }
+  } finally { inbox.close(); signal.removeEventListener('abort', abort); run.close() }
 }

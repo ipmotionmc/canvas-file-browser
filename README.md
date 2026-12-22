@@ -1,4 +1,6 @@
-# canvas-file-browser
+# 唐伯虎 Bohu
+
+[Mac 内测安装、首次设置与增量发布](docs/mac-release.md)
 
 工作台支持 Electron 客户端和独立的 Web 服务。左栏管理 Agent 会话，中栏展示当前会话，右栏是工作区。目录标签可切换无限画布、网格、列表和图片墙。切换会话保留右侧目录、视图和已打开的标签。桌面端可以运行本机 Agent，Web 版目前可保存会话消息，尚未接入 Agent 执行服务。
 
@@ -29,6 +31,8 @@ npm run dev
 
 首次启动选择一个素材文件夹，之后会记住。`npm run build && npm start` 跑构建产物，`npm run typecheck` 做类型检查。
 
+macOS 本地构建会生成 `dist/mac/唐伯虎.app`。`npm run dev` 和 `npm start` 使用同一个启动器，构建后也可以在 Finder 双击打开。启动器依赖本仓库的 `out` 和 `node_modules`，仅供本机使用。应用沿用 `~/Library/Application Support/canvas-file-browser` 中的设置、会话索引和生成配置。
+
 ## 官网与交互回放
 
 官网源码位于 `website/`，运行 `npm run website:dev` 打开 `http://127.0.0.1:8775/`。`npm run website:build` 输出独立静态网站到 `dist/website/`。
@@ -41,7 +45,24 @@ npm run dev
 
 ## 本机 Agent 创作
 
+客户端和浏览器共用同一套后端，可以任选一种方式打开。
+
+```sh
+npm run dev   # 客户端
+npm run web   # 构建并在浏览器中打开，只监听 127.0.0.1:8790
+```
+
+浏览器版直接打开本机文件夹，会话、模型选择、审批和截图与客户端一致。启动时终端会显示带随机密钥的链接，重启后旧链接失效。两者共用数据目录，同一时间只能运行一个。内置浏览器与网页采集、录制回放、系统选文件夹、废纸篓删除、媒体密钥设置和自动更新仅在客户端提供，浏览器版不显示这些入口。`PORT` 可更换端口，`BOHU_DATA_DIR` 可更换数据目录。带账号的 Web 工作台（`npm run saas:start`）仍使用独立的 SQLite 存储。
+
+生图和生视频可以接入独立的[生成服务](services/generation/README.md)，由服务端保管供应商密钥，客户端无需逐台配置。
+
 先在终端安装并登录 Codex 或 Claude Code，再启动客户端。程序从 PATH、常见安装位置和 nvm/fnm 中发现 CLI；不会执行 shell 配置文件，也不要求在界面填写 API Key。未检测到时，可安装完成后点击「重新检测」。每次会话固定使用一个 Agent 和工作目录；新建会话可以更换。
+
+输入框旁的模型菜单直接读取本机 CLI，内容随 CLI 版本和登录账号变化，不在客户端写死。新会话默认跟随 CLI 配置；选择其他模型后会记住，供之后的新会话使用。已有会话可在任务结束后切换，下一条消息生效。所选模型只保存在本机，不写入项目会话文件。
+
+工具返回的截图、Agent 查看或生成的图片、回复中引用的项目图片，以及你附上的参考图，都会直接显示在对话里，点击可铺满窗口预览、翻页和查看原始大小。截图保存在项目的 `.canvas/images`，与会话一起留存；远程图片地址和项目外路径不会自动加载。
+
+生成的图片、视频和音频也显示在对话里：图片排成画廊并可全屏，视频显示封面、点击就地播放，音频用播放条试听，生成中先按画幅占位。对话只载入滚动到眼前的缩略图，原图在全屏时才读取，视频点击播放后才创建播放器。
 
 1. 打开素材目录。输入框左上角可选择工作区根目录、当前浏览目录或选中文件夹作为新会话环境。发送后工作目录固定，浏览其他文件夹不会改变任务目标。
 2. 输入任务，例如「帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV」。右键文件选「交给 Agent」或点击输入区的加号，可以引用画布选中的文件。
@@ -187,7 +208,7 @@ Chromium 解不了的视频编码（ProRes、HEVC 部分格式等）会提示用
 
 ### Agent image and video generation
 
-Codex and Claude Code share host-managed Nano Banana 2 image tools and Seedance 2.0 text/reference video tools. Reference paths are relative to the session directory; outputs appear as normal canvas files. See [media tool configuration and lifecycle](docs/media-tools.md) for host-only credentials, 5–15 second video limits, job recovery, and the local security boundary.
+Codex and Claude Code share host-managed Nano Banana 2 image tools and Seedance 2.0, 2.5 and 2.6 video tools, plus Seed Audio through the generation service. Reference paths are relative to the session directory; outputs appear as normal canvas files. See [media tool configuration and lifecycle](docs/media-tools.md) for host-only credentials, per-model limits, job recovery, and the local security boundary.
 
 ### 一分钟短剧真实案例
 

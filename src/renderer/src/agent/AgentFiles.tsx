@@ -1,17 +1,14 @@
 import { useT } from '../preferences/i18n'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { AudioLines, ChevronDown, FileSpreadsheet, FileText, Film, Image, Play, Scan, Sprout } from 'lucide-react'
 import type { AgentSession } from '@core/agent'
 import { fileTypeOf } from '@core/types'
-import { directorySource, host } from '../sources/runtime'
-import { useUi } from '../ui/store'
+import { useThumbnail } from './thumbnail'
 import { previewAgentFile, viewAgentFile } from './actions'
 import { orderedChanges, relativeName, sessionTimeline } from './timeline'
 
 export function FileMark({ path, name }: { path?: string; name: string }) {
   const node = useRef<HTMLSpanElement>(null)
-  const [url, setUrl] = useState('')
-  const root = useUi((s) => s.root)
   const type = fileTypeOf(name)
   const Mark =
     type === 'video'
@@ -25,33 +22,7 @@ export function FileMark({ path, name }: { path?: string; name: string }) {
             : /\.(csv|tsv|xlsx?)$/i.test(name)
               ? FileSpreadsheet
               : FileText
-  useEffect(() => {
-    setUrl('')
-    if (!root || !node.current || !path || (type !== 'video' && type !== 'image')) return
-    let disposed = false,
-      object = ''
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || disposed) return
-      observer.disconnect()
-      void host
-        .resolve(path)
-        .then(async (r) => {
-          if (disposed || !r.inRoot || r.hidden || r.entry?.kind !== 'file' || r.entry.fileType !== type) return
-          const blob = await directorySource.thumbnail(r.entry, 128)
-          if (blob && !disposed) {
-            object = URL.createObjectURL(blob)
-            setUrl(object)
-          }
-        })
-        .catch(() => {}) // Keep the type icon if a thumbnail is unavailable.
-    })
-    observer.observe(node.current)
-    return () => {
-      disposed = true
-      observer.disconnect()
-      if (object) URL.revokeObjectURL(object)
-    }
-  }, [path, type, root])
+  const url = useThumbnail(node, path, type, 128)
   return (
     <span className="result-mark" ref={node} data-kind={Mark === FileSpreadsheet ? 'table' : type} aria-hidden>
       {url ? <img src={url} alt="" /> : <Mark />}

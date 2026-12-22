@@ -1,3 +1,4 @@
+import { defaultModel, mediaModel, type MediaKind } from '@core/mediaModels'
 import { randomUUID, createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { jobActive, taskLimit, type ProjectJob } from '@core/media'
@@ -14,6 +15,9 @@ import {
   jobLimits,
   imageSchema,
   videoSchema,
+  audioSchema,
+  inputIssue,
+  type AudioInput,
   type MediaJobView,
   type MediaToolBridge,
   type ImageInput,
@@ -63,7 +67,7 @@ export class MediaService {
   private jobs = new Map<string, Job>()
   private submittedSeeds = new Map<string, Job>()
   private tasks = new Map<string, Promise<void>>()
-  private cooldownUntil = { image: 0, video: 0 }
+  private cooldownUntil = { image: 0, video: 0, audio: 0 }
   private recoveryQueue = new Set<Job>()
   private admissions = new Map<string, { fingerprint: string; result: Promise<MediaJobView> }>()
   private listeners = new Map<string, Set<(job: MediaJobView) => void>>()
@@ -78,6 +82,14 @@ export class MediaService {
     private options: { pollMs?: number; protectedPaths?: string[] } = {}
   ) {
     this.archive = new SeedArchive(directory, (id) => this.submittedSeeds.has(id))
+    this.watchProvider()
+  }
+  /** The generation service became available, unavailable or changed what it offers. */
+  onCapabilities?: () => void
+  private watchProvider() { this.provider.onChange = () => this.onCapabilities?.() }
+  get remote() {
+    const { url, connected } = this.provider
+    return url ? { url, connected: !!connected } : undefined
   }
   async initialize() {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
@@ -92,8 +104,9 @@ export class MediaService {
     await this.archive.openProject(await fs.realpath(root))
   }
   private remaining(scope: MediaScope, kind: Job['kind'], queued = true) {
-    const maximum = kind === 'video' ? jobLimits.videoJobsPerTurn : jobLimits.imageJobsPerTurn
-    let used = queued ? this.sequences.reserved(scope, kind) : 0
+    // Shot plans only contain pictures and videos.
+    const maximum = jobLimits[`${kind}JobsPerTurn`]
+    let used = queued && kind !== 'audio' ? this.sequences.reserved(scope, kind) : 0
     for (const job of this.jobs.values())
       if (job.sessionId === scope.sessionId && job.turnId === scope.turnId && job.kind === kind) used++
     return Math.max(0, maximum - used)
@@ -169,7 +182,7 @@ export class MediaService {
           requestId: z.string(),
           fingerprint: z.string(),
           cwd: z.string(),
-          kind: z.enum(['image', 'video']),
+          kind: z.enum(['image', 'video', 'audio']),
           state: z.enum(['preparing', 'submitted', 'running', 'succeeded', 'failed', 'interrupted']),
           phase: z.string(),
           outputPath: z.string(),
@@ -205,6 +218,7 @@ export class MediaService {
   replaceProvider(provider: GenerationProvider) {
     if (this.hasActiveJobs) throw new Error('生成任务进行中')
     this.provider = provider
+    this.watchProvider()
   }
   capabilities() {
     return this.provider.capabilities()
@@ -233,22 +247,33 @@ export class MediaService {
     )
       return this.view(prior)
     await this.archive.checkDraft(root, path, seed)
-    if (seed.kind === 'audio') throw new MediaError('独立音频仅支持关联已有成品')
+    if (seed.kind === 'audio' && seed.model === 'unconfigured') throw new MediaError('这份旧音频草稿仅支持关联已有成品，请另存新版本后生成')
     const common = {
       requestId: seed.seedId,
       prompt: seed.prompt,
       references: seed.references.map((r) => r.path),
       outputPath: relative(root, join(dirname(path), seed.outputName)),
-      aspectRatio: seed.parameters.aspectRatio,
     }
+    if (seed.kind === 'audio') {
+      const { speechRate, loudness, pitch, subtitles } = seed.parameters
+      return this.submit(
+        { sessionId: 'seed:' + digest(root), turnId: seed.seedId, cwd: root, linkedSessionId },
+        'audio', audioSchema.parse({ ...common, speechRate, loudness, pitch, subtitles }), { seed, path }
+      )
+    }
+    const model = { aspectRatio: seed.parameters.aspectRatio, ...(seed.model !== defaultModel[seed.kind] && { model: seed.model }) }
     const input =
       seed.kind === 'image'
-        ? imageSchema.parse({ ...common, imageSize: seed.parameters.imageSize })
+        ? imageSchema.parse({ ...common, ...model, imageSize: seed.parameters.imageSize,
+            thinking: seed.parameters.thinking, search: seed.parameters.search })
         : videoSchema.parse({
-            ...common,
+            ...common, ...model,
             mode: seed.parameters.mode,
             durationSeconds: seed.parameters.durationSeconds,
             generateAudio: seed.parameters.generateAudio,
+            // Omit defaults so a job recorded before these options keeps its request fingerprint.
+            ...(seed.parameters.resolution !== '720p' && { resolution: seed.parameters.resolution }),
+            ...(seed.parameters.returnLastFrame && { returnLastFrame: true }),
           })
     // Conversation association never changes the seed's billing/idempotency identity.
     return this.submit(
@@ -347,7 +372,7 @@ export class MediaService {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
     return createMediaBridge({
       capabilities: () => this.capabilities(),
-      remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video') }),
+      remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video'), audio: this.remaining(scope, 'audio') }),
       report: context?.report,
       assemblyAvailable: () =>
         Promise.all([binary('ffmpeg'), binary('ffprobe')]).then(
@@ -360,6 +385,7 @@ export class MediaService {
         this.sequences.status(scope, requestId, waitSeconds, stop, context?.signal),
       image: (input) => this.submit(scope, 'image', input),
       video: (input) => this.submit(scope, 'video', input),
+      audio: (input) => this.submit(scope, 'audio', input),
       status: (id, waitSeconds) => this.status(scope, id, waitSeconds),
     })
   }
@@ -398,6 +424,7 @@ export class MediaService {
   private view(job: Job): MediaJobView {
     const { jobId, kind, state, phase, outputPath, references, createdAt, updatedAt, error } = job
     const seedPath = job.origin && relative(job.cwd, job.origin.seedPath)
+    const shape = job.origin && job.origin.seed.kind !== 'audio' && job.origin.seed.parameters.aspectRatio
     return {
       jobId,
       kind,
@@ -408,6 +435,8 @@ export class MediaService {
       createdAt,
       updatedAt,
       ...(seedPath ? { seedPath } : {}),
+      ...(job.origin ? { model: job.origin.seed.model } : {}),
+      ...(shape && shape !== 'auto' ? { aspectRatio: shape } : {}),
       ...(job.origin && this.canResume(jobId) ? { resumable: true } : {}),
       ...(error ? { error } : {}),
     }
@@ -429,7 +458,7 @@ export class MediaService {
         ...(seed && seed.kind !== 'audio' && params && { recipe: {
           model: seed.model, prompt: seed.prompt, ratio: seed.parameters.aspectRatio,
           size: seed.kind === 'image' ? seed.parameters.imageSize : seed.parameters.resolution,
-          ...(seed.kind === 'video' && { seconds: seed.parameters.durationSeconds }),
+          ...(seed.kind === 'video' && seed.parameters.durationSeconds > 0 && { seconds: seed.parameters.durationSeconds }),
           references: job.references.map((path,i) => ({ path, hash: seed.references[i]?.expectedHash }))
         } })
       })
@@ -466,8 +495,8 @@ export class MediaService {
   }
   private submit(
     scope: MediaScope,
-    kind: 'image' | 'video',
-    input: ImageInput | VideoInput,
+    kind: MediaKind,
+    input: ImageInput | VideoInput | AudioInput,
     draft?: Draft,
     sequence?: { hashes: Record<string, string>; signal: AbortSignal }
   ): Promise<MediaJobView> {
@@ -488,20 +517,26 @@ export class MediaService {
   }
   private async admit(
     scope: MediaScope,
-    kind: 'image' | 'video',
-    input: ImageInput | VideoInput,
+    kind: MediaKind,
+    input: ImageInput | VideoInput | AudioInput,
     fingerprint: string,
     draft?: Draft,
     sequence?: { hashes: Record<string, string>; signal: AbortSignal }
   ) {
     if (this.closing) throw new MediaError('客户端正在关闭')
     const cwd = await this.checkRoot(scope.cwd)
+    await this.provider.ready?.()
     const caps = this.provider.capabilities()
     if (!caps[kind]) throw new MediaError('对应的生成服务尚未配置')
     const refs = await referencesFor(cwd, draft ? '' : input.prompt, input.references)
-    validateReferences(kind, refs, 'mode' in input ? input.mode : undefined, caps.referenceVideo)
+    const issue = inputIssue(kind, input, refs.map((r) => r.kind))
+    if (issue) throw new MediaError(issue)
+    const model = ('model' in input && input.model) || defaultModel[kind]
+    if (caps.models && !caps.models.includes(model)) throw new MediaError((mediaModel(model)?.label ?? model) + ' 未在当前生成服务启用')
+    validateReferences(kind, refs, 'mode' in input ? input.mode : undefined, caps.referenceVideo, model)
     if (kind === 'video' && refs.length && !caps.references) throw new MediaError('参考视频的素材上传服务尚未配置')
-    if (kind === 'video' && refs.length) await this.provider.checkVideoReferences?.(refs)
+    // Seed Audio takes the same picture sizes as Seedance.
+    if (kind !== 'image' && refs.length) await this.provider.checkVideoReferences?.(refs)
     const target = await outputTarget(cwd, input.outputPath, kind)
     const targetRelative = relative(cwd, target)
     sequence?.signal.throwIfAborted()
@@ -538,7 +573,7 @@ export class MediaService {
         requestId: input.requestId,
         fingerprint,
         state: 'preparing',
-        phase: kind === 'image' ? '正在生成图片' : '正在准备视频',
+        phase: { image: '正在生成图片', video: '正在准备视频', audio: '正在生成音频' }[kind],
         outputPath: targetRelative,
         references: refs.map((r) => r.relativePath),
         createdAt: now,
@@ -546,7 +581,7 @@ export class MediaService {
       }
     this.jobs.set(job.jobId, job)
     try {
-      const seed = draft?.seed ?? recipeFrom(input, refs, target)
+      const seed = draft?.seed ?? recipeFrom(kind, input, refs, target)
       if (sequence) {
         for (const ref of seed.references) {
           const hash = sequence.hashes[ref.path]
@@ -592,6 +627,22 @@ export class MediaService {
           await this.publish(job, actual, result.data)
           job.state = 'succeeded'
           job.phase = '图片已保存到工作目录'
+          await this.changed(job)
+        } else if (kind === 'audio') {
+          if (!this.provider.audio) throw new MediaError('音频生成需要使用生成服务，请先配置服务地址')
+          const result = await this.provider.audio(input as AudioInput, refs, (phase) => {
+            job.phase = phase
+            void this.changed(job).catch(() => {})
+          })
+          await this.publish(job, await outputTarget(cwd, job.outputPath, 'audio'), result.data)
+          job.state = 'succeeded'
+          job.phase = '音频已保存到工作目录'
+          if ((input as AudioInput).subtitles) {
+            const path = job.outputPath.slice(0, -extname(job.outputPath).length) + '.srt'
+            job.phase += await outputTarget(cwd, path, 'subtitle')
+              .then((target) => { if (!result.subtitles) throw Error(); return writeExclusive(cwd, target, result.subtitles) })
+              .then(() => '，字幕已另存', () => '，字幕未能保存')
+          }
           await this.changed(job)
         } else {
           job.providerId = await this.provider.video(input as VideoInput, refs, (phase) => {
@@ -640,7 +691,7 @@ export class MediaService {
     // The project may have been moved, replaced or edited while the app was closed.
     // Do not download into an occupied path. Check again before publishing.
     await outputTarget(job.cwd, job.outputPath, 'video', false)
-    const data = await fetchVideoResult(
+    const result = await fetchVideoResult(
       this.provider,
       job.providerId!,
       job.videoChannel ?? legacyVideoChannel,
@@ -655,18 +706,30 @@ export class MediaService {
       this.options.pollMs
     )
     if (this.closing) return
-    if (!data) {
+    if (!result.data) {
       job.state = 'failed'
       job.phase = '视频生成失败'
-      job.error = '供应商未完成该任务'
+      job.error = result.reason ?? '供应商未完成该任务'
     } else {
       const target = await outputTarget(job.cwd, job.outputPath, 'video')
-      await this.publish(job, target, data)
+      await this.publish(job, target, result.data)
       job.state = 'succeeded'
-      job.phase = '视频已保存到工作目录'
+      job.phase = '视频已保存到工作目录' + await this.saveLastFrame(job, result.lastFrameUrl)
       job.error = undefined
     }
     await this.changed(job)
+  }
+  /** The film is already delivered. A missing extra picture is reported, never turned into a failed job. */
+  private async saveLastFrame(job: Job, url?: string) {
+    const seed = job.origin?.seed
+    if (seed?.kind !== 'video' || !seed.parameters.returnLastFrame) return ''
+    try {
+      if (!url || !this.provider.downloadImage) throw Error()
+      const image = await this.provider.downloadImage(url, this.shutdown.signal)
+      const path = job.outputPath.slice(0, -extname(job.outputPath).length) + '-尾帧' + (image.mime === 'image/jpeg' ? '.jpg' : image.mime === 'image/webp' ? '.webp' : '.png')
+      await writeExclusive(job.cwd, await outputTarget(job.cwd, path, 'image'), image.data)
+      return '，尾帧已另存'
+    } catch { return '，尾帧未能保存' }
   }
   private async status(scope: MediaScope, id: string, waitSeconds: number) {
     const job = this.jobs.get(id)

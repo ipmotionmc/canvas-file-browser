@@ -276,7 +276,7 @@ export class RecordingService {
   }
   observeSession(session: AgentSession) {
     if (!this.state.active || (this.sessionId && this.sessionId !== session.id) || (this.working ? !pathWithin(this.root,session.cwd) : session.cwd !== this.root)) return
-    const snapshot = structuredClone(session)
+    const snapshot = structuredClone({ ...session, queue: undefined })
     this.enqueue(async () => {
       if(!this.working)await this.scan()
       const actor = { kind:'agent' as const, id:snapshot.id }

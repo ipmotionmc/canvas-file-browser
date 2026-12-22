@@ -407,7 +407,7 @@ test('a four shot plan fits in a turn, reports remaining capacity and is idempot
   const { bridge, media, images, videos } = await fixture(t)
   const shots = [1,2,3,4].map(shot)
   for (let i=0;i<2;i++) assert.equal((await bridge.call('media_sequence',{requestId,shots})).success,true)
-  assert.deepEqual(JSON.parse((await bridge.call('media_capabilities',{})).text).remaining,{images:2,videos:2})
+  assert.deepEqual(JSON.parse((await bridge.call('media_capabilities',{})).text).remaining,{images:2,videos:2,audio:6})
   const overflow = await bridge.call('media_sequence',{requestId:'overflow',shots:[5,6,7].map(shot)})
   assert.equal(overflow.success,false)
   assert.match(overflow.text,/剩余|还可/)

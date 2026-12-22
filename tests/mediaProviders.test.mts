@@ -59,7 +59,7 @@ test('host reads only user data .env, supports legacy and explicit files, and ke
     const caps = JSON.parse(result.text)
     assert.equal(caps.image, true)
     assert.equal(caps.video, false)
-    assert.equal(caps.videoLimits.resolution, '720p')
+    assert.deepEqual(caps.models.map((m: { id: string }) => m.id), ['nano-banana-2', 'seedance-2.5', 'seedance-2.0', 'seedance-2.0-fast', 'seedance-2.0-mini'])
   } finally {
     await service.dispose()
   }

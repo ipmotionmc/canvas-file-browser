@@ -4,9 +4,22 @@ The Electron host exposes the same media tools to Codex (app-server dynamic tool
 
 ## Supported generation
 
-- `media_generate_image`: Nano Banana 2, Gemini native `gemini-3.1-flash-image` via Novita or PPIO, one image per job, 1K/2K/4K. Up to four local reference images, total 30 MB.
-- `media_generate_video`: Seedance 2.0 via PPIO or Novita, 720p, integer duration 5–15 seconds. `text` and `reference` modes only. No first/last-frame strategy. Before reserving a job or uploading references, the host reads image headers and checks [Seedance reference dimensions](https://docs.volcengine.com/docs/ark/video-generation-tutorial?lang=zh). Each side must be 300–6000 px and width divided by height must be 0.4–2.5. The original image and its hash stay unchanged.
-- Reference mode supports up to nine images, three videos, and three audio files. A video or image is required; audio alone is not sufficient. Video references are 2–15 seconds each and at most 15 seconds combined. Audio references are approximately 2–15 seconds.
+- `media_generate_image`: Nano Banana 2 via PPIO or Novita, one image per job, 512 to 4K, 14 shapes or automatic, optional deep thinking and web search. Up to 14 reference images, 30 MB in total.
+- `media_generate_video`: Seedance 2.0, 2.5 and 2.6. `text`, `reference` and `frames` modes, where `frames` takes a first and an optional last frame. `durationSeconds: -1` lets the model decide, and `returnLastFrame` also saves the last frame as a picture. Before reserving a job or uploading references, the host reads image headers and checks [Seedance reference dimensions](https://docs.volcengine.com/docs/ark/video-generation-tutorial?lang=zh). Each side must be 300–6000 px and width divided by height must be 0.4–2.5. The original image and its hash stay unchanged.
+- `media_generate_audio`: Seed Audio 1.5 through the generation service only. Music, effects and spoken lines in one MP3 or WAV of up to six minutes, with optional SRT subtitles. References are up to six recordings and one clip, or one picture alone. The clip may have 172,800–2,086,876 pixels, so 1080p fits and larger exports do not.
+- Limits depend on the model and come from [models.json](../services/generation/models.json), which the interface, these tools and the generation service share.
+
+| Seedance | Resolution | Seconds | References (image, video, audio) | Clips and recordings |
+| --- | --- | --- | --- | --- |
+| 2.6 | 720p, 1080p, 4K | 4–30 | 30, 10, 10 | 2–30 s each, 30 s in total |
+| 2.6 Flash | 480p–1080p | 4–30 | 10, 5, 5 | same |
+| 2.5 | 480p–4K | 4–30 | 30, 10, 10 | same |
+| 2.5 Flash | 480p, 720p | 4–30 | 10, 5, 5 | same |
+| 2.0 | 480p–4K | 4–15 | 9, 3, 3 | 2–15 s each, 15 s in total |
+| 2.0 Fast and Mini | 480p, 720p | 4–15 | 9, 3, 3 | same as 2.0 |
+
+- The 2.5 and 2.6 families decide from the prompt whether to use a clip as reference, edit it or extend it. Editing and extending need `aspectRatio: auto`, and editing also needs `durationSeconds: -1`. First and last frames always follow the first picture's shape. Audio alone is accepted as a reference; 2.0 also needs a picture or a clip.
+- With keys kept on this computer, PPIO offers 2.5 and 2.0, and Novita offers 2.0. The 2.6 family, 2.5 Flash and audio need the [generation service](../services/generation/README.md) with a Volcengine key.
 - `media_capabilities`: configuration availability and validated limits, no credentials.
 - `media_job_status`: session-scoped status; optional wait up to 30 seconds. Only `succeeded` promises a local output file.
 
@@ -52,12 +65,14 @@ The workspace step can stop pending steps and local assembly. The Agent may also
 
 ## Host configuration
 
+The recommended setup is the separate [generation service](../services/generation/README.md). Set `CANVAS_MEDIA_SERVICE_URL` and `CANVAS_MEDIA_SERVICE_TOKEN` in the file below and leave the provider keys empty. The host then holds only an access token; job records, admission, recovery and output files stay local. The rest of this section describes direct mode with keys on this computer.
+
 Copy [the environment template](../.env.example) into Electron's user-data directory as `.env`. On macOS this is `~/Library/Application Support/canvas-file-browser/.env`. Keep it private (mode `0600`) and restart the app after editing. No database connection, AWS session or credentials in the renderer are needed. The host never searches the open project for configuration.
 
 | Setting | Template | Purpose |
 | --- | --- | --- |
 | `CANVAS_MEDIA_IMAGE_PROVIDER` | `novita` | Nano Banana 2 via the native Gemini image API |
-| `CANVAS_MEDIA_VIDEO_PROVIDER` | `ppio` | Seedance 2.0 via the metered Seedance-CN route with matching asset registration |
+| `CANVAS_MEDIA_VIDEO_PROVIDER` | `ppio` | Seedance via the metered Seedance-CN route with matching asset registration |
 | `CANVAS_MEDIA_NOVITA_KEY` and `CANVAS_MEDIA_PPIO_KEY` | empty | Each selected gateway needs its own key |
 | `CANVAS_MEDIA_R2_ACCOUNT_ID`, `CANVAS_MEDIA_R2_ACCESS_KEY_ID`, `CANVAS_MEDIA_R2_SECRET_ACCESS_KEY`, `CANVAS_MEDIA_R2_BUCKET` | empty | All four enable video references. Text-only video and inline image references work without R2. |
 
@@ -87,10 +102,12 @@ This local setup separates provider credentials from the model protocol; it is *
 | `assets.ts` | Stage, register, check and clean up reference assets |
 | `gemini.ts` | Build native image requests and validate image responses |
 | `seedance.ts` | Submit video tasks and normalize remote task states |
+| `remote.ts` | Call the generation service, which holds every provider key |
+| `rejection.ts` | Turn moderation and task errors into advice |
 
 `service.ts` owns admission, idempotency, durable job state, output publication, and public status. `bootstrap.ts` reads host-only configuration. UI types are in `src/core/media.ts` and the progress card in `MediaJobCard.tsx`.
 
-The host durably records a reservation before contacting a provider. Requests with the same session, turn and `requestId` return the same job; changed parameters under that key are rejected. Concurrent requests are limited to two, with up to six images and six videos per agent turn. The limit includes queued reservations. Read the remaining slots in `media_capabilities` before adding to the plan. Different sessions cannot inspect each other's jobs. The provider task ID and video channel are persisted privately, enabling polling after restart without creating another video. No paid POST is automatically retried. A lost response after a provider accepted a request may leave an uncertain outcome: do not automatically submit again.
+The host durably records a reservation before contacting a provider. Requests with the same session, turn and `requestId` return the same job; changed parameters under that key are rejected. Concurrent requests are limited to two, with up to six images, six videos and six audio tracks per agent turn. The limit includes queued reservations. Read the remaining slots in `media_capabilities` before adding to the plan. Different sessions cannot inspect each other's jobs. The provider task ID and video channel are persisted privately, enabling polling after restart without creating another video. No paid POST is automatically retried. A lost response after a provider accepted a request may leave an uncertain outcome: do not automatically submit again.
 
 When a submission returns HTTP 429, the rejected seed stays failed. The desktop queue pauses new submissions of that media kind until the supplied `Retry-After` expires, with a 30 second fallback. Pending shots report `retryAfterSeconds` and keep their reservation. The cooldown is local to the running host. Polling existing tasks continues independently.
 

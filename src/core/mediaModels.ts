@@ -1,0 +1,79 @@
+import catalog from '../../services/generation/models.json' with { type: 'json' }
+
+/** One list for the interface, agent tools, direct mode and the Go service, which embeds the same file. */
+export type MediaKind = 'image' | 'video' | 'audio'
+export interface MediaModel {
+  id: string
+  kind: MediaKind
+  label: string
+  default?: boolean
+  /** Model name on each gateway. A gateway without an entry does not offer the model. */
+  upstream: Partial<Record<'ppio' | 'novita' | 'volcengine', string>>
+  /** "auto" leaves the choice to the model. */
+  ratios: string[]
+  /** Picture size, video resolution or audio format. */
+  sizes: string[]
+  references: Record<'image' | 'video' | 'audio', number>
+  duration?: { min: number; max: number }
+  /** Longest reference clip or recording, and the most all of them may add up to. */
+  clipSeconds?: number
+  /** Stated here when it differs from what the gateway reports. */
+  clipPixels?: { minPixels: number; maxPixels: number }
+  /** Decides between reference, edit and extend from the prompt. Edits, extensions and first or last frames then
+   * keep the shape of their input, and sound alone is accepted. */
+  infersTask?: boolean
+  thinking?: boolean
+  search?: boolean
+}
+export const mediaModels = catalog.models as MediaModel[]
+export const defaultModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
+export const AUTO_DURATION = -1
+export const mediaModel = (id: string) => mediaModels.find(m => m.id === id)
+const of = (kind: MediaKind) => mediaModels.filter(m => m.kind === kind)
+const union = (kind: MediaKind, field: 'ratios' | 'sizes') => [...new Set(of(kind).flatMap(m => m[field]))] as [string, ...string[]]
+export const modelIds = (kind: MediaKind) => of(kind).map(m => m.id) as [string, ...string[]]
+export const modelRatios = { image: union('image', 'ratios'), video: union('video', 'ratios') }
+export const modelSizes = { image: union('image', 'sizes'), video: union('video', 'sizes') }
+export const maxVideoSeconds = Math.max(...of('video').map(m => m.duration!.max))
+/** Used when no shape was chosen. */
+export const defaultRatio = (id: string, mode?: string) => mode === 'frames' && mediaModel(id)?.infersTask ? 'auto' : '16:9'
+export const maxReferences = (model: MediaModel) => Object.values(model.references).reduce((a, b) => a + b, 0)
+/** Across every model of a kind, for schemas that are checked per model afterwards. */
+export const mostReferences = { image: Math.max(...of('image').map(maxReferences)), video: Math.max(...of('video').map(maxReferences)) }
+/** Seed Audio takes one picture, or recordings with at most one clip. */
+export const audioReferenceIssue = (kinds: MediaKind[]) => {
+  const count = (kind: MediaKind) => kinds.filter(k => k === kind).length
+  if (count('image') && kinds.length > 1) return '音频参考图片只能单独使用一张，不能与音频或视频混用'
+  if (count('video') > 1 || count('audio') > 6) return '音频最多参考 6 段音频和 1 段视频'
+}
+const kindNames = { image: '图片', video: '视频', audio: '音频' }
+/** Why these references cannot be used with a video or picture model, or undefined when they can. */
+export function modelReferenceIssue(id: string, mode: string | undefined, kinds: MediaKind[]) {
+  const model = mediaModel(id)
+  if (!model) return '不支持此生成模型'
+  if (mode === 'text') return kinds.length ? '文生视频不接受参考素材，请改用 reference 模式' : undefined
+  if (mode === 'frames') return !kinds.length || kinds.length > 2 || kinds.some(k => k !== 'image')
+    ? '首尾帧模式需要一张首帧图片，可再加一张尾帧图片，不能混用其他素材' : undefined
+  for (const kind of ['image', 'video', 'audio'] as const) {
+    const most = model.references[kind]
+    if (kinds.filter(k => k === kind).length > most)
+      return most ? `${model.label} 最多引用 ${most} 份${kindNames[kind]}素材` : `${model.label} 不支持${kindNames[kind]}参考`
+  }
+  if (mode !== 'reference') return
+  if (!kinds.length) return '参考模式至少需要一份素材'
+  if (!model.infersTask && kinds.every(k => k === 'audio')) return model.label + ' 的参考模式至少需要一张图片或一个视频，不能只有音频'
+}
+export const durationLabel = (seconds: number) => seconds === AUTO_DURATION ? '自动时长' : seconds + ' 秒'
+
+/** The combination is checked per model: the fast variants stop at 720p, for example. */
+export function modelIssue(id: string, options: { mode?: string; ratio?: string; size?: string; seconds?: number; thinking?: boolean; search?: boolean }) {
+  const model = mediaModel(id)
+  if (!model) return '不支持此生成模型'
+  const { mode, ratio, size, seconds, thinking, search } = options
+  if (ratio && !model.ratios.includes(ratio)) return model.label + ' 不支持画幅 ' + ratio
+  if (ratio && ratio !== 'auto' && defaultRatio(id, mode) === 'auto') return model.label + ' 的首尾帧视频跟随首帧画幅，请选择自适应'
+  if (size && !model.sizes.includes(size)) return model.label + ' 不支持 ' + size
+  if (seconds !== undefined && seconds !== AUTO_DURATION && model.duration && (seconds < model.duration.min || seconds > model.duration.max))
+    return `${model.label} 的时长需为 ${model.duration.min}–${model.duration.max} 秒，或由模型自动决定`
+  if ((thinking && !model.thinking) || (search && !model.search)) return model.label + ' 不支持这项参数'
+}

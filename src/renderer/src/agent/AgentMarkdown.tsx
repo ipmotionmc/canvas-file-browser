@@ -2,11 +2,11 @@ import { Fragment, memo, type ReactNode } from 'react'
 import { markdown, tableCells } from './markdown'
 import type { SyntaxNode } from '@lezer/common'
 
-type Props = { text: string; inlineFile?: (label: string) => ReactNode; fileLink?: (label: string, url: string) => ReactNode }
+type Props = { text: string; inlineFile?: (label: string) => ReactNode; fileLink?: (label: string, url: string) => ReactNode; image?: (label: string, url: string) => ReactNode }
 
 /** Render an allowlist of syntax as React elements. HTML, embedded images and
- * arbitrary URLs stay inert. Only the host can make a workspace link active. */
-export const AgentMarkdown = memo(function AgentMarkdown({ text, fileLink, inlineFile }: Props) {
+ * arbitrary URLs stay inert. Only the host can activate a workspace link or picture. */
+export const AgentMarkdown = memo(function AgentMarkdown({ text, fileLink, inlineFile, image }: Props) {
   const raw = (node: SyntaxNode) => text.slice(node.from, node.to)
   function children(parent: SyntaxNode, inline = false, depth = 0) {
     const pieces: ReactNode[] = []
@@ -78,7 +78,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, fileLink, inlin
         const url = node.getChild('URL')
         if (!url) return raw(node)
         const label = raw(node).match(/^!?\[([^\]]+)\]/)?.[1] ?? raw(url)
-        return fileLink?.(label, raw(url)) ?? label
+        return (node.name === 'Image' && image?.(label, raw(url))) || (fileLink?.(label, raw(url)) ?? label)
       }
       case 'Table': {
         const head = node.getChild('TableHeader')

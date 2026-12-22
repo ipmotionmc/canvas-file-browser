@@ -1,6 +1,8 @@
+import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
+import { ModelPicker } from './ModelPicker'
 import { useT } from '../preferences/i18n'
-import { ArrowUp, ChevronDown, Folder, Paperclip, AtSign, PanelsTopLeft } from 'lucide-react'
+import { ArrowUp, ListEnd, ChevronDown, Folder, Paperclip, AtSign, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
 import { sessionTimeline } from './timeline'
@@ -14,6 +16,9 @@ import './composer.css'
 import { selectedShot } from './sequenceLinks'
 import { WorkspaceStep } from './WorkspaceStep'
 import { AgentMarkdown } from './AgentMarkdown'
+import { ImageGallery } from './ImageGallery'
+import { workspaceImage } from './workspaceImage'
+import { assetUrl, native } from '../sources/runtime'
 import { ProjectTasks } from '../workbench/ProjectTasks'
 import { memo, useEffect, useRef, useState } from 'react'
 import { agentBusy, AGENT_LABELS, type AgentAnswer, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
@@ -82,7 +87,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
   }, [draft.text, state.view, state.sidebarWidth])
   useEffect(() => { following.current = true }, [session?.id, state.view])
   useEffect(() => { if (following.current && messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight }, [session, state.view])
-  useEffect(() => { if (!busy) setStopping(false) }, [busy])
+  useEffect(() => { setStopping(false) }, [session?.id, session?.runId])
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); const s = useAgent.getState(); engine?.closeReader(); s.setView(s.view === 'conversation' ? 'workspace' : 'conversation') }
@@ -90,7 +95,13 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
     window.addEventListener('keydown', keyboard)
     return () => window.removeEventListener('keydown', keyboard)
   }, [])
-  const send = () => { following.current = true; void state.send(cwd) }
+  const ready = !!draft.text.trim() && !!cwd && state.loaded && !state.sending && !stopping
+  const send = (queue = false) => {
+    if (!ready || (busy && !queue && !session?.canSteer)) return
+    if (!queue) following.current = true
+    void state.send(cwd, queue)
+    textRef.current?.focus()
+  }
   const stop = async () => {
     if (!session || stopping) return
     setStopping(true)
@@ -126,7 +137,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
     if (!session && (choice === 'codex' || choice === 'claude')) state.setProvider(choice)
   }
   const pickImages = async () => {
-    if (!cwd || busy) return
+    if (!cwd) return
     try {
       const files = await window.desktop.agent.pickImages(cwd)
       files.forEach(file => state.reference(file))
@@ -140,13 +151,13 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
         {!session?.messages.length && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
         {session && feed?.displayRows.map(row => {
-          if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} />
+          if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} image={name => assetUrl('agent-image', session.id + '/' + name)} />
           if (row.kind === 'workspace') return <WorkspaceStep key={row.id} sessionId={session.id} message={row.message}
             cwd={session.cwd} assets={row.assets} active={linked?.messageId === row.id ? linked : undefined} />
           if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
           return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
         })}
-        {busy && <div className={'agent-running ' + (session?.status === 'waiting' ? 'waiting' : '')}><span className="agent-spinner" /><span>{session?.status === 'waiting' || !feed?.active.length ? session?.activity : feed.progress}</span><button disabled={stopping} onClick={() => void stop()}>{stopping ? tr('正在停止') : tr('停止')}</button></div>}
+        {busy && <div className={'agent-running ' + (session?.status === 'waiting' ? 'waiting' : '')}><span className="agent-spinner" /><span>{session?.status === 'waiting' || !feed?.active.length ? session?.activity : feed.progress}</span></div>}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
         {session?.error && !busy && <AgentFailure key={session.id} session={session} detecting={detecting} onRestore={() => {
           const previous = session.messages.findLast(m => m.role === 'user')
@@ -156,7 +167,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
           for (const ref of previous.references ?? []) state.reference(ref)
           textRef.current?.focus()
         }} />}
-        {session && !busy && session.changes.length > 0 && <Deliveries key={session.messages.findLast(m => m.role === 'user')?.id} session={session} />}
+        {session && !busy && session.changes.length > 0 && <Deliveries key={session.messages.findLast(m => m.role === 'user' && !m.steering)?.id} session={session} />}
         {!busy && feed?.progress && !feed.inlineProgress && <div role="status" className="background-jobs" data-error={!feed.active.length}>
           {!!feed.active.length && <span className="agent-spinner" />}{feed.progress}
         </div>}
@@ -166,6 +177,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
 
     <section className="agent-dock desktop-dock" aria-label={tr('Agent 输入区')}>
       <div className="agent-composer">
+        {session && !!session.queue?.length && <PromptQueue session={session} focus={() => textRef.current?.focus()} />}
         {picker.menu}
         {(draft.skill || !!draft.references.length) && (
           <div className="agent-reference-list">
@@ -190,22 +202,25 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
             ))}
           </div>
         )}
-        <form id="agent-task-form" onSubmit={event => { event.preventDefault(); if (!busy) send() }}>
+        <form id="agent-task-form" onSubmit={event => { event.preventDefault(); send() }}>
           <textarea ref={textRef} id="agent-prompt" aria-label={tr('给 Agent 的任务')} value={draft.text}
-            placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
+            placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : busy ? (session?.canSteer ? tr('补充要求… Enter 追加，Tab 排队') : tr('可先输入要求，Tab 加入队列…')) : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
             maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}
             onBlur={picker.close} onClick={event => picker.update(event.currentTarget)}
             onChange={event => { state.draft(event.target.value); picker.update(event.currentTarget) }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229 || picker.keyDown(event)) return
-              if (event.key === 'Enter' && !event.shiftKey) {
+              if (busy && ready && event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
                 event.preventDefault()
-                if (!busy) send()
+                if (!event.repeat) send(true)
+              } else if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                if (!event.repeat) send()
               }
             }} rows={2} />
         </form>
         <div className="agent-tools">
-          <button aria-label={tr('添加图片')} title={tr('添加图片')} disabled={!cwd || busy} onClick={pickImages}><Paperclip /></button>
+          {native && <button aria-label={tr('添加图片')} title={tr('添加图片')} disabled={!cwd} onClick={pickImages}><Paperclip /></button>}
           {reference && <button className="agent-add-selection" aria-label={`引用 ${reference.name}`} title={`引用 ${reference.name}`}
             onClick={() => { referenceEntry(reference); textRef.current?.focus() }}><AtSign /></button>}
           {tools}
@@ -219,10 +234,17 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
             title={[install?.version ?? install?.error, install?.executable, session ? tr('新建会话可切换 Agent') : tr('选择 Agent')].filter(Boolean).join('\n')}>
             {!state.loaded || detecting ? tr('检测中…') : AGENT_LABELS[provider]}<ChevronDown />
           </button>
-          <button form="agent-task-form" className={'agent-send' + (busy ? ' stop' : '')} type={busy ? 'button' : 'submit'}
-            disabled={busy ? stopping : !draft.text.trim() || !cwd || !state.loaded || state.sending || !install?.available}
-            title={busy ? tr('停止任务') : tr('发送任务 · Enter')} aria-label={busy ? tr('停止 Agent 任务') : tr('发送给 Agent')}
-            onClick={busy ? () => void stop() : undefined}>{busy ? <span /> : <ArrowUp />}</button>
+          {state.loaded && <ModelPicker session={session} provider={provider} />}
+          {busy && <>
+            <button type="button" disabled={!ready} aria-label={tr('加入队列')} title={tr('本轮完成后发送 · Tab')}
+              onClick={() => send(true)}><ListEnd /></button>
+            <button className="agent-send stop" type="button" disabled={stopping} title={tr('停止任务')}
+              aria-label={tr('停止 Agent 任务')} onClick={() => void stop()}><span /></button>
+          </>}
+          <button form="agent-task-form" className="agent-send" type="submit"
+            disabled={!ready || (busy ? !session?.canSteer : !install?.available)}
+            title={busy ? tr('追加到本轮 · Enter') : tr('发送任务 · Enter')}
+            aria-label={busy ? tr('追加到本轮') : tr('发送给 Agent')}><ArrowUp /></button>
         </div>
         {showAccount && install?.accountLabel && <div className="agent-account" role="status">
           <span>{install.accountLabel}</span>
@@ -237,7 +259,9 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
 }
 
 const Message = memo(function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
-  const references = message.skill || message.references?.length ? <div className="agent-message-references">
+  const tr = useT()
+  const references = message.steering || message.skill || message.references?.length ? <div className="agent-message-references">
+    {message.steering && <span className="agent-skill">{tr('本轮补充')}</span>}
     {message.skill && <span className="agent-skill" title={message.skill.instructions}>
       <Icon name="spark" size={11} />{message.skill.title}
     </span>}
@@ -245,8 +269,9 @@ const Message = memo(function Message({ message, provider, cwd, files }: { files
       <Icon name={file.kind === 'dir' ? 'folder' : 'file'} size={11} />{file.name}
     </span>)}
   </div> : null
+  const pictures = message.references?.flatMap(file => file.kind === 'file' ? workspaceImage(encodeURIComponent(file.path), cwd, file.name, assetUrl) ?? [] : []) ?? []
   const content = <MessageText files={files} text={message.text} cwd={cwd} />
-  if (message.role === 'user') return <UserMessage references={references}>{content}</UserMessage>
+  if (message.role === 'user') return <UserMessage references={<>{references}<ImageGallery images={pictures} open={path => void previewAgentFile(path)} /></>}>{content}</UserMessage>
   return <article className={'agent-message ' + message.role}>
     {message.role === 'assistant' && <div className="agent-message-author">
       <AgentMark provider={provider} />{AGENT_LABELS[provider as 'codex' | 'claude']}
@@ -261,7 +286,10 @@ function MessageText({ text, cwd, files }: { text: string; cwd: string; files?: 
   return <AgentMarkdown text={text} inlineFile={files && (label => {
     const path = files.get(label.replace(/^\.\//, ''))
     if (path) return <button className="agent-file-link" title={tr('预览') + ' ' + path} onClick={() => void previewAgentFile(path)}>{label}</button>
-  })} fileLink={(label, url) => {
+  })} image={(label, url) => {
+    const picture = workspaceImage(url, cwd, label, assetUrl)
+    return picture && <ImageGallery images={[picture]} open={path => void previewAgentFile(path)} />
+  }} fileLink={(label, url) => {
     const target = url.replace(/^<|>$/g, '').replace(/:\d+(?::\d+)?$/, ''), base = cwd.replace(/\\/g, '/').replace(/\/$/, '')
     const normalized = target.replace(/\\/g, '/')
     const path = normalized.startsWith(base + '/') ? normalized : !/^(\/|[a-z]+:)/i.test(normalized) ? base + '/' + normalized.replace(/^\.\//, '') : null

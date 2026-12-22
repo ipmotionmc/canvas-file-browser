@@ -110,7 +110,7 @@ export class ProjectHistoryService {
     const root = session.projectRoot
     if (!root || !pathWithin(root, session.cwd)) return
     let i = session.messages.length - 1
-    while (i >= 0 && session.messages[i].role !== 'user') i--
+    while (i >= 0 && (session.messages[i].role !== 'user' || session.messages[i].steering)) i--
     if (i < 0) return
     // A session publication includes previous turns. Never copy them into a
     // newly started episode, including when another conversation has just ended.
@@ -127,11 +127,15 @@ export class ProjectHistoryService {
     if (busy) take.running.add(session.id)
     else take.running.delete(session.id)
     const messages = session.messages.slice(i)
-    if (newTurn) for (const ref of request.references ?? []) if (ref.kind === 'file') take.files.add(ref.path)
+    for (const m of messages) {
+      if (m.role !== 'user' || (!newTurn && !m.steering)) continue
+      for (const ref of m.references ?? []) if (ref.kind === 'file') take.files.add(ref.path)
+    }
     if (!busy) for (const c of session.changes) take.files.add(c.path)
     // A bounded coalescing window keeps token traffic away from the disk.
     take.streams.set(session.id, {
       ...session,
+      queue: undefined,
       messages: messages.map((m) => ({ ...m })),
       changes: [],
       requests: [],
@@ -153,7 +157,7 @@ export class ProjectHistoryService {
     }
     const take = this.start(
       root,
-      (observation.kind === 'image' ? '生成图片 · ' : '生成视频 · ') + basename(observation.outputPath)
+      ({ image: '生成图片 · ', video: '生成视频 · ', audio: '生成音频 · ' }[observation.kind]) + basename(observation.outputPath)
     )
     if (!take) return
     if (jobActive(observation)) {

@@ -10,7 +10,7 @@ import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
 import { useAgent } from '../agent/store'
 import { engine, source } from '../App'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { TopBar } from '../ui/TopBar'
 import { Toast } from '../ui/Toast'
 import { FileTask } from '../ui/FileTask'
@@ -115,7 +115,7 @@ export function Workbench({
   useEffect(() => { setSearchDir(null) }, [root?.path, browsing])
   const openSkills=()=>{showSkills(true);if(window.innerWidth<=850)hide()}
   useEffect(()=> {
-    if(!desktop)return
+    if(!native)return
     return window.desktop.browser.onFocus(()=>{
       showSkills(false)
       if(useAgent.getState().view==='conversation')setView('split')
@@ -157,7 +157,7 @@ export function Workbench({
     narrow.addEventListener('change', resize)
     return () => narrow.removeEventListener('change', resize)
   }, [])
-  const mac = host.platform === 'darwin'
+  const mac = native && host.platform === 'darwin'
   useEffect(() => {
     if (engine) engine.directoryMode = mode !== 'canvas'
   }, [mode, root])
@@ -190,7 +190,7 @@ export function Workbench({
         {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
-          {desktop && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
+          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {preview && active && (

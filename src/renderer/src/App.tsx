@@ -7,7 +7,7 @@ import { sessionProject } from './workbench/sessionProjects'
 import { taskFinished } from '@core/fileTask'
 import { FileCanvas } from './components/FileCanvas'
 import { CanvasEngine } from './canvas/engine'
-import { directorySource as source, desktop, host, initialProject, assetRoot } from './sources/runtime'
+import { directorySource as source, desktop, native, host, initialProject, assetRoot } from './sources/runtime'
 import { desktopRecording, observeWork } from './recording/desktop'
 import { RecordingControls } from './recording/RecordingControls'
 import { ProjectPicker } from './workbench/ProjectPicker'
@@ -29,11 +29,11 @@ export { source }
 export let engine: CanvasEngine | null = null
 
 export function App() {
-  useEffect(() => { window.desktop?.updates?.mounted() }, [])
+  useEffect(() => { if (native) window.desktop.updates.mounted() }, [])
   const tr = useT()
   const memory = useRef<ReturnType<typeof connectProjectMemory> | null>(null)
   const [picking, setPicking] = useState(false)
-  const [recording] = useState(() => desktop ? desktopRecording(() => engine) : null)
+  const [recording] = useState(() => native ? desktopRecording(() => engine) : null)
   useEffect(() => recording?.connect(), [recording])
   const root = useUi(s => s.root)
   const preview = useUi(s => s.preview)
@@ -136,7 +136,7 @@ export function App() {
       const selected = !directory || shown === st.selected?.path ? st.selected : null
       const dir = !directory && selected?.kind === 'dir' ? selected : engine?.currentDir()
       const editable = selected && selected.path !== st.root.path
-      if ((host.platform === 'darwin' ? e.metaKey && k === 'backspace' : k === 'delete') && editable) { e.preventDefault(); void trash(selected); return }
+      if ((native || !desktop) && (host.platform === 'darwin' ? e.metaKey && k === 'backspace' : k === 'delete') && editable) { e.preventDefault(); void trash(selected); return }
       if (k === 'f2' && editable) { e.preventDefault(); st.set({ renaming: { path: selected.path, name: selected.name, kind: selected.kind, created: false } }); return }
       if (!mod) return
       if (k === 'g' && e.shiftKey && editable && selected.kind === 'dir') { e.preventDefault(); void dissolve(selected) }
@@ -166,6 +166,11 @@ export function App() {
   const pick = async () => {
     if (fileBusy || renaming || composing) return toast(tr('请先完成当前编辑或文件操作'))
     if (!desktop) return setPicking(true)
+    if (!native) {
+      // The path field also opens folders outside the current project.
+      if (workspaceView === 'conversation') useAgent.getState().setView('split')
+      return set({ preview: null, pathEditing: root ? root.path : null, pathMode: 'root' })
+    }
     try {
       const r = await host.pickRoot()
       if (r) {
@@ -191,8 +196,10 @@ export function App() {
           <h1>{tr('选择文件夹，打开无限画布')}</h1>
           <p>{tr('放大探索里面的文件，缩小看回整个世界。')}<br />{tr('照片、视频和文档，都在它们原来的位置。')}</p>
           <PathBar initial="~/" mode="root" inline onClose={() => {}} onRoot={openRoot} />
-          <div className="or">{tr('或')}</div>
-          <button type="button" className="primary" onClick={pick}>{tr('选择项目文件夹…')}</button>
+          {native && <>
+            <div className="or">{tr('或')}</div>
+            <button type="button" className="primary" onClick={pick}>{tr('选择项目文件夹…')}</button>
+          </>}
         </div>
       )}
       <CodeView />

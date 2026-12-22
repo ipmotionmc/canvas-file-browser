@@ -1,9 +1,5 @@
-.welcome-media {padding:17px 0;border-top:1px solid var(--edge)}
-.media-dialog {color:var(--ink);background:var(--panel);width:min(460px,94vw);max-height:88dvh;overflow:auto;border:1px solid var(--edge);border-radius:18px;padding:20px 24px;box-shadow:var(--float)}
-.media-dialog::backdrop {background:#10232748;backdrop-filter:blur(4px)}
-.media-dialog > header,.media-buttons {display:flex;align-items:center;justify-content:space-between}
-.media-dialog header button,.media-editor .media-buttons button {background:none;border:0;border-radius:8px;color:var(--dim);font-size:13px;padding:7px 10px;display:flex}
-.media-dialog header button:hover,.media-editor .media-buttons button:hover {background:var(--hover)}
+.media-buttons {display:flex;align-items:center;justify-content:space-between}
+.media-editor .media-buttons button {background:none;border:0;border-radius:8px;color:var(--dim);font-size:13px;padding:7px 10px;display:flex}
 .media-editor {color:var(--ink);font-size:13px}
 .media-editor .pref-row {min-height:40px}
 .media-editor button.ui-select {width:145px;background:var(--soft);color:var(--ink)}
@@ -21,3 +17,4 @@
 .media-buttons {margin-top:16px}
 .media-editor .media-buttons button[type=submit] {margin-left:auto;color:white;background:var(--ui-solid);padding:8px 16px}
 .media-editor .media-buttons button[type=submit]:hover {filter:brightness(1.08)}
+.media-editor .media-buttons button:hover {background:var(--hover)}

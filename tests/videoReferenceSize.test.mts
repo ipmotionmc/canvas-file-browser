@@ -10,17 +10,17 @@ import { referencesFor, validateReferences } from '../src/main/media/files.ts'
 import { CloudMediaProvider } from '../src/main/media/provider.ts'
 import { MediaService } from '../src/main/media/service.ts'
 
-const pixels = { minPixels: 407696, maxPixels: 8847360 }
+const pixels = { minPixels: 407696, maxPixels: 8295044 }
 
 test('only the selected gateway imposes its pixel range, inclusive in either orientation', () => {
   assert.equal(new CloudMediaProvider({ videoProvider: 'novita' }).capabilities().referenceVideo, undefined)
   const limits = new CloudMediaProvider({ videoProvider: 'ppio' }).capabilities().referenceVideo!
   assert.deepEqual(limits, pixels)
-  for (const [w, h] of [[1280, 720], [720, 1280], [614, 664], [4096, 2160]]) {
+  for (const [w, h] of [[1280, 720], [720, 1280], [614, 664], [3326, 2494]]) {
     assert.equal(videoSizeIssue('片段', w, h, limits), undefined)
   }
   assert.match(videoSizeIssue('动作', 768, 432, limits)!, /动作.*768×432.*过低/)
-  assert.match(videoSizeIssue('动作', 4096, 2162, limits)!, /过高/)
+  assert.match(videoSizeIssue('动作', 3328, 2494, limits)!, /过高/)
 })
 
 test('probe detects invalid dimensions before single shots or any earlier shot in a batch can be submitted', async (t) => {

@@ -1,3 +1,4 @@
+import { defaultModel, mediaModels } from '@core/mediaModels'
 import { randomUUID } from 'node:crypto'
 import { assemblySchema, type AssemblyPlan } from './assemblyPlan'
 import type { AssemblyResult } from './assembly'
@@ -10,10 +11,12 @@ import {
   schemas,
   imageSchema,
   videoSchema,
+  audioSchema,
   statusSchema,
   type SequenceInput,
   type ImageInput,
   type VideoInput,
+  type AudioInput,
   type MediaJobView,
   type MediaToolBridge,
 } from './contracts'
@@ -25,7 +28,7 @@ export interface AssemblyContext {
 
 interface SessionActions {
   assemble(plan: AssemblyPlan, progress: (text: string) => void): Promise<AssemblyResult>
-  remaining(): { images: number; videos: number }
+  remaining(): { images: number; videos: number; audio: number }
   assemblyAvailable(): Promise<boolean>
   report?: AssemblyContext['report']
   capabilities(): import('@core/referenceVideo').MediaCapabilities
@@ -33,6 +36,7 @@ interface SessionActions {
   sequenceStatus(input: z.infer<typeof schemas.media_sequence_status>): Promise<unknown>
   image(input: ImageInput): Promise<MediaJobView>
   video(input: VideoInput): Promise<MediaJobView>
+  audio(input: AudioInput): Promise<MediaJobView>
   status(id: string, waitSeconds: number): Promise<MediaJobView>
 }
 
@@ -55,17 +59,12 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
           value = {
             ...capabilities,
             assembly: await actions.assemblyAvailable(),
-            models: { image: 'nano-banana-2', video: 'seedance-2.0' },
-            imageSizes: ['1K', '2K', '4K'],
+            models: mediaModels.filter((m) => !capabilities.models || capabilities.models.includes(m.id))
+              .map(({ upstream: _, ...model }) => ({ ...model, default: model.id === defaultModel[model.kind] })),
             videoLimits: {
-              durationSeconds: { min: 5, max: 15 },
-              resolution: '720p',
-              modes: ['text', 'reference'],
-              maxImages: 9,
+              modes: ['text', 'reference', 'frames'],
               referenceImage: referenceImageLimits,
               referenceVideo,
-              maxVideos: 3,
-              maxAudio: 3,
             },
             limits: jobLimits,
             remaining: actions.remaining(),
@@ -96,6 +95,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
           )
           value = result
         } else if (name === 'media_generate_image') value = await actions.image(imageSchema.parse(input))
+        else if (name === 'media_generate_audio') value = await actions.audio(audioSchema.parse(input))
         else if (name === 'media_generate_video') value = await actions.video(videoSchema.parse(input))
         else if (name === 'media_job_status') {
           const args = statusSchema.parse(input)

@@ -1,4 +1,5 @@
 import { MediaError } from '../files'
+import { rejectionReason } from './rejection'
 
 function retryAfter(response?: Response) {
   const value = response?.headers.get('retry-after')?.trim()
@@ -57,6 +58,44 @@ function timeout(ms: number, signal?: AbortSignal) {
   return signal ? AbortSignal.any([deadline, signal]) : deadline
 }
 
+async function rejection(response: Response) {
+  try {
+    const body = JSON.parse((await readBounded(response, 16384)).toString())
+    return rejectionReason(body?.error?.code ?? body?.code)
+  } catch { return undefined }
+}
+
+/** Results the gateway delivers as a link: pictures, a video's last frame, audio and subtitles. */
+async function downloadResult(url: string, label: string, max: number, request: typeof fetch, signal?: AbortSignal) {
+  const parsed = URL.canParse(url) && new URL(url)
+  if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new MediaError(label + '下载地址无效', true)
+  // Downloading again is free. Only the generation itself must never be repeated.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await request(url, { signal: timeout(120000, signal), redirect: 'error' })
+      if (response.ok) return await readBounded(response, max)
+      await response.body?.cancel().catch(() => {})
+    } catch (error) { if (error instanceof InvalidSize) throw new MediaError(label + '为空或过大', true) }
+    // The generation is already billed, so losing the file is an unknown outcome, not a clean failure.
+    if (attempt === 2 || signal?.aborted) throw new MediaError(label + '已生成但下载失败，未重复提交', true)
+    await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)))
+  }
+}
+export async function downloadImage(url: string, request: typeof fetch, signal?: AbortSignal) {
+  const data = await downloadResult(url, '图片', 64 * 1024 * 1024, request, signal)
+  const mime = data.subarray(1, 4).toString('latin1') === 'PNG' ? 'image/png' : data[0] === 0xff && data[1] === 0xd8 ? 'image/jpeg'
+    : data.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : undefined
+  if (!mime) throw new MediaError('图片文件格式无效', true)
+  return { data, mime }
+}
+export async function downloadAudio(url: string, request: typeof fetch) {
+  const data = await downloadResult(url, '音频', 200 * 1024 * 1024, request)
+  const head = data.toString('latin1', 0, 4)
+  if (head !== 'RIFF' && !head.startsWith('ID3') && !(data[0] === 0xff && (data[1] & 0xe0) === 0xe0)) throw new MediaError('音频文件格式无效', true)
+  return data
+}
+export const downloadSubtitles = (url: string, request: typeof fetch) => downloadResult(url, '字幕', 4 * 1024 * 1024, request)
+
 export class Gateway {
   constructor(
     private origin: string,
@@ -94,9 +133,10 @@ export class Gateway {
       throw interrupted()
     }
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {})
+      const reason = await rejection(response)
       if (!read && response.status === 429) throw new SubmissionLimited(response)
       if (read && transient(response.status)) throw new TransientReadError('查询服务暂时不可用', response)
+      if (reason) throw new MediaError(reason)
       throw new MediaError(
         '生成服务返回 HTTP ' + response.status + '，未自动重新提交',
         !!options.submission && (response.status >= 500 || response.status === 408)

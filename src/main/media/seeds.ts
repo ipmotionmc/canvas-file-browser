@@ -20,9 +20,10 @@ import {
   type Provenance,
 } from '@core/seed'
 import type { Entry } from '@core/types'
+import { defaultModel, defaultRatio, type MediaKind } from '@core/mediaModels'
 import type { MediaJobView } from '@core/media'
 import { MediaError, referencesFor, within, writeExclusive } from './files'
-import type { ImageInput, VideoInput, MediaReference } from './contracts'
+import type { AudioInput, ImageInput, VideoInput, MediaReference } from './contracts'
 
 export const digest = (data: Uint8Array | string) => 'sha256:' + createHash('sha256').update(data).digest('hex')
 export async function fileHash(path: string) {
@@ -53,7 +54,7 @@ export async function saveSeed(root: string, dir: string, raw: Seed) {
   await writeExclusive(root, target, Buffer.from(encodeSeed(seed)))
   return target
 }
-export function recipeFrom(input: ImageInput | VideoInput, refs: MediaReference[], target: string) {
+export function recipeFrom(kind: MediaKind, input: ImageInput | VideoInput | AudioInput, refs: MediaReference[], target: string) {
   const common = {
     format: 'canvas-file-browser/media-seed',
     version: 1,
@@ -62,26 +63,36 @@ export function recipeFrom(input: ImageInput | VideoInput, refs: MediaReference[
     outputName: basename(target),
     references: refs.map((r) => ({ path: r.relativePath.split('\\').join('/'), kind: r.kind })),
   }
-  const aspectRatio = input.aspectRatio ?? '16:9'
-  return seedSchema.parse(
+  if (kind === 'audio') {
+    const { speechRate, loudness, pitch, subtitles } = input as AudioInput
+    return seedSchema.parse({ ...common, kind, model: defaultModel.audio,
+      parameters: { speechRate, loudness, pitch, ...(subtitles && { subtitles: true }) } })
+  }
+  const visual = input as ImageInput | VideoInput
+  return seedSchema.parse(visualRecipe(visual, common, visual.aspectRatio ?? ('mode' in visual ? defaultRatio(visual.model ?? defaultModel.video, visual.mode) : '16:9')))
+}
+function visualRecipe(input: ImageInput | VideoInput, common: object, aspectRatio: string) {
+  return (
     'mode' in input
       ? {
           ...common,
           kind: 'video',
-          model: 'seedance-2.0',
+          model: input.model ?? defaultModel.video,
           parameters: {
             mode: input.mode,
             aspectRatio,
-            resolution: '720p',
+            resolution: input.resolution ?? '720p',
             durationSeconds: input.durationSeconds,
             generateAudio: input.generateAudio ?? true,
+            ...(input.returnLastFrame && { returnLastFrame: true }),
           },
         }
       : {
           ...common,
           kind: 'image',
-          model: 'nano-banana-2',
-          parameters: { aspectRatio, imageSize: input.imageSize ?? '1K' },
+          model: input.model ?? defaultModel.image,
+          parameters: { aspectRatio, imageSize: input.imageSize ?? '1K',
+            ...(input.thinking && { thinking: true }), ...(input.search && { search: true }) },
         }
   )
 }
