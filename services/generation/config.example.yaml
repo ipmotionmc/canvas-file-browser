@@ -1,0 +1,38 @@
+# 复制为 config.yaml 后填写。真实配置不要提交到 Git。
+listen: ":8080"
+
+# 每个调用方一个访问令牌，用 openssl rand -hex 24 生成。
+# 每日上限为 0 或不填表示不限制；计数保存在内存里，重启后清零。
+clients:
+  - name: desktop
+    token: "请替换"
+    dailyImages: 200
+    dailyVideos: 50
+    dailyAudio: 100
+
+# image 可选 ppio 或 novita，video 还可选 volcengine。
+# 所选供应商没有的模型由火山方舟提供，例如 Seedance 2.6，需填写 volcengine 密钥。
+image:
+  provider: novita
+video:
+  provider: ppio
+
+# 音频（Seed Audio）和 Seedance 2.6 系列只在火山方舟提供，填写 volcengine 密钥即可启用。
+# 未使用的供应商留空。更换视频供应商后，请保留旧密钥直到旧任务取回完毕。
+keys:
+  ppio: ""
+  novita: ""
+  volcengine: ""
+
+# Cloudflare R2。视频和音频的参考素材需要，四项同时填写或全部留空。
+storage:
+  accountId: ""
+  accessKeyId: ""
+  secretAccessKey: ""
+  bucket: ""
+
+# 已审核的参考素材编号。重复使用同一素材时不必再次上传和审核。留空则只保存在内存。
+assetCache: /data/assets.json
+
+limits:
+  concurrent: 4

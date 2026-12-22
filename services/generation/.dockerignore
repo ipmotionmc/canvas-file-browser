@@ -1,0 +1,6 @@
+*
+!go.mod
+!go.sum
+!*.go
+!models.json
+*_test.go

@@ -1,0 +1,23 @@
+services:
+  generation:
+    build:
+      context: .
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        # 无法访问 Docker Hub 时换成可用的镜像源。
+        GO_IMAGE: ${GO_IMAGE:-golang:1.22-alpine}
+        ALPINE_IMAGE: ${ALPINE_IMAGE:-alpine:3.20}
+    image: bohu-generation
+    restart: unless-stopped
+    # 只监听本机，对外由 HTTPS 反向代理转发。
+    ports: ["127.0.0.1:${PORT:-8080}:8080"]
+    volumes: ["./config.yaml:/etc/generation/config.yaml:ro", "data:/data"]
+    environment: { TZ: Asia/Shanghai }
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # 等待进行中的付费提交返回任务编号。
+    stop_grace_period: 8m
+volumes:
+  data:

@@ -1,0 +1,108 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Listen  string   `yaml:"listen"`
+	Clients []Client `yaml:"clients"`
+	Image   struct {
+		Provider string `yaml:"provider"`
+	} `yaml:"image"`
+	Video struct {
+		Provider string `yaml:"provider"`
+	} `yaml:"video"`
+	Keys    map[string]string `yaml:"keys"`
+	Storage Storage           `yaml:"storage"`
+	// AssetCache keeps reviewed reference IDs across restarts. Empty keeps them in memory.
+	AssetCache string `yaml:"assetCache"`
+	Limits     struct {
+		Concurrent int `yaml:"concurrent"`
+	} `yaml:"limits"`
+}
+
+// Client is one caller. The daily limits bound the cost of a leaked token.
+type Client struct {
+	Name        string `yaml:"name"`
+	Token       string `yaml:"token"`
+	DailyImages int    `yaml:"dailyImages"`
+	DailyVideos int    `yaml:"dailyVideos"`
+	DailyAudio  int    `yaml:"dailyAudio"`
+}
+
+type Storage struct {
+	AccountID       string `yaml:"accountId"`
+	AccessKeyID     string `yaml:"accessKeyId"`
+	SecretAccessKey string `yaml:"secretAccessKey"`
+	Bucket          string `yaml:"bucket"`
+}
+
+func (s Storage) ready() bool {
+	return s.AccountID != "" && s.AccessKeyID != "" && s.SecretAccessKey != "" && s.Bucket != ""
+}
+
+func loadConfig(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true) // A misspelled key must not silently disable a limit.
+	if err := decoder.Decode(&c); err != nil {
+		return nil, fmt.Errorf("配置格式错误: %w", err)
+	}
+	return &c, c.validate()
+}
+
+func (c *Config) validate() error {
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+	if c.Limits.Concurrent <= 0 {
+		c.Limits.Concurrent = 4
+	}
+	if len(c.Clients) == 0 {
+		return errors.New("clients 至少需要一个调用方")
+	}
+	names, tokens := map[string]bool{}, map[string]bool{}
+	for _, client := range c.Clients {
+		if !regexp.MustCompile(`^[\w-]{1,64}$`).MatchString(client.Name) || names[client.Name] {
+			return errors.New("clients.name 需唯一，只能包含字母、数字、下划线和短横线")
+		}
+		if len(client.Token) < 24 || strings.ContainsAny(client.Token, " \t\r\n") || tokens[client.Token] {
+			return fmt.Errorf("%s 的 token 需唯一且不少于 24 位", client.Name)
+		}
+		names[client.Name], tokens[client.Token] = true, true
+	}
+	for _, name := range []*string{&c.Image.Provider, &c.Video.Provider} {
+		if *name == "" {
+			*name = "ppio"
+		}
+	}
+	if !slices.Contains([]string{"ppio", "novita"}, c.Image.Provider) {
+		return errors.New("image.provider 仅支持 ppio 或 novita")
+	}
+	if !slices.Contains([]string{"ppio", "novita", "volcengine"}, c.Video.Provider) {
+		return errors.New("video.provider 仅支持 ppio、novita 或 volcengine")
+	}
+	for name := range c.Keys {
+		if _, ok := routes[name]; !ok {
+			return errors.New("keys 仅支持 ppio、novita 和 volcengine")
+		}
+	}
+	s := c.Storage
+	if s != (Storage{}) && !s.ready() {
+		return errors.New("storage 的四项配置需要同时填写")
+	}
+	return nil
+}
