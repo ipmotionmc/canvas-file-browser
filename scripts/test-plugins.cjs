@@ -20,6 +20,9 @@ for (const [name, color] of [['开场', 'red'], ['结尾', 'blue']])
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=640x360:d=4`, '-f', 'lavfi', '-i', 'sine=d=4', '-vf', `drawbox=c=${color}:t=40`, '-pix_fmt', 'yuv420p', join(root, '素材', name + '.mp4')])
 writeFileSync(join(root, '对白.srt'), '1\n00:00:01,000 --> 00:00:03,000\n你好\n\n2\n00:00:02,000 --> 00:00:04,000\n重叠的一句\n\n坏掉的一段\n')
 writeFileSync(join(root, '看板.board'), 'todo: 写脚本')
+mkdirSync(join(root, '页面'))
+writeFileSync(join(root, '页面', '首页.css'), 'body{background:rgb(1,2,3)}')
+writeFileSync(join(root, '首页.html'), '<!doctype html><link rel="stylesheet" href="页面/首页.css"><img src="素材/图.png"><script src="https://example.com/x.js"></script><h1>首页</h1><p id="a"></p><script>fetch("看板.board").then(r=>r.text()).then(t=>a.textContent=t,()=>a.textContent="读不到")</script>')
 // A folder plugin with a program of its own. The application used to ship it.
 cpSync(join(__dirname, '../tests/fixtures/reel'), join(root, '.bohu', 'plugins', 'reel'), { recursive: true })
 const board = join(root, '.bohu', 'plugins', 'board')
@@ -121,7 +124,27 @@ async function test(win) {
   await run("document.querySelector('.plugin-page:not([hidden]) header .plugin-icon').click()")
   await until(async () => (await card("document.getElementById('out').textContent.length")) > 10, 'board again')
 
+  // A web page shows as it looks. Its scripts read the project or use the network, not both.
+  await open('首页.html')
+  const site = () => web.mainFrame.framesInSubtree.find((f) => /\/(site|web)\//.test(f.url)), look = (code) => site()?.executeJavaScript(code).catch(() => undefined)
+  await until(async () => await look("getComputedStyle(document.body).backgroundColor") === 'rgb(1, 2, 3)', 'page with its style')
+  await until(async () => await look("document.getElementById('a').textContent") === 'todo: 写脚本', 'reads beside it')
+  assert.deepEqual(asked, [], 'offline')
+  assert.ok(await look('innerHeight') > 300, 'fills the tab')
+  assert.deepEqual(await look(`(async()=>{const can=async f=>{try{await f();return true}catch{return false}};return[self.origin,await can(()=>parent.document.body),await can(()=>fetch('https://example.com')),await can(()=>fetch(location.href.replace(/site.*/,'file/'),{method:'POST',body:'x'}).then(r=>{if(!r.ok)throw 1}))]})()`), ['null', false, false, false])
+  await shot('webpage')
+  const pages = within('网页')
+  await until(() => pages("!document.getElementById('note').hidden"), 'says what is missing')
+  await pages("document.getElementById('allow').click()")
+  await until(async () => /\/web\//.test(site()?.url ?? '') && await look("document.getElementById('a').textContent") === '读不到', 'online reads nothing of the project')
+  await until(() => asked.some((u) => u === 'https://example.com/x.js'), 'asks the network')
+  await pages("document.getElementById('net').click()")
+  await until(async () => /\/site\//.test(site()?.url ?? ''), 'offline again')
+  writeFileSync(join(root, '页面', '首页.css'), 'body{background:rgb(4,5,6)}')
+  await until(async () => await look("getComputedStyle(document.body).backgroundColor") === 'rgb(4, 5, 6)', 'follows its style')
+
   // An endless loop stops the page, not the application.
+  await open('看板.board')
   const board1 = await frame('看板')
   assert.notEqual(board1.osProcessId, web.getOSProcessId(), 'pages run in a process of their own')
   assert.notEqual(board1.osProcessId, (await frame('字幕')).osProcessId, 'and not with each other')
@@ -173,7 +196,7 @@ async function test(win) {
   await until(() => text('.plugin-page:not([hidden]) header').then((t) => t.includes('便签')), 'new plugin')
   writeFileSync(join(dir, 'ui', 'index.html'), page('missing()'))
   await until(() => run("!!document.querySelector('.plugin-page:not([hidden]) .plugin-errors')"), 'error shown after live reload')
-  console.log('PASS folder and file plugins, pictures, consent, sandbox, endless loop, editing, export process, live reload')
+  console.log('PASS folder and file plugins, pictures, consent, sandbox, web pages, endless loop, editing, export process, live reload')
 }
 const fail = (error) => { console.error(error); app.exit(1) }
 setTimeout(async () => { const w = require('electron').BrowserWindow.getAllWindows()[0]; if (process.env.BOHU_TEST_SHOT) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'timeout.png'), (await w.webContents.capturePage()).toPNG()); fail(Error('Test timed out at: ' + step)) }, 60000)

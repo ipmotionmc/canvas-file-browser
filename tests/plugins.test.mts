@@ -324,6 +324,29 @@ test('only a plugin that comes with the application gets an origin, and only fro
   assert.doesNotMatch(await policy(theirs), /allow-same-origin/)
 })
 
+test('a web page of the project can read files or use the network, never both', async t => {
+  const { root, call, service, put } = await setup(t)
+  await put(root, { '网页/index.html': '<link rel=stylesheet href="../样式.css">你好', '样式.css': 'body{}', '.git/config': 'x' })
+  await fs.writeFile(join(root, '旧.htm'), Buffer.from([0x3c, 0x70, 0x3e, 0xc4, 0xe3, 0xba, 0xc3]))
+  const page: PluginPage = await call('plugins:open', 'builtin:webpage', 'main', join(root, '网页', 'index.html'))
+  const get = (path: string, init?: RequestInit) => service.serve(new Request('cfb://plugin/' + page.token + '/' + path, init), page.token + '/' + path)
+  const here = 'cfb://plugin/' + page.token + '/', rule = (r: Response, name: string) => r.headers.get('Content-Security-Policy')!.split('; ').find((d) => d.startsWith(name + ' '))!
+  const quiet = await get('site/' + encodeURIComponent('网页') + '/index.html')
+  assert.equal(quiet.headers.get('Content-Type'), 'text/html; charset=utf-8')
+  assert.equal(quiet.headers.get('Access-Control-Allow-Origin'), '*')
+  assert.equal(rule(quiet, 'connect-src'), `connect-src ${here}site/ blob: data:`)
+  assert.doesNotMatch(quiet.headers.get('Content-Security-Policy')!, /https:|allow-same-origin|allow-top/)
+  assert.equal((await get('site/' + encodeURIComponent('样式.css'))).status, 200, 'a file above the page')
+  const loud = await get('web/' + encodeURIComponent('网页') + '/index.html')
+  assert.equal(loud.headers.get('Access-Control-Allow-Origin'), null, 'its scripts cannot read local files')
+  assert.equal(rule(loud, 'connect-src'), 'connect-src https: wss: blob: data:')
+  assert.match(rule(loud, 'script-src'), / https:$/)
+  assert.match((await get('site/' + encodeURIComponent('旧.htm'))).headers.get('Content-Type')!, /gb18030/)
+  for (const path of ['site/..%2fx', 'site/.git/config', 'site/', 'web/%2e%2e/x']) assert.notEqual((await get(path)).status, 200, path)
+  assert.equal((await get('site/' + encodeURIComponent('样式.css'), { method: 'POST', body: 'x' })).status >= 400, true)
+  assert.equal(await fs.readFile(join(root, '样式.css'), 'utf8'), 'body{}')
+})
+
 test('a conversation learns how a plugin works only when it asks, and works on the page the user sees', async t => {
   const { root, call, service, sent, me } = await setup(t)
   await fs.mkdir(join(root, '第一集'))

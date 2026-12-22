@@ -191,6 +191,7 @@ const { target, theme, locale, readonly } = await bohu.ready
 
 ${Object.values(pluginCalls).map((c) => '- bohu.' + c.doc).join('\n')}
 - bohu.url(path?)：文件地址，可用于 img、video、audio 和 fetch，支持拖动进度。同步返回。
+- bohu.site("project:网页/index.html", { online? })：项目里一个网页的地址，放进 iframe 就能按原样显示，它引用的样式、脚本和图片也会载入。不联网时网页脚本可以读取项目文件，online 为 true 时可以联网但读不到本地文件的内容，需要 network 权限。
 - bohu.thumb(path, 尺寸)：图片或视频的小图地址，用于列表和表格。没有小图时返回原图或 404。
 - bohu.save(path, blob, 进度 => {})：写入任意大小的二进制文件，例如导出的视频。files.write 适合文本和小文件。
 - bohu.on('change', () => {})：当前文件或文件夹被别处修改，应重新读取。

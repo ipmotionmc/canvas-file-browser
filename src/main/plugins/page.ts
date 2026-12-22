@@ -39,6 +39,7 @@ export const pageLibrary = `(() => {
       return () => listeners.get(name).delete(listener)
     },
     url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
+    site: (path, { online } = {}) => base.replace(/file\\/$/, online ? 'web/' : 'site/') + path.replace(/^project:/, '').split('/').map(encodeURIComponent).join('/'),
     thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
     /** Writes a Blob of any size piece by piece. */
     async save(path, blob, progress) {

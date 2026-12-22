@@ -106,7 +106,9 @@ export function localServer({ publicDir, platform, serve }: ServerOptions) {
         const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), 'plugin', url.pathname.slice('/plugin/'.length))
         res.removeHeader('X-Frame-Options')
         for (const [name, value] of response.headers) res.setHeader(name, value)
-        res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + "; frame-ancestors 'self' http://127.0.0.1:" + portOf(server))
+        // A web page of the project is shown inside a plugin page, which has no origin that could be named here.
+        const inner = /^\/plugin\/[^/]+\/(site|web)\//.test(url.pathname)
+        res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + (inner ? '' : "; frame-ancestors 'self' http://127.0.0.1:" + portOf(server)))
         res.writeHead(response.status)
         if (!response.body) return res.end()
         await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {})

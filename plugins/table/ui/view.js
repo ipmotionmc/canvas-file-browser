@@ -81,7 +81,7 @@ const freshName = (name, list) => { let n = 2, next = name; while (list.some((v)
 
 /** The field that names a record, and the short number before it. */
 const shotField = (columns) => columns.find((c) => /^(镜号|镜头号|编号|序号|shot(?: id)?|id)$/i.test(c.name.trim()))
-const titleField = (columns) => columns.find((c) => /^(名称|标题|选题|姓名|画面(?:描述|内容|与动作)?|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
+const titleField = (columns) => columns.find((c) => c.type !== 'attachment' && /^(名称|标题|选题|姓名|画面(?:描述|内容|与动作)?|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
 /** Fields a card can be sorted into by dragging, the likeliest first. Prose and numbers that never repeat make no lanes. */
 const laneFields = (columns, rows) => columns.filter((c) => !c.virtual && !/multiSelect|attachment|link/.test(c.type) && c !== shotField(columns) && c !== titleField(columns) && (/Select|checkbox/.test(c.type) || kindsOf(c, rows) <= Math.max(3, Math.min(20, rows.length / 2)))).sort((a, b) => laneRank(a, rows) - laneRank(b, rows))
 const kindsOf = (c, rows) => new Set(rows.map((r) => r[c.index].trim())).size

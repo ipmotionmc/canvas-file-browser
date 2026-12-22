@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>网页</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 system-ui, "PingFang SC", sans-serif; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  button { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--text) 8%, transparent); color: inherit; font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .group { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .group button { height: 26px; border-radius: 7px; background: none; color: var(--muted); }
+  .group button[aria-pressed=true] { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px #0002; }
+  #net[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  #note { display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); font-size: 12px; }
+  #note span { flex: 1; }
+  main { grid-row: 3; display: grid; min-height: 0; place-items: start center; overflow: auto; }
+  main.device { padding: 22px; }
+  iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  main.device iframe { border-radius: 18px; box-shadow: 0 0 0 1px var(--line), 0 12px 40px #0003; }
+  @media (max-width: 620px) { .group button span, #net span, #again span { display: none; } }
+</style>
+<header>
+  <h1 id="name"></h1>
+  <div class="group" role="group" aria-label="显示宽度">
+    <button data-width="" aria-pressed="true" title="铺满">自适应</button>
+    <button data-width="820" aria-pressed="false" title="820 像素宽">平板</button>
+    <button data-width="390" aria-pressed="false" title="390 像素宽">手机</button>
+  </div>
+  <button id="net" aria-pressed="false" title="允许后，网页可以使用网上的资源，但不能读取项目里其他文件的内容">联网</button>
+  <button id="again" title="重新载入">刷新</button>
+  <button id="source" title="查看和编辑源代码">源代码</button>
+</header>
+<div id="note" role="status" hidden><span></span><button id="allow">允许联网</button><button id="skip">不用</button></div>
+<main id="stage"></main>
+<script src="bohu.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id), stage = $('stage')
+  let path = '', online = false, width = ''
+  function show() {
+    const frame = document.createElement('iframe')
+    // No origin, no way out of its frame. What it may load is decided by the address.
+    frame.sandbox = 'allow-scripts allow-forms allow-modals allow-pointer-lock'
+    frame.title = $('name').textContent
+    frame.src = bohu.site(path, { online }) + '?' + Date.now()
+    stage.replaceChildren(frame)
+    fit()
+  }
+  function fit() {
+    const frame = stage.firstElementChild, room = stage.clientHeight - 44
+    stage.className = width ? 'device' : ''
+    if (frame) Object.assign(frame.style, width ? { width: width + 'px', height: Math.min(room, width * (width < 500 ? 2.1 : 1.35)) + 'px' } : { width: '', height: '' })
+    for (const b of document.querySelectorAll('[data-width]')) b.ariaPressed = String(b.dataset.width === width)
+  }
+  const missing = (text) => { stage.replaceChildren(Object.assign(document.createElement('p'), { textContent: text })) }
+  /** Styles and scripts beside the page. Reading them once is what makes their changes known. */
+  async function follow(text) {
+    const page = new DOMParser().parseFromString(text, 'text/html'), nodes = [...page.querySelectorAll('link[href], script[src], img[src], video[src], source[src], iframe[src]')]
+    const refs = nodes.map((n) => n.getAttribute('href') ?? n.getAttribute('src'))
+    for (const ref of refs.filter((r) => /\.(css|m?js|json)([?#]|$)/i.test(r) && !/^([a-z]+:|\/\/|\/|#)/i.test(r)).slice(0, 20)) {
+      const parts = path.slice(8).split('/').slice(0, -1)
+      for (const part of ref.split(/[?#]/)[0].split('/')) part === '..' ? parts.pop() : part !== '.' && parts.push(part)
+      void bohu.files.read('project:' + decodeURIComponent(parts.join('/'))).catch(() => {})
+    }
+    return refs.some((r) => /^(https?:)?\/\//i.test(r)) || /@import\s+(url\()?['"]?https?:/i.test(text)
+  }
+  async function load() {
+    let text
+    try { text = (await bohu.files.read()).text } catch (error) { return missing('无法读取：' + error.message) }
+    if (!text.trim()) return missing('这是一个空网页，点「源代码」开始编写。')
+    const needs = await follow(text)
+    $('note').hidden = online || !needs || sessionSkip
+    $('note').firstElementChild.textContent = '这个网页用到了网上的样式或脚本，现在没有联网，显示可能不完整。'
+    show()
+  }
+  let sessionSkip = false
+  async function allow(value) {
+    online = value
+    $('net').ariaPressed = String(value)
+    const all = await bohu.storage.get('online') ?? []
+    await bohu.storage.set('online', [...all.filter((p) => p !== path), ...(value ? [path] : [])].slice(-500))
+    void load()
+  }
+  bohu.ready.then(async ({ target, locale }) => {
+    if (locale.startsWith('en')) for (const [id, text] of [['net', 'Online'], ['again', 'Reload'], ['source', 'Source'], ['allow', 'Allow'], ['skip', 'No']]) $(id).textContent = text
+    path = 'project:' + target.path
+    $('name').textContent = target.name
+    online = (await bohu.storage.get('online') ?? []).includes(path)
+    $('net').ariaPressed = String(online)
+    void load()
+  })
+  for (const b of document.querySelectorAll('[data-width]')) b.onclick = () => { width = b.dataset.width; fit() }
+  $('net').onclick = () => allow(!online)
+  $('allow').onclick = () => allow(true)
+  $('skip').onclick = () => { sessionSkip = true; $('note').hidden = true }
+  $('again').onclick = load
+  $('source').onclick = () => bohu.ui.plain()
+  bohu.on('change', load)
+  bohu.on('related', load)
+  addEventListener('resize', fit)
+</script>

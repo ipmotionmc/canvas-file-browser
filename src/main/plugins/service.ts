@@ -23,7 +23,7 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
-  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.avif': 'image/avif', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml',
 }
 export interface CheckResult { problems: string[]; notes: string[] }
 interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true }
@@ -365,9 +365,10 @@ export class PluginService {
     // The same page under the application's own address stays without an origin.
     const own = this.originOf(grant.plugin, grant.view) && url.href.startsWith(this.options.origins!(rest.slice(0, at)))
     const online = grant.plugin.permissions.includes('network') ? ' https: wss:' : ''
+    if (area === 'site' || area === 'web') return this.site(grant, req, path, base, area === 'web' && !!online)
     const headers = {
       'Content-Security-Policy': [`default-src 'none'`, `script-src ${base} 'unsafe-inline' 'wasm-unsafe-eval' blob:`, `style-src ${base} 'unsafe-inline'`, `img-src ${base} blob: data:${online}`,
-        `media-src ${base} blob: data:${online}`, `font-src ${base} data:`, `connect-src ${base} blob: data:${online}`, `worker-src ${base} blob:`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock' + (own ? ' allow-same-origin' : '')].join('; '),
+        `media-src ${base} blob: data:${online}`, `font-src ${base} data:`, `connect-src ${base} blob: data:${online}`, `worker-src ${base} blob:`, `frame-src ${base}${online}`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock' + (own ? ' allow-same-origin' : '')].join('; '),
       // The page has no origin of its own, so even its own files count as cross-origin.
       'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     }
@@ -397,6 +398,31 @@ export class PluginService {
       const stat = await fs.stat(file)
       if (!stat.isFile()) return new Response('not a file', { status: 400, headers })
       const response = streamFile(req, file, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', stat.size)
+      for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
+      return response
+    } catch { return new Response('not found', { status: 404, headers }) }
+  }
+
+  /**
+   * Web pages of the project, shown inside a plugin page. Their scripts are not trusted, so there are two ways:
+   * offline they read the project like files next to them, and nothing can leave; online they may use the network, and
+   * files of the project only show up, since nothing says that a script may read them.
+   */
+  private async site(grant: Grant, req: Request, path: string, base: string, online: boolean) {
+    const area = base + (online ? 'web/' : 'site/'), net = online ? ' https:' : ''
+    const headers: Record<string, string> = {
+      'Content-Security-Policy': [`default-src 'none'`, `script-src ${area} 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:${net}`, `style-src ${area} 'unsafe-inline'${net}`, `img-src ${area} blob: data:${net}`, `media-src ${area} blob: data:${net}`,
+        `font-src ${area} data:${net}`, `connect-src ${online ? 'https: wss: blob: data:' : area + ' blob: data:'}`, `worker-src blob:`, `frame-src ${area} blob: data:${net}`, `form-action ${online ? 'https:' : `'none'`}`, 'sandbox allow-scripts allow-forms allow-modals allow-pointer-lock'].join('; '),
+      ...(!online && { 'Access-Control-Allow-Origin': '*' }), 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    }
+    try {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('not allowed', { status: 405, headers })
+      const file = await grant.files.locate('project:' + path), stat = await fs.stat(file)
+      if (!stat.isFile()) return new Response('not a file', { status: 404, headers })
+      const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', old = /^text\/html/.test(TYPES[extname(file).toLowerCase()] ?? '') || /\.htm$/i.test(file)
+      // Older pages are often saved as GBK and do not say so.
+      const response = old && stat.size < 32 * 1024 * 1024 ? await fs.readFile(file).then((data) => new Response(data, { headers: { 'Content-Type': 'text/html; charset=' + (data.equals(Buffer.from(data.toString('utf8'))) ? 'utf-8' : 'gb18030') } })) : streamFile(req, file, type, stat.size)
+      response.headers.delete('Access-Control-Allow-Origin')
       for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
       return response
     } catch { return new Response('not found', { status: 404, headers }) }

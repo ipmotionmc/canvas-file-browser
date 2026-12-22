@@ -13,6 +13,9 @@
 - `{ "op": "append", "source": "素材/镜头1.mp4", "in": 0.5, "out": 4 }`：接在轨道末尾，in、out 是素材里的秒数，可省略。图片用 `"seconds": 3`。视频的声音一起带上。拼接成片用它，不用自己算帧。
 - `{ "op": "addClip", "source": "素材/配乐.mp3", "from": 0, "durationInFrames": 300 }`：放在指定位置，例如配乐。
 - `{ "op": "addText", "text": "字幕", "from": 0, "durationInFrames": 60, "fontSize": 64, "verticalAlign": "bottom", "trackId": "…" }`：字幕放在单独的视频轨，先用 addTrack 新建。
+- `{ "op": "addItem", "item": { "type": "shape", "shapeType": "rectangle", "fillColor": "#d6492f", "label", "trackId", "from", "durationInFrames", "transform" } }`：图形，例如人名条的底色。`type` 写 `adjustment` 并带上 `effects`，则作用于它下面所有轨道的画面。
+- `{ "op": "addEffect", "itemId", "gpuEffectType": "gpu-glow", "params": {} }`：常用的有 gpu-glow、gpu-vignette、gpu-grain、gpu-gaussian-blur、gpu-saturation、gpu-contrast、gpu-temperature。
+- `{ "op": "addKeyframe", "itemId", "property": "opacity", "frame": 0, "value": 0, "easing": "ease-out" }`：frame 从片段自己的开头算起，不能落在转场占用的部分，property 可用 x、y、width、height、rotation、opacity、volume。
 - `{ "op": "addTrack", "kind": "video" }`：返回 trackId，新视频轨在画面最上层。
 - `{ "op": "split", "id", "frame" }`、`{ "op": "trimStart" | "trimEnd", "id", "amount" }`（正数为剪短的帧数）、`{ "op": "moveItem", "id", "from", "trackId" }`、`{ "op": "removeItems", "ids": [] }`。
 - `{ "op": "addTransition", "leftClipId", "rightClipId", "presentation": "fade", "durationInFrames": 15 }`：两段需相邻，且两边都有剪掉的余量可用，所以先掐头去尾。presentation 可用 fade、dissolve、wipe、slide、iris 等。

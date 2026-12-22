@@ -14,6 +14,12 @@ import { saveTimeline } from '@/features/timeline/stores/timeline-persistence'
 import { idle, PROJECT } from './workspace'
 declare const bohu: any
 
+/** The editor's own step ignores an item that was never moved before, and says nothing. */
+function place({ id, transform }: any) {
+  const item = useItemsStore.getState().itemById[id]
+  if (!item || !transform || typeof transform !== 'object') throw Error('需要已有的 id 和 transform')
+  return applyOp({ op: 'updateItem', id, updates: { transform: { ...(item as any).transform, ...transform } } } as any)
+}
 /** Paths in a conversation start at its working directory, the ones kept here at the project. */
 const inside = (cwd: string, path: string) => {
   if (path.startsWith('project:')) return path
@@ -49,7 +55,7 @@ export function describe(_?: unknown, { cwd = '' } = {}) {
     transitions: useTransitionsStore.getState().transitions.map((t) => ({ id: t.id, leftClipId: t.leftClipId, rightClipId: t.rightClipId, presentation: t.presentation, durationInFrames: t.durationInFrames })),
   }
 }
-const STEPS = ['append', 'addClip', 'addText', 'updateItem', 'moveItem', 'removeItems', 'split', 'trimStart', 'trimEnd', 'addTransition', 'updateTransition', 'removeTransition', 'addTrack', 'addKeyframe', 'removeKeyframes', 'addEffect', 'removeEffect', 'setTransform']
+const STEPS = ['append', 'addClip', 'addText', 'addItem', 'updateItem', 'moveItem', 'removeItems', 'split', 'trimStart', 'trimEnd', 'addTransition', 'updateTransition', 'removeTransition', 'addTrack', 'addKeyframe', 'removeKeyframes', 'addEffect', 'removeEffect', 'setTransform']
 /** A piece of a file after what is already on the track. Times are seconds in the file. */
 function append({ mediaId, in: start = 0, out, seconds, trackId }: any) {
   const { items } = useItemsStore.getState(), fps = useTimelineSettingsStore.getState().fps, media = useMediaLibraryStore.getState().mediaById[mediaId]!
@@ -78,7 +84,7 @@ export async function edit({ steps }: { steps: Record<string, any>[] }, { cwd = 
     try {
       if (!STEPS.includes(rest.op)) throw Error('没有这个操作，可用：' + STEPS.join('、'))
       const op = { ...(rest.op === 'addText' && { label: String(rest.text ?? '').slice(0, 30) }), ...rest, ...(source && { mediaId: find(source) }) }
-      results.push(op.op === 'append' ? append(op) : applyOp(op))
+      results.push(op.op === 'append' ? append(op) : op.op === 'setTransform' ? place(op) : applyOp(op))
     } catch (error) { problem = `第 ${n + 1} 步 ${rest.op} 失败，之后的步骤没有执行：${(error as Error).message}`; break }
   }
   // One request is one step back, however many the editor made of it.

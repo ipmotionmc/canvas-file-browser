@@ -127,6 +127,9 @@
   if (!page) return
 
   // ---- The page only ----
+  // Housekeeping advice of the decoder. It is not something that went wrong, and would be shown as such.
+  const complain = console.error
+  console.error = (...args) => /garbage collected without first being closed/.test(String(args[0])) ? console.warn(...args) : complain(...args)
   // Media of another address may only be drawn when it was asked for with permission.
   const media = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')
   const allow = (node, value) => { if (String(value).endsWith(MARK) && !node.crossOrigin) node.crossOrigin = 'anonymous' }
