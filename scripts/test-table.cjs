@@ -58,6 +58,7 @@ async function test(win) {
   }
   // Real input: positions are measured in the page and moved by the place of its frame.
   const spot = async (selector) => {
+    await run('new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
     await at(`grid.style.scrollPadding='40px 20px 0 '+(lefts[1]+10)+'px';(${selector})?.closest('.cell,.card,.event')?.scrollIntoView({block:'nearest',inline:'nearest'})`)
     await wait(60)
     const inner = await at(`(b=>b&&[b.left+b.width/2,b.top+b.height/2])((${selector})?.getBoundingClientRect())`), outer = await run("(b=>[b.left,b.top])(document.querySelector('.plugin-page:not([hidden]) iframe').getBoundingClientRect())")
@@ -434,7 +435,9 @@ async function test(win) {
   await at("view.hidden=[keyOf(columns[7])];applyView()")
   await wait(500)
   assert.equal(existsSync(table + '.schema.json'), false)
-  assert.deepEqual(Object.values(JSON.parse(readFileSync(join(profile, 'plugin-data', 'table', 'storage.json'), 'utf8')).views).find((v) => v.path === '分镜.csv' && v.headers.includes('画面内容')).view.list.map((v) => v.kind), ['calendar', 'grid', 'board', 'gallery'])
+  const beside = (file) => JSON.parse(readFileSync(join(film, '.canvas', 'plugins', 'table', file + '.json'), 'utf8'))
+  assert.deepEqual(beside('分镜.csv').list.map((v) => v.kind), ['calendar', 'grid', 'board', 'gallery'])
+  assert.equal(readdirSync(film).some((n) => /view|schema|layout/i.test(n)), false, 'nothing new is visible beside the table')
 
   assert.equal(await run("document.querySelector('.plugin-page:not([hidden]) .plugin-errors pre')?.textContent ?? ''"), '')
   // A field that refers to records of another file. The cells say which file, so nothing else is needed.
@@ -515,6 +518,42 @@ async function test(win) {
   await until(() => run("!document.querySelector('.seed-composer')"), 'composer closed again')
   await at('checked.clear();marks()')
 
+  // Another computer has the folder but not this one's memory, and the file got another name on the way.
+  await wait(500)
+  assert.deepEqual(beside('场次.csv').formulas.map((f) => f.name), ['费用', '服装', '定妆', '错误'])
+  await at("bohu.storage.set('views',{})")
+  await run(`[...document.querySelectorAll('.wb-tab [aria-label^="关闭 场次"]')][0].click()`)
+  writeFileSync(join(film, '场次改名.csv'), csv('场次.csv')); rmSync(join(film, '场次.csv'))
+  await open('场次改名.csv')
+  await same('book.formulas.map(f=>f.name)', ['费用', '服装', '定妆', '错误'])
+  await same(() => column('费用'), ['2250', '600', '0', '1000'])
+  assert.equal(existsSync(join(film, '.canvas', 'plugins', 'table', '场次.csv.json')), false)
+  // Someone else changed the settings meanwhile: theirs stay.
+  const shared = join(film, '.canvas', 'plugins', 'table', '场次改名.csv.json')
+  writeFileSync(shared, JSON.stringify({ ...JSON.parse(readFileSync(shared, 'utf8')), formulas: [{ id: 'n', name: '别人的', text: '{工作日} + 1' }] }))
+  await at("view.height='extra';applyView()")
+  await until(() => at("book.formulas.map(f=>f.name).join()==='别人的'"), 'settings from elsewhere')
+  writeFileSync(join(film, '场次.csv'), csv('场次改名.csv')); rmSync(join(film, '场次改名.csv'))
+  await run(`[...document.querySelectorAll('.wb-tab [aria-label^="关闭 场次"]')][0].click()`)
+  await open('场次.csv')
+
+  // A preset of another plugin shows up where it fits, and turns rows into drafts its own way.
+  const ad = join(film, '.bohu', 'plugins', 'ad-script')
+  mkdirSync(ad, { recursive: true })
+  writeFileSync(join(ad, 'plugin.json'), JSON.stringify({ id: 'ad-script', name: '广告脚本', version: '0.1.0', api: 1, presets: [{ for: 'table', file: 'preset.json' }] }))
+  writeFileSync(join(ad, 'preset.json'), JSON.stringify({ name: '按场次', default: true, when: [['场次'], ['工作*']], number: ['场次'], title: '场-', image: { prompt: ['场次'], add: ['角色'] } }))
+  await run("window.desktop.plugins.list()")
+  const extra = (await run("window.desktop.plugins.list()")).find((p) => p.id === 'ad-script')
+  assert.deepEqual([extra.state, extra.problems], ['off', []])
+  await at('check(0,true)'); await wait(200)
+  await same("[...document.querySelectorAll('#dock option')].map(o=>o.textContent)", ['整行取材'])
+  await run(`window.desktop.plugins.enable(${JSON.stringify(extra.key)},true,[])`)
+  await at('checked.clear();marks();check(0,true)')
+  await same("[...document.querySelectorAll('#dock option')].map(o=>o.textContent)", ['整行取材', '按场次'])
+  await same("[document.querySelector('#dock select').value===presets.find(p=>p.value.name==='按场次').id, Csv.shotDraft('image',columns,{index:0,cells:columns.map(c=>plainText(rows[0],c))},presetNow().value).text]", [true, '第一场\n角色 · 阿宁、老周'])
+  await shot('preset')
+  await at('checked.clear();marks()')
+
   // From the other side: open the record, and count what refers to it.
   await mouse("document.querySelector('.cell .link')")
   await until(() => at("!!document.querySelector('.pop h3')"), 'preview again')
@@ -577,6 +616,8 @@ const fail = async (error) => { console.error(step, error); const w = require('e
 setTimeout(() => fail(Error('Test timed out')), 150000)
 app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
 app.once('browser-window-created', (_event, win) => {
+  // Out of sight, so a real pointer passing over it cannot take part.
+  win.hide()
   win.setBounds({ x: 0, y: 0, width: 1600, height: 950 })
   win.webContents.setBackgroundThrottling(false)
   win.webContents.on('console-message', (e) => { if (/Error/.test(e.message)) console.log('page:', e.message) })

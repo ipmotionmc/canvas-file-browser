@@ -14,7 +14,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** What a plugin opens, in words a person can check. */
 function opens(plugin: PluginInfo) {
-  return plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]).join('、') ?? ''
+  const offers = plugin.manifest?.presets?.length ? ['为「' + [...new Set(plugin.manifest.presets.map((p) => p.for === 'table' ? '多维表格' : p.for))].join('、') + '」提供预设'] : []
+  return [...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers].join('、')
 }
 
 export function PluginCenter() {

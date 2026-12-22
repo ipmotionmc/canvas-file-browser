@@ -11,6 +11,8 @@ import { freeName } from '../localSource'
 import { pathWithin } from '../pathWithin'
 import { streamFile } from '../streamFile'
 import type { Broadcast, Caller, Registry } from '../host'
+import { presetProblem } from '@core/draftPreset'
+import { Companion } from './companion'
 import { PluginFiles } from './files'
 import { pageLibrary, runner } from './page'
 import { PluginProcess } from './process'
@@ -232,8 +234,28 @@ export class PluginService {
       case 'project.siblings': return this.siblings(grant)
       case 'storage.get': return (await this.storage(grant.plugin.id))[a] ?? null
       case 'storage.set': return this.setStorage(grant.plugin.id, a, b)
+      case 'settings.get': return plain(new Companion(grant.path, grant.plugin.id).get())
+      case 'settings.set': {
+        if (grant.view.readonly) throw Error('此视图只能查看，不能修改')
+        return plain(new Companion(grant.path, grant.plugin.id).set(a, b))
+      }
+      case 'settings.lost': return plain(new Companion(grant.path, grant.plugin.id).lost())
+      case 'settings.adopt': return plain(new Companion(grant.path, grant.plugin.id).adopt(a))
+      case 'presets.list': return this.presets(grant.plugin.id)
       case 'backend.call': return (await this.backend(grant, token)).call(a, b, grant.stop.signal)
     }
+  }
+  /** Data other plugins offer. The most specific place comes first. */
+  private async presets(id: string) {
+    return Promise.all(this.store.active().flatMap((p) => (p.manifest.presets ?? []).filter((o) => o.for === id).map(async ({ file }) => ({ id: p.key + ':' + file, plugin: p.manifest.name, ...await this.preset(p, id, file) }))))
+  }
+  private async preset(plugin: { dir: string }, id: string, file: string): Promise<{ value?: unknown; problem?: string }> {
+    try {
+      const path = join(plugin.dir, file)
+      if ((await fs.stat(path)).size > 64 * 1024) return { problem: file + '：超过 64 KB' }
+      const value: unknown = JSON.parse(await fs.readFile(path, 'utf8')), problem = id === 'table' ? presetProblem(value) : ''
+      return problem ? { problem: file + '：' + problem } : { value }
+    } catch (error) { return { problem: file + '：' + (error instanceof SyntaxError ? '不是有效的 JSON' : '无法读取') } }
   }
   private async media(grant: Grant, types: string[] = ['image', 'video', 'audio']) {
     return (await this.search(grant, (name) => types.includes(fileTypeOf(name)))).map((f) => ({ ...f, type: fileTypeOf(f.name) }))
@@ -383,6 +405,9 @@ export class PluginService {
     const root = this.options.root()!, active = plugin as ActivePlugin
     let made: string | undefined
     try {
+      const wrong = (await Promise.all((active.manifest.presets ?? []).map((o) => this.preset(active, o.for, o.file)))).flatMap((r) => r.problem ?? [])
+      if (wrong.length) return { problems: wrong, notes }
+      if (!active.manifest.views.length) return { problems: [], notes: ['预设有效，重新勾选表格中的行就会列出。'] }
       let view = active.manifest.views[0], path = sample && join(root, sample)
       if (path) {
         const folder = await fs.stat(path).then((s) => s.isDirectory(), () => { throw Error('样例不存在：' + sample) })

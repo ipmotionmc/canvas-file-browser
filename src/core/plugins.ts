@@ -44,7 +44,9 @@ export const pluginManifest = z.strictObject({
   version: z.string().regex(/^\d+\.\d+\.\d+$/, '版本号形如 0.1.0'),
   description: z.string().max(200).optional(),
   api: z.literal(PLUGIN_API),
-  views: view.array().min(1).max(10),
+  views: view.array().max(10).default([]),
+  /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
+  presets: z.strictObject({ for: pluginId, file: inside.regex(/\.json$/, '预设需为 .json 文件') }).array().max(20).optional(),
   /** Optional logic, run in its own process. */
   main: inside.regex(/\.mjs$/, '后台入口需为 .mjs 文件').optional(),
   permissions: z.enum(['project:read', 'project:write', 'network', 'process']).array().max(4).optional(),
@@ -91,6 +93,8 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   const m = parsed.data, problems: string[] = []
   const need = (path: string, where: string) => { if (!exists(path)) problems.push(`${where}：找不到 ${path}`) }
   if (m.main) need(m.main, 'main')
+  if (!m.views.length && !m.presets?.length) problems.push('views：至少需要一个视图，或者提供 presets')
+  for (const p of m.presets ?? []) need(p.file, 'presets')
   if (new Set(m.views.map((v) => v.id)).size !== m.views.length) problems.push('views：视图编号重复')
   for (const v of m.views) {
     const at = 'views.' + v.id
@@ -127,6 +131,11 @@ export const pluginCalls = {
   'project.siblings': { args: z.tuple([]), doc: 'project.siblings() → [{ name, path, type, mtime, id, seed?, status? }]。与当前文件同一层的文件。seed 是生成种子的摘要，status 是它的状态文字。需要 project:read。' },
   'storage.get': { args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
   'storage.set': { args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
+  'settings.get': { args: z.tuple([]), doc: 'settings.get() → { value, revision } 或 null。只和当前文件有关的设置，存在它旁边的隐藏目录里，复制文件夹时一起带走，不改动文件本身。' },
+  'settings.set': { args: z.tuple([z.unknown(), z.string().nullish()]), doc: 'settings.set(value, revision?) → { revision }。不超过 256 KB。传入读取时的 revision 可避免覆盖别处的修改，传 null 表示之前没有设置。' },
+  'settings.lost': { args: z.tuple([]), doc: 'settings.lost() → [{ name, value }]。同一文件夹里，文件已经不在的设置，通常是文件改了名。' },
+  'settings.adopt': { args: z.tuple([z.string().min(1).max(255)]), doc: 'settings.adopt(name) → { value, revision }。把 settings.lost() 里的一份设置转给当前文件。' },
+  'presets.list': { args: z.tuple([]), doc: 'presets.list() → [{ id, plugin, value?, problem? }]。各个已启用插件为这个插件提供的预设。' },
   'backend.call': { args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
   'ui.toast': { ui: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
   'ui.dirty': { ui: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
@@ -161,6 +170,7 @@ export const pluginGuide = `# 唐伯虎插件
 - thumbnail：{ "entry": "ui/thumb.html" } 用页面绘制；文件夹也可用 { "file": "cover.jpg" } 指定其中的图片。
 - create：在画布的新建菜单中增加一项，新文件或文件夹是空的，视图需要处理空内容。
 - readonly：true 表示只查看。
+- presets：为其他插件提供数据，例如 [{ "for": "table", "file": "presets/ad.json" }]。只提供预设时可以不写 views，也不需要页面。
 - main（如 "main.mjs"）：可选的后台程序，在独立进程中运行。只有页面做不到的事才需要，例如调用 ffmpeg。
 - permissions：可选 project:read、project:write、network、process。只申请确实需要的，每多一项用户都要确认。
 
@@ -182,6 +192,21 @@ ${Object.values(pluginCalls).map((c) => '- bohu.' + c.doc).join('\n')}
 路径相对于打开的文件夹；文件视图里省略 path 就是当前文件，且只能访问这一个文件。有 project:read 时可用 "project:素材/a.mp4" 访问项目里的其他文件。
 
 缩略图页面同样引入 bohu.js，画好后调用 bohu.thumbnail(canvas 或 SVG 字符串)，10 秒内必须完成，建议 640×400。
+
+## 多维表格的取材预设
+
+表格插件（编号 table）用它决定从一行里取哪些字段去生图、生视频。文件内容：
+
+{
+  "name": "广告脚本", "default": true,
+  "when": [["序号"], ["画面说明", "脚本"]],
+  "number": ["序号"], "title": "广告-",
+  "image": { "prompt": ["画面说明", "脚本"], "add": ["场景*", "光线"] },
+  "video": { "prompt": ["脚本", "画面说明"], "add": ["运镜", "口播"] },
+  "duration": ["时长"], "ratio": ["画幅"], "ignore": ["成片*"]
+}
+
+都是字段名，不区分大小写，* 代表任意文字。prompt 按顺序取第一个有内容的字段，add 会连同字段名写在后面。when 的每一组都要有一个字段存在才会列出。default 为 true 时，符合的表格默认使用它。ignore 里的附件不作为参考图。
 
 ## 后台 main.mjs
 

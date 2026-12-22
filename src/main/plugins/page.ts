@@ -3,7 +3,7 @@ import { pluginCalls } from '@core/plugins'
 /** Served to every plugin page as bohu.js. Plain JavaScript, since pages have no build step. */
 export const pageLibrary = `(() => {
   const calls = ${JSON.stringify(Object.keys(pluginCalls))}
-  const listeners = new Map(), waiting = new Map(), queue = []
+  const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
   const root = document.documentElement, params = new URLSearchParams(location.search)
   const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
   let port, next = 0, finish
@@ -34,6 +34,8 @@ export const pageLibrary = `(() => {
     on(name, listener) {
       if (!listeners.has(name)) listeners.set(name, new Set())
       listeners.get(name).add(listener)
+      // An event can arrive while the page is still loading its scripts. It waits for whoever asks first.
+      if (missed.has(name)) { const value = missed.get(name); missed.delete(name); queueMicrotask(() => listener(value)) }
       return () => listeners.get(name).delete(listener)
     },
     url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
@@ -71,6 +73,7 @@ export const pageLibrary = `(() => {
         return
       }
       if (data.event === 'theme') colors(data.value.theme, data.value.colors)
+      if (!listeners.has(data.event)) missed.set(data.event, data.value)
       for (const listener of listeners.get(data.event) || []) listener(data.value)
     }
     for (const message of queue.splice(0)) port.postMessage(message)

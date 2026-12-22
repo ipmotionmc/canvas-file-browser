@@ -11,5 +11,5 @@
     "baseUrl": ".",
     "paths": { "@core/*": ["src/core/*"] }
   },
-  "include": ["electron.vite.config.ts", "scripts/macLauncher.ts", "services/workspace/**/*", "vite.workspace.config.ts", "src/main/**/*", "src/server/**/*", "vite.web.config.ts", "src/preload/**/*", "src/core/**/*", "services/generation/models.json"]
+  "include": ["electron.vite.config.ts", "scripts/macLauncher.ts", "services/workspace/**/*", "vite.workspace.config.ts", "src/main/**/*", "src/server/**/*", "vite.web.config.ts", "src/preload/**/*", "src/core/**/*", "services/generation/models.json", "plugins/table/presets/*.json"]
 }

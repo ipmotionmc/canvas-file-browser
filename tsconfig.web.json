@@ -12,5 +12,5 @@
     "baseUrl": ".",
     "paths": { "@core/*": ["src/core/*"] }
   },
-  "include": ["src/renderer/src/**/*", "src/core/**/*", "services/generation/models.json", "src/brand/**/*", "src/preload/*.d.ts", "src/preload/api.ts", "src/preload/history.ts", "src/preload/windowResize.ts", "website/src/**/*"]
+  "include": ["src/renderer/src/**/*", "src/core/**/*", "services/generation/models.json", "plugins/table/presets/*.json", "src/brand/**/*", "src/preload/*.d.ts", "src/preload/api.ts", "src/preload/history.ts", "src/preload/windowResize.ts", "website/src/**/*"]
 }

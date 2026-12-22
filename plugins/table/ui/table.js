@@ -106,7 +106,23 @@ function measure() {
 }
 /** The record at a height inside the grid, or the nearest one below a band. */
 function rowAt(y) { let a = 0, b = order.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (tops[m] <= y) a = m; else b = m - 1 } return Math.max(0, a) }
-const remembered = () => { if (doc && columns.length) storeBook(target.path, columns.filter((c) => !c.formula).map((c) => c.name), book) }
+const headersNow = () => columns.filter((c) => !c.formula).map((c) => c.name)
+const remembered = () => { if (doc && columns.length) storeBook(target.path, headersNow(), book, async () => {
+  book = await loadBook(target.path, headersNow(), t('表格')); view = book.list.find((v) => v.id === book.active)
+  settle(); say('视图设置在别处改过，已载入最新的', 'ok')
+}) }
+// ---- Ways to turn rows into drafts. Other plugins can offer their own.
+let presets = []
+async function loadPresets() {
+  const list = await bohu.presets.list().catch(() => [])
+  for (const p of list) if (p.problem) console.warn(p.plugin, p.problem)
+  presets = list.filter((p) => p.value)
+  if (!$('dock').hidden) dock()
+}
+/** Presets this table can use. One that was picked stays, even when a field it wants was renamed. */
+const presetsHere = () => presets.filter((p) => p.id === book.preset || Csv.presetFits(p.value, headersNow()))
+const presetNow = () => book.preset === 'all' ? undefined : presets.find((p) => p.id === book.preset) ?? (book.preset ? undefined : presetsHere().find((p) => p.value.default))
+
 
 function changed(next, note) {
   undo.push({ doc, checked: [...checked] })
@@ -368,7 +384,7 @@ function resize(e, c, handle) {
 }
 function line(r) {
   const row = order[r], checkbox = el('input', { type: 'checkbox', tabIndex: -1, checked: checked.has(row), 'aria-label': t('已选') + ' ' + (row + 1), onclick: (e) => check(r, e.target.checked, e.shiftKey) })
-  return el('div', { className: 'row', role: 'row', 'aria-rowindex': r + 2, data: { row }, style: { top: tops[r] + 'px', height: H + 'px' } },
+  return el('div', { className: 'row', role: 'row', 'aria-rowindex': r + 2, data: { row, flash: pointed.rows.has(row) && Date.now() < pointed.until }, style: { top: tops[r] + 'px', height: H + 'px' } },
     el('div', { className: 'num' }, el('span', { textContent: row + 1 }), checkbox, iconOnly('open', '展开记录', () => { record = row; panel() }, { tabIndex: -1 })),
     ...cols.map((c, i) => el('div', { className: 'cell' + pin(i), role: 'gridcell', data: { r, c: i, type: c.type }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) } },
       content(rows[row][c.index], c, { size: H > 100 ? 320 : 160, find, problem: c.problems?.get(row), onfile: (e, path, name) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) lightbox(path, name) } }),
@@ -923,10 +939,11 @@ const material = () => picks.map((p) => Csv.material(p.row, columns[p.column], p
 const linkedPictures = (row, list = columns) => list.filter((c) => c.type === 'link').flatMap((c) => linksIn(rows[row][c.index], c).flatMap((l) => l.row === undefined ? [] : pictureIn(l.table, l.row) ?? []))
 function dock() {
   const side = $('dock'), n = picks.length || checked.size
+  if (n && side.hidden) void loadPresets()
   side.hidden = !n
   if (!n) return side.replaceChildren()
   put(side, [iconOnly('close', '取消选择', () => { checked.clear(); picks = []; marks(); back() }), el('strong', { textContent: `${t(picks.length ? '已取' : '已选')} ${n} ${t('项')}` }),
-    !picks.length && pick([['all', t('整行取材')], ['story', t('分镜预设')]], book.story ? 'story' : 'all', (v) => { book.story = v === 'story'; remembered() }, t('取材方式')),
+    !picks.length && pick([['all', t('整行取材')], ...presetsHere().map((p) => [p.id, p.id.startsWith('builtin:table:') ? t(p.value.name) : p.value.name])], presetNow()?.id ?? 'all', (v) => { book.preset = v; remembered() }, t('取材方式')),
     el('label', { title: t('草稿会记住来自哪一行，不修改表格') }, el('input', { type: 'checkbox', checked: remember, onchange: (e) => { remember = e.target.checked } }), t('关联原表')),
     button('image', '生图', () => void compose('image'), { className: 'main' }), button('film', '生视频', () => void compose('video'), { className: 'main' }), button('chat', '引用到对话', () => refer(picked())),
     iconOnly('more', '更多', (e) => pop(e.currentTarget, [item('copy', '复制', () => void bohu.ui.copy(copied()).then(() => say('已复制所选内容', 'ok'), say)),
@@ -945,7 +962,7 @@ async function compose(kind) {
     const chosen = picked(), free = picks.length > 0
     if (chosen.length > 20) throw Error('每次最多新建 20 份草稿，请减少选择')
     const drafts = free ? [Csv.materialDraft(kind, material())] : chosen.map((row) => {
-      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => plainText(rows[row], c)) }, !!book.story) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
+      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => plainText(rows[row], c)) }, presetNow()?.value ?? false) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
     })
     // The source is recorded together with the version of the file it was read from.
     await flush(); await look()
@@ -961,6 +978,8 @@ async function compose(kind) {
     if (other.length) say(other.length > 1 ? `${other.length} 个镜头的时长不在 4–15 秒内，已改为最接近的长度` : `表格写的是 ${other[0].askedSeconds} 秒，已改为 ${other[0].duration} 秒`, 'ok')
   } catch (error) { say(error) }
 }
+/** Records just pointed at. Drawing again within that time keeps them lit. */
+const pointed = { rows: new Set(), until: 0 }
 function point(focus) {
   if (!started || !doc) { waitingFocus = focus; return }
   const one = focus.record === undefined ? undefined : tableAt(ownPath()).find(focus.record), found = focus.record === undefined ? index.resolve(focus.link) : one === undefined ? [] : [one]
@@ -969,6 +988,7 @@ function point(focus) {
   if (!isGrid()) { const table = book.list.find((v) => v.kind === 'grid'); if (table) show(table.id); else { record = found[0]; return panel() } }
   if (found.some((r) => !order.includes(r))) { clearFind(); view.filters = []; view.folded = []; sift() }
   const cell = focus.link?.cells?.[0], c = cell ? cols.findIndex((o) => o.index === cell[1]) : 0
+  pointed.rows = new Set(found); pointed.until = Date.now() + 1800
   go(order.indexOf(found[0]), Math.max(0, c))
   for (const r of found) { const node = nodes.get(r); if (node) { delete node.dataset.flash; void node.offsetWidth; node.dataset.flash = '' } }
 }

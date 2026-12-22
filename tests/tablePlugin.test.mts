@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { csvData, csvText, insertColumn, insertRows, openCsv, removeColumn, removeRows, renameColumn, setCells } from '../src/core/csvDoc.ts'
 import { inferField } from '../src/core/csvTable.ts'
-import { shotDraft } from '../src/core/shotDraft.ts'
+import { shotDraft, storyboardPreset } from '../src/core/shotDraft.ts'
+import { namesField, presetFits, presetProblem } from '../src/core/draftPreset.ts'
 import { csvColumns } from '../src/core/csvTable.ts'
 
 const root = join(import.meta.dirname, '..')
@@ -125,4 +126,14 @@ test('storyboards as people write them become usable drafts', () => {
   const noodles = draft('镜号,起止时间,时长,画面,画面提示词', '01,00:00–00:04,4,清晨的木门,9∶16竖屏写实摄影，老街面馆', 'image')
   assert.deepEqual([noodles.text, noodles.aspectRatio], ['9∶16竖屏写实摄影，老街面馆', '9:16'])
   assert.deepEqual([draft('镜号,时长,画面', '02,11秒（00:43—00:54）,录屏').duration, draft('镜号,时长,画面', '02,40,录屏').duration, draft('镜号,时长,画面', '02,,录屏').aspectRatio], [11, 15, '16:9'])
+})
+
+test('presets are plain data that is checked and explained', () => {
+  assert.equal(presetProblem(storyboardPreset), '')
+  assert.ok(presetFits(storyboardPreset, ['镜号', '时长', '画面与动作']) && !presetFits(storyboardPreset, ['昵称', '评论']) && presetFits({ name: 'x', image: { prompt: ['a'] } }, []))
+  assert.ok(namesField(['景别与*'], ' 景别与运镜 ') && !namesField(['景别与*'], '景别') && namesField(['shot id'], 'Shot ID') && !namesField(['a.b'], 'axb'))
+  for (const [value, why] of [[[], /对象/], [{}, /name/], [{ name: 'x' }, /image 或 video/], [{ name: 'x', image: { prompt: ['*'] } }, /image/], [{ name: 'x', image: { prompt: ['a'] }, when: ['a'] }, /when/], [{ name: 'x', image: { prompt: ['a'] }, 时长: [] }, /不认识/]] as const) assert.match(presetProblem(value), why)
+  const data = csvData(openCsv('a.csv', '序号,口播,画面说明,成片图\n3,买它,海边奔跑,out.png\n')), columns = csvColumns(data, { version: 1, columns: [] })
+  const draft = shotDraft('image', columns, { index: 0, cells: data.rows[0] }, { name: '广告', number: ['序号'], title: '广告-', image: { prompt: ['脚本', '画面说明'], add: ['口播'] }, ignore: ['成片*'] })
+  assert.deepEqual([draft.title, draft.text, draft.refs], ['广告-3', '海边奔跑\n口播 · 买它', []])
 })

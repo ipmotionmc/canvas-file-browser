@@ -160,6 +160,63 @@ test('a table sees its neighbours, its encoding and changes made after a save', 
   assert.deepEqual(await call('plugins:call', old.token, 'files.read', []).then(({ text, utf8 }: any) => [text, utf8]), ['名称\n中文\n', false])
 })
 
+test('settings travel in the hidden folder beside a file, survive a rename and never follow links', async t => {
+  const { base, root, put, call } = await setup(t)
+  await put(root, { '片/表.csv': 'a\n1\n' })
+  const open = async (name: string) => { const page: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '片', name)); return (method: string, ...args: unknown[]) => call('plugins:call', page.token, method, args) }
+  let ask = await open('表.csv')
+  assert.equal(await ask('settings.get'), null)
+  const first = await ask('settings.set', { list: [1] }, null)
+  await assert.rejects(ask('settings.set', { list: [2] }, null), /别处修改/)
+  assert.deepEqual((await ask('settings.get')), { value: { list: [1] }, revision: first.revision })
+  await assert.rejects(ask('settings.set', 'x'.repeat(300_000)), /256 KB/)
+  assert.deepEqual((await fs.readdir(join(root, '片'))).sort(), ['.canvas', '表.csv'])
+  assert.equal(await fs.stat(join(root, '片', '.canvas', '.gitignore')).catch(() => null), null, 'the folder decides itself what git sees')
+  await fs.rename(join(root, '片', '表.csv'), join(root, '片', '新.csv'))
+  ask = await open('新.csv')
+  assert.deepEqual([await ask('settings.get'), await ask('settings.lost')], [null, [{ name: '表.csv', value: { list: [1] } }]])
+  await assert.rejects(ask('settings.adopt', '../../x'), /没有可以接管/)
+  assert.deepEqual((await ask('settings.adopt', '表.csv')).value, { list: [1] })
+  assert.deepEqual(await ask('settings.lost'), [])
+  await fs.rm(join(root, '片', '.canvas'), { recursive: true })
+  await fs.mkdir(join(base, 'outside'), { recursive: true })
+  await fs.symlink(join(base, 'outside'), join(root, '片', '.canvas'))
+  await assert.rejects(ask('settings.set', { list: [3] }, null), /隐藏目录/)
+  assert.deepEqual(await fs.readdir(join(base, 'outside')), [])
+})
+
+test('a plugin can offer presets without any page, and a broken one is explained', async t => {
+  const { root, put, call, service } = await setup(t)
+  const preset = { name: '广告', when: [['脚本']], video: { prompt: ['脚本'] } }
+  await put(join(root, '.bohu', 'plugins', 'ad'), { 'plugin.json': JSON.stringify({ id: 'ad', name: '广告', version: '1.0.0', api: 1, presets: [{ for: 'table', file: 'a.json' }, { for: 'table', file: 'b.json' }] }), 'a.json': JSON.stringify(preset), 'b.json': JSON.stringify({ name: '坏的', image: { prompts: [] } }) })
+  await put(root, { '表.csv': '脚本\nx\n' })
+  const ad = (await call('plugins:list')).find((p: { id: string }) => p.id === 'ad')
+  assert.deepEqual([ad.problems, ad.permissions, ad.state], [[], [], 'off'])
+  const page: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '表.csv'))
+  const list = () => call('plugins:call', page.token, 'presets.list', [])
+  assert.deepEqual((await list()).map((p: { value: { name: string } }) => p.value.name), ['分镜预设'], 'nothing is offered before the user agrees')
+  await call('plugins:enable', ad.key, true, [])
+  const offered = await list()
+  assert.deepEqual(offered[0].value, preset)
+  assert.match(offered[1].problem, /b\.json：image/)
+  assert.match((await service.check(ad.key)).problems.join(), /b\.json/)
+})
+
+test('an event that arrives before the page listens is kept for it', async () => {
+  const { runInNewContext } = await import('node:vm'), { pageLibrary } = await import('../src/main/plugins/page.ts')
+  const handlers = new Map<string, (event: unknown) => void>(), port: { onmessage?: (event: unknown) => void; postMessage(): void } = { postMessage() {} }, parent = { postMessage() {} }
+  const window: Record<string, any> = {}
+  runInNewContext(pageLibrary, { window, parent, location: { href: 'cfb://plugin-x/ui/index.html', search: '' }, document: { documentElement: { dataset: {}, style: { setProperty() {} } } }, addEventListener: (name: string, f: (event: unknown) => void) => handlers.set(name, f), URL, URLSearchParams, queueMicrotask, console: { error() {} } })
+  handlers.get('message')!({ source: parent, data: { bohu: 'connect', context: {} }, ports: [port] })
+  port.onmessage!({ data: { event: 'focus', value: 1 } })
+  port.onmessage!({ data: { event: 'focus', value: 2 } })
+  const seen: number[] = []
+  window.bohu.on('focus', (value: number) => seen.push(value))
+  await Promise.resolve()
+  port.onmessage!({ data: { event: 'focus', value: 3 } })
+  assert.deepEqual(seen, [2, 3], 'the latest early one, once, then the rest')
+})
+
 test('links cannot lead out of an opened folder', async t => {
   const { base, root } = await setup(t)
   const target = join(root, 'x.cut')

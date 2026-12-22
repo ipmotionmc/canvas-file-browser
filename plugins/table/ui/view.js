@@ -1,4 +1,5 @@
-// How a table is shown on this computer: types, widths, filters. It never becomes part of the project.
+// How a table is shown: types, views, formulas. Kept in the hidden folder beside the file, so it goes along with the
+// folder while the file itself stays plain. Which view is open and what is folded belongs to this computer.
 const heights = { short: 36, medium: 56, tall: 76, extra: 136 }
 const kinds = ['text', 'number', 'percent', 'date', 'checkbox', 'singleSelect', 'multiSelect', 'url', 'attachment', 'link']
 const keyOf = (column) => column.formula ? '=' + column.formula.id : column.name + '\n' + (column.occurrence ?? 0)
@@ -26,7 +27,7 @@ const viewKey = (path, headers) => { let n = 5381; for (const c of path + '\n' +
 /** Settings of the same table. When its header changed elsewhere, the latest ones that still share half of the fields are used. */
 function storedFor(stored, key, path, headers) {
   if (stored[key]) return stored[key].view
-  const like = Object.values(stored).filter((s) => s.path === path && s.headers?.filter((h) => headers.includes(h)).length * 2 >= Math.max(1, headers.length))
+  const like = Object.values(stored).filter((s) => s.path === path && alike(s.headers, headers))
   return like.sort((a, b) => b.at - a.at)[0]?.view
 }
 function toBook(value, name) {
@@ -35,13 +36,37 @@ function toBook(value, name) {
   if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, links: {}, formulas: [], active: only.id, list: [only] } }
   const list = value.list.filter((v) => v && layouts[v.kind]).map((v) => ({ ...emptyView(v.kind, name), ...v }))
   if (!list.length) return newBook(name)
-  return { types: value.types ?? {}, links: value.links ?? {}, story: !!value.story, formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
+  return { types: value.types ?? {}, links: value.links ?? {}, ...(value.preset !== undefined || value.story ? { preset: value.preset ?? 'builtin:table:presets/storyboard.json' } : {}), formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
 }
-let stored = {}, storing
-async function loadBook(path, headers, name) { stored = await bohu.storage.get('views').catch(() => null) ?? {}; return toBook(storedFor(stored, viewKey(path, headers), path, headers), name) }
-function storeBook(path, headers, book) {
+const alike = (theirs, headers) => Array.isArray(theirs) && theirs.filter((h) => headers.includes(h)).length * 2 >= Math.max(1, headers.length)
+/** What belongs to the table rather than to the person looking at it. */
+const sharedPart = (book, headers) => ({ version: 1, headers, types: book.types, links: book.links, formulas: book.formulas, ...(book.preset !== undefined && { preset: book.preset }), list: book.list.map(({ folded, ...view }) => view) })
+let stored = {}, storing, kept = null
+async function loadBook(path, headers, name) {
+  stored = await bohu.storage.get('views').catch(() => null) ?? {}
+  const key = viewKey(path, headers), mine = storedFor(stored, key, path, headers)
+  kept = await bohu.settings.get().catch(() => null)
+  if (!kept) {
+    // A renamed file left its settings behind. The columns tell which ones they are.
+    const lost = (await bohu.settings.lost().catch(() => [])).find((l) => alike(l.value?.headers, headers))
+    if (lost) kept = await bohu.settings.adopt(lost.name).catch(() => null)
+  }
+  if (!Array.isArray(kept?.value?.list)) { if (kept) kept.value = null; return toBook(mine, name) }
+  const book = toBook({ ...kept.value, active: mine?.active }, name)
+  for (const view of book.list) view.folded = mine?.list?.find?.((v) => v.id === view.id)?.folded ?? []
+  kept.text = JSON.stringify(sharedPart(book, kept.value.headers))
+  return book
+}
+/** @param onConflict someone else changed the settings since they were read */
+function storeBook(path, headers, book, onConflict) {
   clearTimeout(storing)
   storing = setTimeout(async () => {
+    const shared = sharedPart(book, headers), text = JSON.stringify(shared)
+    if (text !== kept?.text) {
+      try { kept = { value: shared, text, revision: (await bohu.settings.set(shared, kept?.revision ?? null)).revision } }
+      // A folder that cannot be written keeps its settings on this computer, as below.
+      catch (error) { if (/别处修改/.test(error.message)) return onConflict() }
+    }
     // Another tab may have stored its own table since.
     stored = await bohu.storage.get('views').catch(() => null) ?? stored
     stored[viewKey(path, headers)] = { view: book, path, headers, at: Date.now() }
