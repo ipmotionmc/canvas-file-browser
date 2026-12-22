@@ -127,6 +127,21 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
       return () => { ipc.removeListener('agent:event', handler) }
     },
   },
+  usage: {
+    read: (): Promise<import('@core/usage').UsageReport> => ipc.invoke('usage:read'),
+    /** Asks the signed-in CLIs, at most once a minute unless fresh. */
+    accounts: (fresh?: boolean): Promise<import('@core/usage').AccountUsage[]> => ipc.invoke('usage:accounts', fresh),
+    onChange: (listener: () => void) => {
+      const handler = () => listener()
+      ipc.on('usage:changed', handler)
+      return () => { ipc.removeListener('usage:changed', handler) }
+    },
+    onAccounts: (listener: (all: import('@core/usage').AccountUsage[]) => void) => {
+      const handler = (_event: unknown, all: import('@core/usage').AccountUsage[]) => listener(all)
+      ipc.on('usage:accounts', handler)
+      return () => { ipc.removeListener('usage:accounts', handler) }
+    },
+  },
   plugins: {
     list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
     /** seen: the permissions the user was shown. */

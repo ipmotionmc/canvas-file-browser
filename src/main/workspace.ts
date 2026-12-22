@@ -24,6 +24,7 @@ import { RecordingService } from './recording/service'
 import { streamFile } from './streamFile'
 import { binary } from './media/ffmpeg'
 import { PluginService } from './plugins/service'
+import { UsageService } from './usage/service'
 import type { BrowserTask } from './douyin/agent'
 import type { WebTask } from './web/navigation'
 
@@ -59,6 +60,7 @@ export class Workspace {
   readonly capture: RecordingService
   readonly history?: ProjectHistoryService
   readonly plugins: PluginService
+  usage?: UsageService
   private watchers = new Map<string, DirectoryWatcher>()
   private fileTasks = new Map<string, FileTaskProgress>()
   constructor(private options: WorkspaceOptions) {
@@ -92,7 +94,12 @@ export class Workspace {
     this.registerFiles(registry)
     await this.plugins.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
+    try {
+      this.usage = new UsageService({ directory: userData, broadcast: this.options.broadcast, sessions: () => this.agents.snapshot().sessions, installed: () => this.agents.snapshot().installations, produced: () => this.media.produced(), root: () => this.root })
+      this.usage.register(registry)
+    } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
+      usage: this.usage,
       directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), browser: this.options.browser, web: this.options.web,
       emit: event => this.options.broadcast('agent:event', event),
     })
@@ -278,6 +285,7 @@ export class Workspace {
     this.closeWatchers()
     await this.plugins.dispose()
     await this.agents?.dispose().catch(error => console.error('Unable to save agent sessions', error))
+    this.usage?.close()
     await Promise.all([this.capture.flush(), this.history?.close()]).catch(error => console.error('Unable to save replay', error))
   }
 }

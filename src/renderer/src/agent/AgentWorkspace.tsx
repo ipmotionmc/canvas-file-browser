@@ -1,3 +1,4 @@
+import { SessionUsage } from '../usage/UsageEntry'
 import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
 import { ModelPicker } from './ModelPicker'
@@ -253,6 +254,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
         {state.loaded && !install?.available && <div className="agent-install-state"><span>{tr('请在终端安装并登录') + ' '}{AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={() => void refreshCli()}>{detecting ? tr('检测中…') : tr('重新检测')}</button></div>}
         {state.error && <div className="agent-inline-error" role="alert"><span>{state.error}</span><button aria-label={tr('关闭错误提示')} onClick={state.clearError}><Icon name="close" size={12} /></button></div>}
       </div>
+      <SessionUsage id={session?.id} provider={provider} />
     </section>
 
   </>

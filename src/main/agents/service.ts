@@ -35,6 +35,8 @@ interface Dependencies {
   browser?: BrowserTask
   web?: WebTask
   media?: MediaService
+  /** Counts what a turn uses. */
+  usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account'> }
   /** Tools for a session that works inside a plugin's folder. */
   plugins?: (cwd: string) => HostedTools | undefined
   /** What enabled plugins can do in any conversation. */
@@ -339,6 +341,7 @@ export class AgentService {
             if (saved.length) { message.images = saved; this.publish(session) }
           }))
         },
+        ...this.deps.usage?.meter(prefix, session),
         activity: text => { if (signal.aborted) return; session.activity = text; this.publish(session) },
         request: request => {
           if (signal.aborted) return Promise.resolve({ approved: false })

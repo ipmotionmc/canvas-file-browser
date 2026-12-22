@@ -91,6 +91,11 @@ export class MediaService {
     const { url, connected } = this.provider
     return url ? { url, connected: !!connected } : undefined
   }
+  /** Finished results, for counting. */
+  *produced() {
+    for (const { state, kind, model, createdAt, cwd, sessionId, linkedSessionId } of this.jobs.values())
+      if (state === 'succeeded') yield { kind, model: model ?? defaultModel[kind], at: createdAt, cwd, session: linkedSessionId ?? sessionId }
+  }
   async initialize() {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
     this.directory = await fs.realpath(this.directory)

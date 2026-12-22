@@ -1,0 +1,109 @@
+import type { AgentProvider } from './agent'
+import type { MediaKind } from './mediaModels'
+
+/** Tokens as the providers bill them. Input includes what came from the cache. */
+export interface TokenCount { input: number; cached: number; output: number }
+export type ModelTokens = Record<string, TokenCount>
+export interface ContextUse { used: number; window: number }
+
+/** What a runner knows so far about the turn it is running. */
+export type UsageUpdate = { context?: ContextUse } & (
+  /** Everything this turn used. Replaces what was reported before. */
+  | { models: ModelTokens; thread?: undefined }
+  /** Totals of a whole provider conversation, which can include turns before this one. */
+  | { models: ModelTokens; thread: string; from?: string; turn: ModelTokens })
+
+/** Where tokens are paid: a signed-in CLI for now, later also an account of this application. */
+export type UsageSource = AgentProvider
+export interface UsageRow extends TokenCount { day: string; source: UsageSource; model: string; project: string; session: string; title: string }
+export interface MadeRow { day: string; kind: MediaKind; model: string; project: string; session: string; title: string; count: number }
+export interface UsageReport { rows: UsageRow[]; made: MadeRow[]; context: Record<string, ContextUse> }
+
+/** How much of a subscription is left. It counts everything done with that account, not only here. */
+export interface AccountWindow { minutes: number; left: number; resetsAt: number | null; model?: string }
+export interface AccountUsage { provider: AgentProvider; state: 'ok' | 'none' | 'failed'; windows: AccountWindow[]; at: number }
+
+export const noTokens = (): TokenCount => ({ input: 0, cached: 0, output: 0 })
+export const tokens = (t: TokenCount) => t.input + t.output
+export const addTokens = (a: TokenCount, b: TokenCount): TokenCount => ({ input: a.input + b.input, cached: a.cached + b.cached, output: a.output + b.output })
+const fields = ['input', 'cached', 'output'] as const
+
+/** Growth since an earlier total. A total that shrank was started over, so all of it is new. */
+export function tokensSince(total: ModelTokens, base: ModelTokens): ModelTokens {
+  const restarted = Object.entries(base).some(([model, old]) => fields.some((f) => (total[model]?.[f] ?? 0) < old[f]))
+  const result: ModelTokens = {}
+  for (const [model, now] of Object.entries(total)) {
+    const old = restarted ? undefined : base[model]
+    const grown = { input: now.input - (old?.input ?? 0), cached: now.cached - (old?.cached ?? 0), output: now.output - (old?.output ?? 0) }
+    if (tokens(grown) > 0) result[model] = grown
+  }
+  return result
+}
+
+/** The day someone sees on their own calendar. */
+export function dayOf(at: number) {
+  const d = new Date(at), two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+export type UsageRange = 'today' | 'week' | 'month'
+export type UsageGroup = 'project' | 'model' | 'session'
+export function rangeDays(range: UsageRange, now = Date.now()) {
+  const today = new Date(now), count = range === 'today' ? 1 : range === 'week' ? 7 : today.getDate()
+  return Array.from({ length: count }, (_, i) => dayOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - count + 1 + i, 12).getTime()))
+}
+
+export interface UsageLine { key: string; name: string; note: string; tokens: number; made: number }
+export function summarizeUsage(report: UsageReport, range: UsageRange, group: UsageGroup, now = Date.now()) {
+  const days = rangeDays(range, now), within = new Set(days)
+  const rows = report.rows.filter((r) => within.has(r.day)), made = report.made.filter((r) => within.has(r.day))
+  const total = rows.reduce(addTokens, noTokens())
+  const bySource: Partial<Record<UsageSource, number>> = {}, byKind: Record<MediaKind, number> = { image: 0, video: 0, audio: 0 }
+  const perDay = new Map(days.map((day) => [day, { day, codex: 0, claude: 0, image: 0, video: 0, audio: 0 }]))
+  const lines = new Map<string, UsageLine>()
+  const line = (r: UsageRow | MadeRow, note: string) => {
+    const project = r.project.split(/[\\/]/).filter(Boolean).pop() ?? r.project
+    const [key, name, extra] = group === 'project' ? [r.project, project, ''] : group === 'session' ? [r.session, r.title, project] : [JSON.stringify([r.model, note]), r.model, note]
+    let value = lines.get(key)
+    if (!value) lines.set(key, value = { key, name, note: extra, tokens: 0, made: 0 })
+    return value
+  }
+  for (const r of rows) {
+    const n = tokens(r)
+    bySource[r.source] = (bySource[r.source] ?? 0) + n
+    perDay.get(r.day)![r.source] += n
+    line(r, r.source).tokens += n
+  }
+  for (const r of made) {
+    byKind[r.kind] += r.count
+    perDay.get(r.day)![r.kind] += r.count
+    line(r, r.kind).made += r.count
+  }
+  return { total, bySource, byKind, days: [...perDay.values()], lines: [...lines.values()] }
+}
+
+/** The tightest limit that still applies. A window past its reset has started over. */
+export function tightest(accounts: AccountUsage[], now = Date.now()) {
+  return accounts.flatMap((a) => a.state === 'ok' ? a.windows.filter((w) => w.resetsAt === null || w.resetsAt > now).map((w) => ({ ...w, provider: a.provider })) : [])
+    .sort((a, b) => a.left - b.left || (b.resetsAt ?? 0) - (a.resetsAt ?? 0))[0]
+}
+export const lowQuota = 20
+
+/** Short enough for a sidebar, exact while the number is small. */
+export function tokenText(n: number, locale = 'zh-CN') {
+  n = Math.round(n)
+  const short = (value: number) => value >= 100 ? Math.round(value).toLocaleString('en-US') : String(Math.round(value * 10) / 10)
+  if (locale === 'en') return n < 10_000 ? n.toLocaleString('en-US') : n < 1_000_000 ? short(n / 1000) + 'K' : short(n / 1_000_000) + 'M'
+  return n < 10_000 ? n.toLocaleString('en-US') : short(n / 10_000) + (locale === 'zh-TW' ? ' 萬' : ' 万')
+}
+
+/** Everything in the range, one line per day, model and conversation. */
+export function usageCsv(report: UsageReport, range: UsageRange, now = Date.now()) {
+  const within = new Set(rangeDays(range, now))
+  // A title is free text. A spreadsheet must not run it as a formula.
+  const cell = (v: string | number) => typeof v === 'number' ? String(v) : '"' + v.replace(/^([=+\-@\t\r])/, "'$1").replaceAll('"', '""') + '"'
+  const lines = [['日期', '来源', '模型', '项目', '会话', '输入 Token', '其中缓存', '输出 Token', '生成次数'],
+    ...report.rows.filter((r) => within.has(r.day)).map((r) => [r.day, r.source, r.model, r.project, r.title, r.input, r.cached, r.output, 0]),
+    ...report.made.filter((r) => within.has(r.day)).map((r) => [r.day, r.kind, r.model, r.project, r.title, 0, 0, 0, r.count])]
+  return '﻿' + lines.map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n'
+}

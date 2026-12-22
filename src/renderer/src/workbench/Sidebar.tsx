@@ -1,3 +1,4 @@
+import { UsageEntry } from '../usage/UsageEntry'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -245,6 +246,7 @@ export function Sidebar({
         })}
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
       </nav>
+      {desktop && <UsageEntry />}
       <button className="open-settings" onClick={onSettings} aria-haspopup="dialog"><Settings2/>{tr('设置')}<small>{navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,'}</small></button>
       {!desktop && !local && (
         <button onClick={() => void request('logout').then(() => location.reload())}>

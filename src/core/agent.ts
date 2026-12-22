@@ -126,5 +126,8 @@ export interface AgentSink {
   message(id: string, text: string, delta?: boolean): void
   tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[]): void
   activity(text: string): void
+  usage?(update: import('./usage').UsageUpdate): void
+  /** News about the signed-in account that came with a turn. */
+  account?(usage: import('./usage').AccountUsage): void
   request(request: Omit<AgentRequest, 'id'>): Promise<AgentAnswer>
 }

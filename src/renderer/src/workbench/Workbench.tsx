@@ -34,6 +34,8 @@ import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
+import { UsagePage } from '../usage/UsagePage'
+import { showUsage, UsageFeed, useUsage } from '../usage/store'
 
 function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
@@ -113,7 +115,10 @@ export function Workbench({
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)
   const [settings, showSettings] = useState(false)
-  const [skills,showSkills]=useState(false)
+  const [skillCenter,showSkills]=useState(false)
+  const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
+  // Either page takes the place of the conversation and the workspace.
+  const skills = skillCenter || usage
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
   const openSearch = () => {
     if (!dir || browsing || skills || settings) return
@@ -126,16 +131,17 @@ export function Workbench({
     }
   }
   useEffect(() => { setSearchDir(null) }, [root?.path, browsing])
-  const openSkills=()=>{showSkills(true);if(window.innerWidth<=850)hide()}
+  const openSkills=()=>{showUsage(false);showSkills(true);if(window.innerWidth<=850)hide()}
   useEffect(()=> {
     if(!native)return
     return window.desktop.browser.onFocus(()=>{
       showSkills(false)
+      showUsage(false)
       if(useAgent.getState().view==='conversation')setView('split')
       useUi.getState().set({browser:'visible',preview:null,pathEditing:null})
     })
   },[setView])
-  useEffect(()=>{showSkills(false)},[root?.path,desktop?agent.activeId:cloud.activeId])
+  useEffect(()=>{showSkills(false);showUsage(false)},[root?.path,desktop?agent.activeId:cloud.activeId])
   const hide = () => {
     if (compact) setNarrowSide(false)
     else if (wideSide) changePreferences({ showSessionList: false })
@@ -155,7 +161,7 @@ export function Workbench({
         showSettings(true)
         return
       }
-      if(event.key==='Escape'&&skills){showSkills(false);return}
+      if(event.key==='Escape'&&skills){showSkills(false);showUsage(false);return}
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
         event.preventDefault()
         search('')
@@ -197,14 +203,15 @@ export function Workbench({
         </div>
       )}
       {desktop && <PluginHost />}
+      {desktop && <UsageFeed />}
       {settings && <Settings close={() => showSettings(false)} />}
-      {skills&&<SkillCenter close={()=>showSkills(false)}/>}
+      {usage ? <UsagePage /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
         {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
-          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || (compact && side)} />}
+          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || usageOpen || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}

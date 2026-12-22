@@ -8,6 +8,7 @@ import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput } from './imageInput'
 import { StdioRpc } from './transport'
+import { codexLimits } from '../usage/accounts'
 import { MEDIA_INSTRUCTIONS, type MediaToolBridge } from '../media/contracts'
 import { CONVERSATION_INSTRUCTIONS } from './conversation'
 
@@ -76,6 +77,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   const history = migrate ? session.messages.filter(m=>['user','assistant'].includes(m.role)).slice(-12).map(m=>({role:m.role,text:m.text})):[]
   if (migrate) threadId = undefined
   let turnId: string | undefined
+  let before: { input: number; cached: number; output: number } | undefined
   let settled = false
   let finish!: () => void
   let fail!: (error: Error) => void
@@ -159,6 +161,16 @@ export async function runCodex(executable: string, session: AgentSession, prompt
         if (images.length) sink.tool(String(item.id), String(item.name), '', 'completed', undefined, images)
       }
     }
+    // The total covers the whole thread, and resuming repeats an old one. This turn starts right before its first call.
+    if (message.method === 'thread/tokenUsage/updated' && turnId && p.turnId === turnId && p.tokenUsage?.total) {
+      const { total, last, modelContextWindow } = p.tokenUsage
+      const count = (t: any) => ({ input: Number(t?.inputTokens) || 0, cached: Number(t?.cachedInputTokens) || 0, output: Number(t?.outputTokens) || 0 })
+      const now = count(total), call = count(last)
+      before ??= { input: now.input - call.input, cached: now.cached - call.cached, output: now.output - call.output }
+      sink.usage?.({ models: { [session.usedModel ?? session.model ?? 'codex']: { input: now.input - before.input, cached: now.cached - before.cached, output: now.output - before.output } },
+        ...(modelContextWindow && { context: { used: call.input + call.output, window: modelContextWindow } }) })
+    }
+    if (message.method === 'account/rateLimits/updated') sink.account?.(codexLimits(p.rateLimits))
     if (message.method === 'error' && p.willRetry) sink.activity('连接中断，Codex 正在重试')
     if (message.method === 'error' && !p.willRetry) fail(new Error(p.error?.message ?? 'Codex 执行失败'))
     if (message.method === 'turn/completed') {

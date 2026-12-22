@@ -1,5 +1,6 @@
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
+import { addTokens, noTokens, type ModelTokens } from '@core/usage'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
@@ -9,6 +10,8 @@ import { ClaudeTextMessages } from './claudeText'
 import { claudeToolInput, claudeToolOutput, claudeToolTitle } from './claudeTools'
 import { toolImages } from './toolImages'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
+
+const count = (u: any) => ({ input: (Number(u?.input_tokens) || 0) + (Number(u?.cache_read_input_tokens) || 0) + (Number(u?.cache_creation_input_tokens) || 0), cached: Number(u?.cache_read_input_tokens) || 0, output: Number(u?.output_tokens) || 0 })
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
 export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv): Promise<void> {
@@ -21,6 +24,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
   let stderr = ''
   let receivedResult = false
   const textMessages = new ClaudeTextMessages(sink.message)
+  const resumed = session.providerSessionId
+  let turn: ModelTokens = {}, model = '', context = 0
   const tools = new Map<string, { name: string; title: string; input: string }>()
   await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
   const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
@@ -86,6 +91,11 @@ export async function runClaude(executable: string, session: AgentSession, promp
       if (data.type === 'assistant') {
         if (data.error) throw new Error(data.message?.content?.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n') || data.error)
         textMessages.complete(data.message)
+        if (!data.parent_tool_use_id && data.message?.usage) {
+          model = data.message.model ?? model
+          const used = count(data.message.usage)
+          context = used.input + used.output
+        }
         for (const block of data.message?.content ?? []) {
           if (block.type === 'tool_use') {
             const { name } = block
@@ -110,6 +120,14 @@ export async function runClaude(executable: string, session: AgentSession, promp
       }
       if (data.type === 'result') {
         receivedResult = true
+        // Totals of the whole conversation. A failed turn has used tokens as well.
+        const totals: ModelTokens = Object.fromEntries(Object.entries<any>(data.modelUsage ?? {}).map(([id, u]) => [u.canonicalModel ?? id,
+          { input: (u.inputTokens ?? 0) + (u.cacheReadInputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0), cached: u.cacheReadInputTokens ?? 0, output: u.outputTokens ?? 0 }]))
+        if (Object.keys(totals).length && data.session_id) {
+          const main = data.modelUsage[model], name = main?.canonicalModel ?? (model || Object.keys(totals)[0])
+          turn = { [name]: addTokens(turn[name] ?? noTokens(), count(data.usage)) }
+          sink.usage?.({ models: totals, thread: data.session_id, from: resumed, turn, ...(context && main?.contextWindow && { context: { used: context, window: main.contextWindow } }) })
+        }
         if (!data.queued_turn_count) inbox.close()
         if (data.is_error || data.subtype !== 'success') throw new Error(data.errors?.join('\n') || data.result || 'Claude Code 未完成任务')
         if (Array.isArray(data.permission_denials) && data.permission_denials.length) sink.tool('permission-denials', '部分操作未获授权', data.permission_denials.map((d: any) => d.tool_name).join('、'), 'failed')
