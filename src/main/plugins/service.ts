@@ -158,6 +158,9 @@ export class PluginService {
       })
       watcher.on('error', () => watcher.close())
       grant.others.set(dir, { watcher, names })
+      // A new watch misses what happens in its first moments, so look once more when it surely runs.
+      const mark = () => fs.stat(full).then((s) => s.mtimeMs + ':' + s.size, () => '')
+      void mark().then((before) => setTimeout(() => void mark().then((now) => { if (now !== before && this.grants.get(token) === grant) caller.send('plugins:event', token, 'related', path) }), 600).unref())
     } catch { /* The page can still read again by itself. */ }
   }
   private allowed(path: string) {

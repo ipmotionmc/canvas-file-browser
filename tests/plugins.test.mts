@@ -185,6 +185,28 @@ test('settings travel in the hidden folder beside a file, survive a rename and n
   assert.deepEqual(await fs.readdir(join(base, 'outside')), [])
 })
 
+test('git gets the settings of plugins and nothing else from the hidden folder', async t => {
+  const { root, put, call } = await setup(t), { execFileSync } = await import('node:child_process'), { projectDir } = await import('../src/main/projectStorage.ts')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'core.excludesFile=/dev/null', '-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8' })
+  const seen = () => git('ls-files', '--others', '--exclude-standard').split('\n').filter((n) => n.includes('.canvas')).sort()
+  git('init', '-q')
+  await put(root, { '表.csv': 'a\n1\n', '片/表.csv': 'a\n1\n' })
+  const save = async (path: string) => { const page: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, path)); await call('plugins:call', page.token, 'settings.set', [{ list: [1] }]) }
+  // A new project: conversations first or settings first, the result is the same.
+  await fs.writeFile(join(await projectDir(root, 'sessions', true), 'talk.json'), 'private')
+  await save('表.csv'); await save('片/表.csv')
+  await fs.writeFile(join(await projectDir(root, 'changesets', true), 'c.json'), 'private')
+  assert.deepEqual(seen(), ['.canvas/.gitignore', '.canvas/plugins/table/表.csv.json', '片/.canvas/plugins/table/表.csv.json'])
+  // A project from before: upgraded when settings are saved, unless someone wrote their own rule.
+  await fs.writeFile(join(root, '.canvas', '.gitignore'), '*\n')
+  assert.deepEqual(seen(), ['片/.canvas/plugins/table/表.csv.json'])
+  await save('表.csv')
+  assert.deepEqual(seen(), ['.canvas/.gitignore', '.canvas/plugins/table/表.csv.json', '片/.canvas/plugins/table/表.csv.json'])
+  await fs.writeFile(join(root, '.canvas', '.gitignore'), '*\n# keep private\n')
+  await save('表.csv')
+  assert.equal(await fs.readFile(join(root, '.canvas', '.gitignore'), 'utf8'), '*\n# keep private\n')
+})
+
 test('a plugin can offer presets without any page, and a broken one is explained', async t => {
   const { root, put, call, service } = await setup(t)
   const preset = { name: '广告', when: [['脚本']], video: { prompt: ['脚本'] } }

@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
-import { atomicFile } from '../projectStorage'
+import { atomicFile, shareSettings } from '../projectStorage'
 
 const LIMIT = 256 * 1024
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -44,6 +44,8 @@ export class Companion {
     const old = await fs.readFile(file, 'utf8').catch((error) => { if (missing(error)) return null; throw error })
     if (revision !== undefined && (old === null ? revision !== null : digest(old) !== revision)) throw Error('设置已被别处修改，请重新读取')
     await atomicFile(file, text)
+    // Sharing is a convenience. The settings are already saved when it fails.
+    await shareSettings(this.home).catch(() => {})
     return { revision: digest(text) }
   }
   /** Settings here whose file is gone. It was probably renamed. */
