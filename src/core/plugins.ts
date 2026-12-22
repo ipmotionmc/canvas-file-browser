@@ -134,6 +134,7 @@ export const pluginCalls = {
   'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },
   'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成草稿，需要 project:write。' },
   'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
+  'ui.browse': { ui: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
 } satisfies Record<string, { args: z.ZodType; doc: string; ui?: true }>

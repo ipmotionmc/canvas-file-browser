@@ -35,7 +35,7 @@ function toBook(value, name) {
   if (!Array.isArray(value.list)) { const { types = {}, ...rest } = value, only = { ...emptyView('grid', name), ...rest }; return { types, links: {}, formulas: [], active: only.id, list: [only] } }
   const list = value.list.filter((v) => v && layouts[v.kind]).map((v) => ({ ...emptyView(v.kind, name), ...v }))
   if (!list.length) return newBook(name)
-  return { types: value.types ?? {}, links: value.links ?? {}, formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
+  return { types: value.types ?? {}, links: value.links ?? {}, story: !!value.story, formulas: (value.formulas ?? []).filter((f) => f?.id && typeof f.text === 'string'), list, active: list.some((v) => v.id === value.active) ? value.active : list[0].id }
 }
 let stored = {}, storing
 async function loadBook(path, headers, name) { stored = await bohu.storage.get('views').catch(() => null) ?? {}; return toBook(storedFor(stored, viewKey(path, headers), path, headers), name) }
@@ -53,23 +53,31 @@ const freshName = (name, list) => { let n = 2, next = name; while (list.some((v)
 
 /** The field that names a record, and the short number before it. */
 const shotField = (columns) => columns.find((c) => /^(镜号|镜头号|编号|序号|shot(?: id)?|id)$/i.test(c.name.trim()))
-const titleField = (columns) => columns.find((c) => /^(名称|标题|姓名|画面|画面描述|画面内容|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
-/** Fields a card can be sorted into by dragging, the likeliest first. */
-const laneFields = (columns) => columns.filter((c) => !c.formula && !/multiSelect|attachment|link/.test(c.type)).sort((a, b) => laneRank(a) - laneRank(b))
-const laneRank = (c) => (/^(状态|阶段|进度|status|stage)$/i.test(c.name.trim()) ? 0 : 1) + (c.type === 'singleSelect' ? 0 : c.type === 'checkbox' ? 2 : 4)
-/** Lanes keep the order they were put in, and stay when their last card leaves. An empty value comes last. */
+const titleField = (columns) => columns.find((c) => /^(名称|标题|选题|姓名|画面(?:描述|内容|与动作)?|name|title)$/i.test(c.name.trim())) ?? columns.find((c) => c.type === 'text' && c !== shotField(columns)) ?? columns[0]
+/** Fields a card can be sorted into by dragging, the likeliest first. Prose and numbers that never repeat make no lanes. */
+const laneFields = (columns, rows) => columns.filter((c) => !c.formula && !/multiSelect|attachment|link/.test(c.type) && c !== shotField(columns) && c !== titleField(columns) && (/Select|checkbox/.test(c.type) || kindsOf(c, rows) <= Math.max(3, Math.min(20, rows.length / 2)))).sort((a, b) => laneRank(a, rows) - laneRank(b, rows))
+const kindsOf = (c, rows) => new Set(rows.map((r) => r[c.index].trim())).size
+const laneRank = (c, rows) => (kindsOf(c, rows) < 2 && c.options?.length < 2 ? 1.5 : 0) + (/^(状态|阶段|进度|status|stage)$/i.test(c.name.trim()) ? 0 : 1) + (c.type === 'singleSelect' ? 0 : c.type === 'checkbox' ? 2 : 4)
+/** Lanes keep the order they were put in, and stay when their last card leaves. Records without a value come first, since they wait to be sorted. */
 function lanesOf(order, rows, column, saved) {
   const of = (r) => column.type === 'checkbox' ? Csv.isChecked(rows[r][column.index]) ? '✓' : '✗' : rows[r][column.index].trim()
   const found = new Map((column.type === 'checkbox' ? ['✗', '✓'] : saved).filter(Boolean).map((v) => [v, []])), fresh = []
   for (const r of order) { const v = of(r); if (!found.has(v)) { found.set(v, []); fresh.push(v) } found.get(v).push(r) }
   const empty = found.get('')
   found.delete('')
-  return { lanes: [...found].concat(empty ? [['', empty]] : []).map(([value, list]) => ({ value, list })), fresh: fresh.filter(Boolean) }
+  return { lanes: [...(empty ? [['', empty]] : []), ...found].map(([value, list]) => ({ value, list })), fresh: fresh.filter(Boolean) }
 }
-const dayOf = (value) => { const p = dateParts(value); return p ? [p[1], p[2].padStart(2, '0'), p[3].padStart(2, '0')].join('-') : '' }
+/** A moment with a time zone, as programs write it, in local time. Other dates stay as they are. */
+function localTime(value) {
+  if (!/^\d{4}-\d\d-\d\d[T ].*(?:Z|[+-]\d\d:?\d\d)$/.test(value.trim())) return value
+  const d = new Date(value.trim()), two = (n) => String(n).padStart(2, '0')
+  return Number.isNaN(+d) ? value : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+const dayOf = (value) => { const p = dateParts(localTime(value)); return p ? [p[1], p[2].padStart(2, '0'), p[3].padStart(2, '0')].join('-') : '' }
 /** Writes a day the way the table already writes its dates. A time after it is kept. */
 function writeDay(day, value, sample) {
   if (!day) return ''
+  if (localTime(value) !== value) { const d = new Date(value.trim()), [y, m, n] = day.split('-').map(Number); d.setFullYear(y, m - 1, n); return d.toISOString() }
   const like = dateParts(value) ? value.trim() : sample?.trim() || '2000-01-01', [y, m, d] = day.split('-'), s = dateParts(like), rest = dateParts(value)?.[4]?.replace(/^日/, '') ?? ''
   const padded = s[2].length > 1 || !/[/.]/.test(like), n = (v) => padded ? v : String(+v)
   return (like.includes('年') ? `${y}年${+m}月${+d}日` : [y, n(m), n(d)].join(like[4])) + rest
@@ -89,6 +97,8 @@ function fitWidth(column, rows, lines) {
   const values = rows.slice(0, 200).map((r) => r[column.index]).filter(Boolean)
   if (column.type === 'attachment') return fit(Math.min(3, Math.max(1, ...values.map((v) => Csv.csvValues(v).length))) * 119 + 17, 110, 380)
   if (column.type === 'percent') return fit(130, 110, 220)
+  if (column.type === 'url') return fit(200, 120, 220)
+  if (column.type === 'date' && values.length) return fit(textWidth(localTime(values[0])) + 26, 100, 220)
   if (column.type === 'link') { const n = values.map((v) => linksIn(v, column).reduce((w, l) => w + textWidth(l.text) + 40, 0)).sort((a, b) => a - b); return fit((n[Math.floor(n.length * .9)] ?? 90) + 22, 110, 300) }
   const wide = values.map((v) => column.type === 'multiSelect' ? Csv.csvValues(v).reduce((n, tag) => n + textWidth(tag) + 20, 0)
     : Math.max(...v.slice(0, 600).split('\n').map((line) => textWidth(line)))).sort((a, b) => a - b)
@@ -99,7 +109,7 @@ function fitWidth(column, rows, lines) {
 function fitHeight(columns, rows) {
   if (columns.some((c) => c.type === 'attachment' && rows.some((r) => r[c.index].trim()))) return 'tall'
   const longest = Math.max(0, ...columns.filter((c) => c.type === 'text').map((c) => {
-    const lengths = rows.slice(0, 200).map((r) => r[c.index].length).sort((a, b) => a - b)
+    const lengths = rows.slice(0, 200).map((r) => r[c.index].length + 25 * (r[c.index].trim().split('\n').length - 1)).sort((a, b) => a - b)
     return lengths[Math.floor(lengths.length * .8)] ?? 0
   }))
   return longest > 70 ? 'tall' : longest > 24 ? 'medium' : 'short'

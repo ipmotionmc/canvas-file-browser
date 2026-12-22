@@ -18,6 +18,7 @@ function show(id) {
   finish(true)
   view = book.list.find((v) => v.id === id) ?? book.list[0]
   book.active = view.id
+  if (record !== null) { record = null; panel() }
   picks = []; checked.clear(); at = { r: 0, c: 0 }; from = { ...at }; pageCounts.clear()
   grid.scrollTop = grid.scrollLeft = 0
   for (const c of columns) delete c.fit
@@ -29,9 +30,11 @@ function show(id) {
 function makeView(kind) {
   const v = emptyView(kind, freshName(t(layouts[kind]), book.list))
   if (kind === 'grid') return v
-  const skip = [titleField(columns), shotField(columns), kind === 'board' && laneFields(columns)[0]], pictures = columns.filter((c) => c.type === 'attachment')
-  let left = kind === 'board' ? 3 : 4
-  v.hidden = columns.filter((c) => !skip.includes(c) && (c === pictures[0] ? false : c.type === 'attachment' || --left < 0)).map(keyOf)
+  const always = [titleField(columns), shotField(columns), kind === 'board' && defaultLane(), bestCover(columns)]
+  // Labels and short words say more on a card than numbers do.
+  const rank = (c) => /Select|link|checkbox/.test(c.type) ? 0 : c.type === 'text' ? c.index / 100 + 1 : /date|percent/.test(c.type) ? 3 : c.type === 'attachment' ? 9 : 4
+  const facts = columns.filter((c) => !always.includes(c) && c.type !== 'attachment').sort((a, b) => rank(a) - rank(b)).slice(0, kind === 'board' ? 3 : 4)
+  v.hidden = columns.filter((c) => !always.includes(c) && !facts.includes(c)).map(keyOf)
   return v
 }
 function addView(anchor) {
@@ -115,9 +118,15 @@ function moveTab(e, v) {
 
 // ---------------------------------------------------------------- cards
 const byKey = (k) => columns.find((c) => keyOf(c) === k)
-const laneColumn = () => { const c = byKey(view.lane); return c && laneFields(columns).includes(c) ? c : laneFields(columns).filter((c) => /Select|checkbox/.test(c.type))[0] }
+const laneColumn = () => { const c = byKey(view.lane); return c && !c.formula && !/multiSelect|attachment|link/.test(c.type) ? c : defaultLane() }
+const defaultLane = () => laneFields(columns, rows).find((c) => /Select|checkbox/.test(c.type))
+/** Clips and pictures that differ from row to row show the shot. The same portrait everywhere does not. */
+function bestCover(list) {
+  const kinds = (c) => new Set(rows.map((r) => Csv.csvValues(r[c.index]).find((v) => !isSound(v))).filter(Boolean)).size
+  return list.filter((c) => c.type === 'attachment').map((c) => [c, kinds(c)]).sort((a, b) => b[1] - a[1])[0]?.[0]
+}
 const dateColumn = () => { const c = byKey(view.date); return c?.type === 'date' ? c : columns.find((c) => c.type === 'date') }
-const coverColumn = () => view.cover === 'none' ? undefined : byKey(view.cover) ?? columns.find((c) => c.type === 'attachment' && !view.hidden.includes(keyOf(c)))
+const coverColumn = () => view.cover === 'none' ? undefined : byKey(view.cover) ?? bestCover(columns.filter((c) => !view.hidden.includes(keyOf(c))))
 /** The picture of a record: its own first, otherwise the newest one made from it. */
 function pictureOf(row, column = coverColumn()) {
   if (view.cover === 'none') return null
@@ -125,7 +134,14 @@ function pictureOf(row, column = coverColumn()) {
   const result = made.get(row)?.find((v) => v.result)?.result
   return own ?? (view.cover && view.cover !== 'auto' ? null : result ? result.path : null)
 }
-const pictureNode = (path, size) => el('img', { src: bohu.thumb(path, size), alt: '', loading: 'lazy', draggable: false, onerror: (e) => e.target.replaceWith(icon(isClip(path) ? 'film' : 'image')) })
+/** Covers take the shape most pictures have, so portrait clips are not cut down to a forehead. */
+const coverShapes = new Map()
+function measureCover(img) {
+  const seen = coverShapes.get(view.id) ?? coverShapes.set(view.id, { tall: 0, all: 0 }).get(view.id)
+  seen.all++; if (img.naturalHeight > img.naturalWidth * 1.1) { seen.tall++; img.dataset.tall = '' }
+  $('cards').toggleAttribute('data-tall', seen.tall * 2 > seen.all)
+}
+const pictureNode = (path, size) => el('img', { src: bohu.thumb(path, size), alt: '', loading: 'lazy', draggable: false, onload: (e) => { if (e.target.closest('.card')) measureCover(e.target) }, onerror: (e) => e.target.replaceWith(icon(isClip(path) ? 'film' : 'image')) })
 function nameOf(row) {
   const title = titleField(columns), shot = shotField(columns)
   return [shot && shot !== title && rows[row][shot.index].trim(), rows[row][title.index].trim().split('\n')[0] || t('未命名')]
@@ -143,7 +159,7 @@ function cardNode(row, { covers, labels }) {
     el('input', { type: 'checkbox', className: 'check', tabIndex: -1, checked: checked.has(row), 'aria-label': t('已选') + ' ' + (row + 1), onchange: (e) => { e.target.checked ? checked.add(row) : checked.delete(row); marks() } }),
     covers && el('div', { className: 'cover' }, picture ? pictureNode(picture, view.kind === 'gallery' && view.size === 'large' ? 640 : 320) : icon('image')),
     el('div', { className: 'in' }, el('h6', {}, shot && el('small', { textContent: shot }), name),
-      ...facts.map((c) => el('div', { className: 'fact', title: c.label }, (labels || c.type === 'checkbox') && el('small', { textContent: c.label }), content(rows[row][c.index], c, { size: 160, find, quiet: view.kind === 'board', problem: c.problems?.get(row) }))),
+      ...facts.map((c) => el('div', { className: 'fact', title: c.label }, (labels || /checkbox|number|percent|date/.test(c.type)) && el('small', { textContent: c.label }), content(rows[row][c.index], c, { size: 160, find, quiet: view.kind === 'board', problem: c.problems?.get(row) }))),
       list?.length > 0 && !view.noRecords && el('div', { className: 'was' }, list[0].result ? pictureNode(list[0].result.path, 160) : icon(list[0].seed.seed.kind === 'video' ? 'film' : 'image'), [list[0].seed.status, list.length > 1 && '× ' + list.length].filter(Boolean).join(' '))))
   node.toggleAttribute('data-checked', checked.has(row))
   return node
@@ -167,6 +183,8 @@ function drawCards(none = !order.length && rows.length > 0) {
   watcher = new IntersectionObserver((seen) => { for (const e of seen) if (e.isIntersecting) e.target.next?.() }, { rootMargin: '300px' })
   if (none && view.kind !== 'calendar') box.replaceChildren(el('div', { className: 'ask' }, icon('search'), el('strong', { textContent: t('没有匹配的记录') }), button('', '清除筛选和搜索', clearFilters)))
   else put(box, [view.kind === 'board' ? board() : view.kind === 'calendar' ? calendar(box) : gallery()])
+  const seen = coverShapes.get(view.id)
+  box.toggleAttribute('data-tall', !!seen && seen.tall * 2 > seen.all)
   box.style.setProperty('--fit', view.whole ? 'contain' : 'cover')
   ;[box.scrollLeft, box.scrollTop] = scrolled
   for (const lane of box.querySelectorAll('.lane')) if (lanes.get(lane.dataset.lane)) lane.children[1].scrollTop = lanes.get(lane.dataset.lane)
@@ -183,12 +201,10 @@ function gallery() {
 }
 
 // ---------------------------------------------------------------- board
-function needs(text, fields, choose, none) {
-  return el('div', { className: 'ask' }, icon(view.kind), el('strong', { textContent: t(text) }), fields.length ? pick([['', '…'], ...fields.map((c) => [keyOf(c), c.label])], '', choose, t('字段')) : el('span', { textContent: t(none) }))
-}
 function board() {
   const column = laneColumn()
-  if (!column) return needs('看板按一个字段把记录分成几列。', laneFields(columns), (k) => { view.lane = k; applyView() }, '没有可用的字段')
+  if (!column) return el('div', { className: 'ask' }, icon('board'), el('strong', { textContent: t('看板按一个字段把记录分成几列。') }), el('div', { className: 'choices' }, !locked() && !columns.some((c) => c.name === t('状态')) && button('plus', '新建「状态」字段', addStatus, { className: 'main' }),
+    ...laneFields(columns, rows).slice(0, 6).map((c) => { const b = button(c.type, '', () => { view.lane = keyOf(c); applyView() }); b.append(el('span', { textContent: c.label })); return b })))
   const { lanes, fresh } = lanesOf(order, rows, column, view.lanes), covers = hasCovers()
   if (fresh.length) { view.lanes = [...view.lanes, ...fresh]; remembered() }
   const free = !locked()
@@ -199,6 +215,13 @@ function board() {
     pages(body, list, (row) => { const node = cardNode(row, { covers }); if (free) node.onpointerdown = (e) => moveCard(e, row, column); return node }, 'lane:' + value)
     return lane
   }), free && column.type === 'singleSelect' && el('section', { className: 'lane fresh' }, button('plus', '新建分组', (e) => ask(e.currentTarget, '', '分组名称', (name) => { if (!view.lanes.includes(name)) view.lanes.push(name); if (!column.options.includes(name)) column.options.push(name); applyView() }))))
+}
+/** The usual start for a table without one: a field for the state of each record, and three lanes. */
+function addStatus() {
+  const name = t('状态'), at = real()
+  book.types[name + '\n0'] = 'singleSelect'
+  view.lane = name + '\n0'; view.lanes = [t('未开始'), t('进行中'), t('已完成')]
+  try { reshape(Csv.insertColumn(doc, at, name)) } catch (error) { say(error) }
 }
 const laneValue = (column, value) => column.type !== 'checkbox' ? value : value === '✓' ? toggled(column, '') : toggled(column, 'true')
 function moveCard(e, row, column) {
@@ -237,7 +260,7 @@ function laneActions(anchor, column, value, list) {
 function laneMenu(anchor) {
   finish(true)
   const now = laneColumn()
-  pop(anchor, laneFields(columns).map((c) => { const b = item(c.type, '', () => { view.lane = keyOf(c); view.lanes = []; pageCounts.clear(); applyView() }); b.append(el('span', { textContent: c.label })); if (c === now) b.append(chosen(true)); return b }), { width: 200, keep: true })
+  pop(anchor, laneFields(columns, rows).map((c) => { const b = item(c.type, '', () => { view.lane = keyOf(c); view.lanes = []; pageCounts.clear(); applyView() }); b.append(el('span', { textContent: c.label })); if (c === now) b.append(chosen(true)); return b }), { width: 200, keep: true })
 }
 function cardMenu(anchor) {
   finish(true)
@@ -256,7 +279,7 @@ function dateMenu(anchor) {
 }
 function calendar(box) {
   const column = dateColumn()
-  if (!column) return needs('日历需要一个日期字段。', [], () => {}, '没有可用的日期字段')
+  if (!column) return el('div', { className: 'ask' }, icon('calendar'), el('strong', { textContent: t('日历需要一个日期字段。') }), el('span', { textContent: t('没有可用的日期字段') }))
   const byDay = new Map(), loose = []
   for (const r of order) { const day = dayOf(rows[r][column.index]); if (!day) loose.push(r); else (byDay.get(day) ?? byDay.set(day, []).get(day)).push(r) }
   const now = today(), known = [...byDay.keys()].sort()

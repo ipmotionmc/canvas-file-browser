@@ -9,7 +9,7 @@ let order = [], cols = [], lefts = [], H = 36, pinned = 0, bands = [], tops = []
 let at = { r: 0, c: 0 }, from = { r: 0, c: 0 }, editing = null, shown = false
 const checked = new Set()
 let picks = [], undo = [], redo = [], record = null
-let siblings = [], made = new Map(), index, story = false, remember = false, waitingFocus = null
+let siblings = [], made = new Map(), index, remember = false, waitingFocus = null
 let merged = false, saving = null, stale = false, timer, status = '', trouble = null, started = false
 const nodes = new Map()
 
@@ -18,6 +18,7 @@ const real = () => columns.filter((c) => !c.formula).length
 const isGrid = () => view.kind === 'grid'
 const locked = () => readonly || !utf8 || !!trouble
 const say = (error, kind = 'bad') => bohu.ui.toast(String(error?.message ?? error).slice(0, 300), kind)
+const browse = (url) => void bohu.ui.browse(url.trim()).catch(say)
 const button = (name, label, onclick, props = {}) => el('button', { type: 'button', onclick, ...props }, name && icon(name), label && el('span', { textContent: t(label) }))
 const iconOnly = (name, label, onclick, props = {}) => button(name, '', onclick, { title: t(label), 'aria-label': t(label), ...props })
 
@@ -371,7 +372,7 @@ function line(r) {
     el('div', { className: 'num' }, el('span', { textContent: row + 1 }), checkbox, iconOnly('open', '展开记录', () => { record = row; panel() }, { tabIndex: -1 })),
     ...cols.map((c, i) => el('div', { className: 'cell' + pin(i), role: 'gridcell', data: { r, c: i, type: c.type }, style: { width: c.size + 'px', ...(i < pinned && { left: lefts[i] + 'px' }) } },
       content(rows[row][c.index], c, { size: H > 100 ? 320 : 160, find, problem: c.problems?.get(row), onfile: (e, path, name) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) lightbox(path, name) } }),
-      /attachment|link/.test(c.type) && !c.formula && !locked() && iconOnly('plus', c.type === 'link' ? '关联' : '附件', () => openCell(), { className: 'put', tabIndex: -1 }))),
+      /attachment|link/.test(c.type) && !c.formula && !locked() && iconOnly('plus', c.type === 'link' ? '关联' : '附件', () => openCell(), { className: 'put', tabIndex: -1 }), c.type === 'url' && rows[row][c.index].trim() && iconOnly('go', '打开网页', () => browse(rows[row][c.index]), { className: 'put go', tabIndex: -1 }))),
     hasMade() && madeCell(row))
 }
 function render() {
@@ -875,7 +876,7 @@ function panel() {
     } else {
       field = el('textarea', { rows: 1, value, readOnly: locked(), 'aria-label': c.label, data: { field: c.index }, onchange: (e) => set(e.target.value), onkeydown: (e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); e.target.value = value; e.target.blur(); record = null; panel(); back() } } })
     }
-    return el('section', {}, el('h5', {}, icon(c.formula ? 'formula' : c.type), c.label), field)
+    return el('section', {}, el('h5', {}, icon(c.formula ? 'formula' : c.type), c.label, c.type === 'url' && value.trim() && iconOnly('go', '打开网页', () => browse(value))), field)
   }), made.get(row)?.length > 0 && el('section', {}, el('h5', {}, icon('image'), t('生成记录')), ...versions(row))))
   if (scroll) side.querySelector('main').scrollTop = scroll
   if (active) side.querySelector(`[data-field="${active}"]`)?.focus({ preventScroll: true })
@@ -925,7 +926,7 @@ function dock() {
   side.hidden = !n
   if (!n) return side.replaceChildren()
   put(side, [iconOnly('close', '取消选择', () => { checked.clear(); picks = []; marks(); back() }), el('strong', { textContent: `${t(picks.length ? '已取' : '已选')} ${n} ${t('项')}` }),
-    !picks.length && pick([['all', t('整行取材')], ['story', t('分镜预设')]], story ? 'story' : 'all', (v) => { story = v === 'story' }, t('取材方式')),
+    !picks.length && pick([['all', t('整行取材')], ['story', t('分镜预设')]], book.story ? 'story' : 'all', (v) => { book.story = v === 'story'; remembered() }, t('取材方式')),
     el('label', { title: t('草稿会记住来自哪一行，不修改表格') }, el('input', { type: 'checkbox', checked: remember, onchange: (e) => { remember = e.target.checked } }), t('关联原表')),
     button('image', '生图', () => void compose('image'), { className: 'main' }), button('film', '生视频', () => void compose('video'), { className: 'main' }), button('chat', '引用到对话', () => refer(picked())),
     iconOnly('more', '更多', (e) => pop(e.currentTarget, [item('copy', '复制', () => void bohu.ui.copy(copied()).then(() => say('已复制所选内容', 'ok'), say)),
@@ -944,17 +945,20 @@ async function compose(kind) {
     const chosen = picked(), free = picks.length > 0
     if (chosen.length > 20) throw Error('每次最多新建 20 份草稿，请减少选择')
     const drafts = free ? [Csv.materialDraft(kind, material())] : chosen.map((row) => {
-      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => plainText(rows[row], c)) }, story) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
+      try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => plainText(rows[row], c)) }, !!book.story) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
     })
     // The source is recorded together with the version of the file it was read from.
     await flush(); await look()
     const made = drafts.map((draft, i) => {
       const source = !remember ? undefined : free ? index.materials(me(), picks) : index.link(me(), chosen[i])
       const linked = free ? picks.flatMap((p) => linkedPictures(p.row, [columns[p.column]])) : linkedPictures(chosen[i])
-      return { ...draft, refs: [...new Set([...draft.refs.map((r) => toProject(r) ?? (() => { throw Error('参考素材不在项目里：' + r) })()), ...linked])], source }
+      const { askedSeconds, ...rest } = draft
+      return { ...rest, refs: [...new Set([...draft.refs.map((r) => toProject(r) ?? (() => { throw Error('参考素材不在项目里：' + r) })()), ...linked])], source }
     })
     await bohu.ui.compose(made)
     if (made.length > 1) { checked.clear(); marks(); void look() }
+    const other = drafts.filter((d) => d.askedSeconds)
+    if (other.length) say(other.length > 1 ? `${other.length} 个镜头的时长不在 4–15 秒内，已改为最接近的长度` : `表格写的是 ${other[0].askedSeconds} 秒，已改为 ${other[0].duration} 秒`, 'ok')
   } catch (error) { say(error) }
 }
 function point(focus) {

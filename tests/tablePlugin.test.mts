@@ -37,7 +37,7 @@ test('rows and fields come and go without touching the rest', () => {
 })
 test('types follow from the content', () => {
   const cases: [string, string[], string][] = [
-    ['镜号', ['01', '02'], 'text'], ['数量', ['1', '2.5', ''], 'number'], ['完成度', ['10%', '100%'], 'percent'], ['拍摄', ['2026-1-5', '2026/12/25', '2026年3月1日'], 'date'],
+    ['镜号', ['01', '02'], 'text'], ['数量', ['1', '2.5', ''], 'number'], ['完成度', ['10%', '100%'], 'percent'], ['拍摄', ['2026-1-5', '2026/12/25', '2026年3月1日'], 'date'], ['采集时间', ['2026-12-13T14:25:17.341Z', '2026-12-13T22:25:17+08:00'], 'date'],
     ['通过', ['是', '否', ''], 'checkbox'], ['素材', ['a/1.png', 'b.mp4|c.wav'], 'attachment'], ['网址', ['https://a.com/x', 'http://b.cn'], 'url'], ['场景', ['室内', '室外', '室内', '室内'], 'singleSelect'],
     ['人物', ['甲|乙', '丙'], 'multiSelect'], ['台词', ['你好。', '再见。', '你好。', '你好。'], 'text'], ['电话', ['13800138000123456', '13800138000123457'], 'text'], ['空', ['', ''], 'text'], ['角色', ['../资料/角色.csv#R01', '角色.csv#阿宁|角色.csv#老周', ''], 'link'], ['参考图', ['角色.csv#阿宁'], 'link'], ['备注', ['见 角色.csv#1', '无'], 'text'], ['版本', ['1.0.1', '1.0.2'], 'text'],
   ]
@@ -54,7 +54,7 @@ test('the bundled table functions are current', async () => {
 })
 test('sorting, filtering and field order are computed from the rows alone', () => {
   const read = (name: string) => readFileSync(join(root, 'plugins/table/ui', name), 'utf8')
-  const page = runInNewContext(read('csv.js').replace('"use strict";', '') + 'const linksIn = () => [];' + read('view.js') + '\n;({ Csv, arrange, inOrder, emptyView, keyOf, toBook, storedFor, lanesOf, writeDay, monthDays })', { document: { createElement: () => ({ getContext: () => ({}) }) } })
+  const page = runInNewContext(read('csv.js').replace('"use strict";', '') + 'const linksIn = () => [];' + read('view.js') + '\n;({ Csv, arrange, inOrder, emptyView, keyOf, toBook, storedFor, lanesOf, writeDay, monthDays, dayOf, localTime })', { document: { createElement: () => ({ getContext: () => ({}) }) } })
   const rows = [['a', '10', '甲|乙', '2026-1-9'], ['b', '9', '', '2026-01-10'], ['c', '', '乙', '2025-12-31'], ['B2', '10', '丙', '']]
   const columns = page.Csv.csvColumns({ headers: ['名称', '数', '标签', '日期'], rows }, { version: 1, columns: [] })
   const see = (part: object, find = '') => [...page.arrange(rows, columns, { ...page.emptyView(), ...part }, find)]
@@ -81,8 +81,12 @@ test('sorting, filtering and field order are computed from the rows alone', () =
   assert.equal(page.storedFor(stored, 'other', 'a.csv', ['甲', '乙', '一']), undefined)
   assert.equal(page.storedFor(stored, 'other', 'b.csv', ['一', '二', '三']), undefined)
   const lanes = page.lanesOf([0, 1, 2, 3], [['b'], [''], ['a'], ['b']], { index: 0, type: 'singleSelect' }, ['a', '空的'])
-  assert.deepEqual(JSON.parse(JSON.stringify(lanes)), { lanes: [{ value: 'a', list: [2] }, { value: '空的', list: [] }, { value: 'b', list: [0, 3] }, { value: '', list: [1] }], fresh: ['b'] })
+  assert.deepEqual(JSON.parse(JSON.stringify(lanes)), { lanes: [{ value: '', list: [1] }, { value: 'a', list: [2] }, { value: '空的', list: [] }, { value: 'b', list: [0, 3] }], fresh: ['b'] })
   for (const [value, sample, day] of [['2026/1/5', '', '2026/2/9'], ['', '2026年1月5日', '2026年2月9日'], ['2026-01-05 08:30', '', '2026-02-09 08:30'], ['', undefined, '2026-02-09']]) assert.equal(page.writeDay('2026-02-09', value, sample), day)
+  assert.match(page.localTime('2026-12-13T14:25:17.341Z'), /^2026-12-1[34] \d\d:\d\d$/)
+  assert.equal(page.localTime('2026-12-13 08:30'), '2026-12-13 08:30')
+  const moved = page.writeDay('2026-12-20', '2026-12-13T14:25:17.341Z')
+  assert.deepEqual([page.dayOf(moved), page.localTime(moved).slice(11)], ['2026-12-20', page.localTime('2026-12-13T14:25:17.341Z').slice(11)])
   assert.deepEqual([page.monthDays('2026-12')[0], page.monthDays('2026-12').length, page.monthDays('2026-02').length], ['2026-11-30', 35, 35])
 })
 
@@ -107,4 +111,18 @@ test('formulas compute numbers, text, days and lists, and explain what is wrong'
   assert.match(why('1 / 0'), /^#DIV\/0! 除数/); assert.match(why('{名称} * 2'), /^#VALUE! 「雪山」不是数字/); assert.match(why('FOO(1)'), /没有函数 FOO/); assert.match(why('SUM(1'), /缺少「\)」/)
   assert.match(why('{数量'), /缺少 }/); assert.match(why('"没有结束'), /引号/); assert.match(why('1 2'), /缺少运算符/); assert.match(why('ROUND()'), /参数个数/); assert.match(why('数量 * 2'), /写成 \{数量\}/); assert.match(why('1 ~ 2'), /无法识别/)
   assert.equal(page.renameInFormula('{角色.名称} & {角色} & "{角色}" & {角色名}', '角色', '人物'), '{人物.名称} & {人物} & "{角色}" & {角色名}')
+})
+
+test('storyboards as people write them become usable drafts', () => {
+  const draft = (header: string, line: string, kind: 'image' | 'video' = 'video', preset = true) => {
+    const data = csvData(openCsv('a.csv', header + '\n' + line + '\n'))
+    return shotDraft(kind, csvColumns(data, { version: 1, columns: [] }), { index: 0, cells: data.rows[0] }, preset)
+  }
+  const drama = '镜号,段落,开始秒,结束秒,时长秒,景别,镜头运动,画面与动作,对白,人物参考,视频文件,状态', shot = '001,01_分手,0,3,3,环境近景,短横移落定,雨打玻璃,我们到此为止吧,characters/林晚.jpg,clips/01.mp4,已合成'
+  const one = draft(drama, shot)
+  assert.deepEqual([one.text, one.duration, one.askedSeconds, one.refs], ['雨打玻璃\n景别 · 环境近景\n镜头运动 · 短横移落定\n对白 · 我们到此为止吧', 4, 3, ['characters/林晚.jpg']])
+  assert.doesNotMatch(draft(drama, shot, 'video', false).text, /clips/)
+  const noodles = draft('镜号,起止时间,时长,画面,画面提示词', '01,00:00–00:04,4,清晨的木门,9∶16竖屏写实摄影，老街面馆', 'image')
+  assert.deepEqual([noodles.text, noodles.aspectRatio], ['9∶16竖屏写实摄影，老街面馆', '9:16'])
+  assert.deepEqual([draft('镜号,时长,画面', '02,11秒（00:43—00:54）,录屏').duration, draft('镜号,时长,画面', '02,40,录屏').duration, draft('镜号,时长,画面', '02,,录屏').aspectRatio], [11, 15, '16:9'])
 })

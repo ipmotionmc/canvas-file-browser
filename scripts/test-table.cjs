@@ -26,6 +26,8 @@ const shots = [['雪山倒映在湖面上，清晨的薄雾缓慢散开', '远�
 const source = '镜号,画面,景别,时长,参考图,状态,审核,日期,进度,标签\r\n' + Array.from({ length: 60 }, (_, i) => [String(i + 1).padStart(2, '0'), ...shots[i % 4]].join(',')).join('\r\n') + '\r\n'
 writeFileSync(table, source)
 writeFileSync(join(film, '空.csv'), '')
+// As a comment export and a hand-written storyboard look: moments in UTC, addresses, long prose, no state.
+writeFileSync(join(film, '评论.csv'), '\uFEFF"昵称","评论","点赞","作品链接","采集时间"\n' + Array.from({ length: 12 }, (_, i) => `"用户${i}","第一行\n第二行 ${i}","${i * 7}","https://www.douyin.com/video/77183118${i}","2026-12-1${i % 5}T14:25:17.341Z"`).join('\n') + '\n')
 mkdirSync(join(film, '资料'))
 writeFileSync(join(film, '资料', '角色.csv'), '编号,名称,片酬,服装,定妆照\nR01,阿宁,100,红色羽绒服,../素材/木屋.png\nR02,老周,250,旧皮袄,../素材/星空.png\n')
 writeFileSync(join(film, '场次.csv'), '场次,角色,天数\n第一场,资料/角色.csv#R01|资料/角色.csv#R02,2\n第二场,资料/角色.csv#R01,3\n第三场,资料/角色.csv#没有的人,1\n第四场,,4\n')
@@ -526,6 +528,28 @@ async function test(win) {
   await formula('工作天数', 'SUM(LINKED("../场次.csv", "工作日"))')
   await press('Enter')
   await same(() => column('工作天数'), ['8', '9', '4'])
+
+  // A comment export: moments become local dates, addresses open in the app, and nothing is written by looking.
+  await open('评论.csv')
+  const comments = csv()
+  await same('columns.map(c=>c.type)', ['text', 'text', 'number', 'url', 'date'])
+  assert.match(await at("document.querySelector('.cell[data-type=date]').innerText"), /^2026-12-1\d \d\d:\d\d$/)
+  await at('window.asked=[];bohu.ui.browse=async(u)=>{asked.push(u)}')
+  await mouse(cell(1, '作品链接'))
+  await mouse(cell(1, '作品链接') + "?.querySelector('.put.go')")
+  await same('asked', ['https://www.douyin.com/video/771831181'])
+  await at('record=1;panel()')
+  assert.ok(await at("[...document.querySelectorAll('.record textarea')].every(t=>t.offsetWidth>300 && getComputedStyle(t).borderTopStyle!=='dashed')"), 'fields of a record use the whole width')
+  await shot('record-text')
+  await add('看板')
+  await same("[record,document.querySelectorAll('.ask .choices button').length>0]", [null, true])
+  await mouse("document.querySelector('.ask .choices .main')")
+  await same("[laneColumn().name,document.querySelectorAll('.lane[data-lane]').length]", ['状态', 4])
+  await shot('new-status')
+  await press('z', [command]); await settled()
+  assert.equal(csv(), comments)
+  await add('日历')
+  await same("document.querySelectorAll('.event').length + [...document.querySelectorAll('.rest')].reduce((n,b)=>n+Number(b.innerText),0)", 12)
 
   await open('空.csv')
   await mouse("document.querySelector('#empty button')")

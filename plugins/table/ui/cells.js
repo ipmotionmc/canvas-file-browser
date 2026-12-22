@@ -13,6 +13,7 @@ const el = (tag, props = {}, ...children) => {
 }
 function put(node, children) { node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)); return node }
 const shapes = {
+  go: 'M14 5h5v5M19 5l-9 9M17 14v5H5V7h5',
   link: 'M8 7H5v10h3M16 7h3v10h-3M8 12h8', formula: 'M16 5h-2.5a2 2 0 0 0-2 1.7L9.5 17.3a2 2 0 0 1-2 1.7H6M8 11h7M14.5 14l4.5 5M19 14l-4.5 5',
   grid: 'M4 5h16v14H4zM4 10h16M10 5v14', board: 'M4 5h4.5v14H4zM10 5h4.5v9H10zM16 5h4v12h-4z', gallery: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z', calendar: 'M4 6h16v14H4zM4 11h16M8 3v5M16 3v5M8 15h.01M12 15h.01M16 15h.01', left: 'M14 7l-5 5 5 5', lane: 'M4 5h4.5v14H4zM10 5h4.5v9H10zM16 5h4v12h-4z', card: 'M4 5h16v14H4zM4 13h16M7 16h6',
   plus: 'M12 5v14M5 12h14', fields: 'M4 6h16M4 12h16M4 18h10', filter: 'M3 5h18l-7 8v6l-4 2v-8z', sort: 'M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4', height: 'M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
@@ -50,7 +51,10 @@ function attachment(reference, size, onclick, from) {
   const path = toProject(reference, from), name = reference.split(/[/\\]/).at(-1)
   const plain = (lost) => { node.replaceChildren(icon(isSound(name) ? 'sound' : isClip(name) ? 'film' : 'file'), el('span', { textContent: name })); delete node.dataset.clip; node.dataset.file = ''; if (lost) node.dataset.lost = '' }
   const node = el('button', { className: 'shot', type: 'button', tabIndex: -1, title: reference, 'aria-label': name, data: { clip: isClip(name) }, onclick: path && onclick ? (e) => onclick(e, path, name) : null })
-  if (!path || isSound(name)) plain(!path)
+  // Files in hidden folders are kept from every plugin. They are not missing.
+  const hidden = path?.slice(8).split('/').some((part) => part.startsWith('.'))
+  if (hidden) node.title = reference + ' · ' + t('在隐藏文件夹中，无法预览'), node.onclick = null
+  if (!path || hidden || isSound(name)) plain(!path)
   else node.append(el('img', { src: bohu.thumb(path, size), alt: '', loading: 'lazy', draggable: false, onerror: () => plain(!isClip(name)) }))
   return node
 }
@@ -64,7 +68,13 @@ function content(value, column, { size = 160, find = '', onfile, from, quiet, pr
   if (column.type === 'attachment') return el('div', { className: 'files' }, ...Csv.csvValues(value).map((r) => attachment(r, size, onfile, from)))
   if (column.type === 'link') return el('div', { className: 'tags' }, ...linksIn(value, column, from).map((l) => chip(l, { quiet })))
   if (column.type === 'percent' && /^[+-]?\d+(\.\d+)?%$/.test(value.trim())) return el('div', { className: 'meter', textContent: value.trim(), style: { '--part': Math.min(100, Math.max(0, parseFloat(value))) + '%' } })
+  if (column.type === 'date') value = localTime(value)
+  // A result like 16.666667 is easier to read rounded. Sorting and other formulas keep all of it.
+  const exact = value
+  if (column.formula && column.type === 'number' && value.trim()) value = String(+Number(value).toFixed(2))
+  if (column.type === 'url') return el('p', { className: 'url', textContent: value.trim().replace(/^https?:\/\/(www\.)?/i, ''), title: value.trim() })
   const node = el('p'), at = find ? value.toLowerCase().indexOf(find) : -1
+  if (exact !== value) node.title = exact
   if (at < 0) node.textContent = value
   else node.append(value.slice(0, at), el('mark', { textContent: value.slice(at, at + find.length) }), value.slice(at + find.length))
   return node

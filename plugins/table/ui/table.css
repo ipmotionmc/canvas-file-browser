@@ -135,7 +135,10 @@ input:is([type=text], [type=search], [type=date], :not([type])), select { height
 .cell[data-pick] { box-shadow: inset 0 0 0 2px var(--accent); background: var(--tint); }
 .cell[data-pick]::after { content: attr(data-pick); position: absolute; top: 3px; right: 3px; min-width: 17px; height: 17px; border-radius: 9px; background: var(--accent); color: var(--panel); font-size: 11px; line-height: 17px; text-align: center; }
 .cell .put { display: none; position: absolute; right: 5px; bottom: 5px; width: 22px; height: 22px; padding: 0; justify-content: center; border-radius: 6px; background: var(--accent); color: var(--panel); }
-.cell[data-active] .put { display: flex; }
+.cell[data-active] .put, .cell:hover .put.go { display: flex; }
+.cell .put.go { bottom: auto; top: calc(50% - 11px); background: var(--panel); color: var(--accent); box-shadow: 0 0 0 1px var(--line); }
+p.url { display: block !important; overflow: hidden; color: var(--accent); white-space: nowrap !important; text-overflow: ellipsis; }
+.record h5 button { height: 22px; margin-left: auto; padding: 0 5px; color: var(--accent); }
 #rows { position: relative; }
 .keys { position: absolute; z-index: 1; margin: 0; padding: 6px 10px; border: 0; background: var(--panel); resize: none; opacity: 0; pointer-events: none; outline: none; overflow: hidden; line-height: 20px; user-select: text; -webkit-user-select: text; }
 .keys[data-open] { z-index: 9; opacity: 1; pointer-events: auto; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 8px 28px color-mix(in srgb, #0a1420 26%, transparent); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -203,11 +206,12 @@ input:is([type=text], [type=search], [type=date], :not([type])), select { height
 .record section { padding: 9px 0; }
 .record h5 { display: flex; align-items: center; gap: 6px; margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .record h5 svg { width: 13px; height: 13px; }
-.record textarea, .record .value[data-formula] { background: none; border: 1px dashed var(--line); cursor: default; }
-.record .value { display: block; width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--soft); text-align: left; line-height: 20px; }
+.record textarea, .record .value { display: block; width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--soft); text-align: left; line-height: 20px; }
 .record textarea { resize: none; field-sizing: content; }
 .record textarea:focus { outline: none; border-color: var(--accent); background: var(--panel); }
 .record .value { height: auto; white-space: normal; cursor: pointer; }
+.record .value[data-formula] { background: none; border: 1px dashed var(--line); cursor: default; }
+.record .value p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .record .files { flex-wrap: wrap; height: auto; --shot: 84px; }
 .record .tick { margin: 1px 0; }
 .view { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 40px 24px 56px; background: #0b0e13e8; }

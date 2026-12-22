@@ -63,7 +63,7 @@ const clipPath = /\.(mp4|mov|m4v|webm|mp3|wav|m4a|aac|flac|ogg)$/i
 export const isMediaReference = (value: string) => isImageReference(value) || clipPath.test(value.trim())
 const checks = /^(?:true|false|yes|no|是|否|✓|✔|✗|✘|√|×|☑|☐)$/i
 export const isChecked = (value: string) => /^(?:true|yes|是|✓|✔|√|☑)$/i.test(value.trim())
-const dates = /^\d{4}(?:[-/.]\d{1,2}[-/.]\d{1,2}|年\d{1,2}月\d{1,2}日)(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/
+const dates = /^\d{4}(?:[-/.]\d{1,2}[-/.]\d{1,2}|年\d{1,2}月\d{1,2}日)(?:[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
 
 /** A record of another table: its file relative to this one, then # and the number or name of the record. */
 export interface CsvLink { file: string; key: string }

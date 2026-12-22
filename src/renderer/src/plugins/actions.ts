@@ -23,6 +23,11 @@ export async function pageAction(entry: Entry, token: string, method: string, [v
     case 'ui.dirty': return markDirty(entry.path, value)
     case 'ui.copy': return host.copyText(value)
     case 'ui.reference': return void referenceEntry(entry, value)
+    case 'ui.browse': {
+      // An address can carry content out, so this is as much as using the network.
+      if (entry.plugin?.key.startsWith('builtin:') || usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)?.permissions.includes('network')) return void await window.desktop.browser.run({ kind: 'open', url: value })
+      throw Error('插件没有访问网络的权限')
+    }
     case 'ui.open': return useUi.getState().open([await resolve()], 0, kind)
     case 'ui.locate': {
       const file = await resolve(), active = engine

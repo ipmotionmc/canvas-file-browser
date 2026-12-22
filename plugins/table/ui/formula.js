@@ -6,7 +6,7 @@ class FormulaError extends Error { constructor(code, detail) { super(detail ?? c
 const wrong = (code, detail) => { throw new FormulaError(code, detail) }
 const flat = (values) => values.flat(Infinity)
 const given = (values) => flat(values).filter((v) => v !== null && v !== '' && v !== undefined)
-const asDate = (v) => { if (v instanceof Date) return v; const one = Array.isArray(v) && v.length === 1 ? v[0] : v; if (one instanceof Date) return one; const m = typeof one === 'string' && /^(\d{4})\D+(\d{1,2})\D+(\d{1,2})(?:日)?(?:[ T](\d{1,2}):(\d{2}))?/.exec(one.trim()); return m ? new Date(+m[1], m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)) : null }
+const asDate = (v) => { if (v instanceof Date) return v; if (typeof v === 'string' && /T.*(?:Z|[+-]\d\d:?\d\d)$/.test(v.trim())) { const d = new Date(v.trim()); if (!Number.isNaN(+d)) return d } const one = Array.isArray(v) && v.length === 1 ? v[0] : v; if (one instanceof Date) return one; const m = typeof one === 'string' && /^(\d{4})\D+(\d{1,2})\D+(\d{1,2})(?:日)?(?:[ T](\d{1,2}):(\d{2}))?/.exec(one.trim()); return m ? new Date(+m[1], m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)) : null }
 function asNumber(v) {
   if (Array.isArray(v)) return v.length > 1 ? wrong('#VALUE!', '这里需要一个数，得到的是多个值') : v.length ? asNumber(v[0]) : 0
   if (v === null || v === undefined || v === '') return 0
