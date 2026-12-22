@@ -72,6 +72,8 @@ export class Workspace {
         const [BOHU_FFMPEG, BOHU_FFPROBE] = await Promise.all([binary('ffmpeg').catch(() => ''), binary('ffprobe').catch(() => '')])
         return { BOHU_FFMPEG, BOHU_FFPROBE }
       },
+      entries: async dir => this.media.cards(this.root!, await listDir(dir)),
+      thumbnail: options.thumbnail,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
   }

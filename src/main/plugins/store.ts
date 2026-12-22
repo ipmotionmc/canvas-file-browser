@@ -70,7 +70,7 @@ export class PluginStore {
       if (!files.has('plugin.json')) return { ...base, state: 'invalid', problems: ['缺少 plugin.json'] }
       let raw: unknown
       try { raw = JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')) } catch (error) { return { ...base, state: 'invalid', problems: ['plugin.json 不是有效的 JSON：' + (error as Error).message] } }
-      const { manifest, problems } = lintManifest(raw, (path) => files.has(path), scope)
+      const { manifest, problems } = lintManifest(raw, (path) => files.has(path))
       if (manifest && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
       if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: this.state.enabled[key]?.dev }
       const permissions = requiredPermissions(manifest), allowed = this.state.enabled[key]

@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { decodeText } from '@core/textEncoding'
 import { pathWithin } from '../pathWithin'
 
 const LIMIT = 32 * 1024 * 1024
@@ -13,7 +14,7 @@ export interface PluginScopeRoot {
   writeProject: boolean
   readonly: boolean
 }
-const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex').slice(0, 32)
+const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
 /** The only way a plugin page reaches the disk. Every path is checked again after following links. */
 export class PluginFiles {
@@ -48,7 +49,9 @@ export class PluginFiles {
     if (!stat.isFile()) throw Error('这不是文件')
     if (stat.size > LIMIT) throw Error('文件超过 32 MB，请用 bohu.url 读取')
     const data = await fs.readFile(file)
-    return { text: data.toString('utf8'), revision: digest(data) }
+    const text = data.toString('utf8'), utf8 = data.equals(Buffer.from(text))
+    // Older spreadsheets are often saved as GBK.
+    return { text: utf8 ? text : decodeText(data) ?? text, revision: digest(data), utf8 }
   }
   async write(path: string, value: string | { base64: string }, revision?: string | null) {
     const file = await this.locate(path, true)

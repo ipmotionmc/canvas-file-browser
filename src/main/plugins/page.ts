@@ -22,7 +22,8 @@ export const pageLibrary = `(() => {
     try { post({ id: next, method, args: JSON.parse(JSON.stringify(args)) }) } catch (error) { waiting.delete(next); reject(error) }
   })
   const report = text => post({ error: String(text).slice(0, 2000) })
-  addEventListener('error', event => report(event.message ? event.message + (event.filename ? ' (' + event.filename.split('/ui/').pop() + ':' + event.lineno + ')' : '')
+  // A page that answers a missing picture itself has nothing to report.
+  addEventListener('error', event => event.target && event.target.onerror && event.target !== window ? undefined : report(event.message ? event.message + (event.filename ? ' (' + event.filename.split('/ui/').pop() + ':' + event.lineno + ')' : '')
     : '无法加载 ' + ((event.target && (event.target.src || event.target.href)) || '').split('/ui/').pop()), true)
   addEventListener('unhandledrejection', event => report(event.reason && event.reason.stack || event.reason))
   addEventListener('securitypolicyviolation', event => report('被安全策略阻止：' + event.violatedDirective + ' ' + event.blockedURI))
@@ -36,6 +37,7 @@ export const pageLibrary = `(() => {
       return () => listeners.get(name).delete(listener)
     },
     url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
+    thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
     async thumbnail(source) {
       let canvas = source
       if (typeof source === 'string') {

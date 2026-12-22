@@ -4,7 +4,8 @@ import type { Entry } from '@core/types'
 import { isTextual } from '@core/types'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
-import { jumpToPath, toast } from '../ui/ops'
+import { jumpToPath } from '../ui/ops'
+import { pageAction } from './actions'
 import { useUi } from '../ui/store'
 import { engine } from '../App'
 import { connectPage, hiddenPage, pageFrame, pageTheme, type PageLink } from './bridge'
@@ -28,13 +29,22 @@ export function PluginLayer({ active }: { active?: Entry }) {
 }
 
 function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
+  const link = useRef<PageLink>(undefined)
+  // Something in the file to point at, such as the row a picture was made from.
+  const target = useUi((s) => visible && s.preview?.files[s.preview.index]?.path === entry.path ? s.preview.shotFocus : undefined)
+  const focus = useRef(target)
+  useEffect(() => { focus.current = target; if (target) link.current?.send('focus', target) }, [target])
   const tr = useT()
   const plugin = entry.plugin!
-  const place = useRef<HTMLDivElement>(null), link = useRef<PageLink>(undefined)
+  const place = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'stuck' | string>('loading')
   const [errors, setErrors] = useState<string[]>([])
   const [attempt, again] = useState(0)
   const [outdated, setOutdated] = useState(false)
+  const [bare, setBare] = useState(false)
+  // Seeds and pictures beside the file may have changed.
+  const folder = useUi((s) => s.refresh)
+  useEffect(() => { link.current?.send('folder', null) }, [folder])
   const reload = () => { markDirty(entry.path, false); setOutdated(false); again((n) => n + 1) }
 
   useEffect(() => {
@@ -44,19 +54,12 @@ function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
     void window.desktop.plugins.open(plugin.key, plugin.view, entry.path).then((page) => {
       if (closed) return void window.desktop.plugins.close(page.token)
       token = page.token
+      setBare(!!page.bare)
       frame = pageFrame(page)
       link.current = connectPage(frame, page, {
-        ready: () => setState('ready'),
+        ready: () => { setState('ready'); if (focus.current) link.current?.send('focus', focus.current) },
         error: (text) => setErrors((list) => list.includes(text) ? list : [...list, text].slice(-20)),
-        ui: async (method, [value, kind]) => {
-          if (method === 'ui.toast') toast(value, { kind: kind ?? 'ok' })
-          else if (method === 'ui.dirty') markDirty(entry.path, value)
-          else if (method === 'ui.open') {
-            const file = await window.desktop.plugins.resolve(page.token, value)
-            if (!file) throw Error(tr('找不到文件'))
-            useUi.getState().open([file], 0)
-          }
-        },
+        ui: (method, args) => method === 'ui.plain' ? ordinary() : pageAction(entry, page.token, method, args),
       })
       // A page without bohu.js never connects, but may still show something useful.
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
@@ -97,12 +100,12 @@ function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
   }
   const failed = !['loading', 'ready', 'stuck'].includes(state)
   return <section className="plugin-page" hidden={!visible} aria-label={plugin.name + ' · ' + entry.name}>
-    <header>
+    {!bare && state !== 'loading' && <header>
       <Puzzle aria-hidden /><strong>{plugin.name}</strong><span title={entry.path}>{entry.name}</span>
       {(plugin.folder || isTextual(entry.fileType) || entry.fileType === 'plugin') &&
         <button type="button" onClick={() => void ordinary()}>{plugin.folder ? tr('作为普通文件夹浏览') : tr('用内置方式查看')}</button>}
       <button type="button" className="plugin-icon" title={tr('重新载入插件')} aria-label={tr('重新载入插件')} onClick={reload}><RotateCw /></button>
-    </header>
+    </header>}
     {outdated && <div className="plugin-note" role="status"><TriangleAlert />{tr('插件已更新。保存后重新载入即可使用新版本。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
     {state === 'stuck' && <div className="plugin-note" role="alert"><TriangleAlert />{tr('插件没有响应，未保存的修改可能丢失。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
     {!!errors.length && <details className="plugin-note plugin-errors"><summary><TriangleAlert />{tr('插件报告了错误')} · {errors.length}

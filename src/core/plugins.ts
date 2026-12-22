@@ -19,9 +19,7 @@ export type PluginPermission = keyof typeof permissionLabels
 const view = z.strictObject({
   id: pluginId,
   title: z.string().min(1).max(40),
-  entry: inside.regex(/\.html$/, '界面入口需为 .html 文件').optional(),
-  /** Part of the application itself. Listed so it can be turned off or replaced. Built-in plugins only. */
-  native: z.literal('table').optional(),
+  entry: inside.regex(/\.html$/, '界面入口需为 .html 文件'),
   /** File names this view opens. */
   files: glob.array().max(20).optional(),
   /** Folder names shown as one item instead of a canvas area, such as *.cut */
@@ -37,6 +35,8 @@ const view = z.strictObject({
   /** Offers "new" in the canvas menu. Needs a pattern like *.ext */
   create: z.string().min(1).max(20).optional(),
   readonly: z.literal(true).optional(),
+  /** The page has its own toolbar and offers bohu.ui.plain(). Only honored for plugins shipped with the application. */
+  bare: z.literal(true).optional(),
 })
 export const pluginManifest = z.strictObject({
   id: pluginId,
@@ -69,7 +69,7 @@ export interface PluginInfo {
   problems: string[]
 }
 /** An opened page. The address works until the page is closed. */
-export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; name: string; version: string }
+export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; name: string; path?: string; version: string }
 export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : [])])]
 
 const patterns = new Map<string, RegExp>()
@@ -85,7 +85,7 @@ export const createSuffix = (v: PluginView) => (v.folders ?? v.files)?.map((g) =
  * Every problem at once and in words, for the plugin list and for an agent writing one.
  * @param exists whether a path exists inside the plugin
  */
-export function lintManifest(raw: unknown, exists: (path: string) => boolean, scope: PluginScope = 'project'): { manifest?: PluginManifest; problems: string[] } {
+export function lintManifest(raw: unknown, exists: (path: string) => boolean): { manifest?: PluginManifest; problems: string[] } {
   const parsed = pluginManifest.safeParse(raw)
   if (!parsed.success) return { problems: parsed.error.issues.map((i) => (i.path.join('.') || 'plugin.json') + '：' + i.message) }
   const m = parsed.data, problems: string[] = []
@@ -94,9 +94,7 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean, sc
   if (new Set(m.views.map((v) => v.id)).size !== m.views.length) problems.push('views：视图编号重复')
   for (const v of m.views) {
     const at = 'views.' + v.id
-    if (v.native && scope !== 'builtin') problems.push(at + '：native 只供内置插件使用')
-    if (v.entry) need(v.entry, at)
-    else if (!v.native) problems.push(at + '：缺少 entry')
+    need(v.entry, at)
     if (v.thumbnail && 'entry' in v.thumbnail) need(v.thumbnail.entry, at + '.thumbnail')
     const folder = !!(v.folders?.length || v.folderWith)
     if (folder === !!v.files?.length) problems.push(at + '：files 与 folders（或 folderWith）需要二选一')
@@ -109,22 +107,33 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean, sc
 /** The path is relative to the opened file or folder. A file view may leave it out. */
 const path = z.string().max(1000)
 const text = z.string().max(32 * 1024 * 1024)
+const composed = z.strictObject({
+  kind: z.enum(['image', 'video']), text: z.string().max(20_000), refs: z.string().max(1000).array().max(50), title: z.string().min(1).max(100),
+  duration: z.number().optional(), aspectRatio: z.string().max(10).optional(), source: z.unknown().optional(),
+})
+export type ComposedDraft = z.infer<typeof composed>
 /**
  * What a plugin page can ask for. One table validates the calls, builds the page library and documents it for agents.
  * Calls marked ui are answered by the window, the rest by the host.
  */
 export const pluginCalls = {
-  'files.read': { args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision }。读取文本。' },
+  'files.read': { args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
   'files.write': { args: z.tuple([path, z.union([text, z.strictObject({ base64: text })]), z.string().nullish()]),
     doc: 'files.write(path, text | { base64 }, revision?) → { revision }。整体写入，自动建立上级文件夹。传入读取时的 revision 可避免覆盖别处的修改，冲突时抛错；传 null 表示必须是新文件。' },
   'files.list': { args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
   'files.remove': { args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
   'project.media': { args: z.tuple([z.enum(['image', 'video', 'audio']).array().optional()]), doc: 'project.media(types?) → [{ name, path, type, size }]。项目里的媒体文件，最多 2000 个。需要 project:read。' },
+  'project.siblings': { args: z.tuple([]), doc: 'project.siblings() → [{ name, path, type, mtime, id, seed?, status? }]。与当前文件同一层的文件。seed 是生成种子的摘要，status 是它的状态文字。需要 project:read。' },
   'storage.get': { args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
   'storage.set': { args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
   'backend.call': { args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
   'ui.toast': { ui: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
   'ui.dirty': { ui: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
+  'ui.copy': { ui: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
+  'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },
+  'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成草稿，需要 project:write。' },
+  'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
+  'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path]), doc: 'ui.open(path)。在应用里打开当前文件夹中的文件，project: 路径同样可用。' },
 } satisfies Record<string, { args: z.ZodType; doc: string; ui?: true }>
 export type PluginCall = keyof typeof pluginCalls
@@ -158,11 +167,12 @@ export const pluginGuide = `# 唐伯虎插件
 <script src="bohu.js"></script> 由应用提供，与页面放在同一级引用即可，不要自己创建。
 
 const { target, theme, locale, readonly } = await bohu.ready
-// target: { name, folder }。theme: "light" | "dark"，切换时触发 bohu.on('theme')。
+// target: { name, folder, path }，path 是项目内的相对路径，需要 project:read。theme: "light" | "dark"，切换时触发 bohu.on('theme')。
 // 颜色使用 CSS 变量：--bg --panel --text --muted --line --accent --danger，会随主题变化。
 
 ${Object.values(pluginCalls).map((c) => '- bohu.' + c.doc).join('\n')}
 - bohu.url(path?)：文件地址，可用于 img、video、audio 和 fetch，支持拖动进度。同步返回。
+- bohu.thumb(path, 尺寸)：图片或视频的小图地址，用于列表和表格。没有小图时返回原图或 404。
 - bohu.on('change', () => {})：当前文件或文件夹被别处修改，应重新读取。
 - bohu.on(名称, 数据 => {})：接收后台用 emit 发出的事件。
 

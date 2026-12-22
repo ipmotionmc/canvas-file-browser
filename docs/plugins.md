@@ -27,7 +27,9 @@
 
 编号相同时，项目优先于个人，个人优先于内置。新增内置插件只需把文件夹放进仓库的 `plugins/`，构建时自动带上，测试会检查清单是否完整。Agent 写好的插件也可以这样变成内置。
 
-CSV 表格登记为内置插件，但仍由应用本身绘制，因为它要和分镜生成、素材引用配合。停用后 CSV 以文本显示，也可以用自己的插件接管 `*.csv`。
+CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运行，生图、生视频、引用到对话通过 `ui.compose`、`ui.reference` 等接口交给应用。停用后 CSV 以文本显示，也可以用自己的插件接管 `*.csv`。云端工作区还没有插件系统，仍用应用自带的表格。
+
+插件和应用要用同一份代码时，在 `src/plugins/<编号>.ts` 里导出，运行 `npm run plugins:build` 打成插件里的一个脚本并一起提交，测试会检查它是不是最新的。内置插件可以在视图上写 `"bare": true`，不显示应用的标题栏，由页面自己提供工具栏。
 
 ## 让 Agent 写插件
 
@@ -65,7 +67,7 @@ CSV 表格登记为内置插件，但仍由应用本身绘制，因为它要和�
 | [src/main/plugins/process.ts](../src/main/plugins/process.ts) | 后台进程的启动、限制和回收 |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
-验证：`tests/plugins.test.mts`、`scripts/test-plugins.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
+验证：`tests/plugins.test.mts`、`tests/tablePlugin.test.mts`、`scripts/test-plugins.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
 
 ## 目前没有
 

@@ -57,7 +57,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
       else if (typeof data.id === 'number' && typeof data.method === 'string' && Array.isArray(data.args)) void answer(data)
     }
     const { theme } = pageTheme()
-    frame.contentWindow!.postMessage({ bohu: 'connect', context: { target: { name: page.name, folder: page.folder }, theme, locale: usePreferences.getState().locale, readonly: page.readonly } }, '*', [channel.port2])
+    frame.contentWindow!.postMessage({ bohu: 'connect', context: { target: { name: page.name, folder: page.folder, path: page.path }, theme, locale: usePreferences.getState().locale, readonly: page.readonly } }, '*', [channel.port2])
     handlers.ready?.()
   }
   window.addEventListener('message', hello)

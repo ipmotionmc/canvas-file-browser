@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { createSuffix, matchesName, pluginCalls, pluginGuide, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView } from '@core/plugins'
 import { compareEntries } from '@core/directoryUpdates'
+import { seedStatusLabel } from '@core/seed'
 import { entryRevision, fileTypeOf, IGNORED_DIRS, type Entry } from '@core/types'
 import { atomicFile } from '../projectStorage'
 import { freeName } from '../localSource'
@@ -33,6 +34,9 @@ export interface PluginOptions {
   root(): string | null
   broadcast: Broadcast
   tools?(): Promise<Record<string, string>>
+  /** One folder with what is known about generated files in it. */
+  entries?(dir: string): Promise<Entry[]>
+  thumbnail?(path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Uint8Array | null>
   onEdit?(root: string, path: string, phase: 'before' | 'after'): unknown
 }
 
@@ -83,7 +87,6 @@ export class PluginService {
 
   private find(name: string, folder: boolean, names?: Set<string>) {
     for (const plugin of this.store.active()) for (const view of plugin.manifest.views) {
-      if (view.native) continue
       if (folder ? view.folders?.some((g) => matchesName(g, name)) || (view.folderWith && names?.has(view.folderWith)) : view.files?.some((g) => matchesName(g, name)))
         return { plugin, view }
     }
@@ -134,7 +137,9 @@ export class PluginService {
     if (caller) {
       let timer: NodeJS.Timeout | undefined
       const changed = () => { clearTimeout(timer); timer = setTimeout(() => { if (Date.now() - grant.wrote > 400) caller.send('plugins:event', token, 'change', null) }, 150) }
-      try { grant.watcher = watch(target, { recursive: folder, persistent: false }, changed); grant.watcher.on('error', () => grant.watcher?.close()) } catch { /* The page can still reload by itself. */ }
+      // Saving replaces a file, so a watch on the file itself would stay with the old one. Its folder sees every change.
+      const name = basename(target).normalize(), seen = (_: string, file: string | null) => { if (folder || !file || file.normalize() === name) changed() }
+      try { grant.watcher = watch(folder ? target : dirname(target), { recursive: folder, persistent: false }, seen); grant.watcher.on('error', () => grant.watcher?.close()) } catch { /* The page can still reload by itself. */ }
     }
     return { token, folder }
   }
@@ -151,13 +156,16 @@ export class PluginService {
     // The files may have changed since the last look, and agreement covers exact content.
     if (!key.startsWith('builtin:')) await this.store.scan()
     const plugin = this.enabled(key), view = plugin.manifest.views.find((v) => v.id === viewId)
-    if (!view?.entry) throw Error('插件没有这个视图')
+    if (!view) throw Error('插件没有这个视图')
     const { token, folder } = await this.grant(plugin, view, path, caller, hidden)
     if (caller && !this.callers.has(caller)) {
       this.callers.add(caller)
       caller.onClose(() => { for (const [token, grant] of [...this.grants]) if (grant.caller === caller) this.revoke(token) })
     }
-    return { token, base: this.options.pages(token), page: view.entry, key, view: viewId, title: view.title, readonly: !!view.readonly, folder, name: basename(path), version: plugin.digest.slice(0, 12) }
+    return { token, base: this.options.pages(token), page: view.entry, key, view: viewId, title: view.title, readonly: !!view.readonly, folder, ...(view.bare && plugin.scope === 'builtin' && { bare: true }), name: basename(path), ...this.whereabouts(plugin, path), version: plugin.digest.slice(0, 12) }
+  }
+  private whereabouts(plugin: ActivePlugin, path: string) {
+    return plugin.permissions.some((p) => p.startsWith('project:')) ? { path: relative(this.options.root()!, path).split(sep).join('/') } : {}
   }
   private revoke(token: string) {
     const grant = this.grants.get(token)
@@ -200,6 +208,7 @@ export class PluginService {
         return result && { revision: result.revision }
       }
       case 'project.media': return this.media(grant, a)
+      case 'project.siblings': return this.siblings(grant)
       case 'storage.get': return (await this.storage(grant.plugin.id))[a] ?? null
       case 'storage.set': return this.setStorage(grant.plugin.id, a, b)
       case 'backend.call': return (await this.backend(grant, token)).call(a, b, grant.stop.signal)
@@ -220,6 +229,12 @@ export class PluginService {
     }
     await walk(grant.root, 0)
     return found
+  }
+  private async siblings(grant: Grant) {
+    if (!grant.plugin.permissions.some((p) => p.startsWith('project:'))) throw Error('插件没有访问整个项目的权限')
+    return (await this.options.entries?.(dirname(grant.path)) ?? []).filter((e) => e.kind === 'file').map((e) => ({
+      name: e.name, path: 'project:' + relative(grant.root, e.path).split(sep).join('/'), type: e.fileType, mtime: e.mtime, id: e.id, seed: e.seed, status: e.seed && seedStatusLabel(e.seed),
+    }))
   }
   private async dataDir(id: string) {
     const dir = join(this.options.userData, 'plugin-data', id)
@@ -278,6 +293,15 @@ export class PluginService {
         file = await fs.realpath(join(dir, path))
         if (!pathWithin(dir, file) || relative(dir, file).split(sep).some((s) => s.startsWith('.'))) return new Response('forbidden', { status: 403, headers })
       } else if (area === 'file') file = await grant.files.locate(path)
+      else if (area === 'thumb') {
+        const cut = path.indexOf('/'), size = Number(path.slice(0, cut)), name = path.slice(cut + 1)
+        file = await grant.files.locate(name)
+        const stat = await fs.stat(file), type = fileTypeOf(file)
+        const small = stat.isFile() && (type === 'image' || type === 'video') ? await this.options.thumbnail?.(file, stat.mtimeMs, stat.size, size > 0 ? size : 320, type) : null
+        if (small) return new Response(small as Uint8Array<ArrayBuffer>, { headers: { ...headers, 'Content-Type': 'image/jpeg' } })
+        // Large originals would be slow to show many of, but a small one is as good as a thumbnail.
+        if (type !== 'image' || stat.size > 4 * 1024 * 1024) return new Response('no picture', { status: 404, headers })
+      }
       else return new Response('not found', { status: 404, headers })
       const stat = await fs.stat(file)
       if (!stat.isFile()) return new Response('not a file', { status: 400, headers })

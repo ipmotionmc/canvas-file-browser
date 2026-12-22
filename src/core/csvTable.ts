@@ -1,7 +1,7 @@
 /** Small, native delimited files. No database or vendor-specific document format. */
-export type CsvFieldType = 'text' | 'number' | 'singleSelect' | 'multiSelect' | 'attachment'
-export const CSV_FIELD_LABELS: Record<CsvFieldType, string> = { text: '文本', number: '数字', singleSelect: '单选', multiSelect: '多选', attachment: '附件' }
-export const CSV_FIELD_SYMBOLS: Record<CsvFieldType, string> = { text: 'Aa', number: '#', singleSelect: '●', multiSelect: '≡', attachment: '▧' }
+export type CsvFieldType = 'text' | 'number' | 'percent' | 'date' | 'checkbox' | 'singleSelect' | 'multiSelect' | 'url' | 'attachment'
+export const CSV_FIELD_LABELS: Record<CsvFieldType, string> = { text: '文本', number: '数字', percent: '进度', date: '日期', checkbox: '勾选', singleSelect: '单选', multiSelect: '多选', url: '链接', attachment: '附件' }
+export const CSV_FIELD_SYMBOLS: Record<CsvFieldType, string> = { text: 'Aa', number: '#', percent: '%', date: '◷', checkbox: '✓', singleSelect: '●', multiSelect: '≡', url: '↗', attachment: '▧' }
 export interface CsvField { name: string; occurrence?: number; type: CsvFieldType; options?: string[]; width?: number }
 export interface CsvSchema { version: 1; columns: CsvField[] }
 export interface CsvData { headers: string[]; rows: string[][]; warning?: string }
@@ -58,12 +58,31 @@ export const isImageReference = (value: string) => imagePath.test(value.trim())
 const plainNumber = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i
 export const isCsvNumber = (value: string) => plainNumber.test(value.trim()) && Number.isFinite(Number(value)) && value.replace(/\D/g, '').length <= 15
 
+const clipPath = /\.(mp4|mov|m4v|webm|mp3|wav|m4a|aac|flac|ogg)$/i
+/** A path to a picture, clip or recording. */
+export const isMediaReference = (value: string) => isImageReference(value) || clipPath.test(value.trim())
+const checks = /^(?:true|false|yes|no|是|否|✓|✔|✗|✘|√|×|☑|☐)$/i
+export const isChecked = (value: string) => /^(?:true|yes|是|✓|✔|√|☑)$/i.test(value.trim())
+const dates = /^\d{4}(?:[-/.]\d{1,2}[-/.]\d{1,2}|年\d{1,2}月\d{1,2}日)(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/
+
+/** A few short values that repeat read as labels. Sentences, names and numbers do not. */
+function looksLikeLabels(values: string[]) {
+  const kinds = new Set(values.map(v => v.trim()))
+  return values.length >= 4 && kinds.size < values.length && kinds.size <= Math.max(2, Math.min(12, values.length / 2)) &&
+    [...kinds].every(v => v.length <= 12 && !/[\n，。！？；,.!?;:：/\\]/.test(v))
+}
+
+/** The type follows from the content. A column name only decides where the content leaves it open. */
 export function inferField(name: string, values: string[]): CsvFieldType {
-  const nonempty = values.filter(v => v.trim())
-  if (/附件|图片|参考图|缩略图|attachment|image|photo/i.test(name) || nonempty.length && nonempty.every(v => csvValues(v).every(isImageReference) && csvValues(v).length > 0)) return 'attachment'
+  const nonempty = values.filter(v => v.trim()), every = (test: (v: string) => boolean) => nonempty.length > 0 && nonempty.every(test)
+  if (/附件|图片|参考图|缩略图|attachment|image|photo/i.test(name) || every(v => csvValues(v).every(isMediaReference) && csvValues(v).length > 0)) return 'attachment'
+  if (every(v => /^https?:\/\/\S+$/i.test(v.trim()))) return 'url'
   if (/标签|多选|tags/i.test(name) || nonempty.some(v => v.includes('|') || /^\s*\["/.test(v))) return 'multiSelect'
-  if (nonempty.length && nonempty.every(isCsvNumber)) return 'number'
-  if (/^(状态|优先级|类型|单选|status|priority|type)$/i.test(name.trim())) return 'singleSelect'
+  if (every(isCsvNumber)) return 'number'
+  if (every(v => /^[+-]?\d+(?:\.\d+)?%$/.test(v.trim()))) return 'percent'
+  if (every(v => dates.test(v.trim()))) return 'date'
+  if (every(v => checks.test(v.trim()))) return 'checkbox'
+  if (/^(状态|优先级|类型|单选|status|priority|type)$/i.test(name.trim()) || (!/^(镜号|镜头号|编号|序号|名称|标题|姓名|shot|id|name|title)$/i.test(name.trim()) && looksLikeLabels(nonempty))) return 'singleSelect'
   return 'text'
 }
 

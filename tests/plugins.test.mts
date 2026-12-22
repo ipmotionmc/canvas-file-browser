@@ -48,7 +48,6 @@ test('every plugin that ships with the application is valid and complete', async
   const list = (await call('plugins:list')).filter((p: any) => p.scope === 'builtin')
   assert.deepEqual(list.map((p: any) => p.id), (await fs.readdir(join(import.meta.dirname, '../plugins'))).filter((n) => !n.startsWith('.')).sort())
   assert.deepEqual(list.map((p: any) => [p.id, p.state, p.problems]), list.map((p: any) => [p.id, 'on', []]))
-  assert.match(lintManifest({ ...manifest, views: [{ id: 'main', title: 'x', native: 'table', files: ['*.csv'] }] }, () => true).problems[0], /只供内置/)
 })
 
 test('a project plugin runs only after agreement to its exact content and permissions', async t => {
@@ -130,6 +129,26 @@ test('a page reaches only what it was opened with', async t => {
   const again: PluginPage = await call('plugins:open', 'builtin:subtitles', 'main', join(root, 'a.srt'))
   move(base)
   await assert.rejects(call('plugins:call', again.token, 'files.read', []), /已失效/)
+})
+
+test('a table sees its neighbours, its encoding and changes made after a save', async t => {
+  const { root, put, call, me } = await setup(t)
+  await put(root, { '片/表.csv': '名称\n甲\n', '片/图.png': 'x', '别处.png': 'x' })
+  await fs.writeFile(join(root, '片', '旧.csv'), Buffer.concat([Buffer.from([0xc3, 0xfb, 0xb3, 0xc6]), Buffer.from('\n'), Buffer.from([0xd6, 0xd0, 0xce, 0xc4]), Buffer.from('\n')]))
+  const page: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '片', '表.csv'))
+  assert.deepEqual([page.path, page.bare], ['片/表.csv', true])
+  const ask = (method: string, ...args: unknown[]) => call('plugins:call', page.token, method, args)
+  const file = await ask('files.read')
+  assert.equal(file.utf8, true)
+  await ask('files.write', '', '名称\n乙\n', file.revision)
+  await new Promise((r) => setTimeout(r, 700))
+  me.events.length = 0
+  // The save replaced the file. A change to the new one still has to arrive.
+  await fs.writeFile(join(root, '片', '表.csv'), '名称\n丙\n')
+  for (let n = 0; n < 60 && !me.events.length; n++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(me.events[0]?.slice(1, 3), [page.token, 'change'])
+  const old: PluginPage = await call('plugins:open', 'builtin:table', 'main', join(root, '片', '旧.csv'))
+  assert.deepEqual(await call('plugins:call', old.token, 'files.read', []).then(({ text, utf8 }: any) => [text, utf8]), ['名称\n中文\n', false])
 })
 
 test('links cannot lead out of an opened folder', async t => {

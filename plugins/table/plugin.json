@@ -1,8 +1,9 @@
 {
   "id": "table",
-  "name": "表格",
+  "name": "多维表格",
   "version": "1.0.0",
   "api": 1,
-  "description": "查看和编辑 CSV、TSV，可从分镜行生成图片和视频。",
-  "views": [{ "id": "main", "title": "表格", "native": "table", "files": ["*.csv", "*.tsv"] }]
+  "description": "查看和编辑 CSV、TSV。自动识别字段类型，可从分镜行生成图片和视频。",
+  "views": [{ "id": "main", "title": "多维表格", "entry": "ui/index.html", "files": ["*.csv", "*.tsv"], "bare": true }],
+  "permissions": ["project:read", "project:write"]
 }
