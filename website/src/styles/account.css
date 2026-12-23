@@ -1,0 +1,58 @@
+.account-signin,
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: var(--ui-ink);
+  margin-left: 12px;
+  height: 39px;
+  border-radius: 22px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.account-signin {
+  padding: 0 16px;
+  border: 1px solid var(--ui-line);
+  background: #fff;
+  font-weight: 600;
+}
+.account-signin:hover { border-color: var(--ui-ink); }
+.account-chip {
+  position: relative;
+  gap: 8px;
+  padding: 0 14px 0 5px;
+  border: 1px solid var(--ui-line);
+  background: #fff;
+}
+.account-chip:hover { border-color: var(--ui-ink); }
+.account-chip-text { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.account-chip-text.preparing { color: var(--ui-accent); font-weight: 600; }
+.account-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 0 0 2px #fff;
+}
+.account-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--ui-accent);
+  font-size: 13px;
+  font-weight: 650;
+  flex: none;
+}
+.account-avatar.large { width: 44px; height: 44px; font-size: 18px; }
+
+@media (max-width: 640px) {
+  .account-signin, .account-chip { height: 36px; margin-left: 5px; }
+  .account-signin { padding: 0 12px; }
+  .account-chip { padding-right: 10px; }
+}

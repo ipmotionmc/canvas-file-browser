@@ -1,0 +1,44 @@
+// The site's own backend (services/site). It holds the quota center's app
+// secret; the browser only sees this user's balance and gifts.
+export const API = '/canvas/api'
+export const ACCOUNT_PAGE = '/canvas/account/'
+
+export type GiftState = 'preparing' | 'new' | 'received' | 'disabled' | 'unavailable'
+export interface Grant { id: string; amount: number; kind: string; title: string; note: string; created_at: number; read_at: number | null }
+export interface Me {
+  user: { id: string; email: string; name: string; created_at: number }
+  wallet: { granted: number; used: number; remaining: number } | null
+  gift: { state: GiftState; unread: Grant[] }
+  records: Grant[]
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message) }
+}
+
+export async function call<T>(path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(API + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      credentials: 'same-origin',
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Requested-With': 'bohu-site' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, '网络异常，请检查网络后重试')
+  }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(res.status, data?.error?.message ?? '服务暂时不可用，请稍后再试')
+  return data as T
+}
+
+/** 20000000 → "2000 万", 135000000 → "1.35 亿". */
+export function tokens(n: number) {
+  const trim = (x: number, d: number) => x.toFixed(d).replace(/\.?0+$/, '')
+  if (Math.abs(n) >= 1e8) return trim(n / 1e8, 2) + ' 亿'
+  if (Math.abs(n) >= 1e4) return trim(n / 1e4, Math.abs(n) >= 1e6 ? 1 : 2) + ' 万'
+  return n.toLocaleString('zh-CN')
+}
+
+export const initial = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '我'

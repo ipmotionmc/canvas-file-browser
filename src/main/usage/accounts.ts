@@ -3,7 +3,8 @@ import { PRODUCT_NAME } from '@core/brand'
 import type { AgentInstallation, AgentProvider } from '@core/agent'
 import type { AccountUsage, AccountWindow } from '@core/usage'
 import { ClaudeInbox } from '../agents/claudeInbox'
-import { codexArgs } from '../agents/codexTransport'
+import { codexArgs, codexEnv } from '../agents/codexTransport'
+import { bohu } from '../agents/bohuAccount'
 import { cliEnvironment, executablePaths } from '../agents/discovery'
 import { StdioRpc } from '../agents/transport'
 
@@ -34,8 +35,19 @@ export function claudeAccess(account: any): 'signedOut' | 'api' | 'none' {
   return account && !set(account.tokenSource) && !account.email && !account.subscriptionType ? 'signedOut' : 'none'
 }
 
+/** On the 唐伯虎 account, what is left is that account's balance, as a share of all it was given. */
+export function bohuLimits(wallet: { granted: number; remaining: number } | null | undefined): AccountUsage {
+  if (!wallet) return usage('codex', [], 'failed')
+  const left = wallet.granted > 0 ? Math.max(0, Math.min(100, Math.floor(wallet.remaining / wallet.granted * 100))) : 0
+  return usage('codex', [{ minutes: 0, left, resetsAt: null, model: '唐伯虎' }])
+}
+
 async function readCodex(executable: string, env: NodeJS.ProcessEnv) {
-  const rpc = new StdioRpc(executable, codexArgs(false), env, tmpdir())
+  if (bohu.signedIn()) {
+    const status = await bohu.status(true)
+    if (status.signedIn) return bohuLimits(status.wallet)
+  }
+  const rpc = new StdioRpc(executable, codexArgs(false), codexEnv(env), tmpdir())
   try {
     await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' }, capabilities: { experimentalApi: true } }, 10_000)
     rpc.send({ method: 'initialized', params: {} })

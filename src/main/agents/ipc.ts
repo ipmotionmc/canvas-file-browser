@@ -6,6 +6,7 @@ import type { Registry } from '../host'
 import { referenceFiles } from './files'
 import { checkSetup } from './setup'
 import { checkCodexAccount } from './codexAccount'
+import { bohu } from './bohuAccount'
 import type { AgentService } from './service'
 
 export async function registerAgentIpc({ handle }: Registry, service: AgentService, { userData, currentRoot, openExternal }: {
@@ -50,7 +51,8 @@ export async function registerAgentIpc({ handle }: Registry, service: AgentServi
     const installations = await service.detect()
     const cli = installations.find(item => item.provider === 'codex' && item.available)
     if (provider !== 'codex' || !cli?.executable) return installations
-    const accountLabel = await checkCodexAccount(cli.executable)
+    const signedIn = bohu.signedIn() ? await bohu.status() : undefined
+    const accountLabel = signedIn?.user ? '唐伯虎账号 · ' + signedIn.user.name : await checkCodexAccount(cli.executable)
     return installations.map(item => item === cli ? { ...item, accountLabel } : item)
   })
   handle('agent:create', (_, provider: AgentProvider, cwd: string, model?: string) => { return service.create(provider, cwd, model) })

@@ -1,4 +1,5 @@
 import { UsageEntry, type OpenSettings } from '../usage/UsageEntry'
+import { AccountEntry } from '../account/AccountEntry'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -250,8 +251,15 @@ export function Sidebar({
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
       </nav>
       <div className="wb-foot">
-        <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
-        {desktop && <UsageEntry settings={onSettings} />}
+        {/* The desktop client signs in to 唐伯虎 here: the account takes the row, settings keeps its icon. */}
+        {desktop && native ? <>
+          <AccountEntry open={() => onSettings('agent')} />
+          <UsageEntry settings={onSettings} />
+          <button className="open-settings icon-only" aria-label={tr('设置')} title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/></button>
+        </> : <>
+          <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
+          {desktop && <UsageEntry settings={onSettings} />}
+        </>}
       </div>
       {!desktop && !local && (
         <button onClick={() => void request('logout').then(() => location.reload())}>

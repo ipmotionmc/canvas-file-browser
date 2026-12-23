@@ -8,6 +8,7 @@ import { changePreferences, usePreferences } from './store'
 import { useT } from './i18n'
 import { FolderSettings } from './FolderSettings'
 import { AppearanceSettings, CanvasColor } from './AppearanceSettings'
+import { BohuAccount } from './BohuAccount'
 import { CodexConnection } from './CodexConnection'
 import { MediaPanel } from './MediaSettings'
 import { UpdateSettings } from './UpdateSettings'
@@ -171,6 +172,7 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
                 />
               </div>
               <p>{t('仅影响下一次对话回复，作品语言由创作要求决定。')}</p>
+              {desktop && <BohuAccount />}
               {desktop && <CodexConnection />}
             </>
           )}

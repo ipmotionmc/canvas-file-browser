@@ -127,6 +127,19 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
       return () => { ipc.removeListener('agent:event', handler) }
     },
   },
+  account: {
+    status: (fresh?: boolean): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:status', fresh),
+    login: (email: string, password: string): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:login', email, password),
+    logout: (): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:logout'),
+    /** Opens the website; resolves once the user approved there and the browser came back. */
+    browserLogin: (): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:browserLogin'),
+    cancelLogin: (): Promise<void> => ipc.invoke('account:cancelLogin'),
+    onChanged: (listener: (status: import('@core/bohuAccount').BohuStatus) => void) => {
+      const handler = (_event: unknown, status: import('@core/bohuAccount').BohuStatus) => listener(status)
+      ipc.on('account:changed', handler)
+      return () => { ipc.removeListener('account:changed', handler) }
+    },
+  },
   usage: {
     read: (): Promise<import('@core/usage').UsageReport> => ipc.invoke('usage:read'),
     /** Asks the signed-in CLIs, at most once a minute unless fresh. */
