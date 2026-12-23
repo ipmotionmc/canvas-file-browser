@@ -95,8 +95,29 @@ async function test(win) {
   await run("document.querySelector('.project-open').click()")
   await wait(300)
   assert.equal(await shown(), false, 'a click on a project does not bring it back')
+  // A click made by a script reaches every button. A real one moves the window where the title bar says so:
+  // the browser adds and removes those areas in document order, whatever is painted on top.
+  const lost = () => run(`(() => {
+    const areas = [...document.querySelectorAll('*')].map((e) => [getComputedStyle(e).webkitAppRegion, e.getBoundingClientRect()]).filter(([r]) => r === 'drag' || r === 'no-drag')
+    return [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().top < 46).filter((b) => {
+      const box = b.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2
+      return areas.findLast(([, a]) => x >= a.left && x <= a.right && y >= a.top && y <= a.bottom)?.[0] === 'drag' || !b.contains(document.elementFromPoint(x, y))
+    }).map((b) => b.title || b.getAttribute('aria-label') || b.textContent)
+  })()`)
+  assert.deepEqual(await lost(), [], 'conversation away')
+  await click('[title="收起侧边栏"]')
+  await until(() => run("!!document.querySelector('.wb-reopen')"), 'both away')
+  assert.deepEqual(await lost(), [], 'both away')
   await click('.wb-open-chat')
   await until(shown, 'conversation back')
+  assert.deepEqual(await lost(), [], 'side bar away')
+  await click('[aria-label="展开完整对话"]')
+  await until(() => run("!!document.querySelector('.view-conversation')"), 'only the conversation')
+  assert.deepEqual(await lost(), [], 'only the conversation')
+  await click('.wb-reopen button')
+  await until(() => run("!!document.querySelector('.wb-sidebar')"), 'side bar back')
+  assert.deepEqual(await lost(), [], 'side bar back')
+  await click('[title="恢复三栏"]')
 
   // Details.
   await click('.usage-entry')
