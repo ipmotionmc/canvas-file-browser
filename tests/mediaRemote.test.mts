@@ -129,3 +129,31 @@ test('a service address is preferred over local keys and never sends its token i
   for (const ok of ['https://gen.example.com/', 'http://127.0.0.1:8080', 'http://192.168.1.8:8080']) serviceAddress(ok)
   for (const bad of ['http://gen.example.com', 'ftp://127.0.0.1', 'https://a:b@gen.example.com', 'x']) assert.throws(() => serviceAddress(bad))
 })
+
+test('a signed-in account pays with its own token, read when each request goes out', async t => {
+  const { url, seen, replies } = await setup(t)
+  let signedIn: string | null = null
+  const provider = new RemoteMediaProvider({ url, token: () => signedIn ?? '' }, fetch, true)
+  await assert.rejects(provider.refresh(), /登录唐伯虎账号后即可用媒体积分/)
+  assert.equal(seen.length, 0, 'nothing is sent without an account')
+  signedIn = token
+  await provider.refresh()
+  assert.equal(provider.capabilities().image, true)
+  replies['/v1/images'] = (res) => res.writeHead(402).end(JSON.stringify({ error: { kind: 'failed', code: 'insufficient_media_credits', message: '媒体积分不足：这次需要 30 积分，还剩 10' } }))
+  await assert.rejects(provider.image(image, []), /媒体积分不足：这次需要 30 积分/)
+  signedIn = 'bd_' + '0'.repeat(64)
+  await assert.rejects(provider.refresh(), /唐伯虎账号登录已失效/)
+})
+
+test('without a service or keys, generation is paid by the signed-in account', async t => {
+  const { createProvider: create, useAccountForMedia } = await import('../src/main/media/provider.ts')
+  const { url, seen } = await setup(t)
+  process.env.CANVAS_MEDIA_ACCOUNT_URL = url
+  t.after(() => { delete process.env.CANVAS_MEDIA_ACCOUNT_URL })
+  useAccountForMedia(() => token)
+  const provider = create({}) as RemoteMediaProvider
+  assert.ok(provider instanceof RemoteMediaProvider && provider.account)
+  await provider.refresh()
+  assert.equal(seen[0].path, '/v1/capabilities')
+  assert.ok(create({ ppio: 'own-key' }) instanceof CloudMediaProvider, 'keys on this computer still come first')
+})

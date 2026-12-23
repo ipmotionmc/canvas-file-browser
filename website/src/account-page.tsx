@@ -172,6 +172,13 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
               <small>累计获得 {tokens(w.granted)} · 已使用 {tokens(w.used)}</small>
             </>
           ) : <small>礼物到账后，余额会显示在这里</small>}
+          {w?.media && w.media.granted > 0 && (
+            <div className="ac-media">
+              <span>媒体积分</span>
+              <b>{w.media.available.toLocaleString('zh-CN')}</b>
+              <small>生图、生视频用，和 Token 分开计算{w.media.held > 0 ? ` · 生成中预扣 ${w.media.held.toLocaleString('zh-CN')}` : ''}</small>
+            </div>
+          )}
         </section>
 
         <GiftProgress state={state} welcome={welcome} busy={busy} refresh={refresh} />
@@ -198,7 +205,7 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
                 <li key={g.id}>
                   <span className={'ac-kind k-' + g.kind}><Gift size={15} /></span>
                   <div><b>{g.title}</b><small>{kindLabel[g.kind] ?? '积分'} · {day(g.created_at)}</small></div>
-                  <em className={g.amount < 0 ? 'minus' : ''}>{g.amount > 0 ? '+' : ''}{tokens(g.amount)}</em>
+                  <em className={g.amount < 0 ? 'minus' : ''}>{g.amount > 0 ? '+' : ''}{g.unit === 'media' ? `${g.amount.toLocaleString('zh-CN')} 媒体积分` : tokens(g.amount)}</em>
                 </li>
               ))}
             </ul>

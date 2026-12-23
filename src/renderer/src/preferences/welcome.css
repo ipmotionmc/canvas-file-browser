@@ -60,7 +60,7 @@
 /* 唐伯虎 account, above the Codex connection */
 .bohu-initial {font-size:16px;font-weight:650}
 .bohu-account .setup-description small {margin-left:6px}
-.bohu-balance {margin-top:3px;font-size:12px;color:var(--dim)}
+.bohu-balance {margin-top:3px;font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:2px}
 .bohu-balance b {font-size:15px;font-weight:650;color:var(--ink, inherit);font-variant-numeric:tabular-nums}
 .bohu-balance [data-warn],.bohu-error {color:var(--ui-warm)}
 .bohu-preparing {display:inline-flex;align-items:center;gap:5px;color:var(--accent-ink)}

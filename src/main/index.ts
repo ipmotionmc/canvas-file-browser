@@ -80,7 +80,7 @@ async function serveFile(req: Request): Promise<Response> {
 
 import { MediaSettingsStore } from './media/settings'
 import { bohu } from './agents/bohuAccount'
-import { createProvider } from './media/provider'
+import { createProvider, useAccountForMedia } from './media/provider'
 import { loadMediaConfig } from './media/credentials'
 import { createMediaService } from './media/bootstrap'
 
@@ -159,6 +159,8 @@ async function startWorkspace() {
   const keys = new MediaSettingsStore(userData, config.credentials, safeStorage)
   await bohu.configure(userData, safeStorage, broadcast, (url) => shell.openExternal(url))
   bohu.register(registry)
+  // Without a service or keys of its own, generation is paid with the account's media credits.
+  useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
     userData, registry, broadcast, assets: 'cfb://', thumbnail,
     plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
@@ -181,6 +183,7 @@ async function startWorkspace() {
   registerHistoryIpc(host.history, root)
   await host.start()
   const { media, agents, capture } = host
+  bohu.watch(() => media.refreshProvider())
   registry.handle('media:settings', (caller, patch?: unknown) => {
     if (patch === undefined) return { ...keys.status(), service: media.remote }
     if (media.hasActiveJobs) return keys.status('busy')

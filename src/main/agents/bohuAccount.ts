@@ -84,11 +84,19 @@ class BohuAccount {
   }
 
   private publish(status: BohuStatus) {
+    const was = this.last.signedIn
     this.last = status
     this.broadcast?.('account:changed', status)
+    if (was !== status.signedIn) for (const fn of this.watchers) fn()
   }
 
+  private watchers: (() => void)[] = []
+  /** Called when the account signs in or out. */
+  watch(fn: () => void) { this.watchers.push(fn) }
+
   signedIn() { return !!this.token }
+  /** The device token, for the generation service to charge this account's media credits. */
+  deviceToken() { return this.token }
 
   async login(email: string, password: string): Promise<BohuStatus> {
     if (!this.vault?.isEncryptionAvailable()) throw new Error('这台电脑无法安全保存登录状态')

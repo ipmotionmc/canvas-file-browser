@@ -23,7 +23,7 @@ export function AccountEntry({ open }: { open: () => void }) {
     </button>
   )
   const name = status.user?.name ?? t('唐伯虎账号'), w = status.wallet
-  const note = status.gift === 'preparing' ? t('礼物准备中') : w ? tokenText(w.remaining, locale) : ''
+  const note = status.gift === 'preparing' ? t('礼物准备中') : w ? tokenText(w.remaining, locale) + ' Token' + (w.media ? ' · ' + w.media.available.toLocaleString(locale) + ' ' + t('媒体积分') : '') : ''
   return (
     <button className="account-entry" title={(status.user?.email ?? '') + (note ? ' · ' + note : '')} onClick={open}>
       <span className="account-avatar" data-signed-in>{[...name][0]?.toUpperCase()}</span>

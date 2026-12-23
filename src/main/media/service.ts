@@ -87,6 +87,8 @@ export class MediaService {
   /** The generation service became available, unavailable or changed what it offers. */
   onCapabilities?: () => void
   private watchProvider() { this.provider.onChange = () => this.onCapabilities?.() }
+  /** The account that pays signed in or out: ask the service again what it offers. */
+  refreshProvider() { void this.provider.refresh?.().catch(() => {}) }
   get remote() {
     const { url, connected } = this.provider
     return url ? { url, connected: !!connected } : undefined

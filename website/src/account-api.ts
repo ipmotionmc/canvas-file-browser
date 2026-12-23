@@ -4,10 +4,11 @@ export const API = '/canvas/api'
 export const ACCOUNT_PAGE = '/canvas/account/'
 
 export type GiftState = 'preparing' | 'new' | 'received' | 'disabled' | 'unavailable'
-export interface Grant { id: string; amount: number; kind: string; title: string; note: string; created_at: number; read_at: number | null }
+export interface Grant { id: string; amount: number; unit?: 'token' | 'media'; kind: string; title: string; note: string; created_at: number; read_at: number | null }
 export interface Me {
   user: { id: string; email: string; name: string; created_at: number }
-  wallet: { granted: number; used: number; remaining: number } | null
+  /** Tokens for the language models; media credits for pictures, videos and audio, counted apart. */
+  wallet: { granted: number; used: number; remaining: number; media?: { granted: number; held: number; spent: number; available: number } } | null
   gift: { state: GiftState; unread: Grant[] }
   records: Grant[]
 }

@@ -14,10 +14,27 @@ export type { VideoPoll, GenerationProvider } from './providers/contracts'
 declare const __MEDIA_SERVICE__: MediaServiceConfig | null | undefined
 const bundled = typeof __MEDIA_SERVICE__ === 'undefined' ? null : __MEDIA_SERVICE__
 
-/** A configured service comes first, then keys kept on this computer, then the service this build names. */
+/** Where a signed-in 唐伯虎 account generates, paying with its media credits. */
+export const ACCOUNT_MEDIA_SERVICE = 'https://www.shinghan.com/gen'
+
+/** The desktop app's signed-in account, when there is one: its device token pays for generation. */
+let account: (() => string | null) | undefined
+export function useAccountForMedia(token: () => string | null) { account = token }
+
+/**
+ * A configured service comes first, then keys kept on this computer. Without
+ * either, the 唐伯虎 account pays with its media credits while signed in, and
+ * the service this build names is used otherwise.
+ */
 export function createProvider(credentials: MediaCredentials): GenerationProvider {
-  const service = credentials.service ?? (credentials.ppio || credentials.novita ? null : bundled)
-  return service ? new RemoteMediaProvider(service) : new CloudMediaProvider(credentials)
+  if (credentials.service) return new RemoteMediaProvider(credentials.service)
+  if (credentials.ppio || credentials.novita) return new CloudMediaProvider(credentials)
+  if (account) {
+    const signedIn = account
+    const url = process.env.CANVAS_MEDIA_ACCOUNT_URL || ACCOUNT_MEDIA_SERVICE
+    return new RemoteMediaProvider({ url, token: () => signedIn() ?? (bundled?.url === url && typeof bundled.token === 'string' ? bundled.token : '') }, fetch, true)
+  }
+  return bundled ? new RemoteMediaProvider(bundled) : new CloudMediaProvider(credentials)
 }
 
 export class CloudMediaProvider implements GenerationProvider {

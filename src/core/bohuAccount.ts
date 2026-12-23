@@ -2,8 +2,11 @@
 export interface BohuStatus {
   signedIn: boolean
   user?: { id: string; email: string; name: string }
-  /** Token counts. Null when the site couldn't read the balance. */
-  wallet?: { granted: number; used: number; remaining: number } | null
+  /**
+   * Token counts for the language models, and apart from them the media
+   * credits for pictures, videos and audio. Null when the site couldn't read the balance.
+   */
+  wallet?: { granted: number; used: number; remaining: number; media?: { granted: number; held: number; spent: number; available: number } } | null
   /** preparing: an operator hasn't granted the welcome gift yet. */
   gift?: 'preparing' | 'new' | 'received' | 'disabled' | 'unavailable'
   error?: string
