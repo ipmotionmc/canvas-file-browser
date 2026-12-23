@@ -91,6 +91,8 @@ export type FollowUp =
   | { action: 'steer' | 'queue'; runId: string; input: AgentSendInput }
   | { action: 'remove' | 'now'; sessionId: string; id: string; runId?: string }
 export type Steer = (prompt: string, references: AgentReference[], id: string) => Promise<void>
+/** The run is still going but no longer takes messages into its turn; the message waits for the next one. */
+export class SteerClosedError extends Error {}
 export type RetryStrategy = 'defaultModel' | 'resume' | 'fork'
 export interface AgentRetry { sessionId: string; retryMessageId: string; strategy?: RetryStrategy }
 
@@ -120,7 +122,8 @@ export type ToolImage = { data: string } | { path: string }
 export interface ToolFiles { cwd?: string; paths?: string[]; command?: string }
 /** Runtime events are provider-independent; only adapters understand CLI protocols. */
 export interface AgentSink {
-  onSteer?(deliver: Steer): void
+  /** Messages can join the running turn, until it calls again without a deliver. */
+  onSteer?(deliver?: Steer): void
   sessionId(id: string): void
   model?(id: string): void
   message(id: string, text: string, delta?: boolean): void

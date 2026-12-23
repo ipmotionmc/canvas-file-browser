@@ -8,7 +8,7 @@ import type { AgentBrowser } from './browserTools'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { agentBusy, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer } from '@core/agent'
+import { agentBusy, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -215,7 +215,8 @@ export class AgentService {
     if (!run || run.finishing || run.controller.signal.aborted) throw Error('当前任务已结束，请重新发送')
     const input = validateInput('input' in request ? request.input : { ...queued!, sessionId: session.id })
     const { text, skill, replyLanguage } = input
-    if (request.action === 'queue') {
+    const enqueue = async () => {
+      if (queued) { queued.automatic = true; this.publish(session, true); return }
       const references = await resolveReferences(session.cwd, input.references)
       if (run.finishing || run.controller.signal.aborted || session.projectRoot !== this.deps.currentRoot())
         throw Error('当前任务已结束，请重新发送')
@@ -223,9 +224,11 @@ export class AgentService {
       if (queue.length >= 20) throw Error('队列已满，请先处理待发送消息')
       queue.push({ id: randomUUID(), text, references, skill, replyLanguage, automatic: true })
       this.publish(session, true)
-      return
     }
+    if (request.action === 'queue') return enqueue()
     const deliver = run.deliver
+    // The turn has ended while the run goes on: the message goes out with the next turn.
+    if (!deliver && !run.steering) return enqueue()
     if (!deliver || run.steering) throw Error('暂时无法追加，请稍后重试或加入队列')
     // Never retry a steer automatically. A lost RPC response can mean the
     // provider has already consumed it. Preserve the draft on rejection.
@@ -245,6 +248,11 @@ export class AgentService {
     run.steering = steer()
     try { await run.steering }
     catch (error) {
+      if (error instanceof SteerClosedError) {
+        run.moving = undefined
+        run.steering = undefined
+        return enqueue()
+      }
       if (queued) this.publish(session, true)
       throw error
     } finally {
@@ -321,6 +329,12 @@ export class AgentService {
       }
       const sink: AgentSink = {
         onSteer: deliver => {
+          if (!deliver) {
+            delete run.deliver
+            delete session.canSteer
+            this.publish(session, true)
+            return
+          }
           if (signal.aborted || run.finishing) return
           run.deliver = deliver
           session.canSteer = true

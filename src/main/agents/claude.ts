@@ -128,7 +128,9 @@ export async function runClaude(executable: string, session: AgentSession, promp
           turn = { [name]: addTokens(turn[name] ?? noTokens(), count(data.usage)) }
           sink.usage?.({ models: totals, thread: data.session_id, from: resumed, turn, ...(context && main?.contextWindow && { context: { used: context, window: main.contextWindow } }) })
         }
-        if (!data.queued_turn_count) inbox.close()
+        // The turn is over, though the CLI may keep running (background commands).
+        // Later messages wait in the queue for the next turn instead of failing.
+        if (!data.queued_turn_count) { inbox.close(); sink.onSteer?.() }
         if (data.is_error || data.subtype !== 'success') throw new Error(data.errors?.join('\n') || data.result || 'Claude Code 未完成任务')
         if (Array.isArray(data.permission_denials) && data.permission_denials.length) sink.tool('permission-denials', '部分操作未获授权', data.permission_denials.map((d: any) => d.tool_name).join('、'), 'failed')
       }

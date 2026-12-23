@@ -1,5 +1,5 @@
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentReference } from '@core/agent'
+import { SteerClosedError, type AgentReference } from '@core/agent'
 import { claudeInput } from './imageInput'
 
 // One input iterator per query. Closing drains accepted messages before EOF;
@@ -11,7 +11,7 @@ export class ClaudeInbox {
 
   async push(sessionId: string, text: string, refs: AgentReference[], uuid: string) {
     const content = await claudeInput(text, refs)
-    if (this.closed) throw Error('当前任务已结束')
+    if (this.closed) throw new SteerClosedError('当前任务已结束')
     this.pending.push({
       type: 'user', session_id: sessionId, parent_tool_use_id: null,
       uuid: uuid as SDKUserMessage['uuid'], message: { role: 'user', content },
