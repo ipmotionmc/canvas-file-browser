@@ -27,6 +27,7 @@ import { Dialog } from './Dialog'
 import { ShareLink } from './ShareLink'
 import { watchPosition } from './player/watchPosition'
 import { formatTime } from './player/format'
+import { Account } from './account'
 
 export function Brand() {
   return (
@@ -328,6 +329,7 @@ export function Gallery({ item, select, play, resume, watch, open }: Props) {
           <>
             <ShareLink key={item.id} item={item} />
             <a className="desktop-download" href="./download/"><Download size={16} />下载客户端</a>
+            <Account />
           </>
         ) : (
           <>
@@ -339,6 +341,7 @@ export function Gallery({ item, select, play, resume, watch, open }: Props) {
               <Upload size={16} />
               导入回放
             </button>
+            <Account />
           </>
         )}
       </header>

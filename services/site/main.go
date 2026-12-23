@@ -1,0 +1,67 @@
+// Command site is the 唐伯虎 website's backend: sign-up, sign-in and the
+// personal center. Balances and gifts come from the quota center, which it
+// calls as the website app; the browser only talks to this service.
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	secret := os.Getenv("QC_APP_SECRET")
+	if file := os.Getenv("QC_APP_SECRET_FILE"); secret == "" && file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			log.Fatalf("QC_APP_SECRET_FILE: %v", err)
+		}
+		secret = strings.TrimSpace(string(raw))
+	}
+	if secret == "" {
+		log.Fatal("set QC_APP_SECRET or QC_APP_SECRET_FILE: the website app's secret from the quota center")
+	}
+	dataDir := env("DATA_DIR", "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		log.Fatal(err)
+	}
+	store, err := openStore(filepath.Join(dataDir, "site.sqlite"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &Server{
+		Store:        store,
+		Quota:        &Quota{Base: strings.TrimRight(env("QC_URL", "http://127.0.0.1:28787"), "/"), Secret: secret, Client: &http.Client{}},
+		Prefix:       strings.TrimRight(env("PREFIX", "/canvas/api"), "/"),
+		CookiePath:   env("COOKIE_PATH", "/canvas/"),
+		SecureCookie: env("SECURE_COOKIES", "1") == "1",
+	}
+	addr := env("ADDR", "127.0.0.1:8781")
+	h := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		h.Shutdown(c)
+	}()
+	log.Printf("site backend on http://%s%s (quota center %s)", addr, srv.Prefix, srv.Quota.Base)
+	if err := h.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
