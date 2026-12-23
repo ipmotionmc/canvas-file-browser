@@ -170,13 +170,15 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
             <>
               <div className="ac-meter"><span style={{ width: `${Math.max(2, Math.min(100, (w.remaining / w.granted) * 100))}%` }} /></div>
               <small>累计获得 {tokens(w.granted)} · 已使用 {tokens(w.used)}</small>
+              {w.expiring && <small className="ac-expiring">其中 {tokens(w.expiring.amount)} 将于 {day(w.expiring.at)}到期，请在此之前用完</small>}
             </>
           ) : <small>礼物到账后，余额会显示在这里</small>}
           {w?.media && w.media.granted > 0 && (
             <div className="ac-media">
               <span>媒体积分</span>
               <b>{w.media.available.toLocaleString('zh-CN')}</b>
-              <small>生图、生视频用，和 Token 分开计算{w.media.held > 0 ? ` · 生成中预扣 ${w.media.held.toLocaleString('zh-CN')}` : ''}</small>
+              <small>生图、生视频用，和 Token 分开计算{w.media.held > 0 ? ` · 生成中预扣 ${w.media.held.toLocaleString('zh-CN')}` : ''}
+                {w.media.expiring ? ` · 其中 ${w.media.expiring.amount.toLocaleString('zh-CN')} 将于 ${day(w.media.expiring.at)}到期` : ''}</small>
             </div>
           )}
         </section>
@@ -204,7 +206,7 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
               {me.records.map((g) => (
                 <li key={g.id}>
                   <span className={'ac-kind k-' + g.kind}><Gift size={15} /></span>
-                  <div><b>{g.title}</b><small>{kindLabel[g.kind] ?? '积分'} · {day(g.created_at)}</small></div>
+                  <div><b>{g.title}</b><small>{kindLabel[g.kind] ?? '积分'} · {day(g.created_at)}{g.expires_at ? (g.expired ? ' · 已过期' : ` · ${day(g.expires_at)}到期`) : ''}</small></div>
                   <em className={g.amount < 0 ? 'minus' : ''}>{g.amount > 0 ? '+' : ''}{g.unit === 'media' ? `${g.amount.toLocaleString('zh-CN')} 媒体积分` : tokens(g.amount)}</em>
                 </li>
               ))}

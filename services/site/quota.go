@@ -25,13 +25,21 @@ type Wallet struct {
 	Remaining int64 `json:"remaining"`
 	// Media is the media credits for pictures, videos and audio, apart from the tokens.
 	Media MediaWallet `json:"media"`
+	// Expiring is the soonest part of the tokens that will expire.
+	Expiring *Expiring `json:"expiring"`
+}
+
+type Expiring struct {
+	Amount int64 `json:"amount"`
+	At     int64 `json:"at"`
 }
 
 type MediaWallet struct {
-	Granted   int64 `json:"granted"`
-	Held      int64 `json:"held"`
-	Spent     int64 `json:"spent"`
-	Available int64 `json:"available"`
+	Granted   int64     `json:"granted"`
+	Held      int64     `json:"held"`
+	Spent     int64     `json:"spent"`
+	Available int64     `json:"available"`
+	Expiring  *Expiring `json:"expiring"`
 }
 
 type Account struct {
@@ -49,6 +57,9 @@ type Grant struct {
 	Note      string `json:"note"`
 	CreatedAt int64  `json:"created_at"`
 	ReadAt    *int64 `json:"read_at"`
+	// ExpiresAt is when what is left of the grant is voided; nil never.
+	ExpiresAt *int64 `json:"expires_at"`
+	Expired   bool   `json:"expired"`
 }
 
 type QuotaError struct {

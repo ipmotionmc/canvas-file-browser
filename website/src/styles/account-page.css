@@ -190,6 +190,7 @@ body::before {
 .ac-meter span { display: block; height: 100%; border-radius: 4px; background: #fff; }
 .ac-balance small { font-size: 13px; opacity: 0.85; position: relative; z-index: 1; margin-top: 8px; }
 .ac-balance .ac-meter + small { margin-top: 0; }
+.ac-balance .ac-expiring { margin-top: 4px; font-weight: 600; opacity: 1; }
 .ac-media { position: relative; z-index: 1; margin-top: 14px; padding-top: 12px; border-top: 1px solid #ffffff2e; display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 10px; }
 .ac-media span { font-size: 13px; opacity: 0.9; }
 .ac-media b { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; justify-self: end; }
