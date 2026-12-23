@@ -1,0 +1,79 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { ExternalLink, Gift, LoaderCircle, LogOut, RotateCw, UserRound } from 'lucide-react'
+import { BOHU_SITE } from '@core/bohuAccount'
+import { tokenText } from '@core/usage'
+import { useT } from './i18n'
+import { usePreferences } from './store'
+import { native } from '../sources/runtime'
+import { browserLogin, cancelLogin, loadBohu, logout, passwordLogin, useBohu } from '../account/store'
+import './welcome.css'
+
+/** Signed in to 唐伯虎, Codex runs on the account's own credits through the gateway. */
+export function BohuAccount() {
+  return native ? <Card /> : null
+}
+
+function Card() {
+  const t = useT(), locale = usePreferences((s) => s.locale)
+  const { status, waiting, error } = useBohu()
+  const [password, showPassword] = useState(false)
+  const [email, setEmail] = useState('')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState<'login' | 'refresh' | 'logout'>()
+  useEffect(() => { void loadBohu(true) }, [])
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy('login')
+    try { await passwordLogin(email, secret); setSecret('') } catch { /* shown from the store */ } finally { setBusy(undefined) }
+  }
+  async function refresh() { setBusy('refresh'); try { await loadBohu(true) } finally { setBusy(undefined) } }
+  async function leave() { setBusy('logout'); try { await logout() } finally { setBusy(undefined) } }
+
+  if (!status) return null
+  const w = status.wallet
+  return (
+    <div className="codex-connection bohu-account">
+      <div className="setup-line">
+        <div className="setup-symbol">{status.signedIn ? <span className="bohu-initial">{[...(status.user?.name ?? '唐')][0]}</span> : <UserRound />}</div>
+        <div className="setup-description">
+          <strong>{t('唐伯虎账号')}</strong>
+          {status.signedIn ? (
+            <div role="status">
+              {status.user?.name}{status.user?.email && <small>{status.user.email}</small>}
+              <div className="bohu-balance">
+                {status.gift === 'preparing' ? <span className="bohu-preparing"><Gift />{t('礼物准备中，审核通过后到账')}</span>
+                  : status.gift === 'disabled' ? <span data-warn>{t('账户已暂停使用')}</span>
+                  : w ? <span><b>{tokenText(w.remaining, locale)}</b> Token {t('可用')} <small>{t('累计获得')} {tokenText(w.granted, locale)}</small></span>
+                  : <span>{t('暂时读不到余额')}</span>}
+              </div>
+            </div>
+          ) : <div role="status">{waiting ? t('已在浏览器打开唐伯虎官网，登录并授权后会自动回到这里') : t('登录后，Codex 对话使用这个账号的 Token 额度')}</div>}
+          {(status.error || error) && <div className="bohu-error" role="alert">{t(error || status.error!)}</div>}
+        </div>
+        {status.signedIn ? <>
+          <button className="setup-refresh" aria-label={t('刷新')} title={t('刷新')} disabled={!!busy} onClick={() => void refresh()}>
+            {busy === 'refresh' ? <LoaderCircle className="setup-spin" /> : <RotateCw />}
+          </button>
+          <button disabled={!!busy} onClick={() => void leave()}><LogOut />{t('退出')}</button>
+        </> : waiting
+          ? <button onClick={cancelLogin}><LoaderCircle className="setup-spin" />{t('取消')}</button>
+          : <button className="bohu-primary" onClick={() => void browserLogin()}>{t('在浏览器中登录')}<ExternalLink /></button>}
+      </div>
+      {!status.signedIn && !waiting && (
+        password ? (
+          <form className="bohu-form" onSubmit={submit}>
+            <input type="email" autoComplete="email" placeholder={t('邮箱')} aria-label={t('邮箱')} value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input type="password" autoComplete="current-password" placeholder={t('密码')} aria-label={t('密码')} value={secret} onChange={(e) => setSecret(e.target.value)} required />
+            <button className="setup-confirm" disabled={busy === 'login'}>{busy === 'login' ? <LoaderCircle className="setup-spin" /> : null}{t('登录')}</button>
+          </form>
+        ) : (
+          <div className="bohu-links">
+            <a className="bohu-signup" href={BOHU_SITE} target="_blank" rel="noreferrer">{t('还没有账号？去官网注册')}<ExternalLink /></a>
+            <button className="bohu-alt" onClick={() => showPassword(true)}>{t('用邮箱和密码登录')}</button>
+          </div>
+        )
+      )}
+    </div>
+  )
+}

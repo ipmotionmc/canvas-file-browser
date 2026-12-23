@@ -1,0 +1,14 @@
+/* The account in the sidebar's footer row, beside the usage ring and the settings button. */
+.wb .wb-sidebar .wb-foot .account-entry { flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:34px; margin:0; padding:0 10px 0 6px; border-radius:9px;
+  background:color-mix(in srgb,var(--ui-ink) 5%,transparent); color:var(--ink); font-size:13px; text-align:left }
+.wb .wb-sidebar .wb-foot .account-entry:hover { background:color-mix(in srgb,var(--ui-ink) 9%,transparent) }
+.account-avatar { display:grid; place-items:center; width:22px; height:22px; border-radius:50%; flex:none; font-size:11px; font-weight:650;
+  color:var(--ui-ink); background:color-mix(in srgb,var(--ui-ink) 10%,transparent) }
+.account-avatar[data-signed-in] { color:#fff; background:var(--ui-accent) }
+.account-avatar svg { width:13px; height:13px }
+.account-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.account-spin { width:16px; height:16px; flex:none; animation:account-spin 0.9s linear infinite }
+@keyframes account-spin { to { transform:rotate(360deg) } }
+/* With the account taking the row, settings is just its icon. */
+.wb .wb-sidebar .wb-foot .open-settings.icon-only { flex:none; display:grid; place-content:center; width:34px; height:34px; padding:0; border-radius:9px }
+.wb .wb-sidebar .wb-foot .open-settings.icon-only svg { width:18px; height:18px }

@@ -3,7 +3,8 @@ import { PRODUCT_NAME } from '@core/brand'
 import type { AgentInstallation, AgentModel } from '@core/agent'
 import { ClaudeInbox } from './claudeInbox'
 import { codexCatalog } from './codex'
-import { codexArgs } from './codexTransport'
+import { codexArgs, codexEnv } from './codexTransport'
+import { bohu } from './bohuAccount'
 import { cliEnvironment, executablePaths } from './discovery'
 import { StdioRpc } from './transport'
 
@@ -39,7 +40,7 @@ export function claudeModels(rows: ClaudeRow[], applied?: string): AgentModel[] 
 }
 
 async function readCodex(executable: string, env: NodeJS.ProcessEnv) {
-  const rpc = new StdioRpc(executable, codexArgs(false), env, tmpdir())
+  const rpc = new StdioRpc(executable, codexArgs(false), codexEnv(env), tmpdir())
   try {
     await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' },
       capabilities: { experimentalApi: true } }, TIMEOUT)
@@ -75,6 +76,11 @@ async function readClaude(executable: string, env: NodeJS.ProcessEnv) {
 /** Ask the installed CLI, so the list always matches its version and signed-in account. */
 export async function listModels({ provider, executable }: AgentInstallation): Promise<AgentModel[]> {
   if (!executable) throw Error('未检测到 CLI')
+  if (provider === 'codex' && bohu.signedIn()) {
+    // The account's gateway serves the model its key allows; the CLI's own catalog doesn't apply.
+    const credential = await bohu.prepare()
+    if (credential) return [{ id: credential.model, label: '唐伯虎 · ' + credential.model.replace(/^codex\//, ''), isDefault: true }]
+  }
   const env = cliEnvironment(executable, await executablePaths())
   const models = await (provider === 'codex' ? readCodex : readClaude)(executable, env)
   if (!models.length) throw Error('CLI 未返回模型列表，请检查版本和登录账号')

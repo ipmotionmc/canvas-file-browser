@@ -1,4 +1,5 @@
 import type { StdioRpc } from './transport'
+import { bohu } from './bohuAccount'
 
 // Register an optional provider only for our own child process. Don't change ~/.codex.
 export function codexArgs(compatibility: boolean) {
@@ -6,8 +7,12 @@ export function codexArgs(compatibility: boolean) {
   if (process.env.CANVAS_CODEX_HTTP === '1') args.push('-c', 'model_provider="canvas_http"')
   if (compatibility || process.env.CANVAS_CODEX_HTTP === '1') args.push('-c',
     'model_providers.canvas_http={name="OpenAI",wire_api="responses",requires_openai_auth=true,supports_websockets=false}')
-  return args
+  // Signed in to 唐伯虎, the account's gateway is this process's provider. Call bohu.prepare() first.
+  return [...args, ...bohu.codexArgs()]
 }
+
+/** Codex's environment: the 唐伯虎 gateway key when signed in, and never for any other CLI. */
+export const codexEnv = (env: NodeJS.ProcessEnv) => bohu.codexEnv(env)
 
 export async function chatTransport(rpc: Pick<StdioRpc, 'call'>, account?: string) {
   if (process.env.CANVAS_CODEX_HTTP !== undefined || process.env.OPENAI_BASE_URL) return {}

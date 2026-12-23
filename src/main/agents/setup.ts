@@ -1,4 +1,5 @@
-import { chatTransport, codexArgs } from './codexTransport'
+import { chatTransport, codexArgs, codexEnv } from './codexTransport'
+import { bohu } from './bohuAccount'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -87,13 +88,21 @@ export async function checkSetup(cli: AgentInstallation | undefined, action: Set
   let account: string | undefined
   const stop = () => rpc?.close()
   try {
-    const env = cliEnvironment(cli.executable, await executablePaths())
+    const signedIn = bohu.signedIn() && !!(await bohu.prepare())
+    const env = codexEnv(cliEnvironment(cli.executable, await executablePaths()))
     if (signal.aborted) return { status: 'unavailable' }
     rpc = new StdioRpc(cli.executable, codexArgs(action === 'test'), env, cwd)
     signal.addEventListener('abort', stop, { once: true })
     await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.2' },
       capabilities: { experimentalApi: true } }, 7000)
     rpc.send({ method: 'initialized', params: {} })
+    if (signedIn) {
+      // The 唐伯虎 account needs no OpenAI sign-in: the gateway key is its login.
+      account = '唐伯虎账号'
+      if (action !== 'test') return { status: 'signedIn', version, account }
+      await testReply(rpc, cwd, signal, {})
+      return { status: 'ready', version, account }
+    }
     if (action === 'login') await login(rpc, open, signal)
     const result = await rpc.call('account/read', { refreshToken: false }, 6000)
     if (result?.account === null) return { status: 'signedOut', version }

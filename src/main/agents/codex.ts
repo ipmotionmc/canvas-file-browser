@@ -1,6 +1,7 @@
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import { CodexApprovals } from './codexApproval'
-import { chatTransport, codexArgs } from './codexTransport'
+import { chatTransport, codexArgs, codexEnv } from './codexTransport'
+import { bohu } from './bohuAccount'
 import { PRODUCT_NAME } from '@core/brand'
 import { toolDetail } from './toolDetail'
 import { toolImages } from './toolImages'
@@ -62,8 +63,9 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   if (signal.aborted) throw new Error('任务已停止')
   // Older profiles can resume a copy made using the local HTTP provider.
   // Registration alone does not select it for an existing thread.
+  await bohu.prepare()
   const args = codexArgs(compatibility || !!session.providerSessionId)
-  const rpc = new StdioRpc(executable, args, env ?? cliEnvironment(executable, await executablePaths()), session.cwd)
+  const rpc = new StdioRpc(executable, args, codexEnv(env ?? cliEnvironment(executable, await executablePaths())), session.cwd)
   let threadId = session.providerSessionId
   const tools = browserTools(browser)
   const dynamicTools = [...(media?.specs ?? []), ...tools.map(tool => tool.spec)]
@@ -172,17 +174,18 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     }
     if (message.method === 'account/rateLimits/updated') sink.account?.(codexLimits(p.rateLimits))
     if (message.method === 'error' && p.willRetry) sink.activity('连接中断，Codex 正在重试')
-    if (message.method === 'error' && !p.willRetry) fail(new Error(p.error?.message ?? 'Codex 执行失败'))
+    if (message.method === 'error' && !p.willRetry) fail(new Error(bohu.explain(p.error?.message ?? 'Codex 执行失败')))
     if (message.method === 'turn/completed') {
       if (p.turn?.status === 'completed' || (signal.aborted && p.turn?.status === 'interrupted')) finish()
-      else fail(new Error(p.turn?.error?.message ?? `任务${p.turn?.status === 'interrupted' ? '已中断' : '未完成'}`))
+      else fail(new Error(bohu.explain(p.turn?.error?.message ?? `任务${p.turn?.status === 'interrupted' ? '已中断' : '未完成'}`)))
     }
   }
   try {
     await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' }, capabilities: { experimentalApi: true } })
     rpc.send({ method: 'initialized', params: {} })
     if (signal.aborted) return
-    const model = retryWithDefault ? await defaultCodexModel(rpc) : session.model
+    // On the 唐伯虎 account the gateway serves one model.
+    const model = bohu.model() ?? (retryWithDefault ? await defaultCodexModel(rpc) : session.model)
     const override = model ? { model } : {}
     if (signal.aborted) return
     if (retryWithDefault) sink.activity('正在使用 ' + model + ' 重试')
