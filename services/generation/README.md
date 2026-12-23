@@ -47,9 +47,29 @@ CANVAS_MEDIA_SERVICE_TOKEN=config.yaml 中的 token
 
 优先级：`.env` 中的生成服务，本机保存的供应商密钥，安装包内置的生成服务。
 
+## 唐伯虎账号付费
+
+配置了 `accounts` 后，客户端可以不用服务令牌，直接带用户的唐伯虎设备令牌（`bd_` 开头）调用。费用从这个用户的**媒体积分**里扣，和大模型 Token 分开计算：
+
+1. 生成前按 `prices` 算出价格，经官网后端在额度中心预扣。积分不够时返回 402，`error.code` 为 `insufficient_media_credits`，不会调用供应商。
+2. 图片和音频：成功或 `uncertain` 时结算，失败时退回。
+3. 视频：提交成功后记在 `ledger` 文件里；客户端查询到 `succeeded` 时按实际时长结算（不超过预扣），`failed` 时退回。用户只能查询自己提交的视频任务。
+4. 预扣 24 小时内没有结算的，额度中心会自动退回。
+
+`GET /v1/capabilities` 会多返回 `prices`，客户端可以据此显示每次要花多少积分。
+
+## 出海代理
+
+Novita 和 Cloudflare R2 在海外。服务器访问不了时，给服务设置 `HTTPS_PROXY`，并用 `NO_PROXY` 让国内的 PPIO、火山方舟直连：
+
+```sh
+HTTPS_PROXY=http://127.0.0.1:27897
+NO_PROXY=127.0.0.1,localhost,ppio.com,volces.com,shinghan.com
+```
+
 ## 接口
 
-除 `/healthz` 外都需要 `Authorization: Bearer <token>`。
+除 `/healthz` 外都需要 `Authorization: Bearer <token>`，令牌是 `clients` 里的服务令牌，或配置了 `accounts` 时用户的唐伯虎设备令牌。
 
 | 接口 | 说明 |
 | --- | --- |

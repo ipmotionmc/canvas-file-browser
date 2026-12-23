@@ -6,10 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,8 +31,22 @@ func (f *fakeQuota) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/media/holds"):
+		var in HoldInput
+		json.NewDecoder(r.Body).Decode(&in)
+		if in.Amount > 100 {
+			w.WriteHeader(402)
+			w.Write([]byte(`{"error":{"code":"insufficient_media_credits","message":"媒体积分不足","detail":{"available":100,"required":` + strconv.FormatInt(in.Amount, 10) + `}}}`))
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"charge": Charge{ID: "mc_1", Kind: in.Kind, Held: in.Amount, State: "held"}, "media": MediaWallet{Granted: 100, Held: in.Amount, Available: 100 - in.Amount}})
+	case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v1/media/charges/"):
+		state := map[bool]string{true: "settled", false: "released"}[strings.HasSuffix(r.URL.Path, "/settle")]
+		json.NewEncoder(w).Encode(Charge{ID: strings.Split(r.URL.Path, "/")[5], State: state})
 	case r.Method == "POST" && r.URL.Path == "/api/v1/accounts":
-		var in struct{ ExternalID string `json:"external_id"` }
+		var in struct {
+			ExternalID string `json:"external_id"`
+		}
 		json.NewDecoder(r.Body).Decode(&in)
 		id, ok := f.accounts[in.ExternalID]
 		if !ok {
@@ -274,5 +289,59 @@ func TestBrowserAuthorization(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+out["token"].(string))
 	if res, _ := http.DefaultClient.Do(req); res.StatusCode != 200 {
 		t.Fatal("the traded token signs the device in")
+	}
+}
+
+func TestMediaChargesNeedTheServiceToken(t *testing.T) {
+	fq := &fakeQuota{accounts: map[string]string{}, grants: map[string][]Grant{}}
+	qc := httptest.NewServer(fq)
+	defer qc.Close()
+	store, _ := openStore(filepath.Join(t.TempDir(), "s.sqlite"))
+	service := strings.Repeat("s", 40)
+	srv := &Server{Store: store, Quota: &Quota{Base: qc.URL, Secret: "app-secret", Client: http.DefaultClient}, Prefix: "/canvas/api", CookiePath: "/canvas/", ServiceToken: service}
+	site := httptest.NewServer(srv.Handler())
+	defer site.Close()
+	call := func(path, token, body string) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", site.URL+"/canvas/api"+path, bytes.NewBufferString(body))
+		if path == "/auth/register" {
+			req.Header.Set("X-Requested-With", "bohu-site")
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out
+	}
+	call("/auth/register", "", `{"email":"m@example.com","password":"long enough 1","name":"媒体"}`)
+	_, out := call("/device/login", "", `{"email":"m@example.com","password":"long enough 1"}`)
+	device := out["token"].(string)
+	hold := `{"device_token":"` + device + `","amount":60,"kind":"video","model":"seedance-2.0","idempotency_key":"job-1"}`
+	if code, _ := call("/internal/media/hold", device, hold); code != 401 {
+		t.Fatalf("a device token alone must not charge: %d", code)
+	}
+	code, out := call("/internal/media/hold", service, hold)
+	if code != 200 || out["charge"].(map[string]any)["id"] != "mc_1" {
+		t.Fatalf("hold: %d %v", code, out)
+	}
+	code, out = call("/internal/media/hold", service, `{"device_token":"`+device+`","amount":500,"kind":"video"}`)
+	if code != 402 || out["error"].(map[string]any)["code"] != "insufficient_media_credits" {
+		t.Fatalf("over the balance: %d %v", code, out)
+	}
+	if code, _ := call("/internal/media/hold", service, `{"device_token":"bd_`+strings.Repeat("0", 64)+`","amount":5,"kind":"image"}`); code != 401 {
+		t.Fatalf("unknown device: %d", code)
+	}
+	if code, out := call("/internal/media/settle", service, `{"charge_id":"mc_1","amount":40}`); code != 200 || out["charge"].(map[string]any)["state"] != "settled" {
+		t.Fatalf("settle: %d %v", code, out)
+	}
+	if code, _ := call("/internal/media/release", device, `{"charge_id":"mc_1"}`); code != 401 {
+		t.Fatal("a client must not release its own charge")
+	}
+	if code, out := call("/internal/media/release", service, `{"charge_id":"mc_1","reason":"failed"}`); code != 200 || out["charge"].(map[string]any)["state"] != "released" {
+		t.Fatalf("release: %d %v", code, out)
 	}
 }

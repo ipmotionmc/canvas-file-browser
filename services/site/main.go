@@ -35,6 +35,17 @@ func main() {
 	if secret == "" {
 		log.Fatal("set QC_APP_SECRET or QC_APP_SECRET_FILE: the website app's secret from the quota center")
 	}
+	service := os.Getenv("MEDIA_SERVICE_TOKEN")
+	if file := os.Getenv("MEDIA_SERVICE_TOKEN_FILE"); service == "" && file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			log.Fatalf("MEDIA_SERVICE_TOKEN_FILE: %v", err)
+		}
+		service = strings.TrimSpace(string(raw))
+	}
+	if service != "" && len(service) < 32 {
+		log.Fatal("MEDIA_SERVICE_TOKEN must be at least 32 characters")
+	}
 	dataDir := env("DATA_DIR", "data")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		log.Fatal(err)
@@ -49,6 +60,7 @@ func main() {
 		Prefix:       strings.TrimRight(env("PREFIX", "/canvas/api"), "/"),
 		CookiePath:   env("COOKIE_PATH", "/canvas/"),
 		SecureCookie: env("SECURE_COOKIES", "1") == "1",
+		ServiceToken: service,
 	}
 	addr := env("ADDR", "127.0.0.1:8781")
 	h := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}

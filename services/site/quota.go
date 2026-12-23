@@ -23,6 +23,15 @@ type Wallet struct {
 	Granted   int64 `json:"granted"`
 	Used      int64 `json:"used"`
 	Remaining int64 `json:"remaining"`
+	// Media is the media credits for pictures, videos and audio, apart from the tokens.
+	Media MediaWallet `json:"media"`
+}
+
+type MediaWallet struct {
+	Granted   int64 `json:"granted"`
+	Held      int64 `json:"held"`
+	Spent     int64 `json:"spent"`
+	Available int64 `json:"available"`
 }
 
 type Account struct {
@@ -34,6 +43,7 @@ type Account struct {
 type Grant struct {
 	ID        string `json:"id"`
 	Amount    int64  `json:"amount"`
+	Unit      string `json:"unit"` // token or media
 	Kind      string `json:"kind"`
 	Title     string `json:"title"`
 	Note      string `json:"note"`
@@ -45,11 +55,18 @@ type QuotaError struct {
 	Status int
 	Code   string
 	Msg    string
+	Detail json.RawMessage
 }
 
-func (e *QuotaError) Error() string { return fmt.Sprintf("quota center %d %s: %s", e.Status, e.Code, e.Msg) }
+func (e *QuotaError) Error() string {
+	return fmt.Sprintf("quota center %d %s: %s", e.Status, e.Code, e.Msg)
+}
 
 func (q *Quota) call(ctx context.Context, method, path string, body, out any) error {
+	return q.callWith(ctx, method, path, nil, body, out)
+}
+
+func (q *Quota) callWith(ctx context.Context, method, path string, header map[string]string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -62,6 +79,9 @@ func (q *Quota) call(ctx context.Context, method, path string, body, out any) er
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+q.Secret)
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -73,10 +93,13 @@ func (q *Quota) call(ctx context.Context, method, path string, body, out any) er
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode >= 300 {
 		var e struct {
-			Error struct{ Code, Message string } `json:"error"`
+			Error struct {
+				Code, Message string
+				Detail        json.RawMessage
+			} `json:"error"`
 		}
 		json.Unmarshal(data, &e)
-		return &QuotaError{Status: res.StatusCode, Code: e.Error.Code, Msg: e.Error.Message}
+		return &QuotaError{Status: res.StatusCode, Code: e.Error.Code, Msg: e.Error.Message, Detail: e.Error.Detail}
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)
@@ -129,5 +152,50 @@ type Credential struct {
 func (q *Quota) Credential(ctx context.Context, id string) (*Credential, error) {
 	var c Credential
 	err := q.call(ctx, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(id)+"/credential", map[string]any{}, &c)
+	return &c, err
+}
+
+// Charge is one media job's credits in the quota center.
+type Charge struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Model  string `json:"model"`
+	Held   int64  `json:"held"`
+	Amount *int64 `json:"amount"`
+	State  string `json:"state"`
+}
+
+type HoldInput struct {
+	Amount int64  `json:"amount"`
+	Kind   string `json:"kind"`
+	Model  string `json:"model"`
+	Title  string `json:"title"`
+}
+
+// Hold sets media credits aside for a job about to run.
+func (q *Quota) Hold(ctx context.Context, account string, in HoldInput, idem string) (*Charge, *MediaWallet, error) {
+	var out struct {
+		Charge Charge      `json:"charge"`
+		Media  MediaWallet `json:"media"`
+	}
+	header := map[string]string{}
+	if idem != "" {
+		header["Idempotency-Key"] = idem
+	}
+	err := q.callWith(ctx, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(account)+"/media/holds", header, in, &out)
+	return &out.Charge, &out.Media, err
+}
+
+// Settle ends a held charge at what the job cost; nil settles all of it.
+func (q *Quota) Settle(ctx context.Context, charge string, amount *int64) (*Charge, error) {
+	var c Charge
+	err := q.call(ctx, http.MethodPost, "/api/v1/media/charges/"+url.PathEscape(charge)+"/settle", map[string]any{"amount": amount}, &c)
+	return &c, err
+}
+
+// Release gives a held charge back.
+func (q *Quota) Release(ctx context.Context, charge, reason string) (*Charge, error) {
+	var c Charge
+	err := q.call(ctx, http.MethodPost, "/api/v1/media/charges/"+url.PathEscape(charge)+"/release", map[string]any{"reason": reason}, &c)
 	return &c, err
 }
