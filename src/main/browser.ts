@@ -12,6 +12,7 @@ import { realpath } from 'node:fs/promises'
 import { pathWithin } from './pathWithin'
 import { WebContentsView, session, type BrowserWindow } from 'electron'
 import { webAddress, type BrowserAction, type BrowserState } from '@core/browser'
+import { BROWSER_PARTITION, plainUserAgent } from './browserIdentity'
 
 /** A single remote tab per window. Only the shell's own main frame can drive it. */
 export function attachBrowser(win: BrowserWindow, root: () => string | null): BrowserTask & { web: WebTask } {
@@ -32,13 +33,17 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
     if (event.isMainFrame && !event.isSameDocument) close()
   })
   shell.on('render-process-gone', close)
-  const isolated = session.fromPartition('workspace-tab-' + win.id)
+  const isolated = session.fromPartition(BROWSER_PARTITION)
+  isolated.setUserAgent(plainUserAgent(isolated.getUserAgent()))
   isolated.setPermissionCheckHandler(() => false)
   isolated.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
   let latest: CaptureProgress | undefined
   let notifyState: (() => void) | undefined
   const originals = new OriginalCollector()
-  const downloads = new SiteDownload(isolated, (item, from) => originals.accept?.(item, from) ?? false)
+  // Every window's tab shares the session, so each window answers only its own tab's downloads.
+  const downloads = new SiteDownload(isolated, (item, from) => originals.accept?.(item, from) ?? false,
+    (from) => !!view && from === view.webContents)
+  win.on('closed', () => downloads.detach())
   const capture = new Capture(root, downloads, (progress) => {
     if (!view || shell.isDestroyed()) return
     latest = progress

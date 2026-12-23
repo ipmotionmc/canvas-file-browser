@@ -513,3 +513,23 @@ test('prior browser results can reopen their original export without accepting a
   ])
     assert.equal(browserMessage(tool(path), '/project'), undefined)
 })
+
+test('windows sharing the browser session answer only their own tab, and orphan downloads are refused', () => {
+  const session = new EventEmitter()
+  const mine = {}, theirs = {}, stray = {}
+  const accepted: object[] = []
+  const a = new SiteDownload(session as any, (_item, from) => (accepted.push(from), true), (from) => from === mine)
+  const b = new SiteDownload(session as any, () => false, (from) => from === theirs)
+  const fire = (from: object) => {
+    let denied = 0
+    session.emit('will-download', { preventDefault: () => denied++ }, {}, from)
+    return denied
+  }
+  assert.equal(fire(mine), 0, 'the other window must not cancel this tab\'s armed download')
+  assert.ok(fire(theirs) > 0)
+  assert.ok(fire(stray) > 0)
+  assert.deepEqual(accepted, [mine])
+  a.detach()
+  b.detach()
+  assert.equal(session.listenerCount('will-download'), 0)
+})
