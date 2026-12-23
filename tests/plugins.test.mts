@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { lintManifest, matchesName, pluginManifest, type PluginPage } from '../src/core/plugins.ts'
+import { isLook, lintManifest, matchesName, pluginManifest, type PluginPage } from '../src/core/plugins.ts'
 import { PluginFiles } from '../src/main/plugins/files.ts'
 import { PluginProcess } from '../src/main/plugins/process.ts'
 import { runner } from '../src/main/plugins/page.ts'
@@ -43,6 +43,38 @@ test('manifest problems are all reported, in words', () => {
   for (const change of [{ id: '../x' }, { id: '..' }, { api: 2 }, { extra: 1 }, { main: '../a.mjs' }, { views: [{ ...manifest.views[0], files: ['*'] }] }, { views: [{ ...manifest.views[0], entry: '.git/a.html' }] }])
     assert.ok(!pluginManifest.safeParse({ ...manifest, ...change }).success, JSON.stringify(change))
   assert.ok(matchesName('*.cut', '旅行.CUT') && !matchesName('*.cut', 'a.cute') && !matchesName('a.b', 'axb'))
+})
+
+test('a plugin brings its own icon and picture, shown before it may run', async t => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16" stroke="currentColor"/></svg>', png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const look = { icon: 'icon.svg', cover: 'art/cover.png', color: '#3f86c9' }, with_ = (l: object) => ({ ...files(), 'plugin.json': JSON.stringify({ ...JSON.parse(files()['plugin.json']), look: l }) })
+  const { root, call, put } = await setup(t, { demo: { ...with_(look), 'icon.svg': svg } })
+  const dir = join(root, '.bohu/plugins/demo'), mine = async () => (await call('plugins:list')).find((p: any) => p.id === 'demo')
+  assert.match((await mine()).problems.join(), /look\.cover：找不到 art\/cover\.png/)
+  await fs.mkdir(join(dir, 'art')); await fs.writeFile(join(dir, 'art/cover.png'), png)
+  const plugin = await mine(), get = (kind: string, key = plugin.key) => call('plugins:look', key, kind)
+  assert.deepEqual([plugin.state, plugin.problems, plugin.manifest.look], ['off', [], look])
+  assert.equal(Buffer.from(await get('icon')).toString(), svg)
+  assert.ok(Buffer.from(await get('cover')).equals(png))
+  for (const kind of ['main', '../plugin.json', '__proto__']) assert.equal(await get(kind), null)
+  assert.equal(await get('icon', 'user:none'), null)
+  // The picture belongs to what was agreed to.
+  await call('plugins:enable', plugin.key, true, [])
+  await put(dir, { 'icon.svg': svg.replace('4 4', '5 5') })
+  assert.equal((await mine()).state, 'changed')
+  // The name does not make a picture, size is limited, and a link leads nowhere.
+  await put(dir, { 'icon.svg': 'secret text' })
+  assert.match((await mine()).problems.join(), /look\.icon：icon\.svg 不是有效的图片/)
+  assert.equal(await get('icon'), null)
+  await put(dir, { 'icon.svg': svg + ' '.repeat(300_000) })
+  assert.match((await mine()).problems.join(), /最大 256 KB/)
+  await put(dir, { 'icon.svg': svg }); await mine()
+  await fs.writeFile(join(root, 'other.svg'), svg); await fs.rm(join(dir, 'icon.svg')); await fs.symlink(join(root, 'other.svg'), join(dir, 'icon.svg'))
+  assert.equal(await get('icon'), null)
+  const starts = { 'a.png': [0x89, 0x50, 0x4e, 0x47], 'a.jpg': [0xff, 0xd8, 0xff, 0xe0], 'a.webp': [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50] }
+  for (const name of Object.keys(starts)) for (const [real, bytes] of Object.entries(starts)) assert.equal(isLook(name, Uint8Array.from(bytes)), name === real, name + ' with the content of ' + real)
+  for (const bad of [{ icon: '../a.svg' }, { icon: 'a.gif' }, { cover: 'https://x/a.png' }, { color: 'red' }, { color: '#fff);background:url(x' }, { other: 1 }])
+    assert.ok(!pluginManifest.safeParse({ ...manifest, look: bad }).success, JSON.stringify(bad))
 })
 
 test('every plugin that ships with the application is valid and complete', async t => {

@@ -1,11 +1,12 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowLeft, Captions, Globe, Hammer, LoaderCircle, Puzzle, Scissors, Search, ShieldCheck, Table2, TriangleAlert, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowLeft, Hammer, LoaderCircle, Search, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { permissionLabels, type PluginInfo } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { useAgent } from '../agent/store'
 import { newModel } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
 import { engine } from '../App'
+import { PluginIcon, tintOf, useLook } from './look'
 import { refreshPlugins, usePlugins } from './store'
 import '../workbench/skills.css'
 import './plugins.css'
@@ -21,11 +22,6 @@ function opens(plugin: PluginInfo) {
   return [...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers]
 }
 
-const looks: Record<string, { icon: typeof Puzzle; tint: string }> = {
-  cut: { icon: Scissors, tint: '#d07a2c' }, table: { icon: Table2, tint: '#1f8f76' }, subtitles: { icon: Captions, tint: '#7d77e4' }, webpage: { icon: Globe, tint: '#3f86c9' },
-}
-/** Only plugins that come with the application have a look of their own. */
-const lookOf = (plugin: PluginInfo) => plugin.scope === 'builtin' && looks[plugin.id] || { icon: Puzzle, tint: 'var(--ui-accent)' }
 const nameOf = (plugin: PluginInfo) => plugin.manifest?.name ?? plugin.id
 type Group = '全部' | '内置' | '我的'
 
@@ -76,11 +72,11 @@ export function PluginCenter() {
         </div>
         {error && <p role="alert" className="plugin-alert">{error}</p>}
         <ul className="plugin-grid">{shown.map((plugin) => {
-          const { icon: Mark, tint } = lookOf(plugin), bad = plugin.state === 'invalid' || plugin.state === 'changed'
-          return <li key={plugin.key} className="plugin-card" data-state={plugin.state} style={{ '--tint': tint } as CSSProperties}>
+          const bad = plugin.state === 'invalid' || plugin.state === 'changed'
+          return <li key={plugin.key} className="plugin-card" data-state={plugin.state} style={tintOf(plugin)}>
             <Art plugin={plugin} />
             <div className="plugin-card-body">
-              <div className="plugin-card-head"><span className="plugin-mark"><Mark /></span>
+              <div className="plugin-card-head"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
                 <button className="plugin-open" onClick={() => select(plugin.key)}>{nameOf(plugin)}</button>
                 <small>{plugin.dev ? tr('开发中') : plugin.scope === 'builtin' ? '' : tr(scopes[plugin.scope])}</small>
                 {plugin.state !== 'invalid' && <Switch plugin={plugin} toggle={() => toggle(plugin)} />}</div>
@@ -104,10 +100,10 @@ function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
 }
 
 function Detail({ plugin, asking, ask, error, toggle, enable, resume }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; resume: () => void }) {
-  const tr = useT(), { icon: Mark, tint } = lookOf(plugin), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? []
-  return <article className="plugin-detail" data-state={plugin.state} style={{ '--tint': tint } as CSSProperties}>
+  const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? []
+  return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
     <Art plugin={plugin} />
-    <div className="plugin-title"><span className="plugin-mark"><Mark /></span>
+    <div className="plugin-title"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
       <div><h1>{nameOf(plugin)}</h1><small>{[tr(scopes[plugin.scope]), plugin.manifest?.version, plugin.dev && tr('开发中')].filter(Boolean).join(' · ')}</small></div>
       {plugin.dev && <button onClick={resume}><Hammer />{tr('继续开发')}</button>}
       {plugin.state !== 'invalid' && !asking && <Switch plugin={plugin} toggle={toggle} />}</div>
@@ -128,9 +124,9 @@ function Detail({ plugin, asking, ask, error, toggle, enable, resume }: { plugin
   </article>
 }
 
-/** A sketch of what a plugin shows. Decoration only, in the colour of the plugin. */
+/** The picture a plugin brings, or a sketch of what it shows. Decoration only. */
 function Art({ plugin }: { plugin: PluginInfo }) {
-  const kind = plugin.scope === 'builtin' ? plugin.id : '', { icon: Mark } = lookOf(plugin)
+  const kind = plugin.scope === 'builtin' ? plugin.id : '', own = useLook(plugin, 'cover')
   const box = (x: number, y: number, w: number, h: number, c: string, r = 4) => <rect key={[x, y, w].join()} x={x} y={y} width={w} height={h} rx={r} className={c} />
   const draw: Record<string, ReactNode> = {
     cut: <>{box(24, 24, 74, 20, 'x3')}{box(101, 24, 52, 20, 'x2')}{box(156, 24, 80, 20, 'x3')}{box(60, 49, 60, 12, 'x1')}{box(160, 49, 38, 12, 'x1')}{box(24, 66, 212, 14, 'x0')}
@@ -139,7 +135,7 @@ function Art({ plugin }: { plugin: PluginInfo }) {
     subtitles: <>{box(44, 14, 172, 80, 'x3', 8)}<path d="M44 74c26-22 46-26 70-10s44 6 102-22v44a8 8 0 0 1-8 8H52a8 8 0 0 1-8-8z" className="x4" />{box(84, 66, 92, 8, 'words', 4)}{box(100, 79, 60, 6, 'words soft', 3)}</>,
     webpage: <>{box(30, 14, 162, 80, 'paper', 7)}<path d="M30 21a7 7 0 0 1 7-7h148a7 7 0 0 1 7 7v5H30z" className="x1" />{[0, 1, 2].map((i) => <circle key={i} cx={39 + i * 7} cy={20} r={2} className="x3" />)}{box(40, 34, 142, 26, 'x2')}{[0, 1, 2].map((i) => box(40 + i * 49, 66, 44, 20, 'x1'))}{box(186, 32, 40, 66, 'x4', 7)}{box(189, 36, 34, 58, 'paper', 5)}{box(193, 41, 26, 20, 'x2', 3)}{box(193, 65, 26, 5, 'x1', 2)}{box(193, 74, 18, 5, 'x1', 2)}</>,
   }
-  return <div className="plugin-art" aria-hidden>{draw[kind] ? <svg viewBox="0 0 260 108">{draw[kind]}</svg> : <Mark />}</div>
+  return <div className="plugin-art" aria-hidden>{own ? <img src={own.url} alt="" draggable={false} /> : draw[kind] ? <svg viewBox="0 0 260 108">{draw[kind]}</svg> : <PluginIcon plugin={plugin} />}</div>
 }
 
 /** The conversation works inside the plugin's folder, so the agent can only write there. */

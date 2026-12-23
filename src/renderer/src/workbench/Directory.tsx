@@ -22,7 +22,6 @@ import {
   FileText,
   Folder,
   ImageIcon,
-  Puzzle,
   Table2,
   Film,
 } from 'lucide-react'
@@ -30,6 +29,7 @@ import { entryRevision, isPicture, isTextual, type Entry } from '@core/types'
 import { LAYOUT_FILE } from '@core/directoryLayout'
 import { isCsv } from '@core/csvTable'
 import { engine, source } from '../App'
+import { EntryPluginIcon } from '../plugins/look'
 import { desktop } from '../sources/runtime'
 import { fmtSize } from '../canvas/engine'
 import { useUi } from '../ui/store'
@@ -38,7 +38,7 @@ import { contextMenu, jumpToPath, toast } from '../ui/ops'
 export function FileIcon({ entry }: { entry: Entry }) {
   if (isSeed(entry)) return <Sprout color="#268576" />
   if (entry.kind === 'dir') return <Folder fill="#7bb0ff" color="#478ef9" />
-  if (entry.plugin?.folder) return <Puzzle color="#6a70c9" />
+  if (entry.plugin && (entry.plugin.folder || !entry.plugin.key.startsWith('builtin:'))) return <EntryPluginIcon id={entry.plugin.key} />
   if (isCsv(entry.name)) return <Table2 color="#259968" />
   if (entry.fileType === 'image') return <ImageIcon color="#378c87" />
   if (entry.fileType === 'video') return <Film color="#9666dd" />

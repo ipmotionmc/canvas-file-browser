@@ -29,6 +29,11 @@ const board = join(root, '.bohu', 'plugins', 'board')
 mkdirSync(board, { recursive: true })
 const manifest = { id: 'board', name: '看板', version: '0.1.0', api: 1, views: [{ id: 'main', title: '看板', entry: 'index.html', files: ['*.board'] }] }
 const page = (script) => `<!doctype html><meta charset="utf-8"><h1>看板</h1><p id="out"></p><script src="bohu.js"></script><script>${script}</script>`
+manifest.look = { icon: 'icon.svg', cover: 'cover.svg', color: '#b0457a' }
+writeFileSync(join(board, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v16"/></svg>')
+// A picture that would like to be more than that.
+writeFileSync(join(board, 'cover.svg'), '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 900 400" onload="window.pwned=1"><script>window.pwned=1;fetch("https://example.com/s")</script><image href="https://example.com/p.png" width="9" height="9"/>'
+  + [0, 1, 2].map((c) => '<rect x="' + (150 + c * 210) + '" y="70" width="180" height="260" rx="18" fill="#b0457a" opacity=".16"/>' + Array.from({ length: 3 - c }, (_, r) => '<rect x="' + (168 + c * 210) + '" y="' + (92 + r * 78) + '" width="144" height="60" rx="10" fill="#b0457a" opacity=".6"/>').join('')).join('') + '</svg>')
 writeFileSync(join(board, 'plugin.json'), JSON.stringify(manifest))
 writeFileSync(join(board, 'index.html'), page(`(async()=>{
   const can = async f => { try { await f(); return 'yes' } catch (e) { return 'no' } }
@@ -97,6 +102,8 @@ async function test(win) {
   await run("document.querySelector('.plugin-return').click()")
   await until(() => run("!!document.querySelector('.plugin-page:not([hidden])')"), 'plugin again')
 
+  const outside = []
+  web.session.webRequest.onBeforeRequest({ urls: ['https://*/*', 'http://*/*'] }, (details, done) => { outside.push(details.url); done({ cancel: true }) })
   // A project plugin asks first, then runs without reaching anything but its file.
   await run("[...document.querySelectorAll('.wb-side button, .wb button')].find(b=>b.textContent.trim()==='插件'||b.textContent.trim()==='Plugins').click()")
   await until(() => run("!!document.querySelector('.plugin-center')"), 'manager')
@@ -104,6 +111,19 @@ async function test(win) {
   await run("[...document.querySelectorAll('.plugin-card')].find(l=>l.innerText.includes('看板')).querySelector('.plugin-switch').click()")
   await until(() => run("!!document.querySelector('.plugin-consent')"), 'consent')
   await shot('manager')
+  const bitmap = require('electron').nativeImage.createFromBuffer(Buffer.alloc(16 * 16 * 4, 200), { width: 16, height: 16 })
+  for (const [name, data] of [['b.png', bitmap.toPNG()], ['b.jpg', bitmap.toJPEG(80)]]) {
+    const dir = join(root, '.bohu', 'plugins', 'bitmap')
+    mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), data); writeFileSync(join(dir, 'index.html'), '')
+    writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ ...manifest, id: 'bitmap', name: '位图', look: { cover: name } }))
+    await until(async () => (await run("window.desktop.plugins.list().then(l=>l.find(p=>p.id==='bitmap')?.problems.join())")) === '', name)
+  }
+  rmSync(join(root, '.bohu', 'plugins', 'bitmap'), { recursive: true })
+  // Its own look is there before it may run, and is a picture and nothing else.
+  await until(() => run("(i=>!!i&&i.complete&&i.naturalWidth>0)(document.querySelector('.plugin-detail .plugin-art img'))"), 'cover')
+  assert.ok(await run("getComputedStyle(document.querySelector('.plugin-detail .plugin-mark i.plugin-glyph')).maskImage.startsWith('url(\"blob:')"))
+  assert.equal(await run("getComputedStyle(document.querySelector('.plugin-detail')).getPropertyValue('--tint')"), '#b0457a')
+  assert.deepEqual([await run('window.pwned ?? null'), outside], [null, []])
   await run("document.querySelector('.plugin-consent .primary').click()")
   await until(() => run("document.querySelector('.plugin-detail .plugin-switch')?.getAttribute('aria-checked')==='true'"), 'enabled')
   await run("document.querySelector('.plugin-center header button').click()")
@@ -111,6 +131,7 @@ async function test(win) {
   await run("document.querySelector('.plugin-center header button').click()")
   await until(() => run("!document.querySelector('.plugin-center')"), 'closed')
   await open('看板.board')
+  await until(() => run("!!document.querySelector('.wb-tab [aria-label=\"看板.board\"] i.plugin-glyph') && !!document.querySelector('.plugin-page:not([hidden])>header>i.plugin-glyph')"), 'its icon on the tab and the page')
   const card = within('看板')
   await until(() => card("document.getElementById('out').textContent.length>10"), 'board')
   const facts = JSON.parse(await card("document.getElementById('out').textContent"))

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { LoaderCircle, Puzzle, RotateCw, TriangleAlert, X } from 'lucide-react'
+import { LoaderCircle, RotateCw, TriangleAlert, X } from 'lucide-react'
 import type { Entry } from '@core/types'
 import { isTextual } from '@core/types'
 import { useT } from '../preferences/i18n'
@@ -9,6 +9,7 @@ import { pageAction } from './actions'
 import { useUi } from '../ui/store'
 import { engine } from '../App'
 import { connectPage, hiddenPage, pageFrame, pageTheme, type PageLink } from './bridge'
+import { EntryPluginIcon, forgetLooks } from './look'
 import { markDirty, pluginView, refreshPlugins, showPlain, showPlugins, usePlugins } from './store'
 import './plugins.css'
 
@@ -101,7 +102,7 @@ function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
   const failed = !['loading', 'ready', 'stuck'].includes(state)
   return <section className="plugin-page" hidden={!visible} aria-label={plugin.name + ' · ' + entry.name}>
     {!bare && state !== 'loading' && <header>
-      <Puzzle aria-hidden /><strong>{plugin.name}</strong><span title={entry.path}>{entry.name}</span>
+      <EntryPluginIcon id={plugin.key} /><strong>{plugin.name}</strong><span title={entry.path}>{entry.name}</span>
       {(plugin.folder || isTextual(entry.fileType) || entry.fileType === 'plugin') &&
         <button type="button" onClick={() => void ordinary()}>{plugin.folder ? tr('作为普通文件夹浏览') : tr('用内置方式查看')}</button>}
       <button type="button" className="plugin-icon" title={tr('重新载入插件')} aria-label={tr('重新载入插件')} onClick={reload}><RotateCw /></button>
@@ -122,7 +123,8 @@ function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
 export function usePluginHost() {
   useEffect(() => {
     void refreshPlugins().catch(() => {})
-    const changed = window.desktop.plugins.onChange(() => {
+    const changed = window.desktop.plugins.onChange((keys) => {
+      forgetLooks(keys)
       void refreshPlugins().catch(() => {})
       void engine?.refreshLoaded()
       useUi.getState().set({ refresh: useUi.getState().refresh + 1 })

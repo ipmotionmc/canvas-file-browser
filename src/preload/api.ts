@@ -144,6 +144,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
   },
   plugins: {
     list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
+    look: (key: string, kind: import('@core/plugins').LookKind): Promise<Uint8Array | null> => ipc.invoke('plugins:look', key, kind),
     /** seen: the permissions the user was shown. */
     enable: (key: string, on: boolean, seen?: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:enable', key, on, seen),
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
