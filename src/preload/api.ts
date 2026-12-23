@@ -134,6 +134,14 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
     /** Opens the website; resolves once the user approved there and the browser came back. */
     browserLogin: (): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:browserLogin'),
     cancelLogin: (): Promise<void> => ipc.invoke('account:cancelLogin'),
+    /** Opens the address of the sign-in that is waiting once more. */
+    reopenLogin: (): Promise<void> => ipc.invoke('account:reopenLogin'),
+    /** The address to open, while a sign-in waits for the browser. */
+    onBrowser: (listener: (login: import('@core/bohuAccount').BohuLogin) => void) => {
+      const handler = (_event: unknown, login: import('@core/bohuAccount').BohuLogin) => listener(login)
+      ipc.on('account:browser', handler)
+      return () => { ipc.removeListener('account:browser', handler) }
+    },
     onChanged: (listener: (status: import('@core/bohuAccount').BohuStatus) => void) => {
       const handler = (_event: unknown, status: import('@core/bohuAccount').BohuStatus) => listener(status)
       ipc.on('account:changed', handler)

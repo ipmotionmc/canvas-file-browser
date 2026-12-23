@@ -12,3 +12,24 @@
 /* With the account taking the row, settings is just its icon. */
 .wb .wb-sidebar .wb-foot .open-settings.icon-only { flex:none; display:grid; place-content:center; width:34px; height:34px; padding:0; border-radius:9px }
 .wb .wb-sidebar .wb-foot .open-settings.icon-only svg { width:18px; height:18px }
+.login-dialog { width:min(470px,calc(100vw - 32px)); padding:0; border:1px solid var(--ui-line); border-radius:18px; background:var(--ui-panel); color:var(--ui-ink); box-shadow:0 24px 80px #0f1a2a38; font:14px/1.6 var(--font-ui,system-ui); -webkit-app-region:no-drag }
+.login-dialog::backdrop { background:#10161d52 }
+.login-dialog>div { display:grid; gap:14px; padding:20px 22px }
+.login-dialog header { display:flex; align-items:center; justify-content:space-between }
+.login-dialog h2 { margin:0; font-size:16px; font-weight:600 }
+.login-dialog p { display:flex; gap:9px; margin:0; color:var(--ui-body) }
+.login-dialog p svg { flex:none; width:16px; height:16px; margin-top:3px; color:var(--ui-accent) }
+.login-dialog p:has(.lucide-triangle-alert) { color:var(--ui-warm) }
+.login-dialog p .lucide-triangle-alert { color:inherit }
+.login-link { display:flex; gap:8px }
+.login-link input { flex:1; min-width:0; height:36px; box-sizing:border-box; padding:0 12px; border:1px solid var(--ui-strongLine); border-radius:9px; background:var(--ui-surface); color:var(--ui-ink); font:12px ui-monospace,Menlo,monospace; text-overflow:ellipsis }
+.login-dialog small { font-size:12px; color:var(--ui-muted) }
+.login-dialog button { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:34px; padding:0 14px; border:0; border-radius:9px; background:var(--ui-inset); color:var(--ui-ink); font:500 13px var(--font-ui,system-ui); white-space:nowrap; cursor:pointer }
+.login-dialog button:hover:not(:disabled) { background:var(--ui-hover) }
+.login-dialog button:disabled { opacity:.5; cursor:default }
+.login-dialog button:focus-visible, .login-link input:focus-visible { outline:2px solid var(--ui-accent); outline-offset:1px }
+.login-dialog button svg { width:15px; height:15px }
+.login-dialog button.primary, .login-dialog button.primary:hover:not(:disabled) { background:var(--ui-solid); color:#fff }
+.login-link button { height:36px; min-width:106px }
+.login-dialog header button { width:30px; height:30px; padding:0; background:none }
+.login-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px }

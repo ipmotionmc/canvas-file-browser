@@ -77,5 +77,5 @@
 .pref-shell .bohu-account .setup-line button.bohu-primary {background:var(--accent-ink);border-color:var(--accent-ink);color:#fff}
 .pref-shell .bohu-account .setup-line button.bohu-primary:hover:not(:disabled) {background:var(--accent-ink);filter:brightness(1.08)}
 .bohu-links {display:flex;align-items:center;gap:16px;margin:12px 0 0 48px}
-.pref-shell .bohu-account .bohu-links button.bohu-alt {padding:0;font-size:12px;color:var(--dim)}
-.pref-shell .bohu-account .bohu-links button.bohu-alt:hover {background:none;color:inherit}
+.pref-shell .bohu-account :is(.bohu-links,.setup-description) button.bohu-alt {padding:0;font-size:12px;color:var(--dim)}
+.pref-shell .bohu-account :is(.bohu-links,.setup-description) button.bohu-alt:hover {background:none;color:inherit}

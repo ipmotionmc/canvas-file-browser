@@ -10,4 +10,7 @@ export interface BohuStatus {
   at?: number
 }
 
+/** Where the browser has to go. failed: this computer could not open it, so someone has to. */
+export interface BohuLogin { url: string; failed: boolean }
+
 export const BOHU_SITE = 'https://www.shinghan.com/canvas/account/'

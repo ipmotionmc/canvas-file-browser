@@ -34,6 +34,7 @@ import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
+import { LoginDialog } from '../account/LoginDialog'
 import { Icon } from '../ui/Icon'
 import { agentBusy } from '@core/agent'
 import { UsagePage } from '../usage/UsagePage'
@@ -203,6 +204,7 @@ export function Workbench({
       {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
+      {native && <LoginDialog />}
       {settings && <Settings start={settings} close={() => showSettings(false)} />}
       {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>

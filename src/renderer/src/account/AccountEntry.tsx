@@ -3,7 +3,7 @@ import { LoaderCircle, UserRound } from 'lucide-react'
 import { tokenText } from '@core/usage'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
-import { browserLogin, cancelLogin, loadBohu, useBohu } from './store'
+import { browserLogin, loadBohu, showLogin, useBohu } from './store'
 import './account.css'
 
 /** The sidebar's account, in the footer row: who is signed in, or a way to sign in through the website. */
@@ -13,7 +13,7 @@ export function AccountEntry({ open }: { open: () => void }) {
   useEffect(() => { void loadBohu() }, [])
   if (!status) return <div className="account-entry" aria-hidden />
   if (waiting) return (
-    <button className="account-entry" title={t('取消登录')} onClick={cancelLogin}>
+    <button className="account-entry" title={t('查看登录地址')} onClick={showLogin}>
       <LoaderCircle className="account-spin" /><span className="account-name">{t('等待授权…')}</span>
     </button>
   )
