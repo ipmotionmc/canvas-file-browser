@@ -107,7 +107,7 @@ async function test(win) {
   assert.match(await text('.usage-table tbody'), /^claude-opus-9 Claude Code 17 万/)
   await run("[...document.querySelectorAll('.usage-tabs button')].find(b=>b.textContent==='按会话').click()")
   assert.match(await text('.usage-table tbody'), /^第一轮 灯塔 17 万/)
-  await run("[...document.querySelectorAll('.usage-bars button')].at(-1).focus()")
+  await run("[...document.querySelectorAll('.usage-bars button')].at(-1).dispatchEvent(new PointerEvent('pointerover',{bubbles:true}))")
   await until(async () => /Claude Code 17 万$/.test(await text('.usage-chart-head output')), 'reading of a day')
   await shot('page')
   sessions.defaultSession.once('will-download', (_e, item) => item.setSavePath(saved))

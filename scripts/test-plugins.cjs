@@ -113,6 +113,14 @@ async function test(win) {
   const facts = JSON.parse(await card("document.getElementById('out').textContent"))
   assert.deepEqual(facts, { text: 'todo: 写脚本', origin: 'null', parent: 'no', desktop: 'undefined', storage: 'no', net: 'no', other: 'no' })
 
+  // The reason is shown, also when it is a field of an object. A notice of the browser about sizes is not an error.
+  await card("window.dispatchEvent(new ErrorEvent('error',{message:'ResizeObserver loop completed with undelivered notifications.'}));console.error('读取失败',{id:7,error:new TypeError('no such clip')})")
+  await until(() => run("!!document.querySelector('.plugin-page:not([hidden]) .plugin-errors')"), 'reported')
+  const said = () => run("document.querySelector('.plugin-page:not([hidden]) .plugin-errors pre')?.textContent ?? ''")
+  await until(async () => (await said()).endsWith('读取失败 {"id":7,"error":"TypeError: no such clip"}'), 'the reason')
+  assert.doesNotMatch(await said(), /ResizeObserver/)
+  await run("document.querySelector('.plugin-page:not([hidden]) .plugin-errors button').click()")
+
   // Leaving for another address would be a way to carry the content out.
   const asked = []
   web.session.webRequest.onBeforeRequest({ urls: ['https://*/*', 'http://*/*'] }, (details, done) => { asked.push(details.url); done({ cancel: true }) })

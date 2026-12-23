@@ -4,7 +4,7 @@ import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, MessageSquareText, Puzzle } from 'lucide-react'
+import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
 import { fileTypeOf, isTextual, type Entry } from '@core/types'
 import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
@@ -38,6 +38,12 @@ import { agentBusy } from '@core/agent'
 import { UsagePage } from '../usage/UsagePage'
 import { showUsage, UsageFeed, useUsage } from '../usage/store'
 
+/** A conversation with the mark its own page opens with. */
+const AgentMark = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+  <path d="M12 3.6c5 0 9 3.4 9 7.7s-4 7.7-9 7.7c-1.1 0-2.2-.2-3.2-.5L4.6 20.4l1-3.7C4 15.3 3 13.4 3 11.3c0-4.3 4-7.7 9-7.7z" />
+  <path d="M12 7.3c.4 2.3 1.5 3.5 3.9 4-2.4.5-3.5 1.7-3.9 4-.4-2.3-1.5-3.5-3.9-4 2.4-.5 3.5-1.7 3.9-4z" fill="currentColor" stroke="none" />
+</svg>
+
 const chatShortcut = host.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
 
 function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
@@ -50,7 +56,7 @@ function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void;
   return (
     <div className="wb-tab-row">
       {view === 'workspace' && <button className="wb-open-chat" data-state={state} aria-expanded={false} aria-label={label} title={label + ' · ' + chatShortcut}
-        onClick={() => setView('split')}><MessageSquareText /></button>}
+        onClick={() => setView('split')}><AgentMark /></button>}
       <TopBar onPick={onPick} onRoot={onRoot}>
         <WorkspaceTabs root={root} />
       </TopBar>

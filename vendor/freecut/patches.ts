@@ -56,6 +56,15 @@ export const patches: [file: string, find: RegExp | string, put: string][] = [
   ['src/features/preview/components/timecode-display.tsx', 'style={{ width: reservedDisplayWidth }}', 'data-bohu-time $&'],
   ['src/features/editor/components/properties-sidebar/clip-panel/fill-section.tsx', '{BLEND_MODE_LABELS[mode]}', '{(globalThis as any).__bohuName(BLEND_MODE_LABELS[mode])}'],
   ['src/features/editor/components/compose-workspace/motion-layer-row-cells.tsx', '{BLEND_MODE_LABELS[mode]}', '{(globalThis as any).__bohuName(BLEND_MODE_LABELS[mode])}'],
+  // A reader that is put away while it starts has not failed, and one read that did not work is worth another try.
+  ['src/runtime/renderer/canvas-video-extractor.ts', '  async init(): Promise<boolean> {', '  async init(attempt = 0): Promise<boolean> {'],
+  ['src/runtime/renderer/canvas-video-extractor.ts', "      this.logInitFailure('Failed to initialize', { itemId: this.itemId, error }, 'error')", `      if (this.disposed) return false
+      if (attempt < 2) {
+        try { this.input?.dispose() } catch { /* It is replaced. */ }
+        await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)))
+        return this.disposed ? false : this.init(attempt + 1)
+      }
+$&`],
   // Several tracks should be in sight without dragging.
   ['src/config/editor-layout.ts', 'timelineDefaultSize: 28,', 'timelineDefaultSize: 48,'],
   ['src/shared/state/editor/store.ts', "return 'medium'", "return 'compact'"],

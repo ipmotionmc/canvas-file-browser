@@ -23,12 +23,22 @@ export const pageLibrary = `(() => {
   })
   const report = text => post({ error: String(text).slice(0, 2000) })
   // A page that answers a missing picture itself has nothing to report.
-  addEventListener('error', event => event.target && event.target.onerror && event.target !== window ? undefined : report(event.message ? event.message + (event.filename ? ' (' + event.filename.split('/ui/').pop() + ':' + event.lineno + ')' : '')
-    : '无法加载 ' + ((event.target && (event.target.src || event.target.href)) || '').split('/ui/').pop()), true)
+  addEventListener('error', event => {
+    // The browser only says that a size will be looked at again in the next frame.
+    if (String(event.message).startsWith('ResizeObserver loop')) return
+    return event.target && event.target.onerror && event.target !== window ? undefined : report(event.message ? event.message + (event.filename ? ' (' + event.filename.split('/ui/').pop() + ':' + event.lineno + ')' : '')
+    : '无法加载 ' + ((event.target && (event.target.src || event.target.href)) || '').split('/ui/').pop())
+  }, true)
   addEventListener('unhandledrejection', event => report(event.reason && event.reason.stack || event.reason))
   addEventListener('securitypolicyviolation', event => report('被安全策略阻止：' + event.violatedDirective + ' ' + event.blockedURI))
   const log = console.error
-  console.error = (...args) => { log(...args); report(args.map(a => a && a.stack || String(a)).join(' ')) }
+  // What went wrong is often a field of an object.
+  const words = a => {
+    if (!a || typeof a !== 'object') return String(a)
+    if (a.stack || a.message) return a.stack || String(a)
+    try { return JSON.stringify(a, (key, v) => v && typeof v === 'object' && typeof v.message === 'string' ? (v.name ? v.name + ': ' : '') + v.message : v).slice(0, 600) } catch { return String(a) }
+  }
+  console.error = (...args) => { log(...args); report(args.map(words).join(' ')) }
   const api = {
     ready: new Promise(resolve => { finish = resolve }),
     on(name, listener) {

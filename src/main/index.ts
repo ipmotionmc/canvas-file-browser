@@ -197,8 +197,9 @@ async function startWorkspace() {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 }
 
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 let shuttingDown = false
+// Ended by a signal, macOS closes the windows and would leave the process behind.
+app.on('window-all-closed', () => { if (process.platform !== 'darwin' || shuttingDown) app.quit() })
 app.on('before-quit', event => {
   workspace?.closeWatchers()
   if (!shuttingDown && ready) {
