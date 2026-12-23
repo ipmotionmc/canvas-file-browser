@@ -3,6 +3,7 @@ import type { PluginInfo } from '@core/plugins'
 import { createSuffix } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { desktop } from '../sources/runtime'
+import { useUsage } from '../usage/store'
 
 export const usePlugins = create<{
   list: PluginInfo[]
@@ -11,6 +12,8 @@ export const usePlugins = create<{
   dirty: ReadonlySet<string>
   center: boolean
 }>(() => ({ list: [], plain: new Set(), dirty: new Set(), center: false }))
+
+export const showPlugins = () => { useUsage.setState({ page: false, open: false }); usePlugins.setState({ center: true }) }
 
 const change = (key: 'plain' | 'dirty', path: string, on: boolean) => usePlugins.setState((state) => {
   if (state[key].has(path) === on) return state

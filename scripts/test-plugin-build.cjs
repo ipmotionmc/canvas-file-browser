@@ -53,6 +53,8 @@ async function test(win) {
   await until(() => run("document.querySelector('.agent-choice')?.innerText.includes('Codex')"), 'agent')
   await until(() => run("[...document.querySelectorAll('.wb button')].some(b=>b.textContent.trim()==='Plugins')"), 'entry')
   await run("[...document.querySelectorAll('.wb button')].find(b=>b.textContent.trim()==='Plugins').click()")
+  await until(() => run("!!document.querySelector('.plugin-center .skill-intro .primary')"), 'plugins')
+  await run("document.querySelector('.plugin-center .skill-intro .primary').click()")
   await until(() => run("!!document.querySelector('.plugin-build')"), 'form')
   await fill('.plugin-build input:not([type])', 'Shot list')
   await fill('.plugin-build textarea', '把 .shots 文件显示成镜头列表')

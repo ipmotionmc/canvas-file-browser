@@ -9,7 +9,7 @@ import { pageAction } from './actions'
 import { useUi } from '../ui/store'
 import { engine } from '../App'
 import { connectPage, hiddenPage, pageFrame, pageTheme, type PageLink } from './bridge'
-import { markDirty, pluginView, refreshPlugins, showPlain, usePlugins } from './store'
+import { markDirty, pluginView, refreshPlugins, showPlain, showPlugins, usePlugins } from './store'
 import './plugins.css'
 
 /** Kept alive in the background, so switching tabs does not lose an edit or stop playback setup. */
@@ -113,7 +113,7 @@ function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
     <div className="plugin-frame" ref={place}>
       {state === 'loading' && <div className="plugin-empty"><LoaderCircle className="step-spin" /></div>}
       {failed && <div className="plugin-empty" role="alert"><TriangleAlert /><p>{state}</p><button type="button" onClick={reload}>{tr('重试')}</button>
-        <button type="button" onClick={() => usePlugins.setState({ center: true })}>{tr('管理插件')}</button></div>}
+        <button type="button" onClick={showPlugins}>{tr('管理插件')}</button></div>}
     </div>
   </section>
 }

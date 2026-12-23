@@ -75,7 +75,7 @@ function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void;
 /** Only where plugins run. The hosted workspace has none. */
 function PluginHost() {
   usePluginHost()
-  return <PluginCenter />
+  return null
 }
 
 export function Workbench({
@@ -126,8 +126,10 @@ export function Workbench({
   const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media'>(false)
   const [skillCenter,showSkills]=useState(false)
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
-  // Either page takes the place of the conversation and the workspace.
-  const skills = skillCenter || usage
+  // Each of these pages takes the place of the conversation and the workspace.
+  const plugins = usePlugins(s => s.center)
+  const skills = skillCenter || usage || plugins
+  const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }) }
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
   const openSearch = () => {
     if (!dir || browsing || skills || settings) return
@@ -140,17 +142,17 @@ export function Workbench({
     }
   }
   useEffect(() => { setSearchDir(null) }, [root?.path, browsing])
-  const openSkills=()=>{showUsage(false);showSkills(true);if(window.innerWidth<=850)hide()}
+  const openSkills=()=>{hidePages();showSkills(true);if(window.innerWidth<=850)hide()}
   useEffect(()=> {
     if(!native)return
     return window.desktop.browser.onFocus(()=>{
-      showSkills(false)
-      showUsage(false)
+      hidePages()
       if(useAgent.getState().view==='conversation')setView('split')
       useUi.getState().set({browser:'visible',preview:null,pathEditing:null})
     })
   },[setView])
-  useEffect(()=>{showSkills(false);showUsage(false)},[root?.path,desktop?agent.activeId:cloud.activeId])
+  useEffect(()=>{if(usage){showSkills(false);usePlugins.setState({center:false})}},[usage])
+  useEffect(()=>{hidePages()},[root?.path,desktop?agent.activeId:cloud.activeId])
   const hide = () => {
     if (compact) setNarrowSide(false)
     else if (wideSide) changePreferences({ showSessionList: false })
@@ -170,7 +172,7 @@ export function Workbench({
         showSettings('general')
         return
       }
-      if(event.key==='Escape'&&skills){showSkills(false);showUsage(false);return}
+      if(event.key==='Escape'&&skills){hidePages();return}
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
         event.preventDefault()
         search('')
@@ -214,7 +216,7 @@ export function Workbench({
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {settings && <Settings start={settings} close={() => showSettings(false)} />}
-      {usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
+      {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
         {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
