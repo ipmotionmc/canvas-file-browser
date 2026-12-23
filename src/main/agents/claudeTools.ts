@@ -33,3 +33,17 @@ export function claudeToolOutput(content: unknown): string {
   if (content.every(item => item?.type === 'text')) return content.map(item => item.text).join('\n')
   return toolDetail({ content })
 }
+
+/**
+ * A tool Claude Code asks about. When the user turns on auto-approval, it covers
+ * every tool, not only commands: a command can already read, write and fetch
+ * anything these tools can. Questions to the user are not approvals and still wait.
+ */
+export function claudeApproval(name: string, input: unknown) {
+  return {
+    kind: 'approval' as const,
+    autoEligible: true,
+    title: `Claude Code 请求使用 ${name}`,
+    detail: JSON.stringify(input, null, 2).slice(0, 30000),
+  }
+}
