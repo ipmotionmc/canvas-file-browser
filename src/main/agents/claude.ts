@@ -7,7 +7,7 @@ import { WORKSPACE_INSTRUCTIONS } from './codex'
 import { ClaudeInbox } from './claudeInbox'
 import { randomUUID } from 'node:crypto'
 import { ClaudeTextMessages } from './claudeText'
-import { claudeToolInput, claudeToolOutput, claudeToolTitle } from './claudeTools'
+import { claudeApproval, claudeToolInput, claudeToolOutput, claudeToolTitle } from './claudeTools'
 import { toolImages } from './toolImages'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
@@ -71,7 +71,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
         if (!response.approved) return { behavior: 'deny', message: '用户跳过了问题，请根据现有信息继续或在对话里说明限制。' }
         return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(questions.map(q => [q.question, (response.answers?.[q.id] ?? []).join(', ')])) } }
       }
-      const response = await sink.request({ kind: 'approval', autoEligible: name === 'Bash', title: `Claude Code 请求使用 ${name}`, detail: JSON.stringify(input, null, 2).slice(0, 30000) })
+      const response = await sink.request(claudeApproval(name, input))
       return response.approved ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: '用户拒绝了本次操作。' }
     },
   } })

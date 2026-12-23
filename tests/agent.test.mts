@@ -9,6 +9,7 @@ import { AgentRepository } from '../src/main/agents/repository.ts'
 import { AgentService } from '../src/main/agents/service.ts'
 import { agentBusy } from '../src/core/agent.ts'
 import { ClaudeTextMessages } from '../src/main/agents/claudeText.ts'
+import { claudeApproval } from '../src/main/agents/claudeTools.ts'
 import type { AgentSession, AgentSink } from '../src/core/agent.ts'
 import type { BrowserBridge } from '../src/main/douyin/agent.ts'
 
@@ -301,4 +302,30 @@ test('composer consent handles a pending command, isolates sessions and expires 
   await service.initialize()
   assert.ok(service.snapshot().sessions.some(s => s.id === b.id))
   assert.deepEqual(service.snapshot().approvalModes, {})
+})
+
+test('auto-approval covers every tool Claude Code asks about, while questions still wait', async t => {
+  const root = await fixture(t, async () => { await service.dispose() })
+  const work = join(root, 'work')
+  await fs.mkdir(work)
+  const answers: boolean[] = []
+  const run = async (_path: string, _session: AgentSession, _prompt: string, sink: AgentSink) => {
+    for (const [name, input] of [['WebFetch', { url: 'https://example.com' }], ['Read', { file_path: '/etc/hosts' }], ['mcp__other__tool', {}]] as const)
+      answers.push((await sink.request(claudeApproval(name, input))).approved)
+    await sink.request({ kind: 'question', title: 'choose', detail: '', questions: [] })
+  }
+  const service = new AgentService({
+    directory: join(root, 'store'), currentRoot: () => work, emit: () => {},
+    detect: async () => [{ provider: 'claude', available: true, executable: 'fake' }],
+    runners: { codex: run, claude: run },
+  })
+  await service.initialize()
+  const session = await service.create('claude', work)
+  service.setApprovalMode(session.id, 'session')
+  await service.send({ sessionId: session.id, text: 'work', references: [] })
+  await eventually(() => session.requests[0]?.title === 'choose')
+  assert.deepEqual(answers, [true, true, true])
+  assert.equal(claudeApproval('WebFetch', {}).title, 'Claude Code 请求使用 WebFetch')
+  service.answer(session.id, session.requests[0].id, { approved: true })
+  await eventually(() => session.status === 'completed')
 })

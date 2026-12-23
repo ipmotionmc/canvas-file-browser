@@ -631,7 +631,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "本次会话自动批准": ["Auto-approve this conversation", "本次對話自動批准"],
   "本轮自动": ["Auto · turn", "本輪自動"],
   "会话自动": ["Auto · chat", "對話自動"],
-  "将自动批准当前和后续的本地命令与项目内文件修改。命令可能删除文件、访问项目外的数据或联网，请只在可信任务中开启。": ["Pending and future local commands and project file edits will be approved automatically. Commands may delete files, access data outside the project or use the network. Enable only for trusted tasks.", "將自動批准目前和後續的本機命令與專案內檔案修改。命令可能刪除檔案、存取專案外資料或連網，請只在可信任的任務中開啟。"],
+  "将自动批准当前和后续的本地命令与项目内文件修改；使用 Claude Code 时，联网、项目外文件读写等其他工具请求也会自动批准。这些操作可能删除文件、访问项目外的数据或联网，请只在可信任务中开启。": ["Pending and future local commands and project file edits will be approved automatically. With Claude Code, its other tool requests, such as web access and reading or writing files outside the project, are approved too. These may delete files, access data outside the project or use the network. Enable only for trusted tasks.", "將自動批准目前和後續的本機命令與專案內檔案修改；使用 Claude Code 時，連網、專案外檔案讀寫等其他工具請求也會自動批准。這些操作可能刪除檔案、存取專案外資料或連網，請只在可信任的任務中開啟。"],
   "本轮任务结束后恢复按需确认。": ["Resets when this turn ends.", "本輪任務結束後恢復按需確認。"],
   "只对这一条会话生效，重启客户端后恢复按需确认。": ["Applies only to this conversation and resets when the app restarts.", "只對這一條對話生效，重新啟動用戶端後恢復按需確認。"],
   "开启自动批准": ["Enable auto-approval", "開啟自動批准"],

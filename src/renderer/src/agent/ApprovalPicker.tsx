@@ -39,7 +39,7 @@ export function ApprovalPicker({ id, cwd }: { id?: string; cwd: string }) {
     <dialog ref={confirm} className="agent-approval-confirm" aria-labelledby="agent-approval-title">
       <h3 id="agent-approval-title">{choice === 'turn' ? tr('本轮自动批准') : tr('本次会话自动批准')}</h3>
       <div title={cwd}>{cwd}</div>
-      <p>{tr('将自动批准当前和后续的本地命令与项目内文件修改。命令可能删除文件、访问项目外的数据或联网，请只在可信任务中开启。')}</p>
+      <p>{tr('将自动批准当前和后续的本地命令与项目内文件修改；使用 Claude Code 时，联网、项目外文件读写等其他工具请求也会自动批准。这些操作可能删除文件、访问项目外的数据或联网，请只在可信任务中开启。')}</p>
       <p>{choice === 'turn' ? tr('本轮任务结束后恢复按需确认。') : tr('只对这一条会话生效，重启客户端后恢复按需确认。')}</p>
       <footer>
         <button type="button" onClick={() => confirm.current?.close()}>{tr('取消')}</button>
