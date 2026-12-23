@@ -11,6 +11,8 @@ export interface SecretStore {
   encryptString(value: string): Buffer
   decryptString(value: Buffer): string
   getSelectedStorageBackend?(): string
+  /** Bytes an older store wrote: read once, then written again with this one. */
+  needsRewrite?(value: Buffer): boolean
 }
 const secret = z.string().trim().min(8).max(4096).regex(/^[!-~]+$/)
 const patch = z.strictObject({
@@ -37,6 +39,7 @@ export class MediaSettingsStore {
       const bytes = readFileSync(this.path)
       if (!this.canEncrypt()) throw Error('Unavailable')
       this.local = patch.parse(JSON.parse(vault.decryptString(bytes)))
+      if (vault.needsRewrite?.(bytes)) this.write(this.local)
     } catch (e) {
       this.locked = (e as NodeJS.ErrnoException).code !== 'ENOENT'
     }
@@ -71,17 +74,23 @@ export class MediaSettingsStore {
     const next = { ...this.local, ...result.data }
     const c = { ...this.host, ...next }
     if (!c[next.imageProvider] && !c[next.videoProvider]) return this.status('invalid')
-    const temp = this.path + '.' + randomUUID()
     try {
       if (this.locked || !this.canEncrypt()) return this.status('storage')
-      const bytes = this.vault.encryptString(JSON.stringify(next))
-      writeFileSync(temp, bytes, { mode: 0o600, flag: 'wx', flush: true })
-      renameSync(temp, this.path)
+      this.write(next)
       this.local = next
       return this.status()
     } catch {
-      try { unlinkSync(temp) } catch { /* No temporary file. */ }
       return this.status('storage')
+    }
+  }
+  private write(value: z.infer<typeof patch>) {
+    const temp = this.path + '.' + randomUUID()
+    try {
+      writeFileSync(temp, this.vault.encryptString(JSON.stringify(value)), { mode: 0o600, flag: 'wx', flush: true })
+      renameSync(temp, this.path)
+    } catch (error) {
+      try { unlinkSync(temp) } catch { /* No temporary file. */ }
+      throw error
     }
   }
 }

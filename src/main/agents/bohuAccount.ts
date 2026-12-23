@@ -42,7 +42,10 @@ class BohuAccount {
     this.vault = vault
     this.broadcast = broadcast
     try {
-      if (vault.isEncryptionAvailable()) this.token = vault.decryptString(await fs.readFile(this.file)) || null
+      const bytes = await fs.readFile(this.file)
+      if (vault.isEncryptionAvailable()) this.token = vault.decryptString(bytes) || null
+      // Kept through the Keychain before: keep it with the app's own key from now on.
+      if (this.token && vault.needsRewrite?.(bytes)) await this.save(this.token)
     } catch { this.token = null }
     this.last = { signedIn: !!this.token }
   }
