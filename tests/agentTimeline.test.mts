@@ -301,3 +301,20 @@ test('show production after queue acknowledgement in its own turn and link only 
   assert.deepEqual(next.displayRows.map(row => row.id), ['user', 'answer', step.id, 'next', 'answer'])
   assert.ok(next.displayRows.every(row => row.kind !== 'message' || !row.files))
 })
+
+test('a finished board stays above replies and commands that came after it', () => {
+  const board = { shots: [{ name: 'a.mp4', durationSeconds: 5, video: { jobId: '01', state: 'succeeded' as const } }] }
+  const step = (state: AgentMessage['state']) => tool('sequence:done', { at: 2, state, assemblyStep: { board, sequenceId: 'done' } })
+  const ack = tool('ack', { role: 'assistant', at: 3 })
+  const later = tool('later', { role: 'assistant', at: 10 })
+  const command = tool('command', { at: 11, state: 'running' })
+  const rows = (state: AgentMessage['state']) =>
+    timeline([tool('user', { role: 'user', at: 1 }), step(state), ack, job('01', 'succeeded', 5), later, command], cwd).displayRows.map(row => row.id)
+  assert.deepEqual(rows('completed'), ['user', 'ack', 'sequence:done', 'later', 'command'])
+  // While it runs, the live board stays at the bottom of the turn.
+  assert.deepEqual(rows('running'), ['user', 'ack', 'later', 'command', 'sequence:done'])
+  // A board that failed before any job started ends where it was planned.
+  const failed = timeline([tool('user', { role: 'user', at: 1 }), tool('sequence:none', { at: 2, state: 'failed',
+    assemblyStep: { sequenceId: 'none', board: { shots: [{ name: 'b.mp4', durationSeconds: 5, video: { state: 'waiting' } }] } } }), later], cwd)
+  assert.deepEqual(failed.displayRows.map(row => row.id), ['user', 'sequence:none', 'later'])
+})

@@ -11,20 +11,44 @@ export type TimelineRow =
   | { kind: 'tools'; id: string; tools: AgentMessage[] }
   | { kind: 'media'; id: string; jobs: MediaJobView[] }
 
-// Queue acknowledgements often arrive after the live board. Keep the latest
-// status and preview below those replies, within the turn that created it.
-function presentTurns(rows: TimelineRow[]) {
+function rowTime(row: TimelineRow) {
+  if (row.kind === 'tools') return row.tools[0].at
+  if (row.kind === 'media') return row.jobs[0].createdAt
+  return row.message.at
+}
+
+// Queue acknowledgements often arrive after the live board. Keep a running
+// board at the bottom of its turn, below those replies. A finished board stays
+// below what happened while it ran but above what came after it, so later
+// replies and commands never pile up above a board that is already done.
+function presentTurns(rows: TimelineRow[], ended: (board: AgentMessage) => number | undefined) {
   const result: TimelineRow[] = []
-  const boards: TimelineRow[] = []
-  for (const row of rows) {
-    if (row.kind === 'message' && row.message.role === 'user' && !row.message.steering && boards.length) {
-      result.push(...boards)
-      boards.length = 0
+  let rest: TimelineRow[] = []
+  let boards: { row: TimelineRow; after: number; end?: number }[] = []
+  const flush = () => {
+    const placed = boards.map(({ row, after, end }) => {
+      let at = rest.length
+      if (end !== undefined) {
+        at = after
+        while (at < rest.length && rowTime(rest[at]) <= end) at++
+      }
+      return { row, at }
+    })
+    for (let i = 0; i <= rest.length; i++) {
+      for (const board of placed) if (board.at === i) result.push(board.row)
+      if (i < rest.length) result.push(rest[i])
     }
-    if (row.kind === 'workspace' && row.message.assemblyStep?.board?.shots.length) boards.push(row)
-    else result.push(row)
+    rest = []
+    boards = []
   }
-  return result.concat(boards)
+  for (const row of rows) {
+    if (row.kind === 'message' && row.message.role === 'user' && !row.message.steering) flush()
+    if (row.kind === 'workspace' && row.message.assemblyStep?.board?.shots.length)
+      boards.push({ row, after: rest.length, end: ended(row.message) })
+    else rest.push(row)
+  }
+  flush()
+  return result
 }
 
 // Preserve conversational order and the original transcript. Status polls are
@@ -134,7 +158,7 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
   }
   return {
     rows,
-    displayRows: hasBoards ? presentTurns(rows) : rows,
+    displayRows: hasBoards ? presentTurns(rows, (board) => boardEnd(board, jobs)) : rows,
     jobs,
     shotLinks,
     active,
@@ -144,6 +168,20 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
     sequencePaths,
     inlineProgress: !!inlineProgress,
   }
+}
+
+// When a finished board last changed: its newest job receipt, or when it was
+// planned if no job ever started. A running board has no end yet.
+function boardEnd(board: AgentMessage, jobs: ReadonlyMap<string, MediaJobView>) {
+  if (board.state === 'running') return undefined
+  let end = board.at
+  for (const shot of board.assemblyStep?.board?.shots ?? []) {
+    for (const id of [shot.image?.jobId, shot.video.jobId]) {
+      const job = id ? jobs.get(id) : undefined
+      if (job) end = Math.max(end, job.updatedAt)
+    }
+  }
+  return end
 }
 
 // Renderer sessions arrive as immutable IPC snapshots. Keep parsing off the
