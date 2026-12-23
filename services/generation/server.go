@@ -24,13 +24,16 @@ type service struct {
 	day          string
 	used         map[string]int
 	linked       map[string][]string
+	site         site
+	ledger       *ledger
 }
 
 func newService(c *Config) *service {
 	// A redirect could forward the key or a paid request somewhere else.
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &service{config: c, http: client, bucket: bucket{config: c.Storage, client: client}, assets: newAssetCache(c.AssetCache),
-		slots: make(chan struct{}, c.Limits.Concurrent), pollInterval: 2 * time.Second, used: map[string]int{}, linked: map[string][]string{}}
+		slots: make(chan struct{}, c.Limits.Concurrent), pollInterval: 2 * time.Second, used: map[string]int{}, linked: map[string][]string{},
+		site: site{accounts: c.Accounts, client: &http.Client{}}, ledger: newLedger(c.Accounts.Ledger)}
 }
 
 func (s *service) gateway(provider string) gateway {
@@ -75,6 +78,10 @@ func (s *service) client(r *http.Request) *Client {
 	}
 	if !ok {
 		return nil
+	}
+	// A signed-in user's device token from the desktop client: they pay with their media credits.
+	if found == nil && s.config.Accounts.on() && strings.HasPrefix(token, "bd_") && len(token) == 67 {
+		return &Client{Name: "account", device: token}
 	}
 	return found
 }
@@ -152,13 +159,30 @@ type checked interface {
 	check(*service, []reference) *Failure
 }
 
-// run reads and checks a request, spends the caller's allowance and streams the generation.
+// run reads and checks a request, spends the caller's allowance or holds a
+// signed-in user's media credits, and streams the generation.
 func (s *service) run(w http.ResponseWriter, r *http.Request, client *Client, kind string, limit int, request checked, generate func([]reference, func(string)) (any, *Failure)) (int, *Failure) {
 	refs, bad := s.read(w, r, request)
 	if bad == nil {
 		bad = s.spend(client, kind, limit)
 	}
-	return len(refs), stream(w, bad, func(progress func(string)) (any, *Failure) { return generate(refs, progress) })
+	var held *charge
+	if bad == nil && client.device != "" {
+		b := request.(billed).bill()
+		held, bad = s.hold(r.Context(), client.device, b, map[string]string{"image": "生图", "video": "生视频", "audio": "生成音频"}[kind]+" · "+b.model.Label)
+	}
+	return len(refs), stream(w, bad, func(progress func(string)) (any, *Failure) {
+		value, bad := generate(refs, progress)
+		if held != nil {
+			if task, ok := value.(map[string]string); ok && bad == nil && kind == "video" {
+				// A video is charged when it is fetched and done.
+				s.ledger.put(task["id"], held)
+			} else {
+				s.finish(held, bad)
+			}
+		}
+		return value, bad
+	})
 }
 
 var heartbeat = 15 * time.Second
@@ -219,6 +243,16 @@ func (s *service) handler() http.Handler {
 		video := s.enabled("video")
 		caps := map[string]any{"image": s.enabled("image"), "video": video, "audio": s.enabled("audio"),
 			"references": video && s.config.Storage.ready(), "models": s.offered()}
+		if s.config.Accounts.on() {
+			// In media credits: per picture by size, per second of video by resolution, per audio request.
+			prices := map[string]map[string]int64{}
+			for _, id := range s.offered() {
+				if p := s.config.Prices[id]; len(p) > 0 {
+					prices[id] = p
+				}
+			}
+			caps["prices"] = prices
+		}
 		if standard, bad := s.find("video", ""); bad == nil && s.config.provider(standard) != "novita" {
 			// The gateway checks total video pixels. Newer models state their own range in the catalog.
 			caps["referenceVideo"] = map[string]int{"minPixels": 407696, "maxPixels": 8295044}
@@ -244,14 +278,36 @@ func (s *service) handler() http.Handler {
 		})
 	}))
 	mux.HandleFunc("GET /v1/videos/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if s.client(r) == nil {
+		client := s.client(r)
+		if client == nil {
 			refuse(w, &Failure{Kind: "failed", Message: "生成服务访问令牌无效", status: 401})
 			return
 		}
-		state, bad := s.poll(r.Context(), r.PathValue("id"))
+		id := r.PathValue("id")
+		held := s.ledger.get(id)
+		// A signed-in user follows only the tasks they paid for.
+		if client.device != "" && (held == nil || !s.owns(r.Context(), client.device, held)) {
+			refuse(w, &Failure{Kind: "failed", Message: "找不到这个视频任务", status: 404})
+			return
+		}
+		state, bad := s.poll(r.Context(), id)
 		if bad != nil {
 			refuse(w, bad)
 			return
+		}
+		if held != nil && state.State != "running" {
+			if c := s.ledger.take(id); c != nil {
+				if state.State == "succeeded" {
+					var amount *int64
+					if state.seconds > 0 && c.Rate > 0 {
+						n := min(c.Held, c.Rate*int64(state.seconds))
+						amount = &n
+					}
+					s.end(c, true, amount, "")
+				} else {
+					s.end(c, false, nil, "视频生成失败："+state.Reason)
+				}
+			}
 		}
 		reply(w, 200, state)
 	})

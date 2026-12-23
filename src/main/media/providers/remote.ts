@@ -9,16 +9,21 @@ import { referencePrompt } from './prompt'
 import { checkReferenceImages } from './referenceImage'
 import { downloadAudio, downloadImage, downloadSubtitles, downloadVideo, SubmissionLimited, TransientReadError } from './transport'
 
-export interface MediaServiceConfig { url: string; token: string }
+export interface MediaServiceConfig {
+  url: string
+  /** A service token, or a signed-in 唐伯虎 account's device token read when each request is sent. */
+  token: string | (() => string)
+}
 
 const failure = z.object({ error: z.object({
   kind: z.enum(['failed', 'limited', 'transient']), message: z.string().max(500),
-  uncertain: z.boolean().optional(), retryAfterMs: z.number().optional(),
+  uncertain: z.boolean().optional(), retryAfterMs: z.number().optional(), code: z.string().max(60).optional(),
 }) })
 const line = z.union([failure, z.object({ phase: z.string() }), z.object({ id: z.string().min(1).max(220) }), z.object({ mime: z.string(), data: z.string() }),
   z.object({ url: z.string().url(), subtitlesUrl: z.string().url().optional() })])
 const capabilities = z.object({ image: z.boolean(), video: z.boolean(), audio: z.boolean().optional(), references: z.boolean(),
-  referenceVideo: z.object({ minPixels: z.number(), maxPixels: z.number() }).optional(), models: z.string().array().optional() })
+  referenceVideo: z.object({ minPixels: z.number(), maxPixels: z.number() }).optional(), models: z.string().array().optional(),
+  prices: z.record(z.string(), z.record(z.string(), z.number())).optional() })
 
 function fail(value: z.infer<typeof failure>): never {
   const { kind, message, uncertain, retryAfterMs = 0 } = value.error
@@ -46,10 +51,13 @@ export class RemoteMediaProvider implements GenerationProvider {
   private caps: MediaCapabilities = { image: false, video: false, references: false }
   private checked = 0
   private pending?: Promise<void>
-  constructor(private config: MediaServiceConfig, private request: typeof fetch = fetch) { this.url = serviceAddress(config.url) }
+  /** account: paid by the signed-in 唐伯虎 account's media credits, so a missing sign-in says so. */
+  constructor(private config: MediaServiceConfig, private request: typeof fetch = fetch, readonly account = false) { this.url = serviceAddress(config.url) }
 
+  private token() { return typeof this.config.token === 'function' ? this.config.token() : this.config.token }
   private send(path: string, init: RequestInit = {}) {
-    return this.request(this.url + path, { ...init, redirect: 'error', headers: { Authorization: 'Bearer ' + this.config.token } })
+    const token = this.token()
+    return this.request(this.url + path, { ...init, redirect: 'error', headers: token ? { Authorization: 'Bearer ' + token } : {} })
   }
   capabilities() {
     if (Date.now() - this.checked > 60_000) void this.refresh().catch(() => {})
@@ -65,8 +73,9 @@ export class RemoteMediaProvider implements GenerationProvider {
   private async load() {
     const before = JSON.stringify([this.connected, this.caps])
     try {
+      if (this.account && !this.token()) throw new MediaError('登录唐伯虎账号后即可用媒体积分生图、生视频')
       const res = await this.send('/v1/capabilities', { signal: AbortSignal.timeout(8000) })
-      if (res.status === 401) throw new MediaError('生成服务访问令牌无效')
+      if (res.status === 401) throw new MediaError(this.account ? '唐伯虎账号登录已失效，请重新登录' : '生成服务访问令牌无效')
       if (!res.ok) throw Error()
       this.caps = capabilities.parse(await res.json())
       this.connected = true

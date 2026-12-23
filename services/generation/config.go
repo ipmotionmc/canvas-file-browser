@@ -28,6 +28,9 @@ type Config struct {
 	Limits     struct {
 		Concurrent int `yaml:"concurrent"`
 	} `yaml:"limits"`
+	// Accounts lets signed-in 唐伯虎 users pay with their media credits; Prices says how much.
+	Accounts Accounts `yaml:"accounts"`
+	Prices   Prices   `yaml:"prices"`
 }
 
 // Client is one caller. The daily limits bound the cost of a leaked token.
@@ -37,6 +40,7 @@ type Client struct {
 	DailyImages int    `yaml:"dailyImages"`
 	DailyVideos int    `yaml:"dailyVideos"`
 	DailyAudio  int    `yaml:"dailyAudio"`
+	device      string // a signed-in user's device token, who pays with media credits
 }
 
 type Storage struct {
@@ -71,8 +75,27 @@ func (c *Config) validate() error {
 	if c.Limits.Concurrent <= 0 {
 		c.Limits.Concurrent = 4
 	}
-	if len(c.Clients) == 0 {
-		return errors.New("clients 至少需要一个调用方")
+	if len(c.Clients) == 0 && !c.Accounts.on() {
+		return errors.New("clients 至少需要一个调用方，或者配置 accounts 让唐伯虎账号付费")
+	}
+	if c.Accounts.on() {
+		if !regexp.MustCompile(`^https?://`).MatchString(c.Accounts.URL) {
+			return errors.New("accounts.url 须以 http:// 或 https:// 开头")
+		}
+		c.Accounts.URL = strings.TrimRight(c.Accounts.URL, "/")
+		if len(c.Accounts.Token) < 32 || strings.ContainsAny(c.Accounts.Token, " \t\r\n") {
+			return errors.New("accounts.token 不少于 32 位")
+		}
+	}
+	for id, sizes := range c.Prices {
+		if !slices.ContainsFunc(models, func(m model) bool { return m.ID == id }) {
+			return fmt.Errorf("prices 里的模型 %s 不存在", id)
+		}
+		for size, n := range sizes {
+			if n < 0 {
+				return fmt.Errorf("prices.%s.%s 不能为负数", id, size)
+			}
+		}
 	}
 	names, tokens := map[string]bool{}, map[string]bool{}
 	for _, client := range c.Clients {

@@ -133,6 +133,7 @@ type videoState struct {
 	URL          string `json:"url,omitempty"`
 	LastFrameURL string `json:"lastFrameUrl,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	seconds      int    // how long the finished video is, when the provider says
 }
 
 // keep remembers linked references until their task ends, since a queued task may read them late, and returns
@@ -162,6 +163,7 @@ func (s *service) poll(ctx context.Context, id string) (videoState, *Failure) {
 		Error struct {
 			Code string `json:"code"`
 		} `json:"error"`
+		Duration int `json:"duration"`
 	}
 	if bad := s.gateway(provider).do(ctx, call{path: routes[provider].tasks + "/" + url.PathEscape(task)}, &status); bad != nil {
 		return videoState{}, bad
@@ -180,7 +182,7 @@ func (s *service) poll(ctx context.Context, id string) (videoState, *Failure) {
 		if !strings.HasPrefix(status.Content.VideoURL, "https://") {
 			return videoState{}, failed("视频已完成但缺少下载地址")
 		}
-		return videoState{State: "succeeded", URL: status.Content.VideoURL, LastFrameURL: status.Content.LastFrameURL}, nil
+		return videoState{State: "succeeded", URL: status.Content.VideoURL, LastFrameURL: status.Content.LastFrameURL, seconds: status.Duration}, nil
 	}
 	return videoState{}, failed("视频任务状态响应无效")
 }

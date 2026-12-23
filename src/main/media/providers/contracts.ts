@@ -18,6 +18,8 @@ export interface GenerationProvider {
   readonly connected?: boolean
   onChange?: () => void
   ready?(): Promise<void>
+  /** Read what the service offers again, e.g. after the paying account signed in or out. */
+  refresh?(): Promise<void>
   readonly videoChannel?: Channel
   capabilities(): import('@core/referenceVideo').MediaCapabilities
   checkVideoReferences?(refs: MediaReference[]): Promise<void>

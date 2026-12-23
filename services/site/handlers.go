@@ -32,6 +32,8 @@ type Server struct {
 	Prefix       string // the path the site's API is served under, e.g. /canvas/api
 	CookiePath   string // e.g. /canvas/
 	SecureCookie bool
+	// ServiceToken is the generation service's, for charging media credits; empty turns those routes off.
+	ServiceToken string
 	limits       limiter
 }
 
@@ -52,6 +54,11 @@ func (s *Server) Handler() http.Handler {
 	// Browser sign-in: the website approves for its signed-in user, the client trades the code.
 	mux.HandleFunc("POST "+p+"/device/authorize", s.deviceAuthorize)
 	mux.HandleFunc("POST "+p+"/device/token", s.deviceToken)
+	// The generation service charges media credits for a signed-in client.
+	mux.HandleFunc("POST "+p+"/internal/media/hold", s.mediaHold)
+	mux.HandleFunc("POST "+p+"/internal/media/settle", s.mediaSettle)
+	mux.HandleFunc("POST "+p+"/internal/media/release", s.mediaRelease)
+	mux.HandleFunc("POST "+p+"/internal/media/whoami", s.mediaWhoami)
 	return guard(p, mux)
 }
 
@@ -63,7 +70,8 @@ func guard(prefix string, next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		// /device/authorize rides on the website's cookie, so it keeps the header check.
-		device := strings.HasPrefix(r.URL.Path, prefix+"/device/") && r.URL.Path != prefix+"/device/authorize"
+		device := strings.HasPrefix(r.URL.Path, prefix+"/device/") && r.URL.Path != prefix+"/device/authorize" ||
+			strings.HasPrefix(r.URL.Path, prefix+"/internal/")
 		if r.Method == http.MethodPost && !device && r.Header.Get("X-Requested-With") != "bohu-site" {
 			fail(w, 403, "forbidden", "请求来源不正确")
 			return

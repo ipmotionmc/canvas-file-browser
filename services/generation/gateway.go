@@ -28,8 +28,10 @@ var routes = map[string]route{
 // Failure is the only error shape callers see. Kind tells the client what it may do:
 // limited: not accepted, wait. transient: a read failed, retry it. failed: do not retry.
 type Failure struct {
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+	// Code names a reason the client acts on: insufficient_media_credits, unauthorized.
+	Code         string `json:"code,omitempty"`
 	Uncertain    bool   `json:"uncertain,omitempty"`
 	RetryAfterMs int64  `json:"retryAfterMs,omitempty"`
 	status       int
