@@ -23,14 +23,37 @@ export function downloadAllowed(value: string) {
   }
 }
 
+const claimants = new WeakMap<object, Set<(from: WebContents) => boolean>>()
+
 // All downloads are denied except for one explicit, time-limited request
 // from the same work in the same isolated tab. The site chooses availability.
 export class SiteDownload {
   private accept?: (item: DownloadItem, from: WebContents) => boolean
-  constructor(isolated: Session, other?: (item: DownloadItem, from: WebContents) => boolean) {
-    isolated.on('will-download', (event, item, from) => {
+  readonly detach: () => void
+  // owns: whether a download came from this window's tab. Another window's
+  // downloads are left for that window to answer.
+  constructor(
+    isolated: Session,
+    other?: (item: DownloadItem, from: WebContents) => boolean,
+    owns?: (from: WebContents) => boolean
+  ) {
+    const claim = owns ?? (() => true)
+    let all = claimants.get(isolated)
+    if (!all) claimants.set(isolated, (all = new Set()))
+    const others = all.add(claim)
+    const listener = (event: Electron.Event, item: DownloadItem, from: WebContents) => {
+      // A download from no window's tab is still refused.
+      if (!claim(from)) {
+        if (![...others].some((owner) => owner(from))) event.preventDefault()
+        return
+      }
       if (!this.accept?.(item, from) && !other?.(item, from)) event.preventDefault()
-    })
+    }
+    isolated.on('will-download', listener)
+    this.detach = () => {
+      isolated.removeListener('will-download', listener)
+      others.delete(claim)
+    }
   }
   async save(
     page: WebContents,
