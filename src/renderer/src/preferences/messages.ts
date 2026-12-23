@@ -2,6 +2,21 @@ import { PRODUCT_NAME, PRODUCT_NAME_EN } from '@core/brand'
 
 // UI copy only. Filenames, user messages and creative instructions stay in their source language.
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
+  "在浏览器中登录唐伯虎": ["Sign in to Bohu in your browser", "在瀏覽器中登入唐伯虎"],
+  "正在打开浏览器，登录并授权后会自动回到这里。": ["Opening your browser. Once you sign in and approve there, you are back here.", "正在開啟瀏覽器，登入並授權後會自動回到這裡。"],
+  "没能自动打开浏览器，请复制下面的地址，自己打开。": ["Your browser could not be opened. Copy this address and open it yourself.", "沒能自動開啟瀏覽器，請複製下面的地址，自行開啟。"],
+  "登录地址": ["Sign-in address", "登入地址"],
+  "复制地址": ["Copy address", "複製地址"],
+  "没有反应？复制地址到这台电脑的浏览器打开，10 分钟内有效。": ["Nothing happened? Open the address in a browser on this computer within 10 minutes.", "沒有反應？複製地址到這台電腦的瀏覽器開啟，10 分鐘內有效。"],
+  "地址只能在这台电脑上打开，10 分钟内有效。": ["The address only works on this computer, for 10 minutes.", "地址只能在這台電腦上開啟，10 分鐘內有效。"],
+  "复制失败，地址已选中，请按键盘复制。": ["Could not copy. The address is selected, use the keyboard to copy it.", "複製失敗，地址已選取，請按鍵盤複製。"],
+  "取消登录": ["Cancel sign-in", "取消登入"],
+  "再打开一次": ["Open again", "再開啟一次"],
+  "重新登录": ["Sign in again", "重新登入"],
+  "查看登录地址": ["Show address", "查看登入地址"],
+  "等待你在浏览器里登录并授权": ["Waiting for you to sign in and approve in your browser.", "等待你在瀏覽器裡登入並授權"],
+  "等待浏览器授权超时，请重新登录": ["The browser took too long. Sign in again.", "等待瀏覽器授權逾時，請重新登入"],
+  "无法连接唐伯虎官网，请检查网络": ["Cannot reach the Bohu website. Check your connection.", "無法連接唐伯虎官網，請檢查網路"],
   "用量": ["Usage", "用量"],
   "今天": ["Today", "今天"],
   "本月": ["This month", "本月"],

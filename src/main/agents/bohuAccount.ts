@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import type { BohuStatus } from '@core/bohuAccount'
+import type { BohuLogin, BohuStatus } from '@core/bohuAccount'
 import type { Broadcast, Registry } from '../host'
 import type { SecretStore } from '../media/settings'
 
@@ -33,7 +33,7 @@ class BohuAccount {
   private credential: Credential | null = null
   private last: BohuStatus = { signedIn: false }
   private open?: (url: string) => Promise<void>
-  private waiting?: { server: Server; cancel: () => void }
+  private waiting?: { server: Server; cancel: () => void; url?: string }
 
   /** Only the desktop app signs in: the browser edition has no safe place for the token. */
   async configure(userData: string, vault: SecretStore, broadcast: Broadcast, open?: (url: string) => Promise<void>) {
@@ -52,6 +52,7 @@ class BohuAccount {
     handle('account:login', (_, email: string, password: string) => this.login(String(email ?? ''), String(password ?? '')))
     handle('account:logout', () => this.logout())
     handle('account:browserLogin', () => this.browserLogin())
+    handle('account:reopenLogin', () => this.show())
     handle('account:cancelLogin', () => { this.waiting?.cancel() })
   }
 
@@ -139,7 +140,9 @@ class BohuAccount {
     try {
       const url = new URL(process.env.CANVAS_ACCOUNT_PAGE || PAGE)
       url.search = new URLSearchParams({ client: 'desktop', redirect_uri: redirect, state, code_challenge: challenge, device_name: hostname().slice(0, 60) || '桌面客户端' }).toString()
-      await this.open(url.href)
+      this.waiting.url = url.href
+      // Not awaited: a browser that hangs, or none at all, must not keep someone from opening the address by hand.
+      void this.show()
       const got = await code
       const out = await this.call<{ token: string }>('POST', '/device/token', { code: got, code_verifier: verifier, redirect_uri: redirect }, null)
       await this.save(out.token)
@@ -148,6 +151,15 @@ class BohuAccount {
       if (this.waiting?.server === server) this.waiting = undefined
       server.close()
     }
+  }
+
+  /** Tells the interface the address, then asks the system to open it. The address holds no secret: the verifier stays here. */
+  private async show() {
+    const waiting = this.waiting, url = waiting?.url
+    if (!url) return
+    const say = (failed: boolean) => { if (this.waiting === waiting) this.broadcast?.('account:browser', { url, failed } satisfies BohuLogin) }
+    say(false)
+    try { await this.open!(url) } catch { say(true) }
   }
 
   async logout(): Promise<BohuStatus> {

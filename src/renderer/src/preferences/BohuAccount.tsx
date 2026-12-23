@@ -5,7 +5,7 @@ import { tokenText } from '@core/usage'
 import { useT } from './i18n'
 import { usePreferences } from './store'
 import { native } from '../sources/runtime'
-import { browserLogin, cancelLogin, loadBohu, logout, passwordLogin, useBohu } from '../account/store'
+import { browserLogin, cancelLogin, loadBohu, logout, passwordLogin, showLogin, useBohu } from '../account/store'
 import './welcome.css'
 
 /** Signed in to 唐伯虎, Codex runs on the account's own credits through the gateway. */
@@ -48,7 +48,7 @@ function Card() {
                   : <span>{t('暂时读不到余额')}</span>}
               </div>
             </div>
-          ) : <div role="status">{waiting ? t('已在浏览器打开唐伯虎官网，登录并授权后会自动回到这里') : t('登录后，Codex 对话使用这个账号的 Token 额度')}</div>}
+          ) : <div role="status">{waiting ? <>{t('等待你在浏览器里登录并授权')} <button className="bohu-alt" onClick={showLogin}>{t('查看登录地址')}</button></> : t('登录后，Codex 对话使用这个账号的 Token 额度')}</div>}
           {(status.error || error) && <div className="bohu-error" role="alert">{t(error || status.error!)}</div>}
         </div>
         {status.signedIn ? <>
