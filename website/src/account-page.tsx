@@ -309,15 +309,15 @@ function Authorize({ me, request, onSwitch }: { me: Me; request: NonNullable<typ
       <section className="ac-card">
         <span className="ac-giftbox"><MonitorSmartphone size={26} /></span>
         <h1>授权唐伯虎客户端登录</h1>
-        <p className="ac-lead">「{request.device}」请求使用你的唐伯虎账号。授权后，客户端里的 Codex 对话会使用这个账号的 Token 额度。</p>
+        <p className="ac-lead">「{request.device}」请求使用你的唐伯虎账号。授权后，这台电脑上的唐伯虎客户端会使用这个账号的额度：和 AI 模型对话用 Token，生图、生视频用媒体积分。</p>
         <div className="ac-who">
           <span className="ac-avatar">{initial(me.user.name)}</span>
           <div><b>{me.user.name}</b><small>{me.user.email}</small></div>
           <button className="ac-link" onClick={onSwitch}>换个账号</button>
         </div>
         <ul className="ac-scopes">
-          <li><Check size={15} />查看你的昵称、邮箱和 Token 余额</li>
-          <li><Check size={15} />在这台电脑上用你的额度调用 Codex</li>
+          <li><Check size={15} />查看你的昵称、邮箱和余额</li>
+          <li><Check size={15} />在这台电脑上用你的额度和 AI 模型对话、生图、生视频</li>
         </ul>
         {!valid && <p className="ac-error">这个授权请求的回跳地址不是本机客户端，已拒绝。</p>}
         {error && <p className="ac-error" role="alert">{error}</p>}
