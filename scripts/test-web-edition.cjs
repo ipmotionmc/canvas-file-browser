@@ -76,8 +76,9 @@ app.whenReady().then(async () => {
 
   for (const selector of ['.browser-add', '.wb.mac', '.recording-controls', '.agent-tools .lucide-paperclip']) assert.ok(!await run(`document.querySelector('${selector}')`), selector)
   await run("document.querySelector('.agent-choice').click()")
-  await until("[...document.querySelectorAll('.cloud-menu button')].some(b=>b.textContent==='Codex')")
-  await run("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+  await until("[...document.querySelectorAll('.agent-menu button')].some(b=>b.textContent.startsWith('Codex'))")
+  await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
+  await until("!document.querySelector('.agent-menu')")
 
   await type('#agent-prompt', 'run it')
   await wait(60)

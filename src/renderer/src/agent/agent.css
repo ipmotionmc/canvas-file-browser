@@ -111,6 +111,3 @@
 .recording-controls button { border:0; background:transparent; color:#9dbbb1; padding:3px 0; cursor:pointer; font:inherit; }
 .recording-controls button.is-recording { color:#ef9d92; }
 .recording-controls [role=alert] { color:#ef9d92; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-
-.agent-account { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding:7px 0 0; border-top:1px solid #8290a126; color:var(--dim, #a8ba9a); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
-.agent-account button { flex-shrink:0; color:inherit; }
