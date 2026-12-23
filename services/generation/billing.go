@@ -141,7 +141,8 @@ func (s *service) hold(ctx context.Context, device string, b bill, title string)
 			ID string `json:"id"`
 		} `json:"user"`
 	}
-	status, code, message, detail, err := s.site.call(ctx, "hold", map[string]any{
+	// A caller who leaves mid-hold must not leave a hold this service never heard back about.
+	status, code, message, detail, err := s.site.call(context.WithoutCancel(ctx), "hold", map[string]any{
 		"device_token": device, "amount": amount, "kind": b.kind, "model": b.model.ID, "title": title}, &out)
 	switch {
 	case err != nil || status >= 500:

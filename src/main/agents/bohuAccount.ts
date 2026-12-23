@@ -204,7 +204,8 @@ class BohuAccount {
     if (this.credential && Date.now() - this.credential.at < CREDENTIAL_TTL) return this.credential
     const out = await this.call<{ base_url: string; api_key: string; model: string }>('POST', '/device/credential', {})
       .catch((error) => {
-        if (error instanceof AccountError && error.status === 401) void this.save(null)
+        // The site forgot this device: sign out where the interface and generation can see it.
+        if (error instanceof AccountError && error.status === 401) void this.save(null).then(() => this.publish({ signedIn: false, error: '登录已失效，请重新登录' }))
         throw new Error('唐伯虎账号：' + (error as Error).message)
       })
     if (!out.base_url || !out.api_key) throw new Error('唐伯虎账号：没有拿到网关凭证')
