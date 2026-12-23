@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
-import type { AgentSession, AgentSink } from '../src/core/agent.ts'
+import { SteerClosedError, type AgentSession, type AgentSink } from '../src/core/agent.ts'
 import { AgentService } from '../src/main/agents/service.ts'
 import { ClaudeInbox } from '../src/main/agents/claudeInbox.ts'
 
@@ -28,6 +28,7 @@ async function setup(t: TestContext) {
     turns.push(prompt)
     output.onSteer!(async text => {
       if (text === 'reject') throw Error('missed turn')
+      if (text.includes('raced')) throw new SteerClosedError('当前任务已结束')
       received.push(text)
     })
     await new Promise<void>((resolve, reject) => {
@@ -154,4 +155,21 @@ test('an unacknowledged promotion is paused, never resubmitted by the next turn'
   await until(() => !service.hasActiveRuns)
   assert.equal(session.queue![0].automatic, undefined)
   assert.deepEqual(turns, ['first'])
+})
+
+test('a message sent after the turn ended but while the run goes on waits for the next turn', async t => {
+  const { session, sink, follow, finish, received, turns } = await setup(t)
+  // Claude closes its turn while a background command keeps the run alive.
+  sink().onSteer!()
+  assert.equal(session.canSteer, undefined)
+  await follow('steer', 'after the turn')
+  // A message that raced the turn's end is queued as well, not refused.
+  sink().onSteer!(async text => { if (text.includes('raced')) throw new SteerClosedError('当前任务已结束'); received.push(text) })
+  await follow('steer', 'raced')
+  assert.deepEqual(received, [])
+  assert.deepEqual(session.queue?.map(item => [item.text, item.automatic]), [['after the turn', true], ['raced', true]])
+  assert.ok(!session.messages.some(message => message.steering))
+  finish()
+  await until(() => turns.length === 2)
+  assert.match(turns[1], /after the turn/)
 })
