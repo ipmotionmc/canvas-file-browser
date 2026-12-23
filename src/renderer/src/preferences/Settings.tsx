@@ -25,9 +25,9 @@ const sections = [
 ] as const
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences]
 
-export function Settings({ close }: { close: () => void }) {
+export function Settings({ close, start = 'general' }: { close: () => void; start?: (typeof sections)[number][0] }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [section, choose] = useState<(typeof sections)[number][0]>('general')
+  const [section, choose] = useState<(typeof sections)[number][0]>(start)
   const { settings, temporary } = usePreferences()
   const provider = useAgent((s) => s.provider)
   const t = useT()

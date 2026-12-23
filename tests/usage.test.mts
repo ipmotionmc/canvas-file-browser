@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dayOf, rangeDays, summarizeUsage, tightest, tokensSince, tokenText, type AccountUsage, type ModelTokens } from '../src/core/usage.ts'
 import { TurnMeter, UsageStore } from '../src/main/usage/store.ts'
-import { Accounts, claudeLimits, codexLimits } from '../src/main/usage/accounts.ts'
+import { Accounts, claudeAccess, claudeLimits, codexAccess, codexLimits } from '../src/main/usage/accounts.ts'
 import { UsageService } from '../src/main/usage/service.ts'
 
 const t = (input: number, output: number, cached = 0) => ({ input, output, cached })
@@ -132,4 +132,17 @@ test('results made on the canvas and in conversations belong to their project', 
   assert.deepEqual(channels, ['usage:changed'])
   const broken: ModelTokens = { gpt: { input: NaN, cached: 0, output: 0 } }
   assert.doesNotThrow(() => service.meter('u', session as never).usage!({ models: broken }))
+})
+
+test('no subscription, no sign-in and an API key are told apart', () => {
+  // As the installed CLIs answered in each of these situations.
+  assert.equal(codexAccess({ account: { type: 'chatgpt', planType: 'plus' }, requiresOpenaiAuth: true }), undefined)
+  assert.equal(codexAccess({ account: null, requiresOpenaiAuth: true }), 'signedOut')
+  assert.equal(codexAccess({ account: { type: 'apiKey' }, requiresOpenaiAuth: true }), 'api')
+  assert.equal(codexAccess({ account: null, requiresOpenaiAuth: false }), 'api', 'a provider of its own')
+  assert.equal(codexAccess(undefined), undefined, 'an older CLI is asked for its limits')
+  assert.equal(claudeAccess({ tokenSource: 'none', apiProvider: 'firstParty' }), 'signedOut')
+  assert.equal(claudeAccess({ tokenSource: 'none', apiKeySource: 'ANTHROPIC_API_KEY', apiProvider: 'firstParty' }), 'api')
+  assert.equal(claudeAccess({ apiProvider: 'bedrock' }), 'api')
+  assert.equal(claudeAccess({ email: 'a', subscriptionType: 'Claude Team', apiProvider: 'firstParty' }), 'none')
 })

@@ -21,7 +21,8 @@ export interface UsageReport { rows: UsageRow[]; made: MadeRow[]; context: Recor
 
 /** How much of a subscription is left. It counts everything done with that account, not only here. */
 export interface AccountWindow { minutes: number; left: number; resetsAt: number | null; model?: string }
-export interface AccountUsage { provider: AgentProvider; state: 'ok' | 'none' | 'failed'; windows: AccountWindow[]; at: number }
+/** api: billed by use, so there is no limit to show. none: signed in, but the CLI reports no limits. */
+export interface AccountUsage { provider: AgentProvider; state: 'ok' | 'none' | 'api' | 'signedOut' | 'failed'; windows: AccountWindow[]; at: number }
 
 export const noTokens = (): TokenCount => ({ input: 0, cached: 0, output: 0 })
 export const tokens = (t: TokenCount) => t.input + t.output

@@ -1,33 +1,37 @@
 import { useEffect, useRef } from 'react'
-import { BarChart3, CircleAlert, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { lowQuota, noTokens, summarizeUsage, tightest, tokenText, tokens, type AccountUsage, type UsageReport } from '@core/usage'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
-import { clock, loadAccounts, resetText, showUsage, sourceNames, useNow, useUsage, windowName } from './store'
+import { native } from '../sources/runtime'
+import { accountText, connected, loadAccounts, loadGeneration, resetText, showUsage, sourceNames, useNow, useUsage, windowName, withoutLimits } from './store'
 import './usage.css'
 
 const empty: UsageReport = { rows: [], made: [], context: {} }
 
-/** Tokens used here, until an account runs low. */
-export function UsageEntry() {
+export type OpenSettings = (section?: 'agent' | 'media') => void
+
+/** A ring for the tightest account limit. Pointing at it tells what was used here, a click shows more. */
+export function UsageEntry({ settings }: { settings: OpenSettings }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), now = useNow()
-  const { report, accounts, open, page } = useUsage()
+  const { report, accounts, open, page, asked } = useUsage()
   const button = useRef<HTMLButtonElement>(null)
-  const today = summarizeUsage(report ?? empty, 'today', 'model', now)
-  const low = tightest(accounts, now), warn = low && low.left < lowQuota
-  return <>
-    {open && <Overview report={report ?? empty} accounts={accounts} now={now} button={button} />}
-    <button ref={button} className="usage-entry" aria-haspopup="dialog" aria-expanded={open} aria-pressed={page || undefined} data-low={warn ? low.left ? 'low' : 'out' : undefined}
-      onClick={() => { useUsage.setState({ open: !open }); if (!open) void loadAccounts() }}>
-      {warn && !low.left ? <CircleAlert /> : <BarChart3 />}{tr('用量')}
-      <small>{!warn ? tr('今天') + ' ' + tokenText(tokens(today.total), locale)
-        : !low.left ? (low.resetsAt ? clock(low.resetsAt, locale) + ' ' + tr('恢复') : tr('已用完')) : sourceNames[low.provider] + ' ' + tr('剩') + ' ' + low.left + '%'}</small>
+  const today = tokenText(tokens(summarizeUsage(report ?? empty, 'today', 'model', now).total), locale)
+  const low = tightest(accounts, now), used = low ? 100 - low.left : 0
+  return <>{open && <Overview report={report ?? empty} accounts={accounts} now={now} button={button} settings={settings} />}<div className="usage-spot">
+    <button ref={button} className="usage-entry" aria-label={tr('用量')} aria-describedby="usage-tip" aria-haspopup="dialog" aria-expanded={open} aria-pressed={page || undefined} data-low={low && low.left < lowQuota ? low.left ? 'low' : 'out' : undefined}
+      onPointerEnter={() => void loadAccounts()} onClick={() => { useUsage.setState({ open: !open }); if (!open) { void loadAccounts(); void loadGeneration() } }}>
+      <svg viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="7.5" /><circle cx="10" cy="10" r="7.5" pathLength="100" strokeDasharray={Math.max(used, low ? 2 : 0) + ' 100'} transform="rotate(-90 10 10)" /></svg>
     </button>
-  </>
+    {!open && <div id="usage-tip" className="usage-tip" role="tooltip">
+      <b>{tr('今天在这里用了')} {today} Token</b>
+      <span>{low ? sourceNames[low.provider] + ' ' + windowName(low, locale) + ' ' + (low.left ? tr('剩') + ' ' + low.left + '%' : tr('已用完')) + (low.resetsAt ? ' · ' + resetText(low.resetsAt, now, locale) : '') : tr(withoutLimits(accounts, asked))}</span>
+    </div>}
+  </div></>
 }
 
-function Overview({ report, accounts, now, button }: { report: UsageReport; accounts: AccountUsage[]; now: number; button: React.RefObject<HTMLButtonElement | null> }) {
-  const tr = useT(), locale = usePreferences((s) => s.locale), asking = useUsage((s) => s.asking)
+function Overview({ report, accounts, now, button, settings }: { settings: OpenSettings; report: UsageReport; accounts: AccountUsage[]; now: number; button: React.RefObject<HTMLButtonElement | null> }) {
+  const tr = useT(), locale = usePreferences((s) => s.locale), { asking, asked, generation } = useUsage()
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const close = (back = false) => { useUsage.setState({ open: false }); if (back) button.current?.focus() }
@@ -41,6 +45,7 @@ function Overview({ report, accounts, now, button }: { report: UsageReport; acco
   const today = summarizeUsage(report, 'today', 'model', now), month = summarizeUsage(report, 'month', 'model', now)
   const used = tokens(today.total), made = month.byKind.image + month.byKind.video + month.byKind.audio
   const sources = (['codex', 'claude'] as const).filter((s) => today.bySource[s])
+  const leave = (section: 'agent' | 'media') => { useUsage.setState({ open: false }); settings(section) }
   return <div ref={panel} className="usage-card" role="dialog" aria-label={tr('用量')} tabIndex={-1}>
     <div className="usage-main">
       <span>{tr('今天在这里用掉的 Token')}</span>
@@ -53,20 +58,26 @@ function Overview({ report, accounts, now, button }: { report: UsageReport; acco
     <div className="usage-accounts">
       <header><h3>{tr('订阅账号还剩')}</h3><small>{tr('含在别处的使用')}</small>
         <button aria-label={tr('刷新')} title={tr('刷新')} disabled={asking} data-busy={asking || undefined} onClick={() => void loadAccounts(true)}><RefreshCw /></button></header>
-      {!accounts.length && <p>{asking ? tr('正在读取账号额度…') : tr('没有检测到已登录的 CLI')}</p>}
       <Accounts accounts={accounts} now={now} />
+      {!connected(accounts) && <Missing text={withoutLimits(accounts, asked)} action={asked ? '去连接' : undefined} go={() => leave('agent')} />}
     </div>
-    <div className="usage-made"><h3>{tr('图片视频生成')}</h3><small>{tr('本月')}</small><b>{made} {tr('次')}</b></div>
+    <div className="usage-made"><h3>{tr('图片视频生成')}</h3>{!made && !generation ? <Missing text="未配置" action={native ? '去配置' : undefined} go={() => leave('media')} />
+      : <><small>{tr('本月')}</small><b>{made} {tr('次')}</b></>}</div>
     <button className="usage-more" onClick={() => showUsage(true)}>{tr('查看明细')}</button>
   </div>
 }
 
+export function Missing({ text, action, go }: { text: string; action?: string; go: () => void }) {
+  const tr = useT()
+  return <p className="usage-missing">{tr(text)}{action && <button onClick={go}>{tr(action)}</button>}</p>
+}
+
 export function Accounts({ accounts, now }: { accounts: AccountUsage[]; now: number }) {
   const tr = useT(), locale = usePreferences((s) => s.locale)
-  return <>{[...accounts].sort((a, b) => b.provider.localeCompare(a.provider)).map((a) => <section key={a.provider}>
-    <h4>{sourceNames[a.provider]}</h4>
-    {a.state === 'none' ? <p>{tr('这个账号没有报告额度，可能按 API 用量付费')}</p> : !a.windows.length ? <p>{tr('暂时读不到额度，请检查 CLI 登录')}</p>
-      : a.windows.map((w) => {
+  // Signed out everywhere is one message, not one for each.
+  return <>{!connected(accounts) ? null : [...accounts].sort((a, b) => b.provider.localeCompare(a.provider)).map((a) => <section key={a.provider}>
+    <h4>{sourceNames[a.provider]}{a.state !== 'ok' && !a.windows.length && <small>{tr(accountText[a.state])}</small>}</h4>
+    {a.windows.map((w) => {
         const over = w.resetsAt !== null && w.resetsAt <= now, left = over ? 100 : w.left, name = windowName(w, locale)
         return <div key={name} className="usage-window" data-low={left < lowQuota || undefined}>
           <span>{name}</span>

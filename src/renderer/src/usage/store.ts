@@ -3,23 +3,36 @@ import { create } from 'zustand'
 import type { AccountUsage, AccountWindow, UsageReport } from '@core/usage'
 import type { Locale } from '@core/preferences'
 
-interface State { report: UsageReport | null; accounts: AccountUsage[]; open: boolean; page: boolean; asking: boolean }
-export const useUsage = create<State>(() => ({ report: null, accounts: [], open: false, page: false, asking: false }))
+interface State { report: UsageReport | null; accounts: AccountUsage[]; open: boolean; page: boolean; asking: boolean; asked: boolean; generation: boolean }
+export const useUsage = create<State>(() => ({ report: null, accounts: [], open: false, page: false, asking: false, asked: false, generation: true }))
 
 export const loadUsage = () => window.desktop.usage.read().then((report) => useUsage.setState({ report }), () => {})
 export async function loadAccounts(fresh = false) {
   useUsage.setState({ asking: true })
   try { useUsage.setState({ accounts: await window.desktop.usage.accounts(fresh) }) } catch { /* What was known stays visible. */ }
-  finally { useUsage.setState({ asking: false }) }
+  finally { useUsage.setState({ asking: false, asked: true }) }
 }
+/** Results already made stay counted when the keys are gone. */
+export const loadGeneration = () => window.desktop.seeds.capabilities().then((c) => useUsage.setState({ generation: !!(c.image || c.video || c.audio) }), () => {})
+
+/** What to say when no account has a limit to show. */
+export function withoutLimits(accounts: AccountUsage[], asked: boolean) {
+  if (!accounts.length) return asked ? '还没有连接 Codex 或 Claude Code' : '正在读取账号额度…'
+  if (accounts.every((a) => a.state === 'signedOut')) return '还没有登录 Codex 或 Claude Code'
+  return accounts.some((a) => a.state === 'api') ? '按 API 用量付费，没有订阅额度' : '暂时读不到账号额度'
+}
+export const connected = (accounts: AccountUsage[]) => accounts.some((a) => a.state !== 'signedOut')
+export const accountText = { none: '没有报告额度', api: '按 API 用量付费', signedOut: '未登录', failed: '暂时读不到额度' } as const
 export const showUsage = (page: boolean) => useUsage.setState({ page, open: false })
 
 /** One subscription for the whole window. */
 export function UsageFeed() {
   useEffect(() => {
     void loadUsage()
+    // The ring needs a first answer. Later ones come with a look or a turn.
+    const first = setTimeout(() => void loadAccounts(), 4000)
     const stop = [window.desktop.usage.onChange(() => void loadUsage()), window.desktop.usage.onAccounts((accounts) => useUsage.setState({ accounts }))]
-    return () => { for (const off of stop) off() }
+    return () => { clearTimeout(first); for (const off of stop) off() }
   }, [])
   return null
 }

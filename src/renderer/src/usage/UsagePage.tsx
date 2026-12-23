@@ -3,8 +3,9 @@ import { ArrowLeft, Download, X } from 'lucide-react'
 import { summarizeUsage, tokenText, tokens, usageCsv, dayOf, type UsageGroup, type UsageRange } from '@core/usage'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
-import { Accounts } from './UsageEntry'
-import { loadAccounts, loadUsage, showUsage, sourceNames, useNow, useUsage } from './store'
+import { native } from '../sources/runtime'
+import { Accounts, Missing, type OpenSettings } from './UsageEntry'
+import { connected, loadAccounts, loadGeneration, loadUsage, showUsage, sourceNames, useNow, useUsage, withoutLimits } from './store'
 import './usage.css'
 
 type Metric = 'tokens' | 'made'
@@ -16,12 +17,12 @@ function axisTop(peak: number) {
   for (let unit = 1; ; unit *= 10) for (const n of [2, 4, 6, 8, 10]) if (n * unit >= peak) return n * unit
 }
 
-export function UsagePage() {
+export function UsagePage({ settings }: { settings: OpenSettings }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), now = useNow()
-  const { report, accounts, asking } = useUsage()
+  const { report, accounts, asked, generation } = useUsage()
   const [range, setRange] = useState<UsageRange>('month'), [group, setGroup] = useState<UsageGroup>('project'), [metric, setMetric] = useState<Metric>('tokens')
   const [at, point] = useState<string | null>(null)
-  useEffect(() => { void loadUsage(); void loadAccounts() }, [])
+  useEffect(() => { void loadUsage(); void loadAccounts(); void loadGeneration() }, [])
   const sum = summarizeUsage(report ?? { rows: [], made: [], context: {} }, range, group, now)
   const series = seriesOf[metric], show = (n: number) => metric === 'tokens' ? tokenText(n, locale) : String(n)
   const whole = (d: (typeof sum.days)[number]) => series.reduce((n, s) => n + d[s], 0)
@@ -48,10 +49,11 @@ export function UsagePage() {
         <div><span>{tr('在这里用掉的 Token')}</span><strong>{tokenText(used, locale)}</strong>
           <small>{used ? [...(['codex', 'claude'] as const).filter((s) => sum.bySource[s]).map((s) => names[s] + ' ' + tokenText(sum.bySource[s]!, locale)), tr('其中缓存') + ' ' + Math.round(sum.total.cached / used * 100) + '%'].join(' · ') : tr('和 Agent 对话后，这里会显示用量')}</small></div>
         <div><span>{tr('图片视频生成')}</span><strong>{made}</strong>
-          <small>{(['image', 'video', 'audio'] as const).map((k) => tr(names[k]) + ' ' + sum.byKind[k]).join(' · ')}</small></div>
+          {!made && !generation ? <Missing text="还没有配置生成服务" action={native ? '去配置' : undefined} go={() => settings('media')} />
+            : <small>{(['image', 'video', 'audio'] as const).map((k) => tr(names[k]) + ' ' + sum.byKind[k]).join(' · ')}</small>}</div>
         <div className="usage-accounts"><span>{tr('订阅账号还剩')}<small>{tr('含在别处的使用')}</small></span>
-          {!accounts.length && <p>{asking ? tr('正在读取账号额度…') : tr('没有检测到已登录的 CLI')}</p>}
-          <Accounts accounts={accounts} now={now} /></div>
+          <Accounts accounts={accounts} now={now} />
+          {!connected(accounts) && <Missing text={withoutLimits(accounts, asked)} action={asked ? '去连接' : undefined} go={() => settings('agent')} />}</div>
       </div>
       <div className="usage-chart-head">
         {choice('图表内容', metric, setMetric, [['tokens', 'Token'], ['made', '生成次数']])}

@@ -4,7 +4,7 @@ import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
+import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, MessageSquareText, Puzzle } from 'lucide-react'
 import { fileTypeOf, isTextual, type Entry } from '@core/types'
 import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
@@ -34,15 +34,23 @@ import { SeedDetail, SeedComposer } from './SeedStudio'
 import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
+import { agentBusy } from '@core/agent'
 import { UsagePage } from '../usage/UsagePage'
 import { showUsage, UsageFeed, useUsage } from '../usage/store'
+
+const chatShortcut = host.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
 
 function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
+  // Put away, a conversation can still wait for an answer.
+  const state = useAgent(s => s.sessions.some(x => x.status === 'waiting') ? 'waiting' : s.sessions.some(x => agentBusy(x.status)) ? 'busy' : undefined)
+  const label = tr('展开 Agent 对话') + (state === 'waiting' ? ' · ' + tr('等待你确认操作') : state ? ' · ' + tr('正在处理任务') : '')
   return (
     <div className="wb-tab-row">
+      {view === 'workspace' && <button className="wb-open-chat" data-state={state} aria-expanded={false} aria-label={label} title={label + ' · ' + chatShortcut}
+        onClick={() => setView('split')}><MessageSquareText /></button>}
       <TopBar onPick={onPick} onRoot={onRoot}>
         <WorkspaceTabs root={root} />
       </TopBar>
@@ -114,7 +122,7 @@ export function Workbench({
   const [narrowSide, setNarrowSide] = useState(false)
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)
-  const [settings, showSettings] = useState(false)
+  const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media'>(false)
   const [skillCenter,showSkills]=useState(false)
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
   // Either page takes the place of the conversation and the workspace.
@@ -158,7 +166,7 @@ export function Workbench({
       }
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault()
-        showSettings(true)
+        showSettings('general')
         return
       }
       if(event.key==='Escape'&&skills){showSkills(false);showUsage(false);return}
@@ -189,7 +197,7 @@ export function Workbench({
       canReference={desktop || cloud.available}
       className={'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
     >
-      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={() => showSettings(true)} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
+      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
       {!side && (
         <div className="wb-reopen">
           <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
@@ -204,14 +212,14 @@ export function Workbench({
       )}
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
-      {settings && <Settings close={() => showSettings(false)} />}
-      {usage ? <UsagePage /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
+      {settings && <Settings start={settings} close={() => showSettings(false)} />}
+      {usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
         {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
-          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={settings || skills || usageOpen || (compact && side)} />}
+          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}

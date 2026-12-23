@@ -3,7 +3,7 @@ import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
 import { ModelPicker } from './ModelPicker'
 import { useT } from '../preferences/i18n'
-import { ArrowUp, ListEnd, ChevronDown, Folder, Paperclip, AtSign, PanelsTopLeft } from 'lucide-react'
+import { ArrowUp, ListEnd, ChevronDown, Folder, Paperclip, AtSign, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
 import { sessionTimeline } from './timeline'
@@ -19,7 +19,7 @@ import { WorkspaceStep } from './WorkspaceStep'
 import { AgentMarkdown } from './AgentMarkdown'
 import { ImageGallery } from './ImageGallery'
 import { workspaceImage } from './workspaceImage'
-import { assetUrl, native } from '../sources/runtime'
+import { assetUrl, host, native } from '../sources/runtime'
 import { ProjectTasks } from '../workbench/ProjectTasks'
 import { memo, useEffect, useRef, useState } from 'react'
 import { agentBusy, AGENT_LABELS, type AgentAnswer, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
@@ -91,7 +91,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
   useEffect(() => { setStopping(false) }, [session?.id, session?.runId])
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); const s = useAgent.getState(); engine?.closeReader(); s.setView(s.view === 'conversation' ? 'workspace' : 'conversation') }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); const s = useAgent.getState(); engine?.closeReader(); s.setView(s.view === 'workspace' ? window.innerWidth <= 690 ? 'conversation' : 'split' : 'workspace') }
     }
     window.addEventListener('keydown', keyboard)
     return () => window.removeEventListener('keydown', keyboard)
@@ -148,7 +148,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
 
   return <>
     <section className="agent-panel" aria-label={tr('Agent 对话')} hidden={state.view === 'workspace'}>
-      <header className="agent-panel-heading"><div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2></div><div className="agent-heading-actions">{state.view === 'conversation' && <><ProjectTasks/><button className="icon-btn" aria-label={tr('恢复三栏')} title={tr('恢复三栏')} onClick={() => state.setView('split')}><PanelsTopLeft /></button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}<button className="icon-btn" aria-label={tr('收起 Agent 对话')} onClick={() => state.setView('workspace')}><Icon name="close" size={14} /></button></div></header>
+      <header className="agent-panel-heading"><div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2></div><div className="agent-heading-actions">{state.view === 'conversation' && <><ProjectTasks/><button className="icon-btn" aria-label={tr('恢复三栏')} title={tr('恢复三栏')} onClick={() => state.setView('split')}><PanelsTopLeft /></button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}<button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button></div></header>
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
         {!session?.messages.length && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
         {session && feed?.displayRows.map(row => {

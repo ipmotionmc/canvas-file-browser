@@ -44,24 +44,29 @@ async function test(win) {
   const until = async (work, note) => { step = note; for (let n = 0; n < 200; n++) { if (await work()) return; await wait(50) } throw Error('Timeout: ' + note) }
   const shot = async (name) => { if (process.env.BOHU_TEST_SHOT) { await wait(400); writeFileSync(join(process.env.BOHU_TEST_SHOT, 'usage-' + name + '.png'), (await web.capturePage()).toPNG()) } }
   const click = (selector) => run(`document.querySelector(${JSON.stringify(selector)}).click()`)
+  const refresh = async () => { await until(() => run("!document.querySelector('.usage-card header button').disabled"), 'idle'); await click('.usage-card header button') }
+  // Shown while the pointer rests on the ring.
+  const tip = () => run("document.querySelector('.usage-tip')?.textContent.replace(/\\s+/g,' ').trim() ?? ''")
   const say = async (words) => {
     await run(`(e=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,${JSON.stringify(words)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#agent-prompt'))`)
     await until(() => run("!document.querySelector('.agent-send[type=submit]').disabled"), 'ready to send')
     await click('.agent-send[type=submit]')
   }
+  // Someone working in another window must not close what is under test.
+  await run("window.addEventListener('blur',e=>e.stopImmediatePropagation(),true)")
   await until(() => run("!!document.querySelector('.usage-entry') && !!document.querySelector('#agent-prompt')"), 'entry')
-  assert.match(await text('.usage-entry'), /今天 0$/)
+  assert.match(await tip(), /^今天在这里用了 0 Token/)
   assert.equal(await text('.session-usage'), '', 'nothing to say before anything was used')
   await run("window.desktop.agent.create('claude'," + JSON.stringify(root) + ")")
   await until(() => run("!!document.querySelector('.wb-session')"), 'conversation')
   await click('.wb-session')
 
   await say('第一轮')
-  await until(async () => /今天 12 万$/.test(await text('.usage-entry')), 'the first turn')
+  await until(async () => /用了 12 万 Token/.test(await tip()), 'the first turn')
   await until(async () => /上下文 60% 本会话 12 万 Token/.test(await text('.session-usage')), 'the line below the composer')
   await wait(500)
   await say('第二轮')
-  await until(async () => /今天 17 万$/.test(await text('.usage-entry')), 'the second turn adds only its own tokens')
+  await until(async () => /用了 17 万 Token/.test(await tip()), 'the second turn adds only its own tokens')
   assert.match(await text('.session-usage'), /上下文 25% 本会话 17 万 Token/)
   await shot('chat')
 
@@ -69,18 +74,29 @@ async function test(win) {
   await click('.usage-entry')
   await until(async () => /Claude Code 5 小时 86% 1 小时 (29|30|31) 分后重置 每周 97%/.test(await text('.usage-card')), 'account')
   assert.match(await text('.usage-card'), /今天在这里用掉的 Token 17 万 本月 17 万/)
-  await until(async () => /Codex 暂时读不到额度，请检查 CLI 登录/.test(await text('.usage-card')), 'a signed-out CLI')
+  await until(async () => /Codex 暂时读不到额度/.test(await text('.usage-card')), 'a signed-out CLI')
   await shot('card')
   writeFileSync(left, '88')
-  await click('.usage-card header button')
-  await until(async () => /Claude Code 剩 12%$/.test(await text('.usage-entry')), 'warning')
+  await refresh()
+  await until(async () => await run("document.querySelector('.usage-entry').dataset.low") === 'low', 'warning')
   assert.match(await text('.session-usage'), /^Claude Code 5 小时 剩 12%，1 小时/)
   writeFileSync(left, '100')
-  await click('.usage-card header button')
-  await until(async () => /\d\d:\d\d 恢复$/.test(await text('.usage-entry')), 'used up')
+  await refresh()
+  await until(async () => await run("document.querySelector('.usage-entry').dataset.low") === 'out', 'used up')
   await shot('out')
   await run("document.querySelector('.usage-card').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
   await until(() => run("!document.querySelector('.usage-card')"), 'closed with Escape')
+  assert.match(await tip(), /Claude Code 5 小时 已用完 · 1 小时/)
+
+  // The conversation can be put away. Its way back is always the first thing in the bar.
+  const shown = () => run("getComputedStyle(document.querySelector('.wb-conversation')).display !== 'none'")
+  await click('[aria-label="收起 Agent 对话"]')
+  await until(async () => !await shown() && run("document.querySelector('.wb-tab-row').firstElementChild.matches('.wb-open-chat')"), 'conversation put away')
+  await run("document.querySelector('.project-open').click()")
+  await wait(300)
+  assert.equal(await shown(), false, 'a click on a project does not bring it back')
+  await click('.wb-open-chat')
+  await until(shown, 'conversation back')
 
   // Details.
   await click('.usage-entry')

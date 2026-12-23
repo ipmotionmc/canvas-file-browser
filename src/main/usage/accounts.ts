@@ -8,7 +8,7 @@ import { cliEnvironment, executablePaths } from '../agents/discovery'
 import { StdioRpc } from '../agents/transport'
 
 const left = (used: number) => Math.max(0, Math.min(100, Math.round(100 - used)))
-const usage = (provider: AgentProvider, windows: AccountWindow[]): AccountUsage => ({ provider, windows, state: windows.length ? 'ok' : 'none', at: Date.now() })
+const usage = (provider: AgentProvider, windows: AccountWindow[], without: AccountUsage['state'] = 'none'): AccountUsage => ({ provider, windows, state: windows.length ? 'ok' : without, at: Date.now() })
 
 /** Only percentages and times are kept. Account ids, plans and balances are not forwarded. */
 export function codexLimits(snapshot: any): AccountUsage {
@@ -22,11 +22,25 @@ export function claudeLimits(limits: any): AccountUsage {
   }))
 }
 
+/** How someone without limits pays, if at all. Set when there is nothing to ask for. */
+export function codexAccess(response: any): 'signedOut' | 'api' | undefined {
+  if (response?.account) return response.account.type === 'chatgpt' ? undefined : 'api'
+  // A provider of its own needs no OpenAI account.
+  return response?.account === null ? response.requiresOpenaiAuth === false ? 'api' : 'signedOut' : undefined
+}
+export function claudeAccess(account: any): 'signedOut' | 'api' | 'none' {
+  const set = (v: unknown) => typeof v === 'string' && !!v && v !== 'none'
+  if (set(account?.apiKeySource) || (account?.apiProvider && account.apiProvider !== 'firstParty')) return 'api'
+  return account && !set(account.tokenSource) && !account.email && !account.subscriptionType ? 'signedOut' : 'none'
+}
+
 async function readCodex(executable: string, env: NodeJS.ProcessEnv) {
   const rpc = new StdioRpc(executable, codexArgs(false), env, tmpdir())
   try {
     await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' }, capabilities: { experimentalApi: true } }, 10_000)
     rpc.send({ method: 'initialized', params: {} })
+    const access = codexAccess(await rpc.call('account/read', { refreshToken: false }, 6000).catch(() => undefined))
+    if (access) return usage('codex', [], access)
     return codexLimits((await rpc.call('account/rateLimits/read', { excludeResetCreditDetails: true }, 15_000))?.rateLimits)
   } finally { rpc.close() }
 }
@@ -37,10 +51,11 @@ async function readClaude(executable: string, env: NodeJS.ProcessEnv) {
   const run = query({ prompt: inbox.messages(), options: { pathToClaudeCodeExecutable: executable, cwd: tmpdir(), env, settingSources: ['user'], strictMcpConfig: true, persistSession: false, settings: { disableAllHooks: true } } })
   let timer: NodeJS.Timeout | undefined
   try {
+    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(Error('timeout')), 15_000) })
     // Still experimental in the SDK, so an older or newer CLI may not have it.
-    const read = run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?.({ skipBehaviors: true })
-    if (!read) return usage('claude', [])
-    return claudeLimits((await Promise.race([read, new Promise<never>((_, no) => { timer = setTimeout(() => no(Error('timeout')), 15_000) })])).rate_limits)
+    const limits = await Promise.race([run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?.({ skipBehaviors: true }), late])
+    if (limits?.rate_limits_available) return claudeLimits(limits.rate_limits)
+    return usage('claude', [], claudeAccess(await Promise.race([run.accountInfo(), late])))
   } finally { clearTimeout(timer); inbox.close(); run.close() }
 }
 const read = async ({ provider, executable }: AgentInstallation) => {
@@ -48,7 +63,7 @@ const read = async ({ provider, executable }: AgentInstallation) => {
   return (provider === 'codex' ? readCodex : readClaude)(executable!, env)
 }
 
-/** Asks the signed-in CLIs when someone looks or has just used one, never on a timer. */
+/** Asks the signed-in CLIs when a window opens, someone looks or has just used one. Never on a timer. */
 export class Accounts {
   private known = new Map<AgentProvider, AccountUsage>()
   private asking = new Map<AgentProvider, Promise<void>>()

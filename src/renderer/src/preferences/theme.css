@@ -40,7 +40,6 @@
 [data-theme] .wb .seed-recipe .seed-mention[aria-pressed=true],
 [data-theme] .cloud-login button {background:var(--ui-solid);color:white}
 [data-theme] .wb .agent-tools .agent-send:hover:not(:disabled) {filter:brightness(1.1)}
-.wb .wb-sidebar > button.open-settings {margin-top:auto;flex:none}
 .wb :is(.agent-message.user,.agent-message .agent-message-text,.notes-log,.desktop-dock #agent-prompt,.cloud-conversation textarea) {font-size:var(--chat-size,14px);line-height:1.65}
 .wb .desktop-dock #agent-prompt {font-size:var(--chat-size,14px)}
 :root[lang=en] .wb .wb-sidebar > button {font-size:13px}

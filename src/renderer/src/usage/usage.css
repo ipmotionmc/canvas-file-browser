@@ -4,13 +4,23 @@
 :is(.usage-card,.usage-page) :is([data-series=claude],[data-series=image]) { background:var(--use-2) }
 :is(.usage-card,.usage-page) [data-series=audio] { background:var(--use-3) }
 
-.wb .wb-sidebar > button.usage-entry { margin-top:auto; flex:none }
-.wb .wb-sidebar > button.usage-entry + button.open-settings { margin-top:0 }
-.wb .wb-sidebar > button.usage-entry:is([aria-expanded=true],[aria-pressed=true]) { background:var(--ui-wash); color:var(--ink) }
-.wb-sidebar .usage-entry small { font-variant-numeric:tabular-nums }
-.wb-sidebar .usage-entry[data-low] :is(small,svg) { color:var(--ui-warm) }
+.wb-foot { flex:none; display:flex; align-items:center; gap:6px; margin:0 -12px; padding:9px 12px 0; border-top:1px solid var(--ui-line) }
+.wb .wb-sidebar .wb-foot .open-settings { flex:1; margin:0 }
+.usage-spot { flex:none }
+.wb .wb-sidebar button.usage-entry { display:grid; place-content:center; width:34px; height:34px; padding:0; border-radius:9px }
+.wb .wb-sidebar button.usage-entry:is([aria-expanded=true],[aria-pressed=true]) { background:var(--ui-wash) }
+.usage-entry svg { width:20px; height:20px; fill:none; stroke-width:3 }
+.usage-entry circle { stroke:color-mix(in srgb,var(--ui-ink) 22%,transparent) }
+.usage-entry circle + circle { stroke:var(--ui-accent) }
+.usage-entry[data-low] circle + circle { stroke:var(--ui-warm) }
+.usage-entry[data-low=out] circle + circle { stroke:#d9483b }
+.usage-tip { position:absolute; z-index:41; left:12px; bottom:64px; display:grid; gap:2px; padding:9px 12px; border-radius:9px; background:#17171a; color:#fff; font-size:13px; line-height:1.5; white-space:nowrap; box-shadow:0 6px 20px #0004; pointer-events:none; visibility:hidden; opacity:0; transition:opacity .12s .15s,visibility 0s .15s }
+[data-theme=dark] .usage-tip { background:#0d0d0f; box-shadow:0 0 0 1px #ffffff1f,0 6px 20px #0007 }
+.usage-tip b { font-weight:500 }
+.usage-tip span { font-size:12px; color:#ffffffa6 }
+.usage-spot:is(:hover,:has(:focus-visible)) .usage-tip { visibility:visible; opacity:1 }
 
-.wb .wb-sidebar .usage-card { position:absolute; z-index:40; left:12px; bottom:96px; width:320px; max-height:calc(100% - 116px); overflow:auto; box-sizing:border-box; display:grid; padding:16px;
+.wb .wb-sidebar .usage-card { position:absolute; z-index:40; left:12px; bottom:64px; width:320px; max-height:calc(100% - 84px); overflow:auto; box-sizing:border-box; display:grid; padding:16px;
   color:var(--ink); background:var(--ui-panel); border:1px solid var(--ui-strongLine); border-radius:14px; box-shadow:0 16px 44px #0003; font-size:12px; outline:none }
 [data-theme=dark] .wb .wb-sidebar .usage-card { background:color-mix(in srgb,var(--ui-panel) 95%,white); box-shadow:0 18px 48px #0009 }
 .usage-card > * + * { margin-top:14px; padding-top:14px; border-top:1px solid var(--ui-line) }
@@ -34,6 +44,10 @@
 @keyframes usage-turn { to { rotate:360deg } }
 .usage-accounts section { display:grid; gap:5px }
 .usage-accounts h4 { margin:0; font-size:12px; font-weight:400; color:var(--ui-body) }
+.usage-accounts h4 { display:flex; justify-content:space-between; gap:10px }
+.usage-card p.usage-missing, .usage-page p.usage-missing { display:flex; flex:1; align-items:center; justify-content:space-between; gap:10px; margin:0; font-size:12px; line-height:1.5; color:var(--ui-muted) }
+.usage-card .usage-made p.usage-missing { justify-content:flex-end }
+.wb .wb-sidebar .usage-missing button, .usage-page .usage-missing button { flex:none; padding:4px 10px; border:0; border-radius:7px; background:var(--ui-inset); color:var(--ui-ink); font-size:12px }
 .usage-window { display:grid; grid-template-columns:minmax(44px,auto) 56px 34px minmax(0,1fr); align-items:center; gap:9px; font-size:12px }
 .usage-window > span { color:var(--ui-muted) }
 .usage-window > div { height:5px; border-radius:3px; background:var(--ui-inset); overflow:hidden }

@@ -1,4 +1,4 @@
-import { UsageEntry } from '../usage/UsageEntry'
+import { UsageEntry, type OpenSettings } from '../usage/UsageEntry'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -120,7 +120,7 @@ export function Sidebar({
   search,
 }: {
   onSkills: () => void
-  onSettings: () => void
+  onSettings: OpenSettings
   onRoot: (entry: Entry) => void
   onProject: () => void
   threads: ConversationList
@@ -174,15 +174,18 @@ export function Sidebar({
     fold(path, false)
     if (id !== undefined) threads.select(id, path)
     search(null)
-    if (window.innerWidth <= 690) setView('conversation')
-    else if (view === 'workspace') setView('split')
+    // Looking at another project is no reason to bring back a conversation that was put away.
+    if (id !== undefined) {
+      if (window.innerWidth <= 690) setView('conversation')
+      else if (view === 'workspace') setView('split')
+    }
     if (window.innerWidth <= 850) hide()
     if (id === null) requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
   }
   return (
     <aside className="wb-sidebar" aria-label={tr('Agent 会话列表')}>
       <div className="wb-head">
-        {view !== 'split' && (
+        {(view === 'conversation' || view === 'workspace' && !root) && (
           <button title={tr('恢复三栏')} onClick={() => setView('split')}>
             <PanelRight />
           </button>
@@ -246,8 +249,10 @@ export function Sidebar({
         })}
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
       </nav>
-      {desktop && <UsageEntry />}
-      <button className="open-settings" onClick={onSettings} aria-haspopup="dialog"><Settings2/>{tr('设置')}<small>{navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,'}</small></button>
+      <div className="wb-foot">
+        <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
+        {desktop && <UsageEntry settings={onSettings} />}
+      </div>
       {!desktop && !local && (
         <button onClick={() => void request('logout').then(() => location.reload())}>
           <LogOut />
