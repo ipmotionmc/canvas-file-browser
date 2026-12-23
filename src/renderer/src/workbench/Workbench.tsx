@@ -201,18 +201,6 @@ export function Workbench({
       className={'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
     >
       {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
-      {!side && (
-        <div className="wb-reopen">
-          <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
-            <PanelLeft />
-          </button>
-          {desktop && view === 'conversation' && (
-            <button title={tr('展开工作区')} onClick={() => setView('split')}>
-              <PanelRight />
-            </button>
-          )}
-        </div>
-      )}
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {settings && <Settings start={settings} close={() => showSettings(false)} />}
@@ -255,6 +243,19 @@ export function Workbench({
       </section>
       {view === 'conversation' && <Toast onUndo={() => void undoLatest()} />}
       {desktop && <FileTask />}
+      {/* Last on purpose. Areas that move the window are added up in document order, and a bar after these buttons would take their clicks. */}
+      {!side && (
+        <div className="wb-reopen">
+          <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
+            <PanelLeft />
+          </button>
+          {desktop && view === 'conversation' && (
+            <button title={tr('展开工作区')} onClick={() => setView('split')}>
+              <PanelRight />
+            </button>
+          )}
+        </div>
+      )}
     </PaneLayout>
   )
 }
