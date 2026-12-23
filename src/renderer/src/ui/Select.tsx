@@ -18,7 +18,7 @@ interface Props<T extends Value> {
 
 // Capture-phase shortcuts in the canvas and editors must leave the first Esc to the picker.
 export function inOpenSelect(event: globalThis.KeyboardEvent) {
-  return (event.target as HTMLElement | null)?.closest?.('.ui-select[aria-expanded=true]')
+  return (event.target as HTMLElement | null)?.closest?.('.ui-select[aria-expanded=true],.agent-menu')
 }
 
 // The trigger already has an accessible name. Use a non-label container for the row:

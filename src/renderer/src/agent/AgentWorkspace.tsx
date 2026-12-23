@@ -1,6 +1,7 @@
 import { SessionUsage } from '../usage/UsageEntry'
 import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
+import { AgentPicker } from './AgentPicker'
 import { ModelPicker } from './ModelPicker'
 import { useT } from '../preferences/i18n'
 import { ArrowUp, ListEnd, ChevronDown, Folder, Paperclip, AtSign, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
@@ -51,11 +52,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
   const install = state.installations.find(i => i.provider === provider)
   const refreshCli = async () => {
     setDetecting(true)
-    setShowAccount(false)
-    try {
-      await state.refreshInstallations(provider)
-      if (!useAgent.getState().error) setShowAccount(provider === 'codex')
-    } finally { setDetecting(false) }
+    try { await state.refreshInstallations(provider) } finally { setDetecting(false) }
   }
   const textRef = useRef<HTMLTextAreaElement>(null), messagesRef = useRef<HTMLDivElement>(null)
   const picker = useComposerPicker({
@@ -78,8 +75,6 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
     },
   })
   const following = useRef(true)
-  const [showAccount, setShowAccount] = useState(false)
-  useEffect(() => setShowAccount(false), [provider, session?.id, busy])
   const [detecting, setDetecting] = useState(false)
   const [stopping, setStopping] = useState(false)
   useEffect(() => {
@@ -123,19 +118,6 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
       ...(selected?.kind === 'dir' ? [{ id: 'selected', label: `选中文件夹：${selected.name}` }] : []),
     ], rect.left, rect.top)
     if (id) state.setDirectory(id === 'root' ? root.path : id === 'current' ? navigation.dir?.path ?? root.path : selected!.path)
-  }
-  const chooseAgent = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    const { left, top } = event.currentTarget.getBoundingClientRect()
-    const choice = await window.desktop.popupMenu([
-      ...(['codex', 'claude'] as const).map(id => ({
-        id, label: AGENT_LABELS[id] + (provider === id ? '  ✓' : ''), enabled: !session && !state.sending && id !== provider,
-      })),
-      { type: 'separator' },
-      { id: 'detect', label: provider === 'codex' ? tr('检测版本与登录账号') : tr('重新检测版本'), enabled: !busy && !detecting },
-      { id: 'version', label: install?.version ?? install?.error ?? '未检测到 CLI', enabled: false },
-    ], Math.round(left), Math.round(top))
-    if (choice === 'detect') void refreshCli()
-    if (!session && (choice === 'codex' || choice === 'claude')) state.setProvider(choice)
   }
   const pickImages = async () => {
     if (!cwd) return
@@ -230,11 +212,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
             <Folder /><span>{cwd ? basename(cwd) : tr('未选择目录')}</span>{!session && <ChevronDown />}
           </button>
           {cwd && state.loaded && <ApprovalPicker key={JSON.stringify([session?.id, provider, cwd])} id={session?.id} cwd={cwd} />}
-          <button className="agent-choice" aria-haspopup="menu" onClick={chooseAgent} disabled={!state.loaded || detecting}
-            aria-label={`${AGENT_LABELS[provider]} · 选择 Agent 与检测版本`}
-            title={[install?.version ?? install?.error, install?.executable, session ? tr('新建会话可切换 Agent') : tr('选择 Agent')].filter(Boolean).join('\n')}>
-            {!state.loaded || detecting ? tr('检测中…') : AGENT_LABELS[provider]}<ChevronDown />
-          </button>
+          <AgentPicker provider={provider} locked={!!session} busy={busy} detecting={detecting} detect={() => void refreshCli()} />
           {state.loaded && <ModelPicker session={session} provider={provider} />}
           {busy && <>
             <button type="button" disabled={!ready} aria-label={tr('加入队列')} title={tr('本轮完成后发送 · Tab')}
@@ -247,10 +225,6 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
             title={busy ? tr('追加到本轮 · Enter') : tr('发送任务 · Enter')}
             aria-label={busy ? tr('追加到本轮') : tr('发送给 Agent')}><ArrowUp /></button>
         </div>
-        {showAccount && install?.accountLabel && <div className="agent-account" role="status">
-          <span>{install.accountLabel}</span>
-          <button type="button" className="icon-btn" aria-label={tr('收起登录信息')} onClick={() => setShowAccount(false)}><Icon name="close" size={12} /></button>
-        </div>}
         {state.loaded && !install?.available && <div className="agent-install-state"><span>{tr('请在终端安装并登录') + ' '}{AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={() => void refreshCli()}>{detecting ? tr('检测中…') : tr('重新检测')}</button></div>}
         {state.error && <div className="agent-inline-error" role="alert"><span>{state.error}</span><button aria-label={tr('关闭错误提示')} onClick={state.clearError}><Icon name="close" size={12} /></button></div>}
       </div>
