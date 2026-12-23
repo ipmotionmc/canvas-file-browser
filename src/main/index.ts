@@ -81,6 +81,7 @@ async function serveFile(req: Request): Promise<Response> {
 import { MediaSettingsStore } from './media/settings'
 import { bohu } from './agents/bohuAccount'
 import { createProvider, useAccountForMedia } from './media/provider'
+import { FileVault } from './vault'
 import { loadMediaConfig } from './media/credentials'
 import { createMediaService } from './media/bootstrap'
 
@@ -156,8 +157,10 @@ async function startWorkspace() {
     return
   }
   const config = await loadMediaConfig(userData)
-  const keys = new MediaSettingsStore(userData, config.credentials, safeStorage)
-  await bohu.configure(userData, safeStorage, broadcast, (url) => shell.openExternal(url))
+  // The app's own key instead of the Keychain, which asks unsigned builds for the Mac password.
+  const vault = new FileVault(userData, safeStorage)
+  const keys = new MediaSettingsStore(userData, config.credentials, vault)
+  await bohu.configure(userData, vault, broadcast, (url) => shell.openExternal(url))
   bohu.register(registry)
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
