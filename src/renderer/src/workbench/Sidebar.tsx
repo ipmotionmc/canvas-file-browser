@@ -1,3 +1,4 @@
+import { UsageEntry, type OpenSettings } from '../usage/UsageEntry'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -12,15 +13,17 @@ import {
   Pause,
   PanelLeft,
   PanelRight,
+  Puzzle,
   Search,
   SquarePen,
   Settings2,
   X,
 } from 'lucide-react'
 import type { ConversationSummary } from '@core/cloud'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
+import { usePlugins } from '../plugins/store'
 import type { Entry } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
@@ -86,7 +89,7 @@ function SessionLine({ session, active, choose }: {
     } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
   }
   return (
-    <button className="wb-session" onContextMenu={desktop ? menu : undefined} data-state={status} aria-pressed={active}
+    <button className="wb-session" onContextMenu={native ? menu : undefined} data-state={status} aria-pressed={active}
       aria-label={accessible.join('，')} title={accessible.join('\n')} onClick={() => choose(session.id)}>
       <span className="thread-label">{title}</span>
       <span className="thread-meta">
@@ -117,7 +120,7 @@ export function Sidebar({
   search,
 }: {
   onSkills: () => void
-  onSettings: () => void
+  onSettings: OpenSettings
   onRoot: (entry: Entry) => void
   onProject: () => void
   threads: ConversationList
@@ -143,7 +146,7 @@ export function Sidebar({
     event.preventDefault()
     try {
       const label = tr(host.platform === 'darwin' ? '在 Finder 中打开' : '在资源管理器中打开')
-      const action = await window.desktop.popupMenu([{ id: 'open', label }, { id: 'copy', label: tr('复制路径') }], event.clientX, event.clientY)
+      const action = await window.desktop.popupMenu([...(native ? [{ id: 'open', label }] : []), { id: 'copy', label: tr('复制路径') }], event.clientX, event.clientY)
       if (action === 'open') await window.desktop.agent.openDirectory({ project })
       if (action === 'copy') await window.desktop.copyText(project).then(
         () => toast(tr('已复制路径'), { kind: 'ok' }),
@@ -171,15 +174,18 @@ export function Sidebar({
     fold(path, false)
     if (id !== undefined) threads.select(id, path)
     search(null)
-    if (window.innerWidth <= 690) setView('conversation')
-    else if (view === 'workspace') setView('split')
+    // Looking at another project is no reason to bring back a conversation that was put away.
+    if (id !== undefined) {
+      if (window.innerWidth <= 690) setView('conversation')
+      else if (view === 'workspace') setView('split')
+    }
     if (window.innerWidth <= 850) hide()
     if (id === null) requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
   }
   return (
     <aside className="wb-sidebar" aria-label={tr('Agent 会话列表')}>
       <div className="wb-head">
-        {view !== 'split' && (
+        {(view === 'conversation' || view === 'workspace' && !root) && (
           <button title={tr('恢复三栏')} onClick={() => setView('split')}>
             <PanelRight />
           </button>
@@ -195,6 +201,7 @@ export function Sidebar({
         <SquarePen />
         {tr('新建会话')}</button>
       <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>
+      {desktop && <button onClick={() => usePlugins.setState({ center: true })}><Puzzle/>{tr('插件')}</button>}
       {query === null ? (
         <button onClick={() => search('')}>
           <Search />
@@ -242,7 +249,10 @@ export function Sidebar({
         })}
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
       </nav>
-      <button className="open-settings" onClick={onSettings} aria-haspopup="dialog"><Settings2/>{tr('设置')}<small>{navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,'}</small></button>
+      <div className="wb-foot">
+        <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
+        {desktop && <UsageEntry settings={onSettings} />}
+      </div>
       {!desktop && !local && (
         <button onClick={() => void request('logout').then(() => location.reload())}>
           <LogOut />

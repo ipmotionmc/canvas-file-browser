@@ -12,7 +12,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 
 export class CsvRepository {
   private tail: Promise<unknown> = Promise.resolve()
-  constructor(private currentRoot: () => string | null) {}
+  constructor(private currentRoot: () => string | null, private assets = 'cfb://') {}
   private async file(path: string) {
     const root = this.currentRoot()
     if (!root || typeof path !== 'string' || !isCsv(path)) throw new Error('请选择当前素材库内的 CSV / TSV 文件')
@@ -102,7 +102,7 @@ export class CsvRepository {
         const stat = await fs.stat(path)
         if (!stat.isFile()) throw new Error('附件不是文件')
         const displayPath = join(file.root, relative(file.base, path))
-        const url = 'cfb://local/' + encodeURIComponent(displayPath) + '?v=' + encodeURIComponent(`${stat.mtimeMs}:${stat.size}`)
+        const url = this.assets + 'local/' + encodeURIComponent(displayPath) + '?v=' + encodeURIComponent(`${stat.mtimeMs}:${stat.size}`)
         return { reference, path: displayPath, url }
       } catch (error) { return { reference, error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? '图片未找到' : errorText(error) } }
     }))

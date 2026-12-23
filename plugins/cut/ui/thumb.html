@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="bohu.js"></script>
+<script src="project.js"></script>
+<script>
+  bohu.ready.then(async ({ target }) => {
+    // The editor keeps a picture of its first frame. A project of the older plugin only has its list of clips.
+    const shown = await picture('thumbnail.jpg')
+    let project = blankProject()
+    try { project = readProject((await bohu.files.read('timeline.json')).text) } catch { /* A new project has no timeline yet. */ }
+    const canvas = document.createElement('canvas'), c = canvas.getContext('2d')
+    canvas.width = 640; canvas.height = 400
+    c.fillStyle = '#14181f'; c.fillRect(0, 0, 640, 400)
+    const length = shown && await filmLength()
+    const first = shown ?? (project.clips[0] && await frameOf(project.clips[0], project.clips[0].in + Math.min(1, (project.clips[0].out - project.clips[0].in) / 2)))
+    if (first) cover(c, first, 0, 0, 640, 304)
+    else {
+      // A strip of film, so an empty project is still recognizable.
+      c.fillStyle = '#262d38'; c.fillRect(0, 70, 640, 130)
+      c.fillStyle = '#14181f'
+      for (let i = 0; i < 16; i++) for (const y of [80, 176]) { c.beginPath(); c.roundRect(12 + i * 40, y, 20, 14, 4); c.fill() }
+      c.fillStyle = '#39424f'
+      for (let i = 0; i < 4; i++) { c.beginPath(); c.roundRect(16 + i * 156, 102, 140, 66, 6); c.fill() }
+    }
+    const shade = c.createLinearGradient(0, 190, 0, 304)
+    shade.addColorStop(0, '#14181f00'); shade.addColorStop(1, '#14181fd9')
+    c.fillStyle = shade; c.fillRect(0, 190, 640, 114)
+    const total = lengthOf(project.clips) || 1
+    let x = 24
+    for (const [i, clip] of project.clips.slice(0, 60).entries()) {
+      const w = (clip.out - clip.in) / total * 592
+      c.fillStyle = ['#6fb8a0', '#7d8bd8', '#d99a5b', '#b77bc4'][i % 4]
+      c.beginPath(); c.roundRect(x, 324, Math.max(2, w - 4), 48, 7); c.fill()
+      x += w
+    }
+    c.fillStyle = '#fff'; c.font = '600 30px system-ui, "PingFang SC", sans-serif'
+    c.fillText(target.name.replace(/\.cut$/i, ''), 24, 268, 430)
+    c.font = '22px system-ui, sans-serif'; c.textAlign = 'right'; c.globalAlpha = .85
+    c.fillText(length ?? (project.clips.length ? project.clips.length + ' 段 · ' + clock(lengthOf(project.clips)) : '空时间线'), 616, 268, 170)
+    bohu.thumbnail(canvas)
+  })
+</script>

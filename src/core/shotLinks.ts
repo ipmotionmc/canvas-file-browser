@@ -1,6 +1,6 @@
 import type { Entry } from './types'
-import { shotHeader } from './storyboard'
-import { shotLinkSchema, type ShotLink } from './seed'
+import { shotHeader } from './shotDraft'
+import type { ShotLink } from './seed'
 import type { CsvColumn } from './csvTable'
 
 // Always build from the full source, before display sorting, filtering or pagination.
@@ -14,18 +14,15 @@ export function shotIndex(columns: CsvColumn[], rows: string[][], revision?: str
       if (id) unique.set(id, unique.has(id) ? -1 : i)
     })
   return {
-    link(entry: Entry, row: number): ShotLink | undefined {
+    link(entry: Pick<Entry, 'id' | 'name'>, row: number): ShotLink | undefined {
       const shot = key(rows[row])
-      const identity = shot && shot.length <= 255 && unique.get(shot) === row ? { shot } : { row, revision }
-      return shotLinkSchema.safeParse({ table: entry.name, tableId: entry.id, ...identity }).data
+      const table = { table: entry.name, tableId: entry.id }
+      if (shot && shot.length <= 255 && unique.get(shot) === row) return { ...table, shot }
+      return revision ? { ...table, row, revision } : undefined
     },
-    materials(entry: Entry, picks: { row: number; column: number }[]): ShotLink | undefined {
-      return shotLinkSchema.safeParse({
-        table: entry.name,
-        tableId: entry.id,
-        revision,
-        cells: picks.map((p) => [p.row, p.column]),
-      }).data
+    materials(entry: Pick<Entry, 'id' | 'name'>, picks: { row: number; column: number }[]): ShotLink | undefined {
+      if (!revision || !picks.length || picks.length > 200) return undefined
+      return { table: entry.name, tableId: entry.id, revision, cells: picks.map((p) => [p.row, p.column]) }
     },
     resolve(link: ShotLink) {
       if ('shot' in link) return [unique.get(link.shot) ?? -1].filter((i) => i >= 0)

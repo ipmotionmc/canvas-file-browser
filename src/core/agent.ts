@@ -12,6 +12,13 @@ export interface AgentInstallation {
   accountLabel?: string
   error?: string
 }
+/** resolved is the full model name behind an alias such as "opus". */
+export interface AgentModel { id: string; label: string; resolved?: string; isDefault?: boolean }
+export function findModel(models: AgentModel[] | undefined, id: string) {
+  const base = id.replace(/\[[^\]]*\]$/, '')
+  return models?.find(m => m.id === id) ?? models?.find(m => m.resolved === id) ??
+    models?.find(m => m.id === base || m.resolved === base)
+}
 export interface AgentReference { path: string; name: string; kind: 'file' | 'dir' }
 /** Snapshot the selected instructions for this turn, including retries after a skill edit. */
 export interface AgentSkill { title: string; instructions: string }
@@ -20,6 +27,8 @@ export interface BrowserStep {
   file?: AgentReference
 }
 export interface AgentMessage {
+  /** An additional user instruction within the same tool run. */
+  steering?: boolean
   assemblyStep?: { file?: AgentReference; sequenceId?: string; stopped?: boolean; board?: import('./media').SequenceBoard }
   browserStep?: BrowserStep
   id: string
@@ -31,6 +40,8 @@ export interface AgentMessage {
   replyLanguage?: import('./preferences').Locale
   title?: string
   state?: 'running' | 'completed' | 'failed'
+  /** Content-addressed screenshots returned by a tool, stored beside the session. */
+  images?: string[]
 }
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
 export interface AgentQuestion { id: string; question: string; options?: string[]; secret?: boolean; multiple?: boolean }
@@ -46,7 +57,10 @@ export interface AgentRequest {
   questions?: AgentQuestion[]
 }
 export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
+/** Where a conversation branched off. The source may live in another project or on another computer. */
+export interface SessionOrigin { session: string; message: string; at: number }
 export interface AgentSession {
+  origin?: SessionOrigin
   projectRoot?: string
   id: string
   title: string
@@ -54,18 +68,38 @@ export interface AgentSession {
   cwd: string
   providerSessionId?: string
   mediaToolsVersion?: number
+  /** Chosen by the user. Unset follows the CLI's own configuration. */
+  model?: string
+  /** Last model the CLI reported for this conversation. */
+  usedModel?: string
   createdAt: number
   updatedAt: number
   status: AgentStatus
   activity: string
   messages: AgentMessage[]
+  runId?: string
+  canSteer?: boolean
+  queue?: QueuedPrompt[]
   requests: AgentRequest[]
   changes: AgentFileChange[]
   changesNote?: string
   error?: string
 }
 export interface AgentSendInput { sessionId: string; text: string; references: AgentReference[]; skill?: AgentSkill; replyLanguage?: import('./preferences').Locale }
-export interface AgentModelRetry { sessionId: string; retryMessageId: string }
+export type QueuedPrompt = Omit<AgentSendInput, 'sessionId'> & { id: string; automatic?: boolean }
+export type FollowUp =
+  | { action: 'steer' | 'queue'; runId: string; input: AgentSendInput }
+  | { action: 'remove' | 'now'; sessionId: string; id: string; runId?: string }
+export type Steer = (prompt: string, references: AgentReference[], id: string) => Promise<void>
+export type RetryStrategy = 'defaultModel' | 'resume' | 'fork'
+export interface AgentRetry { sessionId: string; retryMessageId: string; strategy?: RetryStrategy }
+
+// Only the locally bound thread can be recovered. Never trust a thread ID
+// extracted from an imported transcript or from arbitrary tool output.
+export function codexWriterConflict(session: AgentSession) {
+  return session.provider === 'codex' && session.status === 'failed' && !!session.providerSessionId &&
+    session.error?.trim() === `thread ${session.providerSessionId} already has an active writer`
+}
 
 export function unsupportedCodexModel(session: AgentSession) {
   if (session.provider !== 'codex' || session.status !== 'failed') return
@@ -73,19 +107,27 @@ export function unsupportedCodexModel(session: AgentSession) {
 }
 
 // Only offer a direct retry when there is no evidence of work already performed.
-export function retryableModelMessage(session: AgentSession) {
+export function retryableMessage(session: AgentSession) {
   const last = session.messages.at(-1)
-  if (unsupportedCodexModel(session) && last?.role === 'user' && !session.changes.length && !session.changesNote) return last
+  if ((unsupportedCodexModel(session) || codexWriterConflict(session)) && last?.role === 'user' && !last.steering && !session.changes.length && !session.changesNote) return last
 }
 export interface AgentSnapshot { approvalModes?: Record<string, ApprovalMode>; sessions: AgentSession[]; installations: AgentInstallation[]; warning?: string }
 export type AgentEvent = { type: 'session'; session: AgentSession; approvalMode?: ApprovalMode }
 
+export const TOOL_IMAGE_NAME = /^[a-f0-9]{64}\.(?:png|jpg|gif|webp)$/
+/** Base64 data, or a file the agent explicitly viewed. */
+export type ToolImage = { data: string } | { path: string }
 export interface ToolFiles { cwd?: string; paths?: string[]; command?: string }
 /** Runtime events are provider-independent; only adapters understand CLI protocols. */
 export interface AgentSink {
+  onSteer?(deliver: Steer): void
   sessionId(id: string): void
+  model?(id: string): void
   message(id: string, text: string, delta?: boolean): void
-  tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles): void
+  tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[]): void
   activity(text: string): void
+  usage?(update: import('./usage').UsageUpdate): void
+  /** News about the signed-in account that came with a turn. */
+  account?(usage: import('./usage').AccountUsage): void
   request(request: Omit<AgentRequest, 'id'>): Promise<AgentAnswer>
 }

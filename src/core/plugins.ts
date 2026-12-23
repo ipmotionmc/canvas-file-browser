@@ -1,0 +1,240 @@
+import { z } from 'zod'
+
+/** Raised only when an existing plugin would stop working. */
+export const PLUGIN_API = 1
+export const pluginId = z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/, '编号只能用小写字母、数字和短横线，2–40 位')
+const inside = z.string().min(1).max(200).refine((p) => !/[\\:\0]/.test(p) && p.split('/').every((s) => s && s !== '.' && s !== '..' && !s.startsWith('.')),
+  '请使用插件内的相对路径')
+const glob = z.string().min(1).max(80).regex(/^[^/\\]+$/, '按名称匹配，不含路径，例如 *.srt').refine((g) => /[^*?.]/.test(g), '匹配范围过大')
+export const permissionLabels = {
+  'project:read': '读取整个项目的文件',
+  'project:write': '修改整个项目的文件',
+  network: '访问网络',
+  process: '运行本机程序，不再受目录限制',
+  /** Implied by "main". Node cannot withhold the network from a process. */
+  backend: '在独立进程里运行程序，可访问网络',
+} as const
+export type PluginPermission = keyof typeof permissionLabels
+
+const view = z.strictObject({
+  id: pluginId,
+  title: z.string().min(1).max(40),
+  entry: inside.regex(/\.html$/, '界面入口需为 .html 文件'),
+  /** File names this view opens. */
+  files: glob.array().max(20).optional(),
+  /** Folder names shown as one item instead of a canvas area, such as *.cut */
+  folders: glob.array().max(20).optional(),
+  /** A folder that directly contains this file is treated the same way. */
+  folderWith: z.string().max(80).regex(/^[^/\\.][^/\\]*$/, '填写文件名，例如 timeline.json').optional(),
+  thumbnail: z.union([
+    /** A page that draws the picture and calls bohu.thumbnail(). */
+    z.strictObject({ entry: inside.regex(/\.html$/) }),
+    /** A picture inside the folder. */
+    z.strictObject({ file: inside }),
+  ]).optional(),
+  /** Offers "new" in the canvas menu. Needs a pattern like *.ext */
+  create: z.string().min(1).max(20).optional(),
+  readonly: z.literal(true).optional(),
+  /** The page has its own toolbar and offers bohu.ui.plain(). Only honored for plugins shipped with the application. */
+  bare: z.literal(true).optional(),
+  /** Codecs, WebGPU and secure features inside workers need an origin. The page gets one of its own, used once. Same restriction as bare, and only where a page has a host of its own. */
+  origin: z.literal(true).optional(),
+  /** Lets a conversation work with an opened item. Only the short line is known beforehand, the guide is read when it is needed. */
+  agent: z.strictObject({ use: z.string().min(1).max(120), guide: inside.regex(/\.md$/) }).optional(),
+})
+export const pluginManifest = z.strictObject({
+  id: pluginId,
+  name: z.string().min(1).max(40),
+  version: z.string().regex(/^\d+\.\d+\.\d+$/, '版本号形如 0.1.0'),
+  description: z.string().max(200).optional(),
+  api: z.literal(PLUGIN_API),
+  views: view.array().max(10).default([]),
+  /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
+  presets: z.strictObject({ for: pluginId, file: inside.regex(/\.json$/, '预设需为 .json 文件') }).array().max(20).optional(),
+  /** Optional logic, run in its own process. */
+  main: inside.regex(/\.mjs$/, '后台入口需为 .mjs 文件').optional(),
+  permissions: z.enum(['project:read', 'project:write', 'network', 'process']).array().max(4).optional(),
+})
+export type PluginManifest = z.infer<typeof pluginManifest>
+export type PluginView = PluginManifest['views'][number]
+export type PluginScope = 'builtin' | 'user' | 'project'
+
+/** Carried by a file, or by a folder that a plugin presents as one item. */
+export interface EntryPlugin { key: string; view: string; name: string; folder?: true; picture?: true; version: string }
+
+export interface PluginInfo {
+  key: string
+  id: string
+  scope: PluginScope
+  dir: string
+  /** changed: enabled before, but its content or permissions are different now. */
+  state: 'on' | 'off' | 'changed' | 'invalid'
+  dev?: boolean
+  manifest?: PluginManifest
+  permissions: PluginPermission[]
+  problems: string[]
+}
+/** An opened page. The address works until the page is closed. */
+export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string }
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : [])])]
+
+const patterns = new Map<string, RegExp>()
+export function matchesName(pattern: string, name: string) {
+  let test = patterns.get(pattern)
+  if (!test) patterns.set(pattern, test = new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.') + '$', 'i'))
+  return test.test(name)
+}
+/** The extension a new item gets, or undefined when the view only recognizes existing ones. */
+export const createSuffix = (v: PluginView) => (v.folders ?? v.files)?.map((g) => /^\*(\.[^*?]+)$/.exec(g)?.[1]).find(Boolean)
+
+/**
+ * Every problem at once and in words, for the plugin list and for an agent writing one.
+ * @param exists whether a path exists inside the plugin
+ */
+export function lintManifest(raw: unknown, exists: (path: string) => boolean): { manifest?: PluginManifest; problems: string[] } {
+  const parsed = pluginManifest.safeParse(raw)
+  if (!parsed.success) return { problems: parsed.error.issues.map((i) => (i.path.join('.') || 'plugin.json') + '：' + i.message) }
+  const m = parsed.data, problems: string[] = []
+  const need = (path: string, where: string) => { if (!exists(path)) problems.push(`${where}：找不到 ${path}`) }
+  if (m.main) need(m.main, 'main')
+  if (!m.views.length && !m.presets?.length) problems.push('views：至少需要一个视图，或者提供 presets')
+  for (const p of m.presets ?? []) need(p.file, 'presets')
+  if (new Set(m.views.map((v) => v.id)).size !== m.views.length) problems.push('views：视图编号重复')
+  for (const v of m.views) {
+    const at = 'views.' + v.id
+    need(v.entry, at)
+    if (v.thumbnail && 'entry' in v.thumbnail) need(v.thumbnail.entry, at + '.thumbnail')
+    const folder = !!(v.folders?.length || v.folderWith)
+    if (folder === !!v.files?.length) problems.push(at + '：files 与 folders（或 folderWith）需要二选一')
+    if (v.thumbnail && 'file' in v.thumbnail && !folder) problems.push(at + '.thumbnail：file 只能用于文件夹，单个文件请用 entry')
+    if (v.agent) need(v.agent.guide, at + '.agent')
+    if (v.create && !createSuffix(v)) problems.push(at + '：create 需要形如 *.ext 的匹配规则')
+  }
+  return { manifest: m, problems }
+}
+
+/** The path is relative to the opened file or folder. A file view may leave it out. */
+const path = z.string().max(1000)
+const text = z.string().max(32 * 1024 * 1024)
+const composed = z.strictObject({
+  kind: z.enum(['image', 'video']), text: z.string().max(20_000), refs: z.string().max(1000).array().max(50), title: z.string().min(1).max(100),
+  duration: z.number().optional(), aspectRatio: z.string().max(10).optional(), source: z.unknown().optional(),
+})
+export type ComposedDraft = z.infer<typeof composed>
+/**
+ * What a plugin page can ask for. One table validates the calls, builds the page library and documents it for agents.
+ * Calls marked ui are answered by the window, the rest by the host.
+ */
+export const pluginCalls = {
+  'files.read': { args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
+  'files.write': { args: z.tuple([path, z.union([text, z.strictObject({ base64: text })]), z.string().nullish()]),
+    doc: 'files.write(path, text | { base64 }, revision?) → { revision }。整体写入，自动建立上级文件夹。传入读取时的 revision 可避免覆盖别处的修改，冲突时抛错；传 null 表示必须是新文件。' },
+  'files.list': { args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
+  'files.remove': { args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
+  'project.media': { args: z.tuple([z.enum(['image', 'video', 'audio']).array().optional()]), doc: 'project.media(types?) → [{ name, path, type, size, mtime }]。项目里的媒体文件，最多 2000 个。需要 project:read。' },
+  'project.find': { args: z.tuple([z.string().min(3).max(80).array().min(1).max(10)]), doc: 'project.find(["*.csv"]) → [{ name, path, size, mtime }]。按文件名查找整个项目，最多 2000 个。需要 project:read。' },
+  'project.siblings': { args: z.tuple([]), doc: 'project.siblings() → [{ name, path, type, mtime, id, seed?, status? }]。与当前文件同一层的文件。seed 是生成种子的摘要，status 是它的状态文字。需要 project:read。' },
+  'storage.get': { args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
+  'storage.set': { args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
+  'settings.get': { args: z.tuple([path.optional()]), doc: 'settings.get(path?) → { value, revision } 或 null。只和当前文件有关的设置，存在它旁边的隐藏目录里，复制文件夹时一起带走，不改动文件本身。path 用 project: 开头时读取另一个文件的设置，需要 project:read。' },
+  'settings.set': { args: z.tuple([z.unknown(), z.string().nullish(), path.optional()]), doc: 'settings.set(value, revision?, path?) → { revision }。不超过 256 KB。传入读取时的 revision 可避免覆盖别处的修改，传 null 表示之前没有设置。修改另一个文件的设置需要 project:write，打开着它的页面会收到 settings 事件。' },
+  'settings.lost': { args: z.tuple([]), doc: 'settings.lost() → [{ name, value }]。同一文件夹里，文件已经不在的设置，通常是文件改了名。' },
+  'settings.adopt': { args: z.tuple([z.string().min(1).max(255)]), doc: 'settings.adopt(name) → { value, revision }。把 settings.lost() 里的一份设置转给当前文件。' },
+  'presets.list': { args: z.tuple([]), doc: 'presets.list() → [{ id, plugin, value?, problem? }]。各个已启用插件为这个插件提供的预设。' },
+  'backend.call': { args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
+  'agent.ready': { args: z.tuple([]), doc: 'agent.serve({ 方法名: async (input, { cwd }) => 结果 })。让对话里的 Agent 调用这个页面，需要在 plugin.json 的视图里声明 agent，目前只对应用自带的插件开放。cwd 是对话所在的目录，相对于项目。' },
+  'agent.answer': { args: z.tuple([z.string().uuid(), z.strictObject({ value: z.unknown().optional(), error: z.string().max(4000).optional() })]), doc: 'agent.answer(id, { value } | { error })。由 agent.serve 调用，一般不直接使用。' },
+  'ui.toast': { ui: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
+  'ui.dirty': { ui: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
+  'ui.copy': { ui: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
+  'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },
+  'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成草稿，需要 project:write。' },
+  'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
+  'ui.browse': { ui: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
+  'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
+  'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
+} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true }>
+export type PluginCall = keyof typeof pluginCalls
+
+export const pluginGuide = `# 唐伯虎插件
+
+一个插件是一个文件夹，至少包含 plugin.json 和一个 HTML 页面。不需要构建，直接写原生 HTML、CSS 和 JavaScript。不能从网络加载脚本，需要的库请放进插件文件夹。
+
+## plugin.json
+
+{
+  "id": "subtitles", "name": "字幕", "version": "0.1.0", "api": ${PLUGIN_API},
+  "views": [{
+    "id": "main", "title": "字幕", "entry": "ui/index.html",
+    "files": ["*.srt"],
+    "thumbnail": { "entry": "ui/thumb.html" },
+    "create": "新建字幕"
+  }]
+}
+
+- files：按文件名匹配，打开时整个标签页交给这个视图。
+- folders（如 ["*.cut"]）或 folderWith（如 "timeline.json"）：匹配的文件夹不再展开，在画布上显示为一个整体，打开后由视图渲染其中的内容。与 files 二选一。
+- thumbnail：{ "entry": "ui/thumb.html" } 用页面绘制；文件夹也可用 { "file": "cover.jpg" } 指定其中的图片。
+- create：在画布的新建菜单中增加一项，新文件或文件夹是空的，视图需要处理空内容。
+- readonly：true 表示只查看。
+- presets：为其他插件提供数据，例如 [{ "for": "table", "file": "presets/ad.json" }]。只提供预设时可以不写 views，也不需要页面。
+- main（如 "main.mjs"）：可选的后台程序，在独立进程中运行。只有页面做不到的事才需要，例如调用 ffmpeg。
+- permissions：可选 project:read、project:write、network、process。只申请确实需要的，每多一项用户都要确认。
+
+## 页面
+
+<script src="bohu.js"></script> 由应用提供，与页面放在同一级引用即可，不要自己创建。
+
+const { target, theme, locale, readonly } = await bohu.ready
+// target: { name, folder, path }，path 是项目内的相对路径，需要 project:read。theme: "light" | "dark"，切换时触发 bohu.on('theme')。
+// 颜色使用 CSS 变量：--bg --panel --text --muted --line --accent --danger，会随主题变化。
+
+${Object.values(pluginCalls).map((c) => '- bohu.' + c.doc).join('\n')}
+- bohu.url(path?)：文件地址，可用于 img、video、audio 和 fetch，支持拖动进度。同步返回。
+- bohu.site("project:网页/index.html", { online? })：项目里一个网页的地址，放进 iframe 就能按原样显示，它引用的样式、脚本和图片也会载入。不联网时网页脚本可以读取项目文件，online 为 true 时可以联网但读不到本地文件的内容，需要 network 权限。
+- bohu.thumb(path, 尺寸)：图片或视频的小图地址，用于列表和表格。没有小图时返回原图或 404。
+- bohu.save(path, blob, 进度 => {})：写入任意大小的二进制文件，例如导出的视频。files.write 适合文本和小文件。
+- bohu.on('change', () => {})：当前文件或文件夹被别处修改，应重新读取。
+- bohu.on('related', path => {})：用 files.read 读过的 project: 文件有变化。
+- bohu.on(名称, 数据 => {})：接收后台用 emit 发出的事件。
+
+路径相对于打开的文件夹；文件视图里省略 path 就是当前文件，且只能访问这一个文件。有 project:read 时可用 "project:素材/a.mp4" 访问项目里的其他文件。
+
+缩略图页面同样引入 bohu.js，画好后调用 bohu.thumbnail(canvas 或 SVG 字符串)，10 秒内必须完成，建议 640×400。
+
+## 多维表格的取材预设
+
+表格插件（编号 table）用它决定从一行里取哪些字段去生图、生视频。文件内容：
+
+{
+  "name": "广告脚本", "default": true,
+  "when": [["序号"], ["画面说明", "脚本"]],
+  "number": ["序号"], "title": "广告-",
+  "image": { "prompt": ["画面说明", "脚本"], "add": ["场景*", "光线"] },
+  "video": { "prompt": ["脚本", "画面说明"], "add": ["运镜", "口播"] },
+  "duration": ["时长"], "ratio": ["画幅"], "ignore": ["成片*"]
+}
+
+都是字段名，不区分大小写，* 代表任意文字。prompt 按顺序取第一个有内容的字段，add 会连同字段名写在后面。when 的每一组都要有一个字段存在才会列出。default 为 true 时，符合的表格默认使用它。ignore 里的附件不作为参考图。
+
+## 后台 main.mjs
+
+export default {
+  methods: {
+    async export({ name }, { target, project, data, emit, signal }) {
+      // target：打开的文件或文件夹的绝对路径。project：项目绝对路径，没有权限时为 undefined。
+      // data：插件自己的可写目录。emit('progress', 0.5) 发给页面。signal 在页面关闭时中止。
+      return { ok: true }
+    },
+  },
+}
+
+只能读写 target、data 和获准的项目目录，访问其他位置会得到 ERR_ACCESS_DENIED。空闲 1 分钟后进程会结束，不要把状态只放在内存里。没有 npm 依赖时最可靠。有 process 权限时可用环境变量 BOHU_FFMPEG、BOHU_FFPROBE。
+
+## 要求
+
+- 处理空文件、格式错误和读取失败，给出可理解的提示，不要丢弃用户原有内容。
+- 适配窄窗口和深色主题，按钮可用键盘操作。
+- 不使用 alert、confirm、prompt、localStorage 和 cookie，它们在隔离环境中不可用。
+- 修改后调用 plugin_check 检查，直到没有问题。
+`

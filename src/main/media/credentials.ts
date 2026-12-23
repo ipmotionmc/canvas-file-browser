@@ -4,6 +4,7 @@ import { parseEnv } from 'node:util'
 import { z } from 'zod'
 import { channelSchema, type Channel } from './providers/contracts'
 export interface MediaCredentials {
+  service?: { url: string; token: string }
   imageProvider?: Channel
   videoProvider?: Channel
   ppio?: string
@@ -56,11 +57,14 @@ export async function readMediaCredentials(file?: string): Promise<MediaCredenti
     if (!parsed.success) throw new Error('CANVAS_MEDIA_' + name + ' 仅支持 novita 或 ppio')
     return parsed.data
   }
+  const url = get('SERVICE_URL'), token = get('SERVICE_TOKEN')
+  if (!url !== !token) throw new Error('CANVAS_MEDIA_SERVICE_URL 和 CANVAS_MEDIA_SERVICE_TOKEN 需要同时填写')
   const accountId = get('R2_ACCOUNT_ID', 'R2AccountId', 'R2_ACCOUNT_ID')
   const accessKeyId = get('R2_ACCESS_KEY_ID', 'R2AccessKeyId', 'R2_ACCESS_KEY_ID')
   const secretAccessKey = get('R2_SECRET_ACCESS_KEY', 'R2SecretAccessKey', 'R2_SECRET_ACCESS_KEY')
   const bucket = get('R2_BUCKET', 'R2UploadsBucket', 'R2_UPLOADS_BUCKET')
   return {
+    service: url && token ? { url, token } : undefined,
     imageProvider: channel('IMAGE_PROVIDER'),
     videoProvider: channel('VIDEO_PROVIDER'),
     ppio: get('PPIO_KEY', 'GenPpioApiKey', 'GEN_PPIO_API_KEY'),

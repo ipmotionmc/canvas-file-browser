@@ -4,7 +4,7 @@ import type { Entry, FileClipboardState, MenuItem } from '@core/types'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { parentPath } from '@core/fileGroup'
 
-export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[]; canMoveUp?: boolean }
+export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[]; canMoveUp?: boolean; /** New items that plugins offer. */ creators?: { id: string; label: string }[] }
 
 type Action = Exclude<MenuItem, { type: 'separator' }>
 function groups(...sections: Action[][]): MenuItem[] {
@@ -33,7 +33,7 @@ export function fileMenuShortcut(items: MenuItem[], key: Pick<KeyboardEvent, 'co
 }
 
 /** Keep destination-specific commands together, including inside virtual groups. */
-export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, canArrange: boolean, mac: boolean, desktop = true, locale: Locale = 'zh-CN'): MenuItem[] {
+export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, canArrange: boolean, mac: boolean, desktop = true, locale: Locale = 'zh-CN', native = desktop): MenuItem[] {
   const { target, dir, isRoot } = ctx
   const selected = ctx.selection
   if (selected && selected.length > 1) {
@@ -48,9 +48,9 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
   }
   const file = target?.kind === 'file'
   const editable = target && !isRoot
-  const templates = FILE_TEMPLATES.map(t => ({
+  const templates = [...FILE_TEMPLATES.map(t => ({
     id: 'new:' + t.id, label: t.label, ...(t.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}),
-  }))
+  })), ...ctx.creators ?? []]
   const mkdir = { id: 'mkdir', label: '新建文件夹', accelerator: 'Shift+CmdOrCtrl+N' }
   const agent = desktop ? [
     { id: 'agent-reference', label: file ? '引用到对话' : '引用文件夹到对话' },
@@ -66,16 +66,16 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     { id: 'open', label: file ? '用默认应用打开' : (mac ? '在 Finder 中打开' : '在资源管理器中打开') },
     { id: 'reveal', label: mac ? '在 Finder 中显示' : '在资源管理器中显示' },
   ]
-  const primary = desktop ? [file ? reveal : open] : []
-  const external = desktop ? [file ? open : reveal] : []
+  const primary = native ? [file ? reveal : open] : []
+  const external = native ? [file ? open : reveal] : []
   const layout = { id: 'layout', label: '画布布局', enabled: canArrange, submenu: [
     { id: 'arrange', label: '自动整理（仅调整坐标）' },
     { id: 'gallery', label: '排列为图片墙' },
     { id: 'compact', label: '收紧容器留白' },
   ] }
   return groups(
-    file ? [{ id: 'preview', label: '预览', accelerator: 'Space' }, ...(!desktop ? [{ id: 'open', label: '下载文件' }] : [])] :
-      [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }] : []),
+    file ? [{ id: 'preview', label: target?.plugin ? '打开' : '预览', accelerator: 'Space' }, ...(target?.plugin?.folder ? [{ id: 'plugin-plain', label: '作为普通文件夹浏览' }] : []), ...(!native ? [{ id: 'open', label: '下载文件' }] : [])] :
+      [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }, ...(target.plainFolder ? [{ id: 'plugin-show', label: '用插件显示' }] : [])] : []),
         { id: 'new-seed', label: '新建种子' }, { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
     [...primary, ...agent],
     [...(editable ? [
@@ -90,7 +90,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     ] : [layout, ...tools],
     editable ? [
       ...(!file ? [{ id: 'dissolve', label: '解散并移至上级', accelerator: 'Shift+CmdOrCtrl+G' }] : []),
-      { id: 'trash', label: mac ? '移到废纸篓' : '移到回收站', accelerator: mac ? 'Cmd+Backspace' : 'Delete' },
+      ...(native || !desktop ? [{ id: 'trash', label: mac ? '移到废纸篓' : '移到回收站', accelerator: mac ? 'Cmd+Backspace' : 'Delete' }] : []),
     ] : [],
   )
 }

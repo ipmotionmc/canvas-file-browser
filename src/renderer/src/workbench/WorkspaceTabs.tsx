@@ -2,11 +2,12 @@ import { useT } from '../preferences/i18n'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react'
 import { ChevronDown, Globe2, X } from 'lucide-react'
 import type { Entry, MenuItem } from '@core/types'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { closeFileTabs, tabActions, tabTargets, type TabAction } from './tabActions'
 import { jumpToPath, toast } from '../ui/ops'
 import { useUi } from '../ui/store'
 import { FileIcon } from './Directory'
+import { usePlugins } from '../plugins/store'
 
 /** The workspace and browser launcher stay reachable when file tabs overflow. */
 export function WorkspaceTabs({ root }: { root: Entry }) {
@@ -15,6 +16,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
   const editing = useUi((s) => s.editingTab)
   const preview = useUi((s) => s.preview)
   const browser = useUi((s) => s.browser)
+  const dirty = usePlugins((s) => s.dirty)
   const active = preview?.files[preview.index]
   const browsing = browser === 'visible'
   const { open, set } = useUi.getState()
@@ -60,6 +62,8 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     const state = useUi.getState()
     if (state.root !== root) return
     const targets = tabTargets(tabs, file, action)
+    const unsaved = targets.filter((t) => usePlugins.getState().dirty.has(t.path))
+    if (unsaved.length && !confirm(tr('插件中有未保存的修改，仍要关闭吗？') + '\n' + unsaved.map((t) => t.name).join('\n'))) return
     const visible = state.preview?.files[state.preview.index]
     const update = closeFileTabs(state.tabs, targets, visible?.path, state.editingTab)
     if (update.tabs.length !== state.tabs.length) state.set(update)
@@ -212,7 +216,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
           onClick={() => activate(file)}
         >
           {file ? <FileIcon entry={file} /> : <Globe2 />}
-          <span>{title}</span>
+          <span>{title}{file && dirty.has(file.path) && <b className="tab-dirty" title={tr('有未保存的修改')}> •</b>}</span>
         </button>
         <button title={hint} aria-label={hint} disabled={locked} onClick={close}>
           <X />
@@ -224,7 +228,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     <>
       <div className="wb-tabs" role="tablist" aria-label={tr('已打开的预览')}>
         <div className="wb-file-tabs" ref={rail}>
-          {desktop && browser !== 'closed' && tab()}
+          {native && browser !== 'closed' && tab()}
           {tabs.map((t) => tab(t))}
         </div>
       </div>
@@ -233,7 +237,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
           <ChevronDown />
         </button>
       )}
-      {desktop && browser === 'closed' && (
+      {native && browser === 'closed' && (
         <button className="browser-add" title={tr('新建浏览器标签')} onClick={() => activate()}>
           <Globe2 />
         </button>

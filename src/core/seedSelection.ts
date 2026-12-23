@@ -1,5 +1,6 @@
 import type { Entry } from './types'
 import type { Seed, SeedRef } from './seed'
+import { defaultModel, maxReferences, mediaModel } from './mediaModels'
 
 export type SeedInput = { entry: Entry; ref: SeedRef }
 export type OutputKind = 'image' | 'video'
@@ -8,8 +9,8 @@ export function canReference(kind: Seed['kind'], file: Entry) {
   if (file.kind !== 'file') return false
   if (file.fileType === 'image') return /\.(png|jpe?g|webp)$/i.test(file.name)
   if (kind === 'image') return false
-  if (file.fileType === 'video') return /\.(mp4|mov|webm)$/i.test(file.name)
-  return file.fileType === 'audio' && /\.(wav|mp3|m4a)$/i.test(file.name)
+  if (file.fileType === 'video') return /\.(mp4|mov)$/i.test(file.name)
+  return file.fileType === 'audio' && /\.(wav|mp3)$/i.test(file.name)
 }
 
 export const pathFrom = (root: string, path: string) =>
@@ -17,7 +18,7 @@ export const pathFrom = (root: string, path: string) =>
 
 // Never silently omit a selected input. The seed schema remains the final authority.
 export function canCompose(kind: OutputKind, files: Entry[]) {
-  if (!files.length || files.length > (kind === 'image' ? 4 : 15)) return false
+  if (!files.length || files.length > maxReferences(mediaModel(defaultModel[kind])!)) return false
   if (!files.every((file) => canReference(kind, file))) return false
   if (kind === 'image') return true
   const count = (type: SeedRef['kind']) => files.filter((file) => file.fileType === type).length

@@ -2,8 +2,13 @@ import { cloud, rpc, type DirectoryHost } from './cloud'
 import { CLOUD_ROOT, cloudUrl } from '@core/cloud'
 import { entryRevision, type Entry } from '@core/types'
 import { DirectorySource } from './directorySource'
+import { pluginPicture } from '../plugins/picture'
 
 export const desktop = typeof window !== 'undefined' && !!window.desktop
+/** The client window: system dialogs, Finder, trash, built-in browser, recording and updates. The local
+ * browser edition has the same files and agents without these, so their entries are hidden. */
+export const native = desktop && window.desktop.shell === 'electron'
+export const assetUrl = (kind: 'local' | 'agent-image', path: string) => (desktop ? window.desktop.assets : 'cfb://') + kind + '/' + path
 export const host: DirectoryHost = desktop ? window.desktop : cloud
 
 // Both runtimes share the same explicit submit action. Saving a file never submits it.
@@ -37,7 +42,7 @@ export async function initialProject() {
 }
 
 function contentUrl(entry: Entry) {
-  const url = desktop ? 'cfb://local/' + encodeURIComponent(entry.path) + '?' : cloudUrl(entry.path) + '&'
+  const url = desktop ? assetUrl('local', encodeURIComponent(entry.path)) + '?' : cloudUrl(entry.path) + '&'
   return url + 'v=' + encodeURIComponent(entryRevision(entry))
 }
 export const directorySource = new DirectorySource(host, contentUrl, async path => {
@@ -49,4 +54,4 @@ export const directorySource = new DirectorySource(host, contentUrl, async path 
     overview: path => rpc('canvasOverview', path, Intl.DateTimeFormat().resolvedOptions().timeZone),
     files: (path, index, { offset, count }) => rpc('canvasFiles', path, index.directory, index.version, { offset, count }),
     position: (path, index) => rpc('canvasPosition', path, index.directory, index.version),
-  })
+  }, desktop ? pluginPicture : undefined)

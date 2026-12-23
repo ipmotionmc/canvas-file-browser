@@ -1,7 +1,7 @@
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
-import { host } from '../sources/runtime'
-import { useEffect, useRef, useState } from 'react'
+import { desktop, host } from '../sources/runtime'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import { Compartment } from '@codemirror/state'
 import { readOnlyEditor, tabTheme } from './readOnlyEditor'
@@ -12,7 +12,7 @@ import { useUi } from './store'
 import { loadFullText } from '../canvas/text'
 import { Icon } from './Icon'
 import { isCsv } from '@core/csvTable'
-import { CsvView } from '../table/CsvView'
+const CsvView = lazy(() => import('../table/CsvView').then(m => ({ default: m.CsvView })))
 
 const MOD = host.platform === 'darwin' ? '⌘' : 'Ctrl+'
 const LATCH_MS = 250
@@ -35,7 +35,9 @@ export function CodeView({tab}: {tab?: Entry}) {
   const [raw, setRaw] = useState(false)
   useEffect(() => { setRaw(false) }, [entry?.path])
   if (!entry) return null
-  return isCsv(entry.name) && !raw ? <CsvView tab={!!tab} key={entry.path} entry={entry} onRaw={() => setRaw(true)} /> : <View tab={!!tab} key={entryRevision(entry)} entry={entry} onTable={isCsv(entry.name) ? () => setRaw(false) : undefined} />
+  // Where plugins run, the table is one of them. This copy serves the hosted workspace, which has none yet.
+  const table = isCsv(entry.name) && !desktop
+  return table && !raw ? <Suspense fallback={null}><CsvView tab={!!tab} key={entry.path} entry={entry} onRaw={() => setRaw(true)} /></Suspense> : <View tab={!!tab} key={entryRevision(entry)} entry={entry} onTable={table ? () => setRaw(false) : undefined} />
 }
 
 function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: () => void }) {

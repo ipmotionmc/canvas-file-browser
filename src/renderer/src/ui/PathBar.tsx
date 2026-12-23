@@ -8,7 +8,7 @@ import type { Completion, Entry, Resolved } from '@core/types'
 import { engine } from '../App'
 import { fmtSize } from '../canvas/engine'
 
-const TYPE_LABEL = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文件' } as const
+const TYPE_LABEL = { video: '视频', image: '图片', audio: '音频', code: '代码', text: '文本', doc: '文件', plugin: '插件内容' } as const
 const parentOf = (p: string) => p.replace(/[/\\][^/\\]+[/\\]?$/, '') || '/'
 
 interface Props {

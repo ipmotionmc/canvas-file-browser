@@ -3,6 +3,7 @@ import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { videoSizeIssue, type VideoPixelRange } from '@core/referenceVideo'
+import { audioReferenceIssue, defaultModel, mediaModel, modelReferenceIssue, mostReferences, type MediaKind } from '@core/mediaModels'
 import type { MediaReference } from './contracts'
 
 export class MediaError extends Error {
@@ -76,28 +77,48 @@ export async function referencesFor(root: string, prompt: string, explicit: stri
     const kind = mime.split('/')[0] as MediaReference['kind']
     result.push({ path, relativePath:relative(root,path), mime, kind, bytes:stat.size, ...(kind !== 'image' ? await probe(path, kind) : {}) })
   }
-  if (result.length > 15 || result.reduce((n, r) => n + r.bytes, 0) > 150 * 1024 * 1024) throw new MediaError('参考素材过多或总大小超过 150 MB')
+  if (result.length > mostReferences.video || result.reduce((n, r) => n + r.bytes, 0) > 150 * 1024 * 1024) throw new MediaError('参考素材过多或总大小超过 150 MB')
   return result
 }
-export function validateReferences(kind: 'image' | 'video', refs: MediaReference[], mode?: string, pixels?: VideoPixelRange) {
-  const images = refs.filter(r => r.kind === 'image'), videos = refs.filter(r => r.kind === 'video'), audio = refs.filter(r => r.kind === 'audio')
-  if (kind === 'image' && (images.length !== refs.length || images.length > 4 || refs.reduce((n,r) => n+r.bytes,0) > 30*1024*1024)) throw new MediaError('生图最多引用 4 张图片，合计不超过 30 MB')
-  if (kind !== 'video') return
-  if (mode === 'text' && refs.length) throw new MediaError('文生视频不接受参考素材，请改用 reference 模式')
-  if (mode === 'reference' && !images.length && !videos.length) throw new MediaError('参考模式至少需要一张图片或一个视频，不能只有音频')
-  if (images.length > 9 || videos.length > 3 || audio.length > 3) throw new MediaError('视频最多引用 9 张图片、3 个视频、3 个音频')
-  if (videos.some(r => r.duration! < 2 || r.duration! > 15.2) || videos.reduce((n,r) => n + r.duration!,0) > 15.2) throw new MediaError('参考视频每段需为 2–15 秒，总时长不超过 15 秒')
-  if (pixels) {
-    for (const ref of videos) {
-      const issue = videoSizeIssue(ref.relativePath, ref.width!, ref.height!, pixels)
+const MB = 1024 * 1024
+export function validateReferences(kind: MediaKind, refs: MediaReference[], mode?: string, pixels?: VideoPixelRange, id: string = defaultModel[kind]) {
+  const model = mediaModel(id)
+  const checkSize = (range?: VideoPixelRange) => {
+    if (!range) return
+    for (const ref of refs.filter(r => r.kind === 'video')) {
+      const issue = videoSizeIssue(ref.relativePath, ref.width!, ref.height!, range)
       if (issue) throw new MediaError(issue + '未提交生成任务。')
     }
   }
-  if (audio.some(r => r.duration! < 1.8 || r.duration! > 15.2)) throw new MediaError('参考音频需为 2–15 秒')
+  const images = refs.filter(r => r.kind === 'image'), videos = refs.filter(r => r.kind === 'video'), audio = refs.filter(r => r.kind === 'audio')
+  if (kind !== 'audio') {
+    const issue = modelReferenceIssue(id, mode, refs.map(r => r.kind))
+    if (issue) throw new MediaError(issue)
+  }
+  if (kind === 'image' && refs.reduce((n,r) => n+r.bytes,0) > 30*MB) throw new MediaError('生图的参考图片合计不超过 30 MB')
+  if (kind === 'audio') {
+    const issue = audioReferenceIssue(refs.map(r => r.kind))
+    if (issue) throw new MediaError(issue)
+    if (audio.some(r => r.mime === 'audio/mp4' || r.bytes > 15*MB || r.duration! < 2 || r.duration! > 30.2)) throw new MediaError('参考音频请使用 2–30 秒、15 MB 以内的 MP3 或 WAV')
+    if (videos.some(r => r.mime === 'video/webm' || r.duration! < 4 || r.duration! > 360)) throw new MediaError('音频的参考视频请使用 4 秒至 6 分钟的 MP4 或 MOV')
+    if (images.some(r => r.bytes > 10*MB)) throw new MediaError('音频的参考图片不超过 10 MB')
+    checkSize(model?.clipPixels)
+    return
+  }
+  if (kind !== 'video') return
+  // Containers round durations up a little, so allow for it.
+  const seconds = model?.clipSeconds ?? 15, longest = seconds + .2
+  if (videos.some(r => r.duration! < 2 || r.duration! > longest) || videos.reduce((n,r) => n + r.duration!,0) > longest) throw new MediaError(`参考视频每段需为 2–${seconds} 秒，总时长不超过 ${seconds} 秒`)
+  checkSize(model?.clipPixels ?? pixels)
+  if (audio.some(r => r.duration! < 1.8 || r.duration! > longest) || audio.reduce((n,r) => n + r.duration!,0) > longest) throw new MediaError(`参考音频每段需为 2–${seconds} 秒，总时长不超过 ${seconds} 秒`)
+  if (images.some(r => r.bytes > 30*MB)) throw new MediaError('参考图片单张不超过 30 MB')
+  if (audio.some(r => r.bytes > 15*MB)) throw new MediaError('参考音频单段不超过 15 MB')
+  if (videos.some(r => r.mime === 'video/webm')) throw new MediaError('参考视频请使用 MP4 或 MOV')
+  if (audio.some(r => r.mime === 'audio/mp4')) throw new MediaError('参考音频请使用 MP3 或 WAV')
 }
-export async function outputTarget(root: string, input: string, kind: 'image' | 'video', createParent = true): Promise<string> {
+export async function outputTarget(root: string, input: string, kind: MediaKind | 'subtitle', createParent = true): Promise<string> {
   if (isAbsolute(input) || !within(root, resolve(root,input))) throw new MediaError('输出文件必须位于会话目录内')
-  if (!(kind === 'video' ? /\.mp4$/i : /\.(png|jpe?g|webp)$/i).test(input)) throw new MediaError('视频输出使用 .mp4，图片输出使用 .png、.jpg 或 .webp')
+  if (!{ video: /\.mp4$/i, image: /\.(png|jpe?g|webp)$/i, audio: /\.(mp3|wav)$/i, subtitle: /\.srt$/i }[kind].test(input)) throw new MediaError('视频输出使用 .mp4，图片输出使用 .png、.jpg 或 .webp，音频输出使用 .mp3 或 .wav')
   const target = resolve(root,input), parent = dirname(target)
   // Walk existing ancestors before creating directories; never follow an escaping symlink.
   let existing = parent

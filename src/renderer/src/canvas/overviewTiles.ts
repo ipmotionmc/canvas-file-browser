@@ -1,5 +1,5 @@
 import { assetRadius } from './assetSurface'
-import type { FileType } from '@core/types'
+import { isPicture, type FileType } from '@core/types'
 import type { MediaRect } from './mediaGeometry'
 
 const palette: Record<FileType, [string, string]> = {
@@ -9,13 +9,14 @@ const palette: Record<FileType, [string, string]> = {
   code: ['#e3ecfa', '#5980b6'],
   text: ['#e1efe6', '#47896a'],
   doc: ['#e8ecf2', '#7186a2'],
+  plugin: ['#e9ebf6', '#7a80b8'],
 }
 
 /** Keep distant files distinguishable without requesting their content. */
 export function paintOverviewTile(ctx: CanvasRenderingContext2D, type: FileType, box: MediaRect, dark = false) {
   const { x, y, w, h } = box
   const [paper, ink] = palette[type]
-  const media = type === 'image' || type === 'video'
+  const media = isPicture(type)
   ctx.fillStyle = dark ? '#303740' : paper
   const radius = assetRadius(w, h)
   if (media && radius <= .6 && Math.max(w, h) < 22) {

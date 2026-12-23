@@ -14,7 +14,7 @@ export async function fetchVideoResult(
   signal: AbortSignal,
   progress: (phase: string) => Promise<void>,
   pollMs = 5000
-): Promise<Uint8Array | null> {
+): Promise<{ data?: Uint8Array; lastFrameUrl?: string; reason?: string }> {
   const deadline = Date.now() + 30 * 60 * 1000
   let pollFailures = 0
   let downloadFailures = 0
@@ -39,9 +39,9 @@ export async function fetchVideoResult(
     }
     signal.throwIfAborted()
     pollFailures = 0
-    if (result.state === 'failed') return null
+    if (result.state === 'failed') return { reason: result.reason }
     if (result.state === 'running') {
-      await progress('Seedance 2.0 正在生成视频')
+      await progress('正在生成视频')
       await wait(pollMs)
       continue
     }
@@ -49,7 +49,7 @@ export async function fetchVideoResult(
     await progress('正在下载视频')
     signal.throwIfAborted()
     try {
-      return await provider.download(result.url, signal)
+      return { data: await provider.download(result.url, signal), lastFrameUrl: result.lastFrameUrl }
     } catch (error) {
       // A successful status check must not reset the download retry budget.
       await retry(error, '下载', ++downloadFailures)

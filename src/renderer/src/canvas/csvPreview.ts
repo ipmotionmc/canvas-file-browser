@@ -1,5 +1,5 @@
 import type { BoardColors } from '@core/skins'
-import { csvTagColor, csvValues, CSV_FIELD_SYMBOLS } from '@core/csvTable'
+import { csvLink, csvTagColor, csvValues, CSV_FIELD_SYMBOLS } from '@core/csvTable'
 import type { TextDoc } from './text'
 import { layoutCsvPreview, type CsvPreviewLayout } from './csvPreviewLayout'
 
@@ -51,9 +51,9 @@ export function drawCsvPreview(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
           const k = Math.min(Math.max(.1, pos.w - padding * 2) / image.width, Math.max(.1, rowH - padding * 2) / image.height)
           ctx.drawImage(image, pos.x + padding, top + (rowH - image.height * k) / 2, image.width * k, image.height * k)
         } else { ctx.fillStyle = colors?.tableInk ?? '#799b94'; ctx.fillText('▧ ' + (references[0]?.split(/[/\\]/).at(-1) ?? ''), pos.x + 5, top + rowH / 2) }
-      } else if (column.type === 'singleSelect' || column.type === 'multiSelect') {
+      } else if (column.type === 'singleSelect' || column.type === 'multiSelect' || column.type === 'link') {
         let tx = pos.x + 5
-        for (const tag of (column.type === 'singleSelect' ? [value] : csvValues(value)).filter(Boolean).slice(0, 2)) {
+        for (const tag of (column.type === 'singleSelect' ? [value] : csvValues(value)).map(v => column.type === 'link' ? csvLink(v)?.key ?? v : v).filter(Boolean).slice(0, 2)) {
           const color = csvTagColor(tag), w = Math.min(pos.w - 10, ctx.measureText(tag).width + 9)
           ctx.fillStyle = color + '24'; ctx.fillRect(tx, top + (rowH - fs - 7) / 2, w, fs + 7)
           ctx.fillStyle = color; if (width >= 170) ctx.fillText(tag, tx + 4, top + rowH / 2)

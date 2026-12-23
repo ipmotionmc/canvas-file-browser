@@ -8,6 +8,7 @@ import {
   sequenceSchema,
   type ImageInput,
   type VideoInput,
+  inputIssue,
   type SequenceInput,
   type MediaJobView,
 } from './contracts'
@@ -90,10 +91,12 @@ async function preflight(root: string, input: SequenceInput, pixels?: VideoPixel
       const refs = await referencesFor(root, part.prompt, part.references)
       for (const ref of refs) hashes[ref.relativePath] ??= await fileHash(ref.path)
       if (kind === 'video' && image) {
-        if (refs.length >= 15) throw new MediaError('请为关键帧预留一个参考位置')
         refs.push({ kind: 'image', mime: 'image/png', path: '', relativePath: '', bytes: 0 })
       }
-      validateReferences(kind, refs, refs.length ? 'reference' : 'text', pixels)
+      const mode = refs.length ? 'reference' as const : 'text' as const
+      const issue = inputIssue(kind, { ...part, requestId: '', ...(kind === 'video' && { mode }) } as ImageInput | VideoInput, refs.map((r) => r.kind))
+      if (issue) throw new MediaError(issue)
+      validateReferences(kind, refs, kind === 'image' ? undefined : mode, pixels, part.model)
     }
   }
   return hashes

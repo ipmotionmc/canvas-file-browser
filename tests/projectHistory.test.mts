@@ -414,3 +414,31 @@ test('a first direct overwrite or folder rename retains the opening version and 
   assert.equal(bundle.resources[versions[0].resourceId].data, 'export const n = 1')
   assert.equal(bundle.resources[versions[1].resourceId].data, 'export const n = 2')
 })
+
+test('an instruction during a tool stays in the same replay with the final tool result and no private drafts', async t => {
+  const { root, history, restart } = await setup(t)
+  const session: AgentSession = {
+    projectRoot: root, cwd: root, id: 'session', title: 'follow-up', provider: 'codex',
+    status: 'running', activity: 'working', createdAt: 0, updatedAt: 0, changes: [], requests: [],
+    messages: [{ role: 'user', id: 'request', text: 'first', at: 1 }],
+  }
+  history.session(session)
+  session.messages.push({role:'tool',id:'tool',title:'test',text:'working',state:'running',at:2})
+  history.session(session)
+  session.queue = [{id:'not-sent', text:'unsent-private', references:[]}]
+  session.messages.push({role:'user',id:'extra',text:'second',steering:true,at:3})
+  history.session(session)
+  Object.assign(session.messages[1], {text:'finished',state:'completed'})
+  session.messages.push({role:'assistant',id:'answer',text:'third',at:4})
+  session.status = 'completed'
+  history.session(session)
+  const next = await restart()
+  const items = (await next.list(root)).items
+  assert.equal(items.length, 1)
+  const bundle = await next.load(root, items[0].id)
+  const state = end(bundle)
+  assert.deepEqual(state.messages.map(m=>m.text), ['first','second','third'])
+  assert.equal(state.tools[0].status, 'completed')
+  assert.equal(state.tools[0].detail, 'finished')
+  assert.ok(!JSON.stringify(bundle).includes('unsent-private'))
+})

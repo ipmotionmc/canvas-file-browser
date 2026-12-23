@@ -1,0 +1,41 @@
+.made { --tall:280px; position:relative; margin:4px 7px 2px; }
+.made-video, .made-pending { display:grid; width:min(calc(100% - 14px),calc(var(--tall)*var(--shape))); aspect-ratio:var(--shape); overflow:hidden; border-radius:12px;
+  background:var(--night-inset,#e9edf1); box-shadow:inset 0 0 0 1px var(--night-line,#dfe4ea); }
+.made-video video { display:block; width:100%; height:100%; object-fit:contain; background:#0b0e12; }
+.wb .result-files .made-video>button, .wb .browser-step .made-video>button { position:relative; display:block; width:100%; height:100%; margin:0; padding:0; border:0; border-radius:0; background:none; cursor:pointer; }
+.made-video>button>img { display:block; width:100%; height:100%; object-fit:cover; }
+.made-video>button>i { position:absolute; inset:0; margin:auto; display:grid; place-items:center; width:46px; height:46px; border-radius:50%; color:#fff; background:#10161da6;
+  backdrop-filter:blur(8px); transition:background .15s,transform .15s; }
+.made-video>button:hover>i { background:#10161dd9; transform:scale(1.05); }
+.wb .made-video>button>i svg { width:18px; height:18px; margin-left:2px; }
+.made-video>button:focus-visible { outline:2px solid var(--ui-accent,#4c8d78); outline-offset:-2px; }
+.made-pending { place-items:center; color:var(--night-muted,#8a95a3); }
+.made-pending::after { content:''; position:absolute; inset:0; background:linear-gradient(100deg,transparent 30%,#ffffff2b 50%,transparent 70%); transform:translateX(-100%); animation:made-sheen 2s ease-in-out infinite; }
+.wb .made-pending svg { width:18px; height:18px; }
+.made-pending[data-kind=audio] { width:auto; height:48px; aspect-ratio:auto; }
+/* Inside the gallery a waiting picture takes the size of its neighbours. */
+.shots>.made-pending { margin:0; }
+.shots:not([data-count="1"])>.made-pending { width:auto; aspect-ratio:16/10; }
+.made-audio { display:flex; align-items:center; gap:11px; height:48px; padding:0 13px 0 7px; border-radius:12px; background:var(--night-inset,#eef2f5); }
+.wb .result-files .made-audio>button { flex:none; display:grid; place-items:center; width:34px; height:34px; padding:0; border:0; border-radius:50%; color:#fff; background:var(--night-green,#167c5f); }
+.wb .result-files .made-audio>button:hover:not(:disabled) { color:#fff; background:var(--night-green,#126953); filter:brightness(1.08); }
+.wb .made-audio>button svg { width:14px; height:14px; }
+.made-audio input { flex:1; min-width:0; height:20px; margin:0; background:none; appearance:none; cursor:pointer; }
+.made-audio input::-webkit-slider-runnable-track { height:4px; border-radius:2px;
+  background:linear-gradient(90deg,var(--night-green,#167c5f) var(--at),var(--night-line,#d3dae1) var(--at)); }
+.made-audio input::-webkit-slider-thumb { appearance:none; width:12px; height:12px; margin-top:-4px; border-radius:50%; background:var(--night-green,#167c5f); opacity:0; transition:opacity .15s; }
+.made-audio:hover input::-webkit-slider-thumb, .made-audio input:focus-visible::-webkit-slider-thumb { opacity:1; }
+.made-audio input:disabled { cursor:default; }
+.made-audio time { flex:none; color:var(--night-muted,#677589); font-size:11px; font-variant-numeric:tabular-nums; }
+.made-failed { display:flex; align-items:center; justify-content:center; gap:7px; padding:12px; color:var(--night-muted,#74808e); font-size:12px; }
+.wb .made-failed svg { flex:none; width:15px; height:15px; }
+.wb .generation-batch .result-list { max-height:none; overflow:visible; }
+.generation-batch .shots { margin:4px 7px 2px; }
+.shots[data-count="1"] .shot>img[data-empty]:not([data-shaped]) { width:160px; height:160px; }
+/* The result itself is shown above its row, so the row needs no thumbnail. */
+.generation-batch [data-inline] .result-mark, .wb .generation-batch [data-inline] .result-label .step-spin { display:none; }
+.shots[data-made] .shot>img { object-position:center; }
+.shots[data-count="4"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.shots[data-count="1"] .shot>img[data-shaped] { width:calc(280px*var(--shape)); max-width:100%; aspect-ratio:var(--shape); }
+@keyframes made-sheen { to { transform:translateX(100%); } }
+@media (prefers-reduced-motion:reduce) { .made-pending::after { animation:none; } .made-video>button:hover>i { transform:none; } }

@@ -100,6 +100,8 @@ test('shot recipe maps references, camera and duration, reserves unique names an
   assert.notEqual(image.seedId, seed.seedId)
   assert.throws(() => shotSeed('image', columns, row, new Map(), [], true), /找不到/)
   row.cells[4] = '4'
+  assert.equal(shotSeed('video', columns, row, paths, [], true).parameters.durationSeconds, 4)
+  row.cells[4] = '待定'
   assert.throws(() => shotSeed('video', columns, row, paths, [], true), /时长/)
 })
 

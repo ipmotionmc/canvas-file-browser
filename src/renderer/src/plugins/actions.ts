@@ -1,0 +1,72 @@
+import type { ComposedDraft } from '@core/plugins'
+import { pathFrom } from '@core/seedSelection'
+import { shotLinkSchema } from '@core/seed'
+import { draftSeed } from '@core/storyboard'
+import type { Entry } from '@core/types'
+import { seedName } from '@core/seed'
+import { referenceEntry } from '../agent/actions'
+import { engine } from '../App'
+import { directorySource, host } from '../sources/runtime'
+import { dirOf, toast } from '../ui/ops'
+import { useUi } from '../ui/store'
+import { markDirty, usePlugins } from './store'
+
+/** What a page may ask the window to do. Nothing here submits a paid task or sends a message. */
+export async function pageAction(entry: Entry, token: string, method: string, [value, kind]: any[]): Promise<unknown> {
+  const resolve = async () => {
+    const file = await window.desktop.plugins.resolve(token, value)
+    if (!file) throw Error('找不到文件')
+    return file
+  }
+  switch (method) {
+    case 'ui.toast': return toast(value, { kind: kind ?? 'ok' })
+    case 'ui.dirty': return markDirty(entry.path, value)
+    case 'ui.copy': return host.copyText(value)
+    case 'ui.reference': return void referenceEntry(entry, value)
+    case 'ui.browse': {
+      // An address can carry content out, so this is as much as using the network.
+      if (entry.plugin?.key.startsWith('builtin:') || usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)?.permissions.includes('network')) return void await window.desktop.browser.run({ kind: 'open', url: value })
+      throw Error('插件没有访问网络的权限')
+    }
+    case 'ui.open': return useUi.getState().open([await resolve()], 0, kind)
+    case 'ui.locate': {
+      const file = await resolve(), active = engine
+      if (!active) return
+      await active.refresh([dirOf(file.path)])
+      useUi.getState().set({ preview: null, mode: 'canvas' })
+      const error = await active.reveal(file.path)
+      if (error) throw Error(error)
+      return
+    }
+    case 'ui.compose': return compose(entry, token, value)
+  }
+}
+
+async function compose(entry: Entry, token: string, drafts: ComposedDraft[]) {
+  const state = useUi.getState(), root = state.root
+  if (!root) return
+  if (state.seedDraft) throw Error('请先保存或关闭正在编辑的种子')
+  const dir = dirOf(entry.path)
+  if (drafts.length > 1 && !usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)?.permissions.includes('project:write')) throw Error('插件没有修改项目的权限')
+  const names = (await directorySource.list(dir)).map(({ name }) => ({ name })), paths = new Map<string, string>()
+  for (const ref of new Set(drafts.flatMap((d) => d.refs))) {
+    const file = await window.desktop.plugins.resolve(token, ref).catch(() => null)
+    if (!file) throw Error('找不到参考素材：' + ref.replace(/^project:/, ''))
+    paths.set(ref, pathFrom(root.path, file.path))
+  }
+  const seeds = drafts.map(({ source, duration = 8, aspectRatio = '16:9', ...draft }) => {
+    const seed = draftSeed({ ...draft, duration, aspectRatio }, paths, names)
+    if (source !== undefined) seed.tableSource = shotLinkSchema.parse(source)
+    names.push({ name: seedName(seed) })
+    return seed
+  })
+  if (seeds.length === 1) return useUi.getState().set({ seedDraft: { dir, initial: seeds[0], tablePath: entry.path } })
+  let last = '', saved = 0
+  try { for (const seed of seeds) { last = await window.desktop.seeds.save(dir, seed); saved++ } }
+  catch (error) { throw Error((saved ? '已保存 ' + saved + ' 份，其余未保存。' : '') + (error instanceof Error ? error.message : String(error))) }
+  finally {
+    useUi.getState().set({ refresh: useUi.getState().refresh + 1 })
+    void engine?.refresh([dir])
+  }
+  toast('已保存 ' + saved + ' 份草稿，未提交生成', { kind: 'ok', goto: last })
+}

@@ -1,3 +1,4 @@
+import { native } from '../sources/runtime'
 import {
   useEffect,
   useId,
@@ -40,7 +41,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   const skills = useMemo(
     () =>
       query?.kind === 'skill'
-        ? [...personalSkills(), ...applicationSkills.filter((s) => desktop || !s.output)]
+        ? [...personalSkills(), ...applicationSkills.filter((s) => (desktop || !s.output) && (native || !s.capture))]
         : [],
     [query?.kind, desktop]
   )

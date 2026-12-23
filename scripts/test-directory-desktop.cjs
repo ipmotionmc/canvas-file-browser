@@ -73,7 +73,7 @@ async function test(win) {
     '场景,画面\n04,雪山倒映在湖面上\n'
   )
   await click(item('实拍.csv'), 2)
-  await until("document.querySelector('.wb-preview')")
+  await until("document.querySelector('.plugin-page:not([hidden]) iframe')")
   choice = '关闭标签页'
   await click('.wb-tab [role=tab]', 1, 'right')
   await until(`document.querySelector('${item('实拍.csv')}')`)

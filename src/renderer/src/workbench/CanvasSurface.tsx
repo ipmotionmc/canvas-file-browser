@@ -2,7 +2,7 @@ import { useT } from '../preferences/i18n'
 import { useState, type DragEvent, type ReactNode } from 'react'
 import { Film, FolderOpen, ImagePlus, Table2, Upload } from 'lucide-react'
 import { engine } from '../App'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { composeSeed, importFiles, newFile, toast } from '../ui/ops'
 
@@ -27,7 +27,7 @@ function ProjectStart() {
         <button disabled={busy} onClick={() => void newFile(root, 'csv')}>
           <Table2 />
           {tr('新建表格')}</button>
-        {desktop ? (
+        {native ? (
           <button
             disabled={busy}
             onClick={async () => {
@@ -37,7 +37,7 @@ function ProjectStart() {
           >
             <FolderOpen />
             {tr('打开目录')}</button>
-        ) : (
+        ) : !desktop && (
           <button disabled={busy} onClick={() => document.getElementById('workspace-upload')?.click()}>
             <Upload />
             {tr('上传素材')}</button>

@@ -100,3 +100,12 @@ test('native folder access is directly available for canvas background, folder a
     assert.ok(item && 'label' in item && item.label.includes(mac ? 'Finder' : '资源管理器'))
   }
 })
+
+test('the local browser edition keeps agent actions and hides system file actions', () => {
+  const target = { id: 'f', path: '/p/a.md', name: 'a.md', kind: 'file' as const, size: 1, mtime: 1 }
+  const dir = { id: 'd', path: '/p', name: 'p', kind: 'dir' as const, size: 0, mtime: 1 }
+  const ids = JSON.stringify(fileMenu({ x: 0, y: 0, target, dir, isRoot: false }, { count: 0, mode: 'copy' }, true, true, true, 'zh-CN', false))
+  assert.match(ids, /agent-reference/)
+  assert.match(ids, /下载文件/)
+  assert.doesNotMatch(ids, /reveal|"trash"|Finder|默认应用/)
+})

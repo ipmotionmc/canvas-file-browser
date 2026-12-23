@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
 import { type Preferences } from '@core/preferences'
 import { useAgent } from '../agent/store'
-import { desktop, host } from '../sources/runtime'
+import { desktop, native, host } from '../sources/runtime'
 import { changePreferences, usePreferences } from './store'
 import { useT } from './i18n'
 import { FolderSettings } from './FolderSettings'
@@ -25,9 +25,9 @@ const sections = [
 ] as const
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences]
 
-export function Settings({ close }: { close: () => void }) {
+export function Settings({ close, start = 'general' }: { close: () => void; start?: (typeof sections)[number][0] }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [section, choose] = useState<(typeof sections)[number][0]>('general')
+  const [section, choose] = useState<(typeof sections)[number][0]>(start)
   const { settings, temporary } = usePreferences()
   const provider = useAgent((s) => s.provider)
   const t = useT()
@@ -69,7 +69,7 @@ export function Settings({ close }: { close: () => void }) {
           </button>
         </header>
         <nav aria-label={t('设置分类')}>
-          {sections.filter(([id]) => id === 'media' ? desktop : id !== 'updates' || (desktop && host.platform === 'darwin')).map(([id, Mark, label]) => (
+          {sections.filter(([id]) => id === 'media' ? native : id !== 'updates' || (native && host.platform === 'darwin')).map(([id, Mark, label]) => (
             <button key={id} aria-pressed={id === section} onClick={() => choose(id)}>
               <Mark />
               {t(label)}

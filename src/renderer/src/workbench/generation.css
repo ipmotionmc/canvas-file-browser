@@ -1,0 +1,114 @@
+/* Popovers live in the top layer but inherit the workbench theme from their composer. */
+div.ui-popover {
+  position:fixed; inset:auto; margin:0; box-sizing:border-box; padding:14px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  color:var(--ink); background:var(--night-panel,#fff); border:1px solid var(--night-line,#dfe5ea); border-radius:16px;
+  box-shadow:0 4px 14px #14233a12,0 18px 48px #14233a24; font:13px/1.45 var(--font-ui); animation:gen-in .14s ease-out;
+}
+[data-theme=dark] div.ui-popover { box-shadow:0 6px 16px #0003,0 20px 54px #0007; }
+@keyframes gen-in { from { opacity:0; transform:translateY(4px); } }
+
+.wb .gen-tabs { display:flex; gap:2px; margin-right:62px; min-width:0; }
+.wb .seed-inner .gen-tabs button {
+  position:relative; gap:5px; padding:6px 9px 9px; background:none; border-radius:8px; color:var(--night-muted,#6b7885); font:500 13px/1.4 var(--font-ui); white-space:nowrap;
+}
+.wb .seed-inner .gen-tabs button:hover:not(:disabled) { color:var(--ink); background:none; }
+.wb .gen-tabs svg { width:15px; height:15px; }
+.wb .seed-inner .gen-tabs button[aria-selected=true] { color:var(--ink); }
+.wb .gen-tabs button[aria-selected=true]::after { content:''; position:absolute; bottom:2px; left:50%; width:16px; height:2px; margin-left:-8px; border-radius:2px; background:var(--night-green,#1d7a63); }
+
+.wb .gen-refs { display:flex; align-items:center; gap:9px; padding:7px 7px 2px 2px; overflow-x:auto; scrollbar-width:none; }
+.wb .seed-composer .gen-refs .seed-ref { position:relative; flex:none; width:58px; height:58px; padding:0; border:0; cursor:grab; background:none; overflow:visible; }
+.wb .seed-composer .gen-refs .seed-ref .seed-thumb {
+  position:static; width:100%; height:100%; padding:0; overflow:hidden; border-radius:13px; cursor:zoom-in; color:var(--night-blue,#4f6a98); background:var(--night-inset,#e9eef3);
+}
+.wb .gen-refs .seed-thumb img { width:100%; height:100%; object-fit:cover; }
+.wb .gen-refs .seed-thumb svg { width:22px; height:22px; }
+.wb .seed-composer .gen-refs .seed-ref:has(.seed-thumb[aria-pressed=true]) { outline:none; }
+.wb .seed-composer .gen-refs .seed-thumb[aria-pressed=true] { box-shadow:0 0 0 2px var(--night-panel,#fff),0 0 0 4px var(--night-green,#24816b); }
+.wb .seed-composer .gen-refs .gen-remove {
+  position:absolute; top:-6px; right:-6px; z-index:1; width:19px; height:19px; padding:0; border-radius:50%; color:#fff; background:#27313b; font:600 11px/1 var(--font-ui);
+}
+.wb .gen-remove svg { display:none; width:12px; height:12px; }
+.wb .seed-ref:hover .gen-remove svg, .wb .gen-remove:focus-visible svg { display:block; }
+.wb .seed-ref:hover .gen-remove span, .wb .gen-remove:focus-visible span { display:none; }
+.wb .seed-composer .gen-refs .gen-add {
+  flex:none; flex-direction:column; gap:2px; width:58px; height:58px; padding:0; border-radius:13px; font-size:11px;
+  color:var(--night-muted,#74818e); background:var(--night-surface,#f5f7f9); border:1px dashed var(--night-line,#cbd5dd); transition:border-color .15s,color .15s;
+}
+.wb .seed-composer .gen-refs .gen-add:hover:not(:disabled) { color:var(--night-green,#17654f); border-color:currentColor; background:var(--night-green-wash,#eef8f4); }
+.wb .gen-add svg { width:19px; height:19px; }
+.wb .gen-refs[data-frames=true] .seed-ref::after {
+  content:attr(data-label); position:absolute; inset:auto 0 0; padding:9px 0 4px; border-radius:0 0 13px 13px; text-align:center; font:500 10px/1.2 var(--font-ui);
+  color:#fff; background:linear-gradient(transparent,#0b1c33c4); pointer-events:none;
+}
+.wb .seed-composer .gen-refs .gen-swap { flex:none; padding:6px; border-radius:50%; background:none; color:var(--night-muted,#74818e); }
+.wb .gen-refs>small { color:var(--night-muted,#7b8894); font-size:12px; }
+
+.wb .seed-composer footer .gen-model { flex:none; padding:7px 9px; background:none; white-space:nowrap; }
+.wb .seed-composer footer span.gen-model { font:500 12px var(--font-ui); color:var(--night-body,#415067); }
+.wb .seed-composer footer .gen-summary { min-width:0; padding:7px 9px; margin-right:auto; background:none; }
+.wb .seed-composer footer :is(.gen-model,.gen-summary):is(button):hover:not(:disabled),
+.wb .seed-composer footer :is(.gen-model,.gen-summary)[aria-expanded=true] { background:var(--night-inset,#eef2f5); color:var(--ink); }
+.wb .gen-summary>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:inherit; font-variant-numeric:tabular-nums; }
+.wb .seed-composer footer :is(.gen-model,.gen-summary) .lucide-chevron-down { width:12px; height:12px; opacity:.6; transition:transform .15s; }
+.wb :is(.gen-model,.gen-summary)[aria-expanded=true] .lucide-chevron-down { transform:rotate(180deg); }
+i.gen-ratio { display:block; flex:none; box-sizing:border-box; border:1.5px solid currentColor; border-radius:2.5px; }
+i.gen-ratio[data-auto] { border-style:dashed; border-radius:4px; }
+.gen-summary i.gen-ratio { zoom:.8; }
+
+.gen-settings { width:min(372px,calc(100vw - 20px)); }
+.gen-settings[popover]:popover-open { display:flex; flex-direction:column; gap:15px; }
+.gen-label { display:flex; justify-content:space-between; margin-bottom:8px; font-size:12px; color:var(--dim); }
+.gen-label output { color:var(--ink); font-variant-numeric:tabular-nums; }
+.gen-ratios { display:grid; grid-template-columns:repeat(auto-fill,minmax(58px,1fr)); gap:6px; }
+.wb .seed-inner .gen-settings :is(.gen-ratios,.gen-chips) button {
+  border-radius:10px; padding:7px 4px; font:500 12px/1.3 var(--font-ui); font-variant-numeric:tabular-nums; color:var(--night-body,#42505e); background:var(--night-surface,#f4f6f8); transition:background .12s,color .12s;
+}
+.wb .seed-inner .gen-ratios button { flex-direction:column; gap:5px; }
+.gen-ratios button>span { display:grid; place-items:center; height:18px; }
+.gen-chips { display:flex; gap:6px; }
+.wb .seed-inner .gen-chips button { flex:1; }
+.wb .seed-inner .gen-settings :is(.gen-ratios,.gen-chips) button:hover { background:var(--night-inset,#e9eef2); }
+.wb .seed-inner .gen-settings button[aria-checked=true]:not(.gen-switch) { color:var(--night-green,#136450); background:var(--night-green-wash,#e2f4ed); }
+.gen-duration { display:flex; align-items:center; gap:12px; }
+.wb .seed-inner .gen-auto { flex:none; padding:6px 11px; border-radius:9px; font-size:12px; background:var(--night-surface,#f4f6f8); }
+.wb .seed-inner .gen-auto[aria-pressed=true] { color:var(--night-green,#136450); background:var(--night-green-wash,#e2f4ed); }
+.wb .seed-inner input.gen-slider {
+  appearance:none; flex:1; width:100%; height:20px; margin:0; padding:0; border:0; background:none; cursor:pointer; outline:none;
+  --rest:var(--night-inset,#e3e9ee);
+  --track:linear-gradient(to right,var(--rest) var(--from),var(--night-green,#1d7a63) var(--from) var(--to),var(--rest) var(--to));
+}
+.gen-slider::-webkit-slider-runnable-track { height:4px; border-radius:4px; background:var(--track); }
+.gen-slider::-webkit-slider-thumb { appearance:none; width:16px; height:16px; margin-top:-6px; border-radius:50%; background:#fff; border:1px solid #0b1c331f; box-shadow:0 1px 4px #0b1c3347; }
+.gen-slider::-moz-range-track { height:4px; border-radius:4px; background:var(--track); }
+.gen-slider::-moz-range-thumb { width:15px; height:15px; border-radius:50%; background:#fff; border:1px solid #0b1c331f; box-shadow:0 1px 4px #0b1c3347; }
+.gen-slider:focus-visible::-webkit-slider-thumb { box-shadow:0 0 0 4px color-mix(in srgb,var(--night-green,#1d7a63) 25%,transparent); }
+.gen-slider[data-off=true] { opacity:.4; }
+.wb .seed-inner .gen-switch { justify-content:space-between; width:100%; padding:1px 0; text-align:left; background:none; color:var(--ink); font:500 13px/1.45 var(--font-ui); }
+.wb .seed-inner .gen-switch:hover:not(:disabled) { background:none; }
+.wb .seed-inner .gen-switch small { display:block; font-weight:400; font-size:12px; color:var(--dim); }
+.gen-switch i { position:relative; flex:none; width:34px; height:20px; border-radius:20px; background:var(--night-line,#d3dbe2); transition:background .15s; }
+.gen-switch i::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0b1c3340; transition:transform .15s; }
+.gen-switch[aria-checked=true] i { background:var(--night-green,#1d7a63); }
+.gen-switch[aria-checked=true] i::after { transform:translateX(14px); }
+.wb .seed-inner .gen-reset { align-self:flex-start; padding:0; background:none; font-size:12px; color:var(--night-green,#17654f); }
+.gen-menu { width:236px; padding:6px; }
+.wb .seed-inner .gen-menu button { width:100%; justify-content:space-between; gap:16px; padding:8px 10px; border-radius:10px; text-align:left; background:none; color:var(--ink); }
+.wb .seed-inner .gen-menu button:hover { background:var(--night-inset,#eef2f5); }
+.wb .seed-inner .gen-menu small { display:block; font-weight:400; font-size:12px; color:var(--dim); }
+.gen-menu svg { flex:none; width:16px; height:16px; color:var(--night-green,#17654f); }
+.wb .seed-inner .gen-menu button>svg:first-child { color:var(--dim); }
+.wb .seed-inner .gen-menu.gen-sources button { justify-content:flex-start; gap:9px; }
+
+.wb .seed-destination .gen-name { display:flex; align-items:center; gap:3px; flex:1; min-width:0; font-size:11px; color:var(--night-muted,#627280); }
+.gen-name svg { flex:none; width:13px; height:13px; margin-right:3px; }
+.gen-name>span { flex:none; max-width:38%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.wb .seed-composer .gen-name input {
+  field-sizing:content; flex:0 1 auto; width:auto; min-width:44px; max-width:100%; padding:3px 4px; border:0; border-radius:5px; background:none; font:inherit; color:var(--night-body,#465563); text-overflow:ellipsis;
+}
+.wb .gen-name input:hover, .wb .gen-name input:focus { background:var(--night-inset,#eef2f5); outline:none; }
+.wb .seed-inner .gen-purpose { width:100%; margin-top:6px; padding:6px 8px; font-size:12px; border:0; background:var(--night-panel,#fff); }
+@container (max-width:470px) { .wb .gen-tabs svg { display:none; } }
+@media (prefers-reduced-motion:reduce) { div.ui-popover, .gen-switch i, .gen-switch i::after { animation:none; transition:none; } }
+.wb .seed-inner .gen-menu button:disabled { opacity:.45; cursor:default; background:none; }
+.wb .seed-inner footer>.seed-save,.wb .seed-inner footer>.seed-primary { flex:none; white-space:nowrap; }

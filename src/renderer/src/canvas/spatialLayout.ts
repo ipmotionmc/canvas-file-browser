@@ -126,6 +126,19 @@ export function resizeFrame(n: SpatialNode, edge: ResizeEdge, dx: number, dy: nu
   return limited
 }
 
+/** A picture keeps its shape. The corner across from the dragged one stays where it is, and
+ * `seen` is where the picture shows inside its slot, which can be wider or taller. */
+export function resizePicture(n: SpatialNode, edge: ResizeEdge, dx: number, dy: number, seen: Bounds) {
+  const w = seen.right - seen.x, h = seen.bottom - seen.y, west = edge.includes('w'), north = edge.includes('n')
+  const along = 1 + ((west ? -dx : dx) * w + (north ? -dy : dy) * h) / (w * w + h * h)
+  const least = Math.min(1, 24 / Math.min(w, h)), most = Math.max(1, 4000 / Math.max(w, h))
+  const factor = Math.max(least, Math.min(most, along))
+  const x = west ? seen.right : seen.x, y = north ? seen.bottom : seen.y
+  n.s *= factor
+  n.pos = { x: x + (n.pos.x - x) * factor, y: y + (n.pos.y - y) * factor }
+  return factor !== along
+}
+
 /** During a drag only the selected siblings and their ancestors can change.
  * Each frame starts at the gesture snapshot, so reversing a drag also removes
  * provisional growth. Directory refreshes are deferred until pointer release. */

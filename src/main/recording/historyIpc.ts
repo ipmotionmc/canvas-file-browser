@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { streamFile } from '../streamFile'
 import type { TimeSegment } from '@core/operations'
 import type { ProjectHistoryService } from './history'
-import type { CanvasScene } from '@core/canvasScene'
 import { brandedTitle } from '@core/brand'
 
 export function registerHistoryIpc(
@@ -113,14 +112,5 @@ export function registerHistoryIpc(
       detail: '此操作无法撤销。项目文件、Agent 会话和手动导出的回放包都会保留。',
     })
     return result.response === 1 ? history!.clear(root) : history!.list(root)
-  })
-  ipcMain.handle('history:active', (e) => {
-    trusted(e)
-    const root = currentRoot()
-    return !!(root && history?.observing(root))
-  })
-  ipcMain.handle('history:scene', (e, scene: CanvasScene, viewer?: string | null) => {
-    trusted(e)
-    if (scene?.root?.path === currentRoot()) history?.scene(scene, viewer)
   })
 }

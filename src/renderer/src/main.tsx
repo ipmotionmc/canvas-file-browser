@@ -11,7 +11,7 @@ import './workbench/creative.css'
 import './agent/conversation.css'
 import './workbench/tasks.css'
 import './workbench/workspaceHeader.css'
-import { desktop } from './sources/runtime'
+import { desktop, native } from './sources/runtime'
 import { CloudLogin } from './workbench/Cloud'
 
 import { installPreferences } from './preferences/store'
@@ -19,4 +19,4 @@ import './preferences/theme.css'
 
 const disposePreferences = installPreferences()
 if (import.meta.hot) import.meta.hot.dispose(disposePreferences)
-createRoot(document.getElementById('root')!).render(desktop ? <DesktopStart><App /></DesktopStart> : <CloudLogin><App /></CloudLogin>)
+createRoot(document.getElementById('root')!).render(native ? <DesktopStart><App /></DesktopStart> : desktop ? <App /> : <CloudLogin><App /></CloudLogin>)

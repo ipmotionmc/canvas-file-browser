@@ -48,6 +48,17 @@ test('wide titles stay readable at 75 percent, shrink smoothly and disappear in 
   assert.equal(title(1)!.scale, 1)
 })
 
+test('a folder title stays at the corner of its folder while the canvas moves', () => {
+  const dir = new Node('网页', 'dir', null, null)
+  dir.width = 420
+  for (const x of [-300, -40, 0, 200, 700]) {
+    const title = groupTitle(dir, { x, y: 80, w: 420, h: 280 }, 900, 1)!
+    assert.deepEqual([title.x - x, title.w, title.scale], [0, 420, 1])
+    assert.ok(title.actions.every((a) => a.x >= 0 && a.x + a.w <= 900), 'its buttons can still be reached')
+  }
+  assert.equal(groupTitle(dir, { x: -400, y: 80, w: 420, h: 280 }, 900, 1), null)
+})
+
 test('the drop preview caches stationary geometry and bounds work on large selections', () => {
   const folder = new Node('shots', 'dir', null, null)
   const drop = new FolderDrop([new Node('a', 'file', null, null)])

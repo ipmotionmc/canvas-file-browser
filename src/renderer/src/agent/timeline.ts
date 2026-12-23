@@ -17,7 +17,7 @@ function presentTurns(rows: TimelineRow[]) {
   const result: TimelineRow[] = []
   const boards: TimelineRow[] = []
   for (const row of rows) {
-    if (row.kind === 'message' && row.message.role === 'user' && boards.length) {
+    if (row.kind === 'message' && row.message.role === 'user' && !row.message.steering && boards.length) {
       result.push(...boards)
       boards.length = 0
     }
@@ -41,7 +41,7 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
   let turnBoard: AgentMessage | undefined
   // Job events can arrive before their sequence when a session is restored.
   for (const message of messages) {
-    if (message.role === 'user') {
+    if (message.role === 'user' && !message.steering) {
       turnBoard = undefined
       currentBoards.clear()
     }
@@ -57,7 +57,7 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
   }
   for (const message of messages) {
     const { id } = message
-    if (message.role === 'user') turnJobs.clear()
+    if (message.role === 'user' && !message.steering) turnJobs.clear()
     if (message.role !== 'tool') {
       rows.push({ kind: 'message', id, message })
       continue
@@ -128,7 +128,7 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
       if (row.kind !== 'message') continue
-      if (row.message.role === 'user') break
+      if (row.message.role === 'user' && !row.message.steering) break
       if (row.message.role === 'assistant') row.files = files
     }
   }
@@ -174,7 +174,7 @@ export function relativeName(cwd: string, path: string) {
 // A directory diff may include unrelated edits. Only a successful assembly
 // step identifies a confirmed final cut. Keep the rest labeled as changes.
 export function orderedChanges(session: Pick<AgentSession, 'messages' | 'changes' | 'cwd'>) {
-  const last = session.messages.findLastIndex((m) => m.role === 'user')
+  const last = session.messages.findLastIndex((m) => m.role === 'user' && !m.steering)
   const films = new Set(
     session.messages
       .slice(Math.max(0, last))

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { MediaService } from '../src/main/media/service.ts'
 import { CloudMediaProvider, type GenerationProvider } from '../src/main/media/provider.ts'
 import { promptPaths, referencesFor, outputTarget, validateReferences } from '../src/main/media/files.ts'
-import { imageSchema, videoSchema, type MediaReference } from '../src/main/media/contracts.ts'
+import { inputIssue, imageSchema, videoSchema, type MediaReference } from '../src/main/media/contracts.ts'
 import { cliEnvironment } from '../src/main/agents/discovery.ts'
 
 const scope=(cwd:string,sessionId='session',turnId='turn')=>({cwd,sessionId,turnId})
@@ -17,7 +17,11 @@ async function setup(t:Parameters<Parameters<typeof test>[1]>[0]) {
 }
 test('media schemas restrict duration, modes and unknown credential fields',()=>{
   assert.equal(videoSchema.safeParse({...image,outputPath:'a.mp4',mode:'text',durationSeconds:5}).success,true)
-  for(const durationSeconds of [4,16,5.5]) assert.equal(videoSchema.safeParse({...image,mode:'text',durationSeconds}).success,false)
+  for(const durationSeconds of [4,15,-1]) assert.equal(videoSchema.safeParse({...image,outputPath:'a.mp4',mode:'frames',durationSeconds}).success,true)
+  for(const durationSeconds of [3,31,5.5,0]) assert.equal(videoSchema.safeParse({...image,mode:'text',durationSeconds}).success,false)
+  const long=videoSchema.parse({...image,outputPath:'a.mp4',mode:'text',durationSeconds:16})
+  assert.match(inputIssue('video',long,[])!,/4–15 秒/)
+  assert.equal(inputIssue('video',{...long,model:'seedance-2.6'},[]),undefined)
   assert.equal(videoSchema.safeParse({...image,mode:'firstLastFrame',durationSeconds:5}).success,false)
   assert.equal(imageSchema.safeParse({...image,key:'private'}).success,false)
 })

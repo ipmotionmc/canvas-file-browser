@@ -1,0 +1,146 @@
+import { pluginCalls } from '@core/plugins'
+
+/** Served to every plugin page as bohu.js. Plain JavaScript, since pages have no build step. */
+export const pageLibrary = `(() => {
+  const calls = ${JSON.stringify(Object.keys(pluginCalls))}
+  const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
+  const root = document.documentElement, params = new URLSearchParams(location.search)
+  const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
+  let port, next = 0, finish
+  const colors = (theme, values) => {
+    root.dataset.theme = theme
+    root.style.colorScheme = theme
+    for (const [name, value] of Object.entries(values || {})) root.style.setProperty('--' + name, value)
+  }
+  colors(params.get('theme') || 'light', JSON.parse(params.get('colors') || '{}'))
+  root.lang = params.get('lang') || 'zh-CN'
+  const post = message => { if (port) port.postMessage(message); else queue.push(message) }
+  const call = (method, args) => new Promise((resolve, reject) => {
+    // Trailing gaps would arrive as null, which has its own meaning for some calls.
+    while (args.length && args[args.length - 1] === undefined) args.pop()
+    waiting.set(++next, { resolve, reject })
+    try { post({ id: next, method, args: JSON.parse(JSON.stringify(args)) }) } catch (error) { waiting.delete(next); reject(error) }
+  })
+  const report = text => post({ error: String(text).slice(0, 2000) })
+  // A page that answers a missing picture itself has nothing to report.
+  addEventListener('error', event => {
+    // The browser only says that a size will be looked at again in the next frame.
+    if (String(event.message).startsWith('ResizeObserver loop')) return
+    return event.target && event.target.onerror && event.target !== window ? undefined : report(event.message ? event.message + (event.filename ? ' (' + event.filename.split('/ui/').pop() + ':' + event.lineno + ')' : '')
+    : '无法加载 ' + ((event.target && (event.target.src || event.target.href)) || '').split('/ui/').pop())
+  }, true)
+  addEventListener('unhandledrejection', event => report(event.reason && event.reason.stack || event.reason))
+  addEventListener('securitypolicyviolation', event => report('被安全策略阻止：' + event.violatedDirective + ' ' + event.blockedURI))
+  const log = console.error
+  // What went wrong is often a field of an object.
+  const words = a => {
+    if (!a || typeof a !== 'object') return String(a)
+    if (a.stack || a.message) return a.stack || String(a)
+    try { return JSON.stringify(a, (key, v) => v && typeof v === 'object' && typeof v.message === 'string' ? (v.name ? v.name + ': ' : '') + v.message : v).slice(0, 600) } catch { return String(a) }
+  }
+  console.error = (...args) => { log(...args); report(args.map(words).join(' ')) }
+  const api = {
+    ready: new Promise(resolve => { finish = resolve }),
+    on(name, listener) {
+      if (!listeners.has(name)) listeners.set(name, new Set())
+      listeners.get(name).add(listener)
+      // An event can arrive while the page is still loading its scripts. It waits for whoever asks first.
+      if (missed.has(name)) { const value = missed.get(name); missed.delete(name); queueMicrotask(() => listener(value)) }
+      return () => listeners.get(name).delete(listener)
+    },
+    url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
+    site: (path, { online } = {}) => base.replace(/file\\/$/, online ? 'web/' : 'site/') + path.replace(/^project:/, '').split('/').map(encodeURIComponent).join('/'),
+    thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
+    /** Writes a Blob of any size piece by piece. */
+    async save(path, blob, progress) {
+      const id = crypto.randomUUID ? crypto.randomUUID() : '00000000-0000-4000-8000-' + String(Date.now()).slice(-12), step = 8 * 1024 * 1024
+      let at = 0
+      do {
+        // Without a type the request stays a simple one, which a page without an origin may send.
+        const part = new Blob([await blob.slice(at, at + step).arrayBuffer()])
+        const response = await fetch(api.url(path) + '?id=' + id + '&at=' + at + '&total=' + blob.size, { method: 'POST', body: part })
+        if (!response.ok) throw Error(await response.text() || '保存失败')
+        at += step
+        if (progress) progress(Math.min(1, at / (blob.size || 1)))
+      } while (at < blob.size)
+    },
+    async thumbnail(source) {
+      let canvas = source
+      if (typeof source === 'string') {
+        const image = new Image(), url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }))
+        image.src = url
+        await image.decode()
+        canvas = document.createElement('canvas')
+        canvas.width = image.naturalWidth || 640
+        canvas.height = image.naturalHeight || 400
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+        URL.revokeObjectURL(url)
+      }
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+      const bytes = await blob.arrayBuffer()
+      post({ thumbnail: bytes })
+    },
+  }
+  for (const name of calls) {
+    const [group, method] = name.split('.')
+    ;(api[group] = api[group] || {})[method] = (...args) => call(name, args)
+  }
+  // Methods a conversation may call on this page, one at a time.
+  api.agent.serve = methods => { api.on('agent', async ({ id, method, input, cwd }) => {
+    try {
+      if (!Object.hasOwn(methods, method)) throw Error('没有名为 ' + method + ' 的方法')
+      await api.agent.answer(id, { value: await methods[method](input, { cwd }) })
+    } catch (error) { await api.agent.answer(id, { error: String(error && error.message || error).slice(0, 4000) }) }
+  }); return api.agent.ready() }
+  addEventListener('message', event => {
+    if (event.source !== parent || port || !event.data || event.data.bohu !== 'connect') return
+    port = event.ports[0]
+    port.onmessage = ({ data }) => {
+      if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined })
+      if (data.id) {
+        const entry = waiting.get(data.id)
+        waiting.delete(data.id)
+        if (entry) data.error === undefined ? entry.resolve(data.value) : entry.reject(Error(data.error))
+        return
+      }
+      if (data.event === 'theme') colors(data.value.theme, data.value.colors)
+      if (!listeners.has(data.event)) missed.set(data.event, data.value)
+      for (const listener of listeners.get(data.event) || []) listener(data.value)
+    }
+    for (const message of queue.splice(0)) port.postMessage(message)
+    finish(event.data.context)
+  })
+  window.bohu = api
+  parent.postMessage({ bohu: 'hello' }, '*')
+})()
+`
+
+/** Started for each plugin process. It leaves with the application, even when that one crashed. */
+export const runner = `import { pathToFileURL } from 'node:url'
+// Zero means the whole group, so programs started here do not outlive the application.
+process.on('disconnect', () => { if (process.platform !== 'win32') process.kill(0, 'SIGKILL'); process.exit(0) })
+const { main, context } = JSON.parse(process.argv[2])
+const running = new Map()
+const send = message => { if (process.connected) process.send(message) }
+const text = error => String(error && error.stack || error).slice(0, 4000)
+process.on('uncaughtException', error => { console.error(text(error)); send({ fatal: text(error) }); process.exitCode = 1; setTimeout(() => process.exit(1), 50) })
+process.on('unhandledRejection', error => { throw error })
+let methods
+try {
+  const plugin = (await import(pathToFileURL(main))).default
+  methods = plugin && plugin.methods
+  if (!methods || typeof methods !== 'object') throw Error('main 需要 export default { methods: { … } }')
+} catch (error) { send({ fatal: text(error) }); process.exitCode = 1; setTimeout(() => process.exit(1), 50) }
+process.on('message', async ({ id, method, params, cancel }) => {
+  if (cancel) return running.get(cancel)?.abort()
+  const control = new AbortController()
+  running.set(id, control)
+  try {
+    if (!Object.hasOwn(methods, method) || typeof methods[method] !== 'function') throw Error('没有名为 ' + method + ' 的方法')
+    const value = await methods[method](params, { ...context, signal: control.signal, emit: (name, value) => send({ event: String(name), value, id }) })
+    send({ id, value: value === undefined ? null : value })
+  } catch (error) { console.error(text(error)); send({ id, error: String(error && error.message || error).slice(0, 1000) }) }
+  finally { running.delete(id) }
+})
+if (methods) send({ ready: Object.keys(methods) })
+`

@@ -5,6 +5,15 @@ import { pathWithin } from './pathWithin'
 
 export const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
+// Conversations and job records are private. Settings of plugins, such as the views of a table, belong to the project.
+const PRIVATE = '*\n', IGNORED = '*\n!.gitignore\n!plugins/\n!plugins/**\n'
+/** Projects from before that distinction ignored everything. A rule someone wrote themselves is left alone. */
+export async function shareSettings(root: string) {
+  const file = join(root, '.canvas', '.gitignore')
+  const stat = await fs.lstat(file).catch((error) => { if (missing(error)) return null; throw error })
+  if (stat?.isFile() && stat.size === PRIVATE.length && await fs.readFile(file, 'utf8') === PRIVATE) await atomicFile(file, IGNORED)
+}
+
 // Only application-controlled segments may be used for metadata. Never create a
 // disappeared project, follow a metadata symlink or write into its replacement.
 export async function projectDir(root: string, section = '', create = false) {
@@ -16,7 +25,7 @@ export async function projectDir(root: string, section = '', create = false) {
       try {
         await fs.mkdir(path, { mode: 0o700 })
         if (section && part === section.split('/')[0]) {
-          await fs.writeFile(join(root, '.canvas', '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 })
+          await fs.writeFile(join(root, '.canvas', '.gitignore'), IGNORED, { flag: 'wx', mode: 0o600 })
         }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error

@@ -1,11 +1,15 @@
 import { Select, inOpenSelect } from '../ui/Select'
+import { Popover } from '../ui/Popover'
+import { AUTO_DURATION, defaultModel, mediaModel } from '@core/mediaModels'
+import { ModelButton, ModeTabs, SettingsButton } from './GenerationControls'
+import { availableModels, fit, kindOf, modeOf, parametersOf, ratioLabel, ratioOf, referenceIssue, referenceLimit, rememberedSettings, rememberSettings, seedSpec, settingsOf, type Mode } from './generation'
 import { MediaThumbnail } from './MediaThumbnail'
 import { useT } from '../preferences/i18n'
 import { nodeToolsPosition } from '../canvas/selectionLayout'
 import { MediaActions, type HistoryView } from './MediaActions'
 import { useReferenceDrag } from './useReferenceDrag'
 import { ShotLinkButton } from '../table/ShotResults'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowUp,
   RefreshCw,
@@ -16,13 +20,13 @@ import {
   Check,
   Columns2,
   ChevronDown,
-  Settings2,
   ChevronRight,
   Copy,
   Film,
   Folder,
   ImageIcon,
-  Paperclip,
+  ArrowLeftRight,
+  MousePointerClick,
   Plus,
   Sprout,
   X,
@@ -33,7 +37,6 @@ import {
   kindLabel,
   nextSeedName,
   seedFormat,
-  ratios,
   parseSeed,
   seedLimit,
   sourceRecordIndex,
@@ -45,7 +48,7 @@ import {
   type Provenance,
   type SeedHistory,
 } from '@core/seed'
-import { desktop, host, assetRoot, seedHost } from '../sources/runtime'
+import { desktop, native, host, assetRoot, seedHost } from '../sources/runtime'
 import { engine, source } from '../App'
 import type { PromptHandle } from './PromptEditor'
 import { canReference, pathFrom, inputMentions } from '@core/seedSelection'
@@ -68,7 +71,7 @@ import './seeds.css'
 
 const kinds = ['image', 'video', 'audio'] as const
 const marks = { image: ImageIcon, video: Film, audio: AudioLines }
-const models = { image: 'Nano Banana 2', video: 'Seedance 2.0', audio: '外部音频' }
+const modelLabel = (seed: Seed) => mediaModel(seed.model)?.label ?? '外部音频'
 const recordTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 const compactTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const errorText = (error: unknown) =>
@@ -106,30 +109,36 @@ function ReferenceDirectory({
   path,
   kind,
   refs,
+  limit,
   replacing,
+  close,
   setPath,
   onPick,
 }: {
   root: string
   path: string
   kind: Seed['kind']
+  limit: number
   refs: SeedRef[]
   replacing?: SeedRef
+  close?: () => void
   setPath: (path: string) => void
   onPick: (entry: Entry, key: string, selected: boolean) => void
 }) {
   const tr = useT()
   const items = useEntries(path)
-  const limit = kind === 'image' ? 4 : 15
   const files = items?.filter(
     (e) => e.kind === 'dir' || (canReference(kind, e) && (!replacing || replacing.kind === e.fileType))
   )
   return (
     <div className="seed-picker">
-      <button type="button" disabled={path === root} onClick={() => setPath(dirOf(path))}>
-        <ArrowUp />
-        {pathFrom(root, path) || '工作区根目录'}
-      </button>
+      <div className="seed-picker-head">
+        <button type="button" disabled={path === root} onClick={() => setPath(dirOf(path))}>
+          <ArrowUp />
+          {pathFrom(root, path) || '工作区根目录'}
+        </button>
+        {close && <button type="button" aria-label={tr('收起')} title={tr('收起')} onClick={close}><X /></button>}
+      </div>
       <div>
         {!files
           ? tr('正在读取…')
@@ -170,170 +179,168 @@ function PickRefs({
   activePath,
   preview,
   root,
-  kind,
+  mode,
+  model,
   refs,
   images,
   setImages,
   picking,
   setPicking,
+  adding,
+  setAdding,
   change,
 }: {
   activePath?: string
   preview: (path: string) => void
   root: string
-  kind: Seed['kind']
+  mode: Mode
+  model: string
   refs: SeedRef[]
   images: Map<string, Entry>
   setImages: React.Dispatch<React.SetStateAction<Map<string, Entry>>>
   picking: boolean
   setPicking: (value: boolean) => void
+  adding: boolean
+  setAdding: (value: boolean) => void
   change: (refs: SeedRef[]) => void
 }) {
   const tr = useT()
   const [path, setPath] = useState<string>()
   const dragged = useRef<number | null>(null)
+  const add = useRef<HTMLButtonElement>(null)
+  const frames = mode === 'frames'
+  const accept = frames ? 'image' : kindOf(mode)
   const reorder = (from: number, to: number) => {
     if (from === to || to < 0 || to >= refs.length) return
     const next = [...refs]
     next.splice(to, 0, next.splice(from, 1)[0])
     change(next)
   }
-  const limit = kind === 'image' ? 4 : 15
+  const limit = referenceLimit(mode, model)
   const canvas = useUi((s) => s.mode === 'canvas' && !s.preview)
   useEffect(() => {
     const active = engine
     if (!picking || !canvas || !active) return
     active.pickReference = (file) => {
       const key = pathFrom(assetRoot(root), file.path)
-      if (!canReference(kind, file)) {
-        toast(kind === 'image' ? '请选择 PNG、JPEG 或 WebP 图片' : '请选择支持的图片、视频或音频')
+      if (!canReference(accept, file)) {
+        toast(accept === 'image' ? '请选择 PNG、JPEG 或 WebP 图片' : '请选择支持的图片、MP4/MOV 视频或 MP3/WAV 音频')
         return
       }
       if (!refs.some((r) => r.path === key) && refs.length < limit) {
+        const next = [...refs, { path: key, kind: file.fileType as Seed['kind'] }]
+        const issue = referenceIssue(mode, next, model)
+        if (issue) return toast(tr(issue))
         if (file.fileType === 'image') setImages((old) => new Map(old).set(key, file))
-        change([...refs, { path: key, kind: file.fileType as Seed['kind'] }])
+        change(next)
       }
       setPicking(false)
     }
     return () => {
       active.pickReference = undefined
     }
-  }, [canvas, picking, refs, change, setPicking, kind, root, limit])
+  }, [canvas, picking, refs, change, setPicking, accept, mode, root, limit])
+  if (picking) return <div className="seed-row seed-picker-row">
+    <button type="button" aria-pressed="true" onClick={() => setPicking(false)}><X />{tr('取消点选')}</button>
+    <small>{tr('点选画布上的素材')}</small>
+  </div>
+  const browse = () => { setAdding(false); setPath(root) }
+  const open = () => { if (canvas) setAdding(!adding); else if (path) setPath(undefined); else browse() }
+  const addButton = (label: string, disabled = refs.length >= limit) => <button ref={add} type="button" className="gen-add" disabled={disabled}
+    aria-label={tr(label)} title={tr(label)} aria-haspopup={canvas ? 'menu' : undefined} aria-expanded={canvas ? adding : !!path} onClick={open}>
+    <Plus />{frames && <span>{tr(label)}</span>}
+  </button>
+  const names = [tr('首帧'), tr('尾帧')]
   return (
     <>
-      <div className="seed-row seed-picker-row">
-        {canvas && (
-          <button
-            type="button"
-            disabled={refs.length >= limit}
-            aria-pressed={picking}
-            onClick={() => {
-              setPath(undefined)
-              setPicking(!picking)
-            }}
-          >
-            {picking ? <X /> : <Plus />}
-            {picking ? tr('取消点选') : tr('从画布选')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setPicking(false)
-            setPath(path ? undefined : root)
-          }}
-        >
-          <Paperclip />
-          {path ? tr('收起') : tr('从目录选')}
-        </button>
+      <div className="gen-refs" data-frames={frames}>
+        {refs.map((r, i) => (
+          <Fragment key={r.path}>
+            {frames && i === 1 && <button type="button" className="gen-swap" title={tr('交换首尾帧')} aria-label={tr('交换首尾帧')} onClick={() => reorder(1, 0)}><ArrowLeftRight /></button>}
+            <div
+              className="seed-ref"
+              data-label={frames ? names[i] : undefined}
+              title={r.path + ' ' + tr('· 拖动排序')}
+              draggable
+              tabIndex={0}
+              onDragStart={(e) => {
+                dragged.current = i
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', r.path)
+              }}
+              onDragOver={(e) => {
+                if (dragged.current !== null) e.preventDefault()
+              }}
+              onDragEnd={() => {
+                dragged.current = null
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (dragged.current !== null) reorder(dragged.current, i)
+                dragged.current = null
+              }}
+              onKeyDown={(e) => {
+                if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                  e.preventDefault()
+                  reorder(i, i + (e.key === 'ArrowLeft' ? -1 : 1))
+                }
+              }}
+            >
+              <button
+                type="button"
+                className="seed-thumb"
+                aria-pressed={activePath === r.path}
+                onKeyDown={(e) => {
+                  if (e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+                  e.preventDefault()
+                  const next = (i + (e.key === 'ArrowRight' ? 1 : -1) + refs.length) % refs.length
+                  e.currentTarget
+                    .closest('.gen-refs')
+                    ?.querySelectorAll<HTMLButtonElement>('.seed-thumb')
+                    [next]?.focus()
+                  if (refs.length > 1) preview(refs[next].path)
+                }}
+                aria-label={tr('预览') + ' ' + r.path}
+                onClick={() => preview(r.path)}
+              >
+                <ReferenceThumb
+                  item={r}
+                  known={images.get(referenceKey(r))}
+                  onResolve={(entry) => setImages((old) => new Map(old).set(referenceKey(r), entry))}
+                />
+              </button>
+              <button type="button" className="gen-remove" aria-label={tr('移除') + ' ' + r.path} onClick={() => change(refs.filter((v) => v !== r))}>
+                <span>{i + 1}</span><X />
+              </button>
+            </div>
+          </Fragment>
+        ))}
+        {frames ? refs.length < 2 && addButton(refs.length ? '尾帧' : '首帧') : addButton('添加参考素材')}
+        {!refs.length && <small>{tr({ image: '可添加参考图，也可以只写描述', video: '可添加图片、视频或音频作参考', frames: '画面从首帧开始，尾帧可选', audio: '可参考人声、视频或一张图片' }[mode])}</small>}
       </div>
+      {adding && canvas && <Popover anchor={add} close={() => setAdding(false)} className="gen-menu gen-sources" label={tr('添加参考素材')} role="menu">
+        <button type="button" role="menuitem" onClick={() => { setAdding(false); setPath(undefined); setPicking(true) }}><MousePointerClick />{tr('从画布点选')}</button>
+        <button type="button" role="menuitem" onClick={browse}><Folder />{tr('从项目目录选')}</button>
+      </Popover>}
       {path && (
         <ReferenceDirectory
           root={root}
           path={path}
-          kind={kind}
+          kind={accept}
+          limit={limit}
           refs={refs}
           setPath={setPath}
+          close={() => setPath(undefined)}
           onPick={(e, key, selected) => {
+            const next = selected ? refs.filter((r) => r.path !== key) : [...refs, { path: key, kind: e.fileType as Seed['kind'] }]
+            const issue = selected ? undefined : referenceIssue(mode, next, model)
+            if (issue) return toast(tr(issue))
             if (e.fileType === 'image' && !selected) setImages((old) => new Map(old).set(key, e))
-            change(
-              selected
-                ? refs.filter((r) => r.path !== key)
-                : [...refs, { path: key, kind: e.fileType as Seed['kind'] }]
-            )
+            change(next)
+            if (next.length >= limit) setPath(undefined)
           }}
         />
-      )}
-      {!!refs.length && (
-        <div className="seed-reference-strip">
-          {refs.map((r, i) => {
-            return (
-              <div
-                key={r.path}
-                className="seed-ref"
-                title={r.path + ' ' + tr('· 拖动排序')}
-                draggable
-                tabIndex={0}
-                onDragStart={(e) => {
-                  dragged.current = i
-                  e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData('text/plain', r.path)
-                }}
-                onDragOver={(e) => {
-                  if (dragged.current !== null) e.preventDefault()
-                }}
-                onDragEnd={() => {
-                  dragged.current = null
-                }}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  if (dragged.current !== null) reorder(dragged.current, i)
-                  dragged.current = null
-                }}
-                onKeyDown={(e) => {
-                  if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-                    e.preventDefault()
-                    reorder(i, i + (e.key === 'ArrowLeft' ? -1 : 1))
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  className="seed-thumb"
-                  aria-pressed={activePath === r.path}
-                  onKeyDown={(e) => {
-                    if (e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
-                    e.preventDefault()
-                    const next = (i + (e.key === 'ArrowRight' ? 1 : -1) + refs.length) % refs.length
-                    e.currentTarget
-                      .closest('.seed-reference-strip')
-                      ?.querySelectorAll<HTMLButtonElement>('.seed-thumb')
-                      [next]?.focus()
-                    if (refs.length > 1) preview(refs[next].path)
-                  }}
-                  aria-label={tr('预览') + ' ' + r.path}
-                  onClick={() => preview(r.path)}
-                >
-                  <ReferenceThumb
-                    item={r}
-                    known={images.get(referenceKey(r))}
-                    onResolve={(entry) => setImages((old) => new Map(old).set(referenceKey(r), entry))}
-                  />
-                  <span>{referenceName(refs, i)}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={tr('移除') + ' ' + r.path}
-                  onClick={() => change(refs.filter((v) => v !== r))}
-                >
-                  <X />
-                </button>
-              </div>
-            )
-          })}
-          {canvas && refs.length < 3 && <small className="seed-drop-hint">{tr('拖入画布素材，插入 @ 引用')}</small>}
-        </div>
       )}
     </>
   )
@@ -347,8 +354,9 @@ function useCapabilities() {
   }, [])
   return caps
 }
-function canSubmit(caps: ReturnType<typeof useCapabilities>, kind: Seed['kind'], refs: SeedRef[]) {
-  return kind !== 'audio' && caps?.[kind] && (kind !== 'video' || !refs.length || caps.references)
+function canSubmit(caps: ReturnType<typeof useCapabilities>, kind: Seed['kind'], refs: SeedRef[], model: string) {
+  if (!mediaModel(model) || (caps?.models && !caps.models.includes(model))) return false
+  return caps?.[kind] && (kind !== 'video' || !refs.length || caps.references)
 }
 function useComposerPosition(
   panel: React.RefObject<HTMLElement | null>,
@@ -464,7 +472,20 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
   const panel = useRef<HTMLElement>(null)
   const close = () => useUi.getState().set({ seedDraft: null })
   const root = useUi((s) => s.root)!
-  const [kind, setKind] = useState<Seed['kind']>(initial?.kind ?? draft.kind ?? 'image')
+  const [mode, setMode] = useState<Mode>(initial ? modeOf(initial) : draft.kind ?? 'image')
+  const kind = kindOf(mode)
+  const [adding, showAdding] = useState(false)
+  const [allSettings, setAllSettings] = useState(() => {
+    const saved = rememberedSettings()
+    return initial ? { ...saved, [initial.kind]: settingsOf(initial, saved[initial.kind]) } : saved
+  })
+  const settings = allSettings[kind]
+  const ratio = ratioOf(mode, settings)
+  // Two changes can land before the next render, so each one builds on the latest state.
+  const changeSettings = (patch: Partial<typeof settings>) => setAllSettings((old) => ({ ...old, [kind]: fit({ ...old[kind], ...patch }) }))
+  const model = mediaModel(settings.model)
+  // An old audio draft can only be linked to an existing recording until it is saved as a new version.
+  const legacy = editing && editing.kind === 'audio' && editing.model === 'unconfigured' ? editing : undefined
   const editor = useRef<PromptHandle>(null)
   const [prompt, setPrompt] = useState(initial?.prompt ?? inputMentions(inputs))
   const [refs, setRefs] = useState<SeedRef[]>(initial?.references ?? inputs.map((input) => input.ref))
@@ -480,16 +501,10 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
       new Map<string, Entry>(inputs.filter((i) => i.ref.kind === 'image').map((i) => [i.ref.path, i.entry]))
   )
   const capabilities = useCapabilities()
-  const ready = canSubmit(capabilities, kind, refs)
-  const videoLimits = capabilities?.referenceVideo
-  const [ratio, setRatio] = useState<string>(
-    initial && initial.kind !== 'audio' ? initial.parameters.aspectRatio : '16:9'
-  )
-  const [size, setSize] = useState<string>(initial?.kind === 'image' ? initial.parameters.imageSize : '2K')
-  const [seconds, setSeconds] = useState(
-    initial && initial.kind !== 'image' ? initial.parameters.durationSeconds : 8
-  )
-  const [audio, setAudio] = useState(initial?.kind === 'video' ? initial.parameters.generateAudio : true)
+  const ready = !legacy && canSubmit(capabilities, kind, refs, settings.model)
+  const accept = mode === 'frames' ? 'image' : kind
+  const limit = referenceLimit(mode, settings.model)
+  const videoLimits = model?.clipPixels ?? (kind === 'video' ? capabilities?.referenceVideo : undefined)
   const [error, report] = useState(''),
     [busy, setBusy] = useState(false)
   const canvas = useUi((s) => s.mode === 'canvas' && !s.preview)
@@ -503,19 +518,15 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
     if (ref.kind === 'image') setImages((old) => new Map(old).set(ref.path, file))
   }
   useReferenceDrag(canvas && expanded && !busy && !replaceDir && !removing ? engine : null, panel, (file) => {
-    if (!canReference(kind, file))
-      return toast(kind === 'image' ? '生图只支持 PNG、JPEG 或 WebP 图片' : tr('不支持这种参考格式'))
+    if (!canReference(accept, file))
+      return toast(accept === 'image' ? '这里只支持 PNG、JPEG 或 WebP 图片' : tr('不支持这种参考格式'))
     const path = pathFrom(assetRoot(root.path), file.path)
     const existing = refs.find((r) => r.path === path)
-    const limit = kind === 'image' ? 4 : 15
     if (!existing && refs.length >= limit) return toast('最多可添加 ' + limit + ' 份参考素材')
     if (path.includes('」')) return toast('此文件名不能插入提示词，请用「从画布选」添加参考')
     const ref = existing ?? { path, kind: file.fileType as Seed['kind'] }
-    if (!existing && kind === 'video') {
-      const max = ref.kind === 'image' ? 9 : 3
-      if (refs.filter((r) => r.kind === ref.kind).length >= max)
-        return toast('视频最多可引用 ' + max + ' 份' + kindLabel[ref.kind] + tr('素材'))
-    }
+    const issue = existing ? undefined : referenceIssue(mode, [...refs, ref], settings.model)
+    if (issue) return toast(tr(issue))
     if (!editor.current?.insert(ref)) return
     if (!existing) attach(ref, file)
     showPreview(undefined)
@@ -544,15 +555,11 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
         ? '.seed-removal'
         : replaceDir
           ? '.seed-picker'
-          : choosing
-            ? '.seed-models'
-            : options
-              ? '.seed-options'
-              : preview
-                ? '.seed-live-preview'
-                : undefined
-    if (target) panel.current?.querySelector(target)?.scrollIntoView({ block: options ? 'start' : 'nearest' })
-  }, [visible, collapsed, picking, error, removing, replaceDir, choosing, options, preview])
+          : preview
+            ? '.seed-live-preview'
+            : undefined
+    if (target) panel.current?.querySelector(target)?.scrollIntoView({ block: 'nearest' })
+  }, [visible, collapsed, picking, error, removing, replaceDir, preview])
   useEffect(() => {
     if (!visible || collapsed) return
     const escape = (e: KeyboardEvent) => {
@@ -568,25 +575,24 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
       e.stopImmediatePropagation()
       if (panel.current?.querySelector('.seed-mentions')) {
         editor.current?.dismiss()
-      } else if (picking) setPicking(false)
+      } else if (adding) showAdding(false)
+      else if (choosing) showModels(false)
+      else if (options) showOptions(false)
+      else if (picking) setPicking(false)
       else if (removing) remove(undefined)
       else if (replaceDir) browse(undefined)
       else if (preview) showPreview(undefined)
-      else if (choosing) showModels(false)
-      else if (options) showOptions(false)
       else if (!busy) collapse(true)
     }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
-  }, [picking, busy, visible, choosing, options, preview, collapsed, replaceDir, removing])
-  const extension =
-    initial?.kind === kind
+  }, [picking, busy, visible, adding, choosing, options, preview, collapsed, replaceDir, removing])
+  const extension = kind === 'audio' ? '.' + settings.size
+    : initial?.kind === kind
       ? initial.outputName.slice(initial.outputName.lastIndexOf('.'))
       : kind === 'image'
         ? '.png'
-        : kind === 'video'
-          ? '.mp4'
-          : '.wav'
+        : '.mp4'
   const Mark = marks[kind]
   const suggested = prompt
     .replace(/@「[^」]*」/g, '')
@@ -605,12 +611,13 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
       return report('提示词引用了已移除的素材，请重新添加或删除引用。')
     if (!editing && !base && refs.length && !customName) {
       panel.current?.querySelector<HTMLElement>('.seed-editor .cm-content')?.focus()
-      return report('请在引用后补充创作描述，或在生成参数中填写文件名。')
+      return report('请在引用后补充创作描述，或在下方填写文件名。')
     }
     if (!editing && (!base || /[\\/:]/.test(base) || base.startsWith('.') || base.length > 180))
       return report('请填写有效的文件名，不含路径。')
     if (!prompt.trim()) return report(tr('请填写提示词'))
-    if (kind === 'video' && refs.length && !refs.some((r) => r.kind !== 'audio'))
+    if (mode === 'frames' && !refs.length) return report('请先添加首帧图片。')
+    if (mode === 'video' && !model?.infersTask && refs.length && !refs.some((r) => r.kind !== 'audio'))
       return report('参考视频至少需要一张图片或一段视频。')
     const data = seedSchema.safeParse({
       format: seedFormat,
@@ -618,22 +625,11 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
       seedId: editing ? editing.seedId : crypto.randomUUID(),
       tableSource: initial?.tableSource,
       kind,
-      model: kind === 'image' ? 'nano-banana-2' : kind === 'video' ? 'seedance-2.0' : 'unconfigured',
+      model: legacy ? legacy.model : settings.model,
       outputName: editing ? editing.outputName : base + extension,
       prompt: prompt.trim(),
       references: refs,
-      parameters:
-        kind === 'image'
-          ? { imageSize: size, aspectRatio: ratio }
-          : kind === 'video'
-            ? {
-                mode: refs.length ? 'reference' : 'text',
-                aspectRatio: ratio,
-                durationSeconds: seconds,
-                resolution: '720p',
-                generateAudio: audio,
-              }
-            : { durationSeconds: seconds },
+      parameters: legacy ? legacy.parameters : parametersOf(mode, settings, refs.length),
     })
     if (!data.success) return report('请检查参考类型、数量、用途和生成参数。')
     saving.current = true
@@ -641,6 +637,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
     setBusy(true)
     report('')
     const sessionId = useAgent.getState().activeId
+    rememberSettings(allSettings)
     try {
       const path =
         editPath && initial
@@ -679,7 +676,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
           <span>
             <Mark />
             {kindLabel[kind]}
-            {kind !== 'audio' && ' · ' + ratio}
+            {kind !== 'audio' && ' · ' + tr(ratioLabel(ratio))}
           </span>
         </div>
       )}
@@ -732,6 +729,13 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
           >
             <X />
           </button>
+          <ModeTabs mode={mode} refs={refs} locked={!!editing} modelOf={(item) => allSettings[kindOf(item)].model} choose={(next) => {
+            setMode(next)
+            showOptions(false)
+            showModels(false)
+            report('')
+            requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('.seed-editor .cm-content')?.focus())
+          }} />
           <div className="seed-fields">
             {replaceDir && preview ? (
               <>
@@ -744,7 +748,8 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
                 <ReferenceDirectory
                   root={root.path}
                   path={replaceDir}
-                  kind={kind}
+                  kind={accept}
+                  limit={limit}
                   refs={refs}
                   replacing={preview}
                   setPath={browse}
@@ -768,13 +773,16 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
               <PickRefs
                 activePath={previewPath}
                 preview={togglePreview}
-                kind={kind}
+                mode={mode}
+                model={settings.model}
                 root={root.path}
                 refs={refs}
                 images={images}
                 setImages={setImages}
                 picking={visible && picking}
                 setPicking={setPicking}
+                adding={adding}
+                setAdding={showAdding}
                 change={(next) => {
                   const deleted = refs.findIndex((r) => !next.some((v) => v.path === r.path))
                   if (deleted >= 0 && promptReferences(prompt, refs).some((m) => m.index === deleted)) {
@@ -833,6 +841,10 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
                   item={preview}
                   known={images.get(referenceKey(preview))}
                 />
+                {mode !== 'frames' && <input className="gen-purpose" value={preview.purpose ?? ''} maxLength={80}
+                  placeholder={tr('参考用途，例如：人物造型')} aria-label={tr('参考用途')}
+                  onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') e.preventDefault() }}
+                  onChange={(e) => setRefs(refs.map((v) => (v === preview ? { ...v, purpose: e.target.value || undefined } : v)))} />}
               </ReferenceGallery>
             )}
 
@@ -846,139 +858,33 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
               images={images}
               dir={dir}
               root={root.path}
-              kind={kind}
+              mode={mode}
+              model={settings.model}
               refs={refs}
               value={prompt}
               change={setPrompt}
               attach={attach}
             />
-            {choosing && (
-              <div className="seed-models">
-                {kinds.map((k) => {
-                  const Icon = marks[k]
-                  const blocked = k === 'image' && (refs.length > 4 || refs.some((r) => r.kind !== 'image'))
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={kind === k}
-                      disabled={blocked}
-                      title={blocked ? '生图支持最多四张图片，请先移除多余参考' : models[k]}
-                      onClick={() => {
-                        setKind(k)
-                        showModels(false)
-                        panel.current?.querySelector<HTMLElement>('.seed-editor .cm-content')?.focus()
-                      }}
-                    >
-                      <Icon />
-                      {k === 'video' ? tr('生视频') : k === 'image' ? tr('生图') : tr('音频')}
-                      <span>{models[k]}</span>
-                      {kind === k && <Check />}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            {options && (
-              <>
-                <div className="seed-options">
-                  {kind !== 'audio' && (
-                    <div className="seed-select-field">
-                      {tr('画幅')}<Select label={tr('画幅')} value={ratio} onChange={setRatio}
-                        options={ratios.map(value=>({value,label:value}))}/>
-                    </div>
-                  )}
-                  {kind === 'image' ? (
-                    <div className="seed-select-field">
-                      {tr('尺寸')}<Select label={tr('尺寸')} value={size} onChange={setSize}
-                        options={['1K','2K','4K'].map(value=>({value,label:value}))}/>
-                    </div>
-                  ) : (
-                    <label>
-                      {tr('时长（秒）')}<input
-                        type="number"
-                        min={kind === 'video' ? 5 : 1}
-                        max={kind === 'video' ? 15 : undefined}
-                        required
-                        value={seconds || ''}
-                        onChange={(e) => setSeconds(Number(e.target.value))}
-                      />
-                    </label>
-                  )}
-                  {kind === 'video' && (
-                    <label className="seed-check">
-                      <input type="checkbox" checked={audio} onChange={(e) => setAudio(e.target.checked)} />
-                      {tr('生成声音')}</label>
-                  )}
-                </div>
-                {refs.map((r, i) => (
-                  <label key={r.path} className="seed-purpose">
-                    <span title={r.path}>{referenceName(refs, i)}</span>
-                    <input
-                      value={r.purpose ?? ''}
-                      placeholder={tr('参考用途')}
-                      aria-label={tr('参考用途') + ' ' + (i + 1)}
-                      maxLength={80}
-                      onChange={(e) =>
-                        setRefs(
-                          refs.map((v) => (v === r ? { ...v, purpose: e.target.value || undefined } : v))
-                        )
-                      }
-                    />
-                  </label>
-                ))}
-                {!editing && (
-                  <label className="seed-filename">
-                    <Folder />
-                    <span title={dir}>{dir.split(/[/\\]/).at(-1) || root.name} /</span>
-                    <input
-                      name="seed-file-name" aria-label={tr('文件名')}
-                      placeholder={suggested || tr('默认使用提示词开头')}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                    <span>.seed.json</span>
-                  </label>
-                )}
-              </>
-            )}
-            {kind === 'video' && !!refs.length && refs.every((r) => r.kind === 'audio') && (
+            {kind === 'video' && !model?.infersTask && !!refs.length && refs.every((r) => r.kind === 'audio') && (
               <small>再拖入一张图片或一段视频，即可搭配这段音频。</small>
+            )}
+            {mode === 'video' && model?.infersTask && refs.some((r) => r.kind === 'video') && (ratio !== 'auto' || settings.seconds !== AUTO_DURATION) && (
+              <small>{tr('要编辑或延长参考视频，请把画幅设为自适应；编辑时再把时长设为自动。')}</small>
             )}
             {refs.some((r) => r.expectedHash) && <small>沿用上次的参考素材。原件变更后需重新选择。</small>}
             {error && <p role="alert">{error}</p>}
-            {!error && kind === 'video' && videoLimits && refs.filter((r) => r.kind === 'video').slice(0, 3).map((ref) => (
+            {!error && videoLimits && refs.filter((r) => r.kind === 'video').slice(0, model?.references.video).map((ref) => (
               <VideoReferenceHint key={referenceKey(ref)} item={ref} limits={videoLimits} />
             ))}
           </div>
           <footer>
-            <button
-              type="button"
-              className="seed-model-select"
-              disabled={!!editing}
-              aria-label={tr('选择类型和模型')}
-              aria-expanded={choosing}
-              onClick={() => {
-                showModels(!choosing)
-                showOptions(false)
-              }}
-            >
-              <Mark />
-              {models[kind]} {!editing && <ChevronDown />}
-            </button>
-            <button
-              type="button"
-              aria-label={tr('生成参数与文件名')}
-              aria-expanded={options}
-              onClick={() => {
-                showOptions(!options)
-                showModels(false)
-              }}
-            >
-              <Settings2 />
-              {kind !== 'audio' ? ratio + ' · ' : ''}
-              {kind === 'image' ? size : seconds + ' 秒'}
-            </button>
+            {legacy ? <span className="gen-model">{tr('关联已有音频')}</span> : <>
+              <ModelButton models={availableModels(kind, capabilities?.models)} value={settings.model} open={choosing}
+                toggle={(open) => { showModels(open); if (open) showOptions(false) }}
+                choose={(id) => changeSettings({ model: id })} issue={(id) => referenceIssue(mode, refs, id)} />
+              <SettingsButton mode={mode} locked={!!editing} settings={settings} open={options} change={changeSettings}
+                toggle={(open) => { showOptions(open); if (open) showModels(false) }} />
+            </>}
             <button
               className={ready ? 'seed-save' : 'seed-primary'}
               disabled={busy}
@@ -1002,21 +908,13 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
             )}
           </footer>
           <div className="seed-destination">
-            <button
-              type="button"
-              onClick={() => {
-                showModels(false)
-                showOptions(true)
-                requestAnimationFrame(() =>
-                  panel.current?.querySelector<HTMLInputElement>('[name=seed-file-name]')?.focus()
-                )
-              }}
-              title={dir}
-            >
-              <Folder />
-              {dir.split(/[/\\]/).at(-1) || root.name} /{' '}
-              {editPath?.split(/[/\\]/).at(-1) || (base || '未命名') + '.seed.json'}
-            </button>
+            <label className="gen-name" title={dir}>
+              <Folder /><span>{dir.split(/[/\\]/).at(-1) || root.name} /</span>
+              {editPath ? <span>{editPath.split(/[/\\]/).at(-1)}</span> : <>
+                <input name="seed-file-name" aria-label={tr('文件名')} placeholder={suggested || tr('未命名')} value={name}
+                  spellCheck={false} onChange={(e) => setName(e.target.value)} />{extension}
+              </>}
+            </label>
             {editing ? (
               <button
                 type="button"
@@ -1025,13 +923,12 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
                   setEditPath(undefined)
                   setName(undefined)
                   report('')
-                  showOptions(true)
                 }}
               >
                 {tr('另存新版本')}</button>
             ) : (
               <small>
-                {ready ? tr('每份种子生成一次') : kind === 'audio' ? tr('支持手动关联') : tr('未配置生成服务')}
+                {ready ? tr('每份种子生成一次') : kind === 'audio' ? tr('音频需要接入生成服务') : tr('未配置生成服务')}
               </small>
             )}
           </div>
@@ -1124,16 +1021,10 @@ function Recipe({
     }}>
       <ShotLinkButton dir={dir} link={seed.tableSource} seedId={seed.seedId} />
       <div className={(view ? 'origin-meta ' : 'seed-banner ') + seed.kind}>
-        <span>{models[seed.kind]}</span>
+        <span>{modelLabel(seed)}</span>
         <strong title={record?.outputName ?? seed.outputName}>{record?.outputName ?? seed.outputName}</strong>
         <span>
-          {[
-            'aspectRatio' in p ? p.aspectRatio : '',
-            'imageSize' in p ? p.imageSize : p.durationSeconds + ' 秒',
-            'generateAudio' in p ? (p.generateAudio ? tr('720p · 含声音') : tr('720p · 无声')) : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          {seedSpec(seed).map((part) => tr(part)).join(' · ')}
         </span>
       </div>
       <div className="seed-row prompt-heading">
@@ -1365,7 +1256,7 @@ function SeedSummary({ entry, open }: { entry: Entry; open: () => void }) {
   const active = ['running', 'submitted', 'preparing'].includes(card.state)
   const fault = ['invalid', 'interrupted', 'failed'].includes(card.state)
   const params = [
-    card.kind && models[card.kind],
+    card.kind && { image: '图片', video: '视频', audio: '音频' }[card.kind],
     card.aspectRatio,
     card.spec,
     card.referenceCount ? card.referenceCount + ' 份参考' : '',
@@ -1545,7 +1436,7 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
       setBusy(false)
     }
   }
-  const ready = card?.state === 'draft' && seed && canSubmit(caps, seed.kind, seed.references)
+  const ready = card?.state === 'draft' && seed && canSubmit(caps, seed.kind, seed.references, seed.model)
   const direct = ready && !linked && !!card && card.state === 'draft'
   const progress = card && ['running', 'submitted', 'preparing'].includes(card.state)
   return (
@@ -1593,7 +1484,7 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
               used={card?.state !== 'draft'}
             />
             <button onClick={() => void host.open(entry.path)}>
-              {desktop ? '用默认应用打开种子' : '下载种子文件'}
+              {native ? '用默认应用打开种子' : '下载种子文件'}
             </button>
             <div className="seed-status">
               <b>{card?.phase ?? (siblings ? '无法确认种子状态' : '正在读取种子状态…')}</b>
@@ -1631,7 +1522,7 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
                 <small>每份种子只能生成一次，修改后可另存新版本。</small>
               ) : (
                 <small>
-                  {seed.kind === 'audio' ? '独立音频暂不支持生成。' : '生成服务尚未配置。'}把{' '}
+                  {seed.model === 'unconfigured' ? '旧音频草稿仅支持关联成品，编辑后可另存新版本生成。' : '生成服务尚未配置。'}把{' '}
                   {seed.outputName} 放在同一目录即可关联。
                 </small>
               )}

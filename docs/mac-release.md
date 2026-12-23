@@ -1,0 +1,35 @@
+# 唐伯虎 Mac 内测发布
+
+## 首次使用
+
+当前包面向 Apple 芯片 Mac。打开 DMG，将唐伯虎拖到「应用程序」后从本机启动。内测采用 ad hoc 签名，尚未做 Developer ID 签名与公证。系统可能阻止首次启动，参见 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
+
+首次启动可选语言、主题和本地项目文件夹。Codex CLI 检测会查找本机命令以及 Codex 应用内的可执行文件。没有 CLI 时可打开[安装指南](https://developers.openai.com/codex/cli/)，完成安装后点击重新检测。登录使用 [Codex App Server](https://developers.openai.com/codex/app-server/) 的浏览器登录流程。凭据归 CLI 管理。
+
+「验证并进入」会在独立临时目录发出一次简短的只读测试请求，可能消耗少量额度。测试线程不写入项目历史。使用内置 ChatGPT 服务时，验证和验证后新建的对话可使用 HTTPS 兼容配置。自定义服务沿用原有提供商。也可以先浏览文件，再从「设置 → Agent」测试连接。
+
+已有项目沿用原用户目录和偏好设置。在欢迎页或「设置 → 生成服务」选择 PPIO 或 Novita，填写自己的 API Key。两个服务可以共用一个提供商，也可以分别选择。视频使用参考素材时还需填写 R2 存储配置。表单只检查格式，不会自动发起付费任务。配置加密保存在本机，移除后原有的 [.env](../.env.example) 配置继续生效。剪辑需要本机可用的 FFmpeg 和 FFprobe。
+
+## 制包与发布
+
+在安装 Xcode 命令行工具的 Apple 芯片 Mac 上使用 Node 22.19 或更高版本、npm 和已登录的 qshell。正式发布前检查版本号、目标渠道和签名公钥。命令会发布到公开下载地址。
+
+```sh
+npm ci
+npm version patch --no-git-tag-version --ignore-scripts
+npm run typecheck
+npm test
+npm run mac:build
+```
+
+在 `dist/releases/<version>` 中检查 DMG 和 EE 增量包。用独立的用户数据目录验证首次使用和已有项目恢复。通过后执行 `npm run mac:publish`。版本号必须递增。不要并行发布同一渠道。制包脚本拒绝覆盖已有版本目录，发布脚本会校验同名的远端产物。
+
+- 七牛使用本机 qshell 配置，前缀为 `bohu/beta/macos-arm64/`。先上传 DMG 和 EE ZIP 并从 CDN 回读校验，最后发布签名清单，刷新清单缓存。
+- EE 的 `ee-bin updater` 生成只含 app.asar 的增量包。该包更新应用代码和资源，不含 Electron。启动器、原生依赖或签名策略变化时，应递增 `src/main/updates/protocol.ts` 中的运行时兼容标识并发完整包。
+- 发布私钥为 `~/.config/bohu-release/update-private.pem`，仅限发布者读取。须在受控渠道加密备份。公钥为 `scripts/release/update-public.pem`。现有渠道不可重新初始化密钥。用户端不含上传凭据和签名私钥。
+- 正式安装包启动后约 5 秒检查一次，此后每 30 分钟检查。菜单和设置支持手动检查。开发启动器不参与自动更新。下载后校验签名和两层摘要，重启时从用户目录加载。若首次加载在界面就绪前中断，下次启动恢复上个可用版本。
+- 需要撤回已启动成功的版本时，用上个可用代码制成更高版本发布。更新器拒绝降级。Finder 显示的是原安装包的版本，生效版本以「设置 → 软件更新」为准。
+
+## 官网下载
+
+[固定下载页](https://www.shinghan.com/canvas/?download=mac) 打开后会读取同源的 mac-release.json。发布成功后 npm 自动运行 mac:sync-site，从线上清单验签并提取版本与包大小，原子更新该文件，同时更新官网构建的本地备用值。需要现有的星汉 SSH 部署环境，默认读取 ~/dev/xinghan-editor，也可指定 XINGHAN_ROOT。若只有同步步骤失败，执行 npm run mac:sync-site 即可，无需重新上传安装包。

@@ -907,6 +907,21 @@ test('portrait image hit bounds exclude old side margins, keep captions clickabl
   assert.ok(Math.abs(after.y - moved.y - 15) < 1e-7)
   await f.engine.layoutEditor.undo(); await frame()
   assert.deepEqual(f.engine.rectOf(file.path), moved)
+  // A corner resizes the picture itself, keeps its shape and is remembered.
+  f.engine.workbench = true; await frame()
+  const before = f.engine.rectOf(file.path)!, saves = writes
+  pointer('pointerdown', before.x, before.y)
+  pointer('pointermove', before.x - before.w / 2, before.y - before.h / 2)
+  pointer('pointerup', before.x - before.w / 2, before.y - before.h / 2)
+  await until(() => writes === saves + 1 && !f.engine.layoutEditor.interacting); await frame()
+  const larger = f.engine.rectOf(file.path)!
+  assert.ok(Math.abs(larger.w - before.w * 1.5) < 1e-6 && Math.abs(larger.h - before.h * 1.5) < 1e-6)
+  assert.ok(Math.abs(larger.x + larger.w - before.x - before.w) < 1e-6 && Math.abs(larger.y + larger.h - before.y - before.h) < 1e-6, 'the other corner stays')
+  assert.ok(Math.abs(snapshot.document.items[file.name].scale - .45) < 1e-9, 'saved with the project')
+  await f.engine.refreshLoaded(); await frame()
+  assert.ok(Math.abs(f.engine.rectOf(file.path)!.w - larger.w) < 1e-6, 'the same after reading it again')
+  await f.engine.layoutEditor.undo(); await frame()
+  assert.ok(Math.abs(f.engine.rectOf(file.path)!.w - before.w) < 1e-6)
 })
 
 test('explicit gallery layout uses decoded aspect ratios and undo restores automatic placement', async t => {

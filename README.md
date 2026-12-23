@@ -1,4 +1,6 @@
-# canvas-file-browser
+# 唐伯虎 Bohu
+
+[Mac 内测安装、首次设置与增量发布](docs/mac-release.md)
 
 工作台支持 Electron 客户端和独立的 Web 服务。左栏管理 Agent 会话，中栏展示当前会话，右栏是工作区。目录标签可切换无限画布、网格、列表和图片墙。切换会话保留右侧目录、视图和已打开的标签。桌面端可以运行本机 Agent，Web 版目前可保存会话消息，尚未接入 Agent 执行服务。
 
@@ -15,7 +17,8 @@ src/preload/              暴露给渲染进程的受限 API
 src/renderer/src/canvas/  画布核心（从原型搬过来）：相机、布局、分桶、缩略图/原图/悬停视频
 src/renderer/src/ui/      React 界面：路径导航、缩放工具栏、全局定位图、预览层
 src/renderer/src/agent/   Agent 会话、三种工作区布局、文件引用与交付定位
-src/renderer/src/table/   CSV 表格阅读、字段设置与相对路径图片附件
+plugins/table/            CSV 多维表格，内置插件
+src/renderer/src/table/   云端工作区使用的 CSV 表格
 prototype/index.html      最初的单文件原型，假数据，双击用浏览器打开
 docs/                     设计文档与整体方案
 ```
@@ -29,6 +32,8 @@ npm run dev
 
 首次启动选择一个素材文件夹，之后会记住。`npm run build && npm start` 跑构建产物，`npm run typecheck` 做类型检查。
 
+macOS 本地构建会生成 `dist/mac/唐伯虎.app`。`npm run dev` 和 `npm start` 使用同一个启动器，构建后也可以在 Finder 双击打开。启动器依赖本仓库的 `out` 和 `node_modules`，仅供本机使用。应用沿用 `~/Library/Application Support/canvas-file-browser` 中的设置、会话索引和生成配置。
+
 ## 官网与交互回放
 
 官网源码位于 `website/`，运行 `npm run website:dev` 打开 `http://127.0.0.1:8775/`。`npm run website:build` 输出独立静态网站到 `dist/website/`。
@@ -41,14 +46,35 @@ npm run dev
 
 ## 本机 Agent 创作
 
+客户端和浏览器共用同一套后端，可以任选一种方式打开。
+
+```sh
+npm run dev   # 客户端
+npm run web   # 构建并在浏览器中打开，只监听 127.0.0.1:8790
+```
+
+浏览器版直接打开本机文件夹，会话、模型选择、审批和截图与客户端一致。启动时终端会显示带随机密钥的链接，重启后旧链接失效。两者共用数据目录，同一时间只能运行一个。内置浏览器与网页采集、录制回放、系统选文件夹、废纸篓删除、媒体密钥设置和自动更新仅在客户端提供，浏览器版不显示这些入口。`PORT` 可更换端口，`BOHU_DATA_DIR` 可更换数据目录。带账号的 Web 工作台（`npm run saas:start`）仍使用独立的 SQLite 存储。
+
+生图和生视频可以接入独立的[生成服务](services/generation/README.md)，由服务端保管供应商密钥，客户端无需逐台配置。
+
 先在终端安装并登录 Codex 或 Claude Code，再启动客户端。程序从 PATH、常见安装位置和 nvm/fnm 中发现 CLI；不会执行 shell 配置文件，也不要求在界面填写 API Key。未检测到时，可安装完成后点击「重新检测」。每次会话固定使用一个 Agent 和工作目录；新建会话可以更换。
+
+输入框旁的模型菜单直接读取本机 CLI，内容随 CLI 版本和登录账号变化，不在客户端写死。新会话默认跟随 CLI 配置；选择其他模型后会记住，供之后的新会话使用。已有会话可在任务结束后切换，下一条消息生效。所选模型只保存在本机，不写入项目会话文件。
+
+工具返回的截图、Agent 查看或生成的图片、回复中引用的项目图片，以及你附上的参考图，都会直接显示在对话里，点击可铺满窗口预览、翻页和查看原始大小。截图保存在项目的 `.canvas/images`，与会话一起留存；远程图片地址和项目外路径不会自动加载。
+
+生成的图片、视频和音频也显示在对话里：图片排成画廊并可全屏，视频显示封面、点击就地播放，音频用播放条试听，生成中先按画幅占位。对话只载入滚动到眼前的缩略图，原图在全屏时才读取，视频点击播放后才创建播放器。
+
+侧边栏底部的圆环显示在这里用掉的 Token、订阅账号的剩余额度和生成次数，详见[用量统计](docs/usage.md)。
+
+特殊的文件和文件夹可以用[插件](docs/plugins.md)查看和编辑，例如字幕文件，HTML 会直接显示成网页。内置的[剪辑台](docs/plugins.md#剪辑台)提供多轨剪辑，可以手动剪，也可以在对话里让 Agent 按分镜表剪。侧边栏的「插件」里可以直接让 Agent 写一个。
 
 1. 打开素材目录。输入框左上角可选择工作区根目录、当前浏览目录或选中文件夹作为新会话环境。发送后工作目录固定，浏览其他文件夹不会改变任务目标。
 2. 输入任务，例如「帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV」。右键文件选「交给 Agent」或点击输入区的加号，可以引用画布选中的文件。
 3. Agent 实际读取和写入本地文件。会话栏显示流式回复、工具执行和需要回答的请求；可以停止任务。停止会保留已经写入的文件。
 4. 完成后显示「本轮目录变化」，点击文件在画布中定位；连续查看多个成果后仍能回到开始查看前的位置。文件监听和任务结束刷新会更新画布，不主动移动镜头。
 
-会话栏可拖动右侧分隔线调宽，右上角可展开完整对话或收起会话。工作区右上角可展开或恢复三栏。左侧按最近更新排列会话。需要定位会话目录时，点击中栏标题旁的文件夹名称。
+会话栏可拖动右侧分隔线调宽，右上角可展开完整对话或收起会话。收起后点标签栏最左边的对话图标恢复，也可以用 ⌘J（Windows 为 Ctrl+J）切换。工作区右上角可展开或恢复三栏。左侧按最近更新排列会话。需要定位会话目录时，点击中栏标题旁的文件夹名称。
 
 Codex 使用本机 CLI 的 [App Server stdio 协议](https://learn.chatgpt.com/docs/app-server)，采用 workspace-write 沙箱，命令或文件审批在界面中确认。Claude Code 使用官方 [Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript)，指定本机已安装的 CLI，沿用原有登录与用户/项目设置；允许写入本会话目录内的文件，其他请求遵循 CLI 权限规则和界面审批。Claude 的目录检查不等同于操作系统沙箱。界面只允许本次操作，不自动永久放宽权限。
 
@@ -72,7 +98,7 @@ Codex 使用本机 CLI 的 [App Server stdio 协议](https://learn.chatgpt.com/d
 - 默认「自由摆放」：拖动节点摆放，允许相互覆盖。选中文件夹后可拖右侧调宽、底部调高、右下角同时调整，也可在选中面板输入宽高；根目录同样支持。每个受影响的目录自动保存 `.canvas/layout.json`，下次打开恢复。
 - 文件夹标题栏保持固定的屏幕高度，提供「自动整理」与更多菜单。整理按当前容器宽度排列、换行，只修改直接子项的坐标，保留尺寸、缩放和内部布局；支持撤销。调整容器大小后可再次整理，也可继续自由摆放。
 - 文件夹标题有拖动手柄，边框也可拖动整个容器；月份视图分组在「自由摆放」中同样能拖动，布局保存在所属真实目录的 `.canvas/layout.json`，不会创建月份目录。切换拖动模式保留分组及动态加载。菜单和选中面板提供「收紧容器留白」，收紧右侧、底部边界，内部内容及兄弟节点保持不变。
-- 支持负坐标和四方向扩展；拖到屏幕边缘会自动平移视野。内部内容撑开容器时，只扩展所属容器及必要的祖先，兄弟节点的位置和尺寸保持不变。拖动的节点置于同级前方，层级随布局保存。排版支持整次撤销，文件路径保持不变。格式与架构见 [每目录布局与容器扩展](docs/directory-layout.md)。
+- 支持负坐标和四方向扩展；拖到屏幕边缘会自动平移视野。内部内容撑开容器时，只扩展所属容器及必要的祖先，兄弟节点的位置和尺寸保持不变。选中图片或视频后可以拖四角按原比例缩放。拖动的节点置于同级前方，层级随布局保存。排版支持整次撤销，文件路径保持不变。格式与架构见 [每目录布局与容器扩展](docs/directory-layout.md)。
 
 ## 文件实时同步
 
@@ -131,11 +157,11 @@ npm run build
 
 ## CSV 表格与分镜表
 
-CSV / TSV 在画布中显示表格缩略预览，双击进入可滚动的表格视图。支持文本、数字、单选、多选和附件字段，自动识别后可点击列标题修改类型、选项与列宽，也可以搜索、排序或切回原文。双击编辑，支持多行粘贴和并发修改检查。点「自由取材」可跨行选取文字和图片，组合成一份草稿。点行号可按行创建多份草稿，分镜预设和来源关联都可选。
+CSV / TSV 在画布中显示缩略预览，双击用多维表格打开。字段类型、列宽和行高按内容自动决定。列头可以排序、筛选、冻结和拖动，工具栏提供分组、隐藏和搜索。同一张表可以切换表格、看板、画廊和日历视图。字段可以关联其他 CSV 的记录，两边都能看到和修改，也可以写公式，公式只在内存中计算。选中单元格直接输入，自动保存，可以撤销，也能和 Excel 互相粘贴。勾选行或按住 ⌘ 点取单元格，即可生图、生视频或引用到对话。
 
-图片附件使用相对于 CSV 的本地路径，例如 `参考图/镜头01.png`，直接显示缩略图并可点击放大。多选和多个附件用 `|` 分隔，也支持 JSON 字符串数组。图片必须位于当前素材库内，缺失或无法显示时保留路径并提示原因。
+图片、视频和音频附件使用相对于 CSV 的路径，例如 `参考图/镜头01.png`，多个用 `|` 分隔。
 
-CSV 仍是普通文件；字段设置独立保存在 `分镜表.csv.schema.json`，不会重写 CSV 内容。格式约定和限制见 [CSV 表格与附件](docs/csv-tables.md)。Codex 和 Claude 共用此约定，可直接生成适合查看的分镜表。
+CSV 仍是普通文件，旁边不会多出布局文件。视图和公式存在同一文件夹的隐藏目录 `.canvas` 里，复制文件夹时一起带走。格式约定和限制见 [CSV 表格与附件](docs/csv-tables.md)。
 
 ## 代码与文本文件
 
@@ -187,7 +213,7 @@ Chromium 解不了的视频编码（ProRes、HEVC 部分格式等）会提示用
 
 ### Agent image and video generation
 
-Codex and Claude Code share host-managed Nano Banana 2 image tools and Seedance 2.0 text/reference video tools. Reference paths are relative to the session directory; outputs appear as normal canvas files. See [media tool configuration and lifecycle](docs/media-tools.md) for host-only credentials, 5–15 second video limits, job recovery, and the local security boundary.
+Codex and Claude Code share host-managed Nano Banana 2 image tools and Seedance 2.0, 2.5 and 2.6 video tools, plus Seed Audio through the generation service. Reference paths are relative to the session directory; outputs appear as normal canvas files. See [media tool configuration and lifecycle](docs/media-tools.md) for host-only credentials, per-model limits, job recovery, and the local security boundary.
 
 ### 一分钟短剧真实案例
 

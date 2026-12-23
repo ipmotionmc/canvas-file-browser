@@ -1,0 +1,131 @@
+import test, { type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { promises as fs } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { RemoteMediaProvider, serviceAddress } from '../src/main/media/providers/remote.ts'
+import { SubmissionLimited, TransientReadError } from '../src/main/media/providers/transport.ts'
+import { createProvider, CloudMediaProvider } from '../src/main/media/provider.ts'
+import { MediaService } from '../src/main/media/service.ts'
+import { MediaError } from '../src/main/media/files.ts'
+import { loadMediaConfig } from '../src/main/media/credentials.ts'
+
+const token = 'client-token-0123456789-abcdef'
+type Reply = (res: ServerResponse, body: string, req: IncomingMessage) => void
+async function setup(t: TestContext) {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'media-remote-'))), cwd = join(root, 'project')
+  await fs.mkdir(cwd)
+  const seen: { path: string; body: string }[] = []
+  const replies: Record<string, Reply> = {
+    '/v1/capabilities': res => res.end(JSON.stringify({ image: true, video: true, references: true })),
+  }
+  const server = createServer(async (req, res) => {
+    const parts: Buffer[] = []
+    for await (const part of req) parts.push(part)
+    const body = Buffer.concat(parts).toString()
+    if (req.headers.authorization !== 'Bearer ' + token) return res.writeHead(401).end('{}')
+    seen.push({ path: req.url!, body })
+    replies[decodeURIComponent(req.url!)](res, body, req)
+  })
+  await new Promise<void>(ok => server.listen(0, '127.0.0.1', ok))
+  t.after(async () => { server.closeAllConnections(); server.close(); await fs.rm(root, { recursive: true, force: true }) })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  return { root, cwd, url, seen, replies, server, provider: new RemoteMediaProvider({ url, token }) }
+}
+const lines = (...values: unknown[]): Reply => res => res.end('\n' + values.map(v => JSON.stringify(v)).join('\n\n') + '\n')
+const image = { requestId: 'r', prompt: '参考 @a.png 画湖', outputPath: 'x.png', aspectRatio: '3:4' as const, imageSize: '2K' as const }
+
+test('the service receives resolved prompts and files, and returns pictures and progress', async t => {
+  const { cwd, provider, seen, replies } = await setup(t)
+  const path = join(cwd, 'a.png')
+  await fs.writeFile(path, 'picture-bytes')
+  const refs = [{ path, relativePath: 'a.png', mime: 'image/png', kind: 'image' as const, bytes: 13 }]
+  replies['/v1/images'] = lines({ mime: 'image/png', data: Buffer.from('result').toString('base64') })
+  const result = await provider.image(image, refs)
+  assert.equal(result.data.toString(), 'result')
+  assert.match(seen[0].body, /"aspectRatio":"3:4","imageSize":"2K"/)
+  assert.match(seen[0].body, /Image 1/)
+  assert.match(seen[0].body, /Content-Type: image\/png\r\n\r\npicture-bytes/)
+  assert.doesNotMatch(seen[0].body, new RegExp(cwd))
+  const phases: string[] = []
+  replies['/v1/videos'] = lines({ phase: '上传' }, { phase: '提交' }, { id: 'ppio:task' })
+  assert.equal(await provider.video({ requestId: 'v', prompt: 'x', mode: 'text', outputPath: 'v.mp4', durationSeconds: 5 }, [], p => phases.push(p)), 'ppio:task')
+  assert.deepEqual(phases, ['上传', '提交'])
+  replies['/v1/videos/ppio:task'] = replies['/v1/videos/novita:old'] = res => res.end('{"state":"running"}')
+  assert.deepEqual(await provider.poll('ppio:task', 'novita'), { state: 'running' })
+  await provider.poll('old', 'novita')
+})
+
+test('options, tasks on Ark and audio cross the service boundary', async t => {
+  const { provider, seen, replies } = await setup(t)
+  replies['/v1/videos'] = lines({ id: 'volcengine:task' })
+  replies['/v1/videos/volcengine:task'] = res => res.end('{"state":"failed","reason":"提示"}')
+  const id = await provider.video({ requestId: 'v', prompt: 'x', mode: 'frames', model: 'seedance-2.6', returnLastFrame: true, outputPath: 'v.mp4', durationSeconds: -1 }, [], () => {})
+  assert.match(seen[0].body, /"model":"seedance-2.6","durationSeconds":-1,"frames":true,"returnLastFrame":true/)
+  // An older service rejects fields it does not know, so unused options are left out.
+  await provider.video({ requestId: 'v', prompt: 'x', mode: 'text', outputPath: 'v.mp4', durationSeconds: 5 }, [], () => {})
+  assert.doesNotMatch(seen[1].body, /frames|returnLastFrame|model/)
+  assert.deepEqual(await provider.poll(id, 'ppio'), { state: 'failed', reason: '提示' })
+  replies['/v1/audio'] = lines({ error: { kind: 'failed', message: '停' } })
+  await assert.rejects(provider.audio({ requestId: 'a', prompt: '雨声', outputPath: 'a.WAV', speechRate: 20 }, [], () => {}), /停/)
+  assert.match(seen.at(-1)!.body, /"format":"wav","speechRate":20/)
+})
+
+test('failures keep their billing meaning across the network', async t => {
+  const { provider, replies, server } = await setup(t)
+  const failure = async (reply: Reply) => { replies['/v1/images'] = reply; return provider.image(image, []).then(() => assert.fail(), e => e) }
+  const limited = await failure(lines({ error: { kind: 'limited', message: 'x', retryAfterMs: 7000 } }))
+  assert.ok(limited instanceof SubmissionLimited)
+  assert.equal(limited.delayMs, 7000)
+  assert.equal((await failure(lines({ error: { kind: 'failed', message: '内容限制' } }))).uncertain, false)
+  assert.equal((await failure(lines({ error: { kind: 'failed', message: '超时', uncertain: true } }))).uncertain, true)
+  assert.equal((await failure(res => { res.write('\n'); setTimeout(() => res.destroy(), 20) })).uncertain, true)
+  assert.equal((await failure(res => res.end('\n'))).uncertain, true)
+  assert.equal((await failure(res => res.writeHead(400).end('{"error":{"kind":"failed","message":"参数"}}'))).uncertain, false)
+  assert.equal((await failure(res => res.writeHead(502).end('<html>'))).uncertain, true)
+  replies['/v1/videos/ppio:a'] = res => res.writeHead(502).end('{"error":{"kind":"transient","message":"x","retryAfterMs":2000}}')
+  const read = await provider.poll('ppio:a').catch(e => e)
+  assert.ok(read instanceof TransientReadError)
+  assert.equal(read.retryAfterMs, 2000)
+  server.closeAllConnections()
+  await new Promise(ok => server.close(ok))
+  // The first request may meet a kept-alive socket that was just cut, which proves nothing about delivery.
+  assert.ok(await provider.poll('ppio:a').catch(e => e) instanceof TransientReadError)
+  const offline = await provider.image(image, []).catch(e => e)
+  assert.ok(offline instanceof MediaError && !offline.uncertain)
+})
+
+test('availability follows the service and admission notices when it returns', async t => {
+  const { root, cwd, provider, replies } = await setup(t)
+  const up = replies['/v1/capabilities']
+  replies['/v1/capabilities'] = res => res.writeHead(503).end()
+  const service = new MediaService(join(root, 'jobs'), provider)
+  await service.initialize()
+  t.after(() => service.dispose())
+  let changes = 0
+  service.onCapabilities = () => { changes++ }
+  await assert.rejects(provider.refresh(), /无法连接/)
+  assert.deepEqual(service.remote, { url: provider.url, connected: false })
+  replies['/v1/capabilities'] = up
+  replies['/v1/images'] = lines({ mime: 'image/png', data: Buffer.from('ok').toString('base64') })
+  const { bridge } = { bridge: service.bridge({ cwd, sessionId: 's', turnId: 't' }) }
+  const started = JSON.parse((await bridge.call('media_generate_image', { requestId: 'one', prompt: 'lake', outputPath: 'lake.png' })).text)
+  const done = JSON.parse((await bridge.call('media_job_status', { jobId: started.jobId, waitSeconds: 5 })).text)
+  assert.equal(done.state, 'succeeded')
+  assert.equal(await fs.readFile(join(cwd, 'lake.png'), 'utf8'), 'ok')
+  assert.equal(changes, 1)
+  assert.equal(service.remote?.connected, true)
+})
+
+test('a service address is preferred over local keys and never sends its token in clear text to the internet', async t => {
+  const { root, url } = await setup(t)
+  await fs.writeFile(join(root, '.env'), `CANVAS_MEDIA_SERVICE_URL=${url}\nCANVAS_MEDIA_SERVICE_TOKEN=${token}\nCANVAS_MEDIA_PPIO_KEY=direct-key`)
+  const { credentials } = await loadMediaConfig(root)
+  assert.ok(createProvider(credentials) instanceof RemoteMediaProvider)
+  assert.ok(createProvider({ ppio: 'direct-key' }) instanceof CloudMediaProvider)
+  await fs.writeFile(join(root, '.env'), 'CANVAS_MEDIA_SERVICE_URL=' + url)
+  await assert.rejects(loadMediaConfig(root), /同时填写/)
+  for (const ok of ['https://gen.example.com/', 'http://127.0.0.1:8080', 'http://192.168.1.8:8080']) serviceAddress(ok)
+  for (const bad of ['http://gen.example.com', 'ftp://127.0.0.1', 'https://a:b@gen.example.com', 'x']) assert.throws(() => serviceAddress(bad))
+})

@@ -6,8 +6,11 @@ export interface VideoPixelRange {
 export interface MediaCapabilities {
   image: boolean
   video: boolean
+  audio?: boolean
   references: boolean
   referenceVideo?: VideoPixelRange
+  /** Models the configured gateways offer. Absent when an older service does not report them. */
+  models?: string[]
 }
 
 export function videoSizeIssue(

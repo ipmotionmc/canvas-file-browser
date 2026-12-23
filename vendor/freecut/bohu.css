@@ -1,0 +1,31 @@
+/* What only makes sense on the editor's own site. */
+[data-bohu-hide], [role=toolbar] a[target=_blank] { display: none !important; }
+html { color-scheme: inherit; }
+[role=toolbar] :is(button, h1, h1 + span) { white-space: nowrap; }
+[role=toolbar] > div:first-child, [role=toolbar] > div:first-child > div { min-width: 0; }
+[role=toolbar] :is(h1, h1 + span) { overflow: hidden; text-overflow: ellipsis; }
+/* Stacked in a narrow page, a dialog can be taller than the page. Its buttons must stay reachable. */
+:is([role=dialog], [role=alertdialog]) { max-height: calc(100vh - 16px); overflow-y: auto; }
+@media (max-width: 1040px) { [data-bohu-meter] { display: none; } [role=toolbar] h1 + span { display: none; } }
+@media (max-width: 820px) { [data-bohu-time] { width: auto !important; } [data-bohu-time] > span + span { display: none; } [role=toolbar] [role=tab] { gap: 0; font-size: 0; } }
+/* Clips stay dark in a light skin, and so does what is written on them. Dark glass over a light panel only looks dirty. */
+html:not(.dark) [data-item-id] { --foreground: #f4f4f6; --muted-foreground: #c9c9d1; color: #f4f4f6; }
+html:not(.dark) :is(.bg-black\/25, .bg-black\/30) { background-color: color-mix(in srgb, var(--foreground) 5%, transparent); box-shadow: none; }
+body { font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover { border-color: transparent; background: color-mix(in srgb, var(--foreground) 24%, transparent) content-box; }
+html:not(.dark) .bg-black\/75 { --foreground: #f4f4f6; --muted-foreground: #c9c9d1; color: #f4f4f6; }
+.bohu-picker { width: min(880px, 92vw); height: min(620px, 86vh); padding: 0; border: 1px solid var(--color-border, #333); border-radius: 12px; background: var(--color-card, #1b1b1e); color: inherit; font-size: 13px; }
+.bohu-picker[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); margin: auto; }
+.bohu-picker::backdrop { background: #0009; }
+.bohu-picker header { display: flex; gap: 8px; padding: 12px; }
+.bohu-picker input { flex: 1; padding: 7px 10px; border: 1px solid #8885; border-radius: 8px; background: transparent; color: inherit; }
+.bohu-picker header button { padding: 0 14px; border-radius: 8px; background: #8883; }
+.bohu-picker header button[value=ok] { background: var(--color-primary, #e66); color: var(--color-primary-foreground, #fff); }
+.bohu-picker button:disabled { opacity: .4; }
+.bohu-picker > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-content: start; gap: 10px; padding: 0 12px 12px; overflow: auto; }
+.bohu-picker [role=option] { display: grid; gap: 6px; padding: 6px; border-radius: 10px; text-align: left; }
+.bohu-picker [role=option]:hover { background: #8882; }
+.bohu-picker [role=option][aria-selected=true] { background: #8883; outline: 2px solid var(--color-primary, #e66); }
+.bohu-picker i { display: grid; place-items: center; aspect-ratio: 16/9; border-radius: 6px; background: #0004 center / contain no-repeat; font-style: normal; font-size: 22px; }
+.bohu-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

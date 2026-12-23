@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Search, Check, ChevronRight, CircleAlert, LoaderCircle } from 'lucide-react'
 import { sequenceLookupMiss } from '@core/media'
 import type { AgentMessage } from '@core/agent'
+import { ImageGallery } from './ImageGallery'
 
 function title(step: AgentMessage) {
   if (sequenceLookupMiss(step)) return '未找到已有分镜计划'
@@ -32,12 +33,15 @@ function Step({ step }: { step: AgentMessage }) {
   </div>
 }
 
-export function ToolSteps({ tools }: { tools: AgentMessage[] }) {
+export function ToolSteps({ tools, image }: { tools: AgentMessage[]; image?: (name: string) => string }) {
   const tr = useT()
   const [open, toggle] = useState(false)
   const failed = tools.filter(t => t.state === 'failed' && !sequenceLookupMiss(t)).length
   const running = tools.filter(t => t.state === 'running')
   const names = [...new Set((running.length ? running : tools).map(step => tr(title(step))))]
+  // Repeated captures of an unchanged screen share one hash. Show the picture once.
+  const images = new Map(tools.flatMap(step => (image && step.images || []).map(name => [name,
+    { src: image!(name), label: tr(title(step)) }] as const)))
   const activity = running.length > 1 ? running.length + ' ' + tr('项进行中') : tr('进行中')
   return <div className="tool-steps" data-running={running.length > 0}>
     {tools.length === 1 ? <Step step={tools[0]} /> : <>
@@ -50,5 +54,6 @@ export function ToolSteps({ tools }: { tools: AgentMessage[] }) {
       </button>
       {open && <div className="tool-children">{tools.map(step => <Step key={step.id} step={step} />)}</div>}
     </>}
+    <ImageGallery images={[...images.values()]} />
   </div>
 }

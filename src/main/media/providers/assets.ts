@@ -38,6 +38,7 @@ export async function stageAssets(
   path: string,
   store: ReferenceStore | undefined,
   refs: MediaReference[],
+  frames: boolean,
   progress: (phase: string) => void
 ) {
   if (!refs.length) return []
@@ -53,7 +54,7 @@ export async function stageAssets(
       content.push({
         type: ref.kind + '_url',
         [ref.kind + '_url']: { url: asset },
-        role: 'reference_' + ref.kind,
+        role: frames ? (index ? 'last_frame' : 'first_frame') : 'reference_' + ref.kind,
       })
     }
   } finally {

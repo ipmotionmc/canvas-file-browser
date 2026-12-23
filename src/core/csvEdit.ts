@@ -6,7 +6,7 @@ export interface CsvEdit {
   values: string[][]
 }
 
-function encodeField(value: string, delimiter: string) {
+export function encodeField(value: string, delimiter: string) {
   return value.includes(delimiter) || /["\n\r]/.test(value) || !value.length
     ? '"' + value.replaceAll('"', '""') + '"'
     : value

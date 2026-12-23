@@ -19,7 +19,8 @@ export interface SeedDraft {
   inputs?: SeedInput[]
 }
 
-type ShotFocus = { link: ShotLink; seedId?: string }
+/** What to point at in the opened file: where a seed came from, or one record of a table. */
+type ShotFocus = { link: ShotLink; seedId?: string; record?: undefined } | { record: string; link?: undefined; seedId?: undefined }
 interface UiState {
   canvasPanel: 'help' | 'settings' | null
   seedDraft: SeedDraft | null

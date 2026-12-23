@@ -1,7 +1,7 @@
 import { defaultBoard } from '@core/skins'
 import { assetRadius } from './assetSurface'
 import { isCsv } from '@core/csvTable'
-import { entryRevision, isTextual, type Entry } from '@core/types'
+import { entryRevision, isPicture, isTextual, type Entry } from '@core/types'
 import type { Node } from './engine'
 import { mediaBounds, type MediaRect } from './mediaGeometry'
 import { paintFolderSurface } from './folderSurface'
@@ -136,7 +136,7 @@ function paintItem(ctx: Context, child: Node, rect: MediaRect, preview: Preview,
     )
   }
   if (isTextual(type)) return paintMiniPage(ctx, entry.name, rect, colors)
-  if (type === 'image' || type === 'video') {
+  if (isPicture(type)) {
     const seed = entry.seedSlot && child.seedReveal && child.seedReveal.expires > performance.now()
       ? child.seedReveal : undefined
     const bitmap = preview(entry, Math.max(rect.w, rect.h), direct, seed?.expires)

@@ -1,0 +1,11 @@
+{
+  "id": "webpage",
+  "name": "网页",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "直接显示 HTML 的样子，可切换电脑、平板和手机宽度。默认不联网，需要时可以允许。",
+  "views": [
+    { "id": "main", "title": "网页", "entry": "ui/index.html", "files": ["*.html", "*.htm"], "bare": true }
+  ],
+  "permissions": ["project:read", "network"]
+}

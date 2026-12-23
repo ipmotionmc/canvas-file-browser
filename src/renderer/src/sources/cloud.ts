@@ -34,7 +34,7 @@ export async function upload(dir: string, files: FileList | File[], progress?: (
   if (errors.length) throw Error(errors.join('、'))
 }
 
-function popupMenu(items: MenuItem[], x: number, y: number) {
+export function popupMenu(items: MenuItem[], x: number, y: number) {
   return new Promise<string | null>((resolve) => {
     const layer = document.createElement('div')
     layer.className = 'cloud-menu-layer'
@@ -127,7 +127,7 @@ function poll() {
 function refreshOnReturn() {
   if (!document.hidden) void poll()
 }
-export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'seeds' | 'agent' | 'history' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser' | 'updates' | 'mediaSettings'> & {
+export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'seeds' | 'agent' | 'history' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser' | 'updates' | 'mediaSettings' | 'plugins' | 'usage' | 'shell' | 'assets'> & {
   remoteThumbnails?: boolean
   list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal): Promise<Entry[]>
 }

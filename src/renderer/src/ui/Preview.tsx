@@ -1,6 +1,6 @@
 import { useT } from '../preferences/i18n'
 import { AudioLines } from 'lucide-react'
-import { host, desktop } from '../sources/runtime'
+import { host, desktop, native } from '../sources/runtime'
 import { useEffect, useState } from 'react'
 import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 import { fmtSize } from '../canvas/engine'
@@ -51,7 +51,7 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
   const playable = browserPlayable(entry.name)
 
   return (
-    <div className={'preview' + (host.platform === 'darwin' ? ' mac-pad' : '')} role="dialog" aria-modal="false" aria-label={entry.name} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className={'preview' + (native && host.platform === 'darwin' ? ' mac-pad' : '')} role="dialog" aria-modal="false" aria-label={entry.name} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <header className="pv-head">
         <div className="pv-title">
           <span className="pv-name" title={entry.path}>{entry.name}</span>
@@ -62,8 +62,8 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
           {entry.fileType === 'image' && (
             <button type="button" onClick={() => setActual(a => !a)}>{actual ? tr('适应窗口') : tr('实际大小')}</button>
           )}
-          <button type="button" onClick={() => host.open(entry.path)}>{desktop?tr('用默认应用打开'):tr('下载文件')}</button>
-          {desktop && <button type="button" onClick={() => host.reveal(entry.path)}>{tr('在文件夹中显示')}</button>}
+          <button type="button" onClick={() => host.open(entry.path)}>{native?tr('用默认应用打开'):tr('下载文件')}</button>
+          {native && <button type="button" onClick={() => host.reveal(entry.path)}>{tr('在文件夹中显示')}</button>}
           <button type="button" className="pv-close" onClick={onClose} aria-label={tr('关闭')}>✕</button>
         </div>
       </header>
@@ -146,7 +146,7 @@ function Fallback({ entry, msg }: { entry: Entry; msg: string }) {
     <div className="pv-fallback">
       <div className={'pv-icon ' + (entry.fileType ?? 'doc')}>{extOf(entry.name).toUpperCase().slice(0, 5)}</div>
       <p>{msg}</p>
-      <button type="button" className="primary" onClick={() => host.open(entry.path)}>{desktop?tr('用默认应用打开'):tr('下载文件')}</button>
+      <button type="button" className="primary" onClick={() => host.open(entry.path)}>{native?tr('用默认应用打开'):tr('下载文件')}</button>
     </div>
   )
 }

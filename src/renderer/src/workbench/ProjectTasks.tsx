@@ -1,6 +1,6 @@
 import { useT } from '../preferences/i18n'
 import { useEffect, useRef, useState } from 'react'
-import {
+import { AudioLines,
   Check,
   Clapperboard,
   CircleAlert,
@@ -80,7 +80,7 @@ function TaskRow({ job, close, refresh }: { job: ProjectJob; close: () => void; 
   const [resuming, setResuming] = useState(false)
   const active = jobActive(job),
     done = job.state === 'succeeded'
-  const Icon = job.kind === 'image' ? ImageIcon : Clapperboard
+  const Icon = { image: ImageIcon, video: Clapperboard, audio: AudioLines }[job.kind]
   const Mark = active ? LoaderCircle : done ? Check : CircleAlert
   const date = new Date(job.createdAt)
   async function reveal(path?: string) {

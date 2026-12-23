@@ -3,6 +3,7 @@ import { CircleCheck, ArrowRight, Terminal, LoaderCircle, ExternalLink, RotateCw
 import type { CodexSetup, SetupAction } from '@core/codexSetup'
 import { useT } from './i18n'
 import { useAgent } from '../agent/store'
+import { native } from '../sources/runtime'
 import './welcome.css'
 
 const statuses: Record<CodexSetup['status'], string> = {
@@ -65,8 +66,8 @@ export function CodexConnection({ enter, hasFolder }: { enter?: () => void; hasF
           <div role="status">{t(message)}{!busy && result?.account && ' · ' + t(result.account)}</div>
         </div>
         {busy && busy !== 'inspect' && <button disabled={cancelled} onClick={() => { setCancelled(true); void api.cancelSetup() }}>{t('取消')}</button>}
-        {!busy && install && <button onClick={() => void api.installGuide()}>{t('安装指南')} <ExternalLink /></button>}
-        {!busy && login && <button onClick={() => void run('login')}>{t('登录 Codex')} <ExternalLink /></button>}
+        {!busy && install && native && <button onClick={() => void api.installGuide()}>{t('安装指南')} <ExternalLink /></button>}
+        {!busy && login && native && <button onClick={() => void run('login')}>{t('登录 Codex')} <ExternalLink /></button>}
         {!busy && <button className="setup-refresh" aria-label={t('重新检测')} title={t('重新检测')} onClick={() => void run('inspect')}><RotateCw /></button>}
       </div>
       {check && <div className="setup-note">{t('验证会发一条简短的测试消息，可能消耗少量额度，不包含项目文件。')}</div>}

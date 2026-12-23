@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import type { MediaJobView } from './media'
 import type { Entry } from './types'
+import { AUTO_DURATION, audioReferenceIssue, defaultModel, durationLabel, modelIds, modelIssue, maxVideoSeconds, modelRatios, modelReferenceIssue, modelSizes, mostReferences } from './mediaModels'
 
 export const seedSuffix = '.seed.json'
 export const seedFormat = 'canvas-file-browser/media-seed'
 export const seedLimit = 128 * 1024
-export const ratios = ['16:9', '9:16', '1:1', '3:4', '4:3', '21:9'] as const
+/** Concrete shapes. "auto" has no known shape until the file exists. */
+export const ratios = modelRatios.image.filter((r) => r !== 'auto')
 export const kindLabel = { image: '图片', video: '视频', audio: '音频' }
 export const isSeed = (e: Entry) => e.kind === 'file' && e.name.toLowerCase().endsWith(seedSuffix)
 export const hashPattern = /^sha256:[0-9a-f]{64}$/
@@ -49,36 +51,51 @@ const common = {
     .string()
     .max(12000)
     .refine((s) => !!s.trim()),
-  references: z.array(ref).max(15),
+  references: z.array(ref).max(mostReferences.video),
 }
 export const seedSchema = z
   .discriminatedUnion('kind', [
     z.strictObject({
       ...common,
       kind: z.literal('image'),
-      model: z.literal('nano-banana-2'),
-      references: z.array(ref.extend({ kind: z.literal('image') })).max(4),
-      parameters: z.strictObject({ aspectRatio: z.enum(ratios), imageSize: z.enum(['1K', '2K', '4K']) }),
+      model: z.enum(modelIds('image')),
+      references: z.array(ref.extend({ kind: z.literal('image') })).max(mostReferences.image),
+      // Later options are optional and never defaulted, so the encoding of an existing seed does not change.
+      parameters: z.strictObject({
+        aspectRatio: z.enum(modelRatios.image),
+        imageSize: z.enum(modelSizes.image),
+        thinking: z.literal(true).optional(),
+        search: z.literal(true).optional(),
+      }),
       outputName: name.regex(/\.(png|jpe?g|webp)$/i),
     }),
     z.strictObject({
       ...common,
       kind: z.literal('video'),
-      model: z.literal('seedance-2.0'),
+      model: z.enum(modelIds('video')),
       parameters: z.strictObject({
-        aspectRatio: z.enum(ratios),
-        resolution: z.literal('720p'),
-        mode: z.enum(['text', 'reference']),
-        durationSeconds: z.number().int().min(5).max(15),
+        aspectRatio: z.enum(modelRatios.video),
+        resolution: z.enum(modelSizes.video),
+        // frames: the first reference opens the shot, an optional second one ends it.
+        mode: z.enum(['text', 'reference', 'frames']),
+        durationSeconds: z.union([z.literal(AUTO_DURATION), z.number().int().min(4).max(maxVideoSeconds)]),
         generateAudio: z.boolean(),
+        returnLastFrame: z.literal(true).optional(),
       }),
       outputName: name.regex(/\.mp4$/i),
     }),
     z.strictObject({
       ...common,
       kind: z.literal('audio'),
-      model: z.literal('unconfigured'),
-      parameters: z.strictObject({ durationSeconds: z.number().positive() }),
+      // unconfigured: a draft made before audio generation, only for linking an existing recording.
+      model: z.enum(['unconfigured', ...modelIds('audio')]),
+      parameters: z.strictObject({
+        durationSeconds: z.number().positive().optional(),
+        speechRate: z.number().int().min(-50).max(100).optional(),
+        loudness: z.number().int().min(-50).max(100).optional(),
+        pitch: z.number().int().min(-12).max(12).optional(),
+        subtitles: z.literal(true).optional(),
+      }),
       outputName: name.regex(/\.(wav|mp3|m4a)$/i),
     }),
   ])
@@ -86,13 +103,15 @@ export const seedSchema = z
     (s) =>
       new Set(s.references.map((r) => r.path)).size === s.references.length &&
       (s.kind !== 'video' ||
-        (s.parameters.mode === 'text'
-          ? s.references.length === 0
-          : s.references.some((r) => r.kind !== 'audio') &&
-            (['image', 'video', 'audio'] as const).every(
-              (k) => s.references.filter((r) => r.kind === k).length <= (k === 'image' ? 9 : 3)
-            )))
+        !modelReferenceIssue(s.model, s.parameters.mode, s.references.map((r) => r.kind)))
   )
+  .refine((s) => s.kind !== 'audio' || (s.model === 'unconfigured' ? !!s.parameters.durationSeconds :
+    /\.(mp3|wav)$/i.test(s.outputName) && !audioReferenceIssue(s.references.map((r) => r.kind))))
+  .refine((s) => s.kind === 'audio' || !modelIssue(s.model, {
+    ratio: s.parameters.aspectRatio,
+    ...(s.kind === 'image' ? { size: s.parameters.imageSize, thinking: s.parameters.thinking, search: s.parameters.search }
+      : { mode: s.parameters.mode, size: s.parameters.resolution, seconds: s.parameters.durationSeconds }),
+  }))
 export type Seed = z.infer<typeof seedSchema>
 export type SeedRef = z.infer<typeof ref>
 // Per-kind numbering matches the attachment mapping sent to the model.
@@ -250,13 +269,14 @@ export function seedCard(s: Seed, base = ''): SeedCard {
       })
       .replace(/\s+/g, ' ')
       .slice(0, 120),
-    aspectRatio: s.kind === 'audio' ? undefined : s.parameters.aspectRatio,
+    aspectRatio: s.kind === 'audio' || s.parameters.aspectRatio === 'auto' ? undefined : s.parameters.aspectRatio,
     referenceCount: s.references.length,
     referenceBase: base || undefined,
     coverPath: cover && (base ? base + '/' : '') + cover.path,
     state: 'draft',
     phase: '草稿',
-    spec: s.kind === 'image' ? s.parameters.imageSize : s.parameters.durationSeconds + ' 秒',
+    spec: s.kind === 'image' ? s.parameters.imageSize : s.kind === 'video' ? durationLabel(s.parameters.durationSeconds)
+      : s.parameters.durationSeconds ? s.parameters.durationSeconds + ' 秒' : s.outputName.split('.').at(-1)!.toUpperCase(),
   }
 }
 export const invalidSeed: SeedCard = { state: 'invalid', phase: '格式异常' }

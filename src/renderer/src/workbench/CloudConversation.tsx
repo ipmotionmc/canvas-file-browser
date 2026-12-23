@@ -5,7 +5,7 @@ import { CreativeMessage } from './CreativeMessage'
 import { useUi } from '../ui/store'
 import { CreativeWelcome } from './CreativeWelcome'
 import { CreativeComposer } from './CreativeComposer'
-import { ArrowDown, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
+import { ArrowDown, PanelLeftClose, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import type { Entry } from '@core/types'
 import { imageMentions } from '@core/creative'
 import { CLOUD_ROOT, type ConversationSummary, type SavedMessage } from '@core/cloud'
@@ -226,7 +226,7 @@ export function CloudConversation({ threads }: { threads: CloudThreads }) {
           {view === 'split' ? <PanelRightClose /> : <PanelRightOpen />}
         </button>
         <button title={tr('收起 Agent 对话')} onClick={() => setView('workspace')}>
-          <X />
+          <PanelLeftClose />
         </button>
       </header>
       <div

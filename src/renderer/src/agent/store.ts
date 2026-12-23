@@ -3,7 +3,7 @@ import { mergeReferences } from './draftReferences'
 import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
 import { create } from 'zustand'
-import { agentBusy, type ApprovalMode, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
+import { agentBusy, findModel, type AgentModel, type RetryStrategy, type ApprovalMode, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
 
 const read = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Keep working if browser storage is full. */ } }
@@ -14,6 +14,9 @@ interface AgentUi {
   installations: AgentInstallation[]
   approvalModes: Record<string, ApprovalMode>
   newApproval: ApprovalMode
+  models: Partial<Record<AgentProvider, AgentModel[]>>
+  modelErrors: Partial<Record<AgentProvider, string>>
+  newModels: Partial<Record<AgentProvider, string>>
   activeId: string | null
   projectRoot: string | null
   view: WorkspaceView
@@ -30,16 +33,25 @@ interface AgentUi {
   setDirectory(path: string | null): void
   select(id: string | null): void
   draft(text: string): void
+  restoreDraft(sessionId: string, draft: Draft): void
   setSkill(skill?: Draft['skill']): void
   reference(file: AgentReference | AgentReference[], cwd?: string): string | undefined
   removeReference(path: string): void
   clearError(): void
   refreshInstallations(provider: AgentProvider): Promise<void>
-  retryModel(sessionId: string, retryMessageId: string): Promise<void>
-  send(directory: string | null): Promise<void>
+  loadModels(provider: AgentProvider, refresh?: boolean): Promise<void>
+  setModel(id: string): Promise<void>
+  retryTask(sessionId: string, retryMessageId: string, strategy: RetryStrategy): Promise<void>
+  send(directory: string | null, queue?: boolean): Promise<void>
 }
 export function draftKey(state: Pick<AgentUi, 'activeId' | 'projectRoot'>) {
   return state.activeId ?? (state.projectRoot ? 'new:' + state.projectRoot : 'new')
+}
+
+// The remembered choice for new conversations, unless this CLI no longer offers it.
+export function newModel({ models, newModels }: Pick<AgentUi, 'models' | 'newModels'>, provider: AgentProvider) {
+  const id = newModels[provider], list = models[provider]
+  return id && (!list || findModel(list, id)) ? id : undefined
 }
 
 function activateProject(path: string | null, initial = false) {
@@ -61,6 +73,7 @@ function activateProject(path: string | null, initial = false) {
 const storedView = read<WorkspaceView | 'canvas'>('agent-view', 'split')
 const storedProvider = read<AgentProvider>('agent-provider', 'codex')
 export const useAgent = create<AgentUi>((set, get) => ({
+  models: {}, modelErrors: {}, newModels: read('agent-models', {}),
   approvalModes: {}, newApproval: 'ask', loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
   view: storedView === 'canvas' || storedView === 'workspace' ? 'workspace' : storedView === 'conversation' ? 'conversation' : 'split',
   sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 425)) || 380)),
@@ -80,6 +93,16 @@ export const useAgent = create<AgentUi>((set, get) => ({
     if (activeId && !sessions.some(s => s.id === activeId && s.projectRoot === projectRoot)) return
     save('agent-active:' + projectRoot, activeId ?? '')
     set({ activeId, error: null, pendingDirectory: null, newApproval: 'ask' })
+  },
+  restoreDraft: (id, draft) => {
+    const current = get().drafts[id]
+    const drafts = { ...get().drafts, [id]: {
+      ...draft, text: [draft.text, current?.text].filter(Boolean).join('\n'),
+      skill: current?.skill ?? draft.skill,
+      references: mergeReferences(draft.references, current?.references ?? []).references ?? draft.references,
+    } }
+    save('agent-drafts', drafts)
+    set({ drafts })
   },
   draft: text => {
     const key = draftKey(get()), current = get().drafts[key] ?? { references: [] }
@@ -108,29 +131,51 @@ export const useAgent = create<AgentUi>((set, get) => ({
     save('agent-drafts', drafts); set({ drafts })
   },
   clearError: () => set({ error: null }),
-  refreshInstallations: async provider => { try { set({ installations: await window.desktop.agent.detect(provider), error: null }) } catch (error) { set({ error: String(error) }) } },
-  retryModel: async (sessionId, retryMessageId) => {
+  refreshInstallations: async provider => {
+    try {
+      set({ installations: await window.desktop.agent.detect(provider), error: null })
+      if (get().installations.some(i => i.provider === provider && i.available)) void get().loadModels(provider, true)
+    } catch (error) { set({ error: String(error) }) }
+  },
+  loadModels: async (provider, refresh) => {
+    try {
+      const models = await window.desktop.agent.models(provider, refresh)
+      set(s => ({ models: { ...s.models, [provider]: models }, modelErrors: { ...s.modelErrors, [provider]: undefined } }))
+    } catch (error) { set(s => ({ modelErrors: { ...s.modelErrors, [provider]: String(error) } })) }
+  },
+  setModel: async id => {
+    const { activeId, provider, models } = get()
+    if (activeId) {
+      try { await window.desktop.agent.setModel(activeId, id) } catch (error) { set({ error: String(error) }) }
+      return
+    }
+    // Choosing the default keeps following the CLI when its default changes.
+    const newModels = { ...get().newModels, [provider]: models[provider]?.find(m => m.id === id)?.isDefault ? undefined : id }
+    save('agent-models', newModels)
+    set({ newModels })
+  },
+  retryTask: async (sessionId, retryMessageId, strategy) => {
     if (get().sending || get().activeId !== sessionId) return
     set({ sending: true, error: null })
     try {
       set({ installations: await window.desktop.agent.detect() })
       if (get().activeId !== sessionId) return
-      get().upsert(await window.desktop.agent.send({ sessionId, retryMessageId }))
+      get().upsert(await window.desktop.agent.send({ sessionId, retryMessageId, strategy }))
     } catch (error) { set({ error: error instanceof Error ? error.message : String(error) }) }
     finally { set({ sending: false }) }
   },
-  send: async directory => {
+  send: async (directory, queue = false) => {
     if (get().sending) return
     const key = draftKey(get()), draft = get().drafts[key], owner = get().projectRoot
     if (!draft?.text.trim()) return
     let session = get().sessions.find(session => session.id === get().activeId)
-    if (session && agentBusy(session.status)) return
+    if (queue && !session?.runId) return
     if (!session && !directory) { set({ error: '请先打开一个文件夹，作为 Agent 的工作目录' }); return }
     set({ sending: true, error: null })
     try {
       if (!session) {
         const mode = get().newApproval
-        session = await window.desktop.agent.create(get().provider, directory!)
+        session = await window.desktop.agent.create(get().provider, directory!, newModel(get(), get().provider))
         if (mode !== 'ask' && draftKey(get()) === key && get().newApproval === mode)
           await window.desktop.agent.setApprovalMode(session.id, mode)
         get().upsert(session)
@@ -141,13 +186,15 @@ export const useAgent = create<AgentUi>((set, get) => ({
         if (get().projectRoot === owner && draftKey(get()) === key) get().select(session.id)
       }
       const { replyLanguage } = usePreferences.getState().settings
-      const updated = await window.desktop.agent.send({
+      const input = {
         sessionId: session.id, text: draft.text, references: draft.references, skill: draft.skill,
         replyLanguage: replyLanguage === 'auto' ? undefined : replyLanguage,
-      })
-      get().upsert(updated)
+      }
+      if (session.runId) {
+        await window.desktop.agent.followUp({ action: queue ? 'queue' : 'steer', runId: session.runId, input })
+      } else get().upsert(await window.desktop.agent.send(input))
       if (get().drafts[session.id] !== draft) return
-      const drafts = { ...get().drafts, [session.id]: { text: '', references: draft.references } }
+      const drafts = { ...get().drafts, [session.id]: { text: '', references: [] } }
       save('agent-drafts', drafts); set({ drafts })
     } catch (error) { set({ error: error instanceof Error ? error.message : String(error) }) }
     finally { set({ sending: false }) }
