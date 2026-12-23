@@ -160,11 +160,10 @@
   .wb-sidebar { position:absolute; inset:0 auto 0 0; z-index:30; box-shadow:var(--float); }
   .wb .pane-divider[data-pane=rail] { z-index:31; }
 }
-.wb .wb-tab-row button.wb-open-chat { flex:none; position:relative; width:34px; height:34px; margin:0 17px 0 -5px; padding:0; border-radius:9px; color:var(--ui-body); -webkit-app-region:no-drag; overflow:visible; }
-.wb .wb-tab-row button.wb-open-chat:hover { color:var(--ui-accent); background:var(--ui-wash); }
-.wb-open-chat::before { content:''; position:absolute; right:-9px; top:8px; bottom:8px; width:1px; background:var(--edge); pointer-events:none; }
-.wb-open-chat svg { width:20px; height:20px; }
-.wb-open-chat[data-state]::after { content:''; position:absolute; top:4px; right:4px; width:7px; height:7px; border-radius:50%; border:2px solid var(--panel); background:var(--ui-accent); }
+/* The mark a new conversation opens with, small. */
+.wb .wb-tab-row button.wb-open-chat { flex:none; position:relative; width:32px; height:32px; margin:0 10px 0 -6px; padding:0; border-radius:9px; color:var(--night-blue); background:var(--night-blue-wash); overflow:visible; -webkit-app-region:no-drag; }
+[data-theme] .wb .wb-tab-row button.wb-open-chat:hover:not(:disabled) { color:var(--night-blue); background:color-mix(in srgb,var(--night-blue) 20%,var(--panel)); }
+.wb-open-chat[data-state]::after { content:''; position:absolute; top:-3px; right:-3px; width:7px; height:7px; border-radius:50%; border:2px solid var(--panel); background:var(--ui-accent); }
 .wb-open-chat[data-state=waiting]::after { background:var(--ui-warm); }
 .wb .wb-tab-row button.wb-return-chat { display:none; }
 @media (max-width:690px) {
