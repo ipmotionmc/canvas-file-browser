@@ -79,7 +79,8 @@ export async function listModels({ provider, executable }: AgentInstallation): P
   if (provider === 'codex' && bohu.signedIn()) {
     // The account's gateway serves the model its key allows; the CLI's own catalog doesn't apply.
     const credential = await bohu.prepare()
-    if (credential) return [{ id: credential.model, label: '唐伯虎 · ' + credential.model.replace(/^codex\//, ''), isDefault: true }]
+    // The account already says who pays; the picker has room for the model's own name only.
+    if (credential) return [{ id: credential.model, label: credential.model.replace(/^codex\//, ''), isDefault: true }]
   }
   const env = cliEnvironment(executable, await executablePaths())
   const models = await (provider === 'codex' ? readCodex : readClaude)(executable, env)
