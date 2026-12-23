@@ -2,7 +2,7 @@ import { watch, promises as fs, type FSWatcher } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
-import { lintManifest, pluginId, requiredPermissions, type PluginInfo, type PluginManifest, type PluginPermission, type PluginScope } from '@core/plugins'
+import { isLook, lintManifest, lookLimits, pluginId, requiredPermissions, type LookKind, type PluginInfo, type PluginManifest, type PluginPermission, type PluginScope } from '@core/plugins'
 import { atomicFile } from '../projectStorage'
 
 const MAX_FILES = 2000, MAX_BYTES = 100 * 1024 * 1024
@@ -75,6 +75,10 @@ export class PluginStore {
       let raw: unknown
       try { raw = JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')) } catch (error) { return { ...base, state: 'invalid', problems: ['plugin.json 不是有效的 JSON：' + (error as Error).message] } }
       const { manifest, problems } = lintManifest(raw, (path) => files.has(path))
+      for (const kind of ['icon', 'cover'] as const) {
+        const path = manifest?.look?.[kind], bytes = path && files.has(path) ? await fs.readFile(join(dir, path)) : undefined
+        if (path && bytes) problems.push(...(bytes.length > lookLimits[kind] ? [`look.${kind}：图片最大 ${lookLimits[kind] / 1024} KB`] : !isLook(path, bytes) ? [`look.${kind}：${path} 不是有效的图片`] : []))
+      }
       if (manifest && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
       if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: this.state.enabled[key]?.dev }
       const permissions = requiredPermissions(manifest), allowed = this.state.enabled[key]
@@ -124,6 +128,16 @@ export class PluginStore {
 
   list(): PluginInfo[] { return [...this.plugins.values()].map(({ digest: _, ...info }) => info) }
   get(key: string) { return this.plugins.get(key) }
+  /** Shown before a plugin is allowed to run, so its picture is checked again and nothing else is handed out. */
+  async look(key: string, kind: LookKind) {
+    const plugin = this.plugins.get(key), path = kind === 'icon' || kind === 'cover' ? plugin?.manifest?.look?.[kind] : undefined
+    if (!plugin || !path) return null
+    const file = join(plugin.dir, path)
+    // A link put there since the last scan could point anywhere.
+    if (await fs.realpath(file) !== join(await fs.realpath(plugin.dir), path) || (await fs.stat(file)).size > lookLimits[kind]) return null
+    const bytes = await fs.readFile(file)
+    return isLook(path, bytes) ? bytes : null
+  }
   /** Enabled plugins, the most specific place first. A disabled copy does not hide an enabled one. */
   active(): ActivePlugin[] {
     const order: PluginScope[] = ['project', 'user', 'builtin'], ids = new Set<string>()

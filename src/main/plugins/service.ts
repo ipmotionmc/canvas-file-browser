@@ -2,7 +2,7 @@ import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { createSuffix, matchesName, pluginCalls, pluginGuide, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView } from '@core/plugins'
+import { createSuffix, matchesName, pluginCalls, pluginGuide, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView, type LookKind } from '@core/plugins'
 import { compareEntries } from '@core/directoryUpdates'
 import { seedStatusLabel } from '@core/seed'
 import { entryRevision, fileTypeOf, IGNORED_DIRS, type Entry } from '@core/types'
@@ -612,6 +612,7 @@ export class PluginService {
   private register({ handle }: Registry) {
     const store = this.store
     handle('plugins:list', () => store.scan(this.options.root()))
+    handle('plugins:look', (_, key: string, kind: LookKind) => store.look(key, kind).catch(() => null))
     handle('plugins:enable', (_, key: string, on: boolean, seen?: string[]) => store.enable(key, !!on, Array.isArray(seen) ? seen : []))
     handle('plugins:open', (caller, key: string, view: string, path: string) => this.open(caller, key, view, path))
     handle('plugins:close', (caller, token: string) => { if (this.grants.get(token)?.caller === caller) this.revoke(token) })

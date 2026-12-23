@@ -47,6 +47,12 @@ export const pluginManifest = z.strictObject({
   name: z.string().min(1).max(40),
   version: z.string().regex(/^\d+\.\d+\.\d+$/, '版本号形如 0.1.0'),
   description: z.string().max(200).optional(),
+  /** How it looks in the list and beside its files. Every part is optional. */
+  look: z.strictObject({
+    icon: inside.regex(/\.(svg|png|webp)$/i, '图标需为 .svg、.png 或 .webp').optional(),
+    cover: inside.regex(/\.(svg|png|jpe?g|webp)$/i, '配图需为 .svg、.png、.jpg 或 .webp').optional(),
+    color: z.string().regex(/^#[0-9a-f]{6}$/i, '颜色形如 #3f86c9').optional(),
+  }).optional(),
   api: z.literal(PLUGIN_API),
   views: view.array().max(10).default([]),
   /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
@@ -55,6 +61,15 @@ export const pluginManifest = z.strictObject({
   main: inside.regex(/\.mjs$/, '后台入口需为 .mjs 文件').optional(),
   permissions: z.enum(['project:read', 'project:write', 'network', 'process']).array().max(4).optional(),
 })
+export type LookKind = 'icon' | 'cover'
+export const lookLimits = { icon: 256 * 1024, cover: 2 * 1024 * 1024 } as const
+/** The content decides, not the name. An SVG is only ever shown as a picture, where its scripts and links do nothing. */
+export function isLook(path: string, bytes: Uint8Array) {
+  // Bytes, not text: runtimes disagree about what latin1 is.
+  const at = (from: number, ...expected: number[]) => expected.every((b, i) => bytes[from + i] === b), RIFF = [0x52, 0x49, 0x46, 0x46], WEBP = [0x57, 0x45, 0x42, 0x50]
+  return /\.svg$/i.test(path) ? /<svg[\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 4096)))
+    : /\.png$/i.test(path) ? at(0, 0x89, 0x50, 0x4e, 0x47) : /\.webp$/i.test(path) ? at(0, ...RIFF) && at(8, ...WEBP) : at(0, 0xff, 0xd8, 0xff)
+}
 export type PluginManifest = z.infer<typeof pluginManifest>
 export type PluginView = PluginManifest['views'][number]
 export type PluginScope = 'builtin' | 'user' | 'project'
@@ -99,6 +114,7 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   if (m.main) need(m.main, 'main')
   if (!m.views.length && !m.presets?.length) problems.push('views：至少需要一个视图，或者提供 presets')
   for (const p of m.presets ?? []) need(p.file, 'presets')
+  for (const kind of ['icon', 'cover'] as const) if (m.look?.[kind]) need(m.look[kind], 'look.' + kind)
   if (new Set(m.views.map((v) => v.id)).size !== m.views.length) problems.push('views：视图编号重复')
   for (const v of m.views) {
     const at = 'views.' + v.id
@@ -178,6 +194,7 @@ export const pluginGuide = `# 唐伯虎插件
 - create：在画布的新建菜单中增加一项，新文件或文件夹是空的，视图需要处理空内容。
 - readonly：true 表示只查看。
 - presets：为其他插件提供数据，例如 [{ "for": "table", "file": "presets/ad.json" }]。只提供预设时可以不写 views，也不需要页面。
+- look：可选，插件自己的样子，例如 { "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }，三项都可以省略。icon 是 24×24 的图标，最大 256 KB；用 currentColor 画的线条 SVG（粗细 2，圆头）会跟随插件颜色和深浅主题。cover 是插件页卡片上的配图，建议 900×400，最大 2 MB，用几个简单的色块画出它显示什么，浅色和深色背景下都要看得清，不要写小字。color 用于图标和卡片底色。SVG 里的脚本、外部图片和字体不会生效。新插件请一并画好图标和配图。
 - main（如 "main.mjs"）：可选的后台程序，在独立进程中运行。只有页面做不到的事才需要，例如调用 ffmpeg。
 - permissions：可选 project:read、project:write、network、process。只申请确实需要的，每多一项用户都要确认。
 
