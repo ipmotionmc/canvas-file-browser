@@ -18,6 +18,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
   const bridge = window.desktop.browser
   const visible = useUi((s) => s.browser === 'visible') && !covered
   const view = useAgent((s) => s.view)
+  const modal = useModalOpen()
   const area = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<BrowserState>()
@@ -43,7 +44,8 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
   }, [bridge])
   useLayoutEffect(() => {
     const box = area.current
-    if (!visible || view === 'conversation' || !box || !address) return
+    // The page is a native view drawn above every element, so it steps aside for modal dialogs.
+    if (!visible || modal || view === 'conversation' || !box || !address) return
     const sync = () => {
       const { x, y, width, height } = box.getBoundingClientRect()
       bridge.action({ type: 'show', x, y, width, height })
@@ -55,7 +57,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
       observer.disconnect()
       bridge.action({ type: 'hide' })
     }
-  }, [visible, view, bridge, !!address])
+  }, [visible, modal, view, bridge, !!address])
   return (
     <div className="wb-browser" hidden={!visible}>
       <form
@@ -167,4 +169,17 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
       </div>
     </div>
   )
+}
+
+/** True while any modal dialog (image viewer, settings, pickers, confirmations) is open. */
+function useModalOpen() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const check = () => setOpen(!!document.querySelector('dialog:modal'))
+    const observer = new MutationObserver(check)
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
+    check()
+    return () => observer.disconnect()
+  }, [])
+  return open
 }
