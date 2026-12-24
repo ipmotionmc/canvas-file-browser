@@ -284,7 +284,7 @@ export class AgentService {
     if (retry === 'defaultModel') delete session.model
     // Reserve before awaiting filesystem checks, so simultaneous IPC sends cannot race.
     session.runId = randomUUID()
-    session.status = 'starting'; session.activity = '正在准备工作目录'; session.updatedAt = Date.now()
+    session.status = 'starting'; session.activity = '正在准备工作目录'; delete session.activityKind; session.updatedAt = Date.now()
     const run: ActiveRun = { controller: new AbortController(), moving: queuedId, answers: new Map(), done: Promise.resolve() }
     // Sessions may share a directory. Their change lists come from before/after snapshots, so flag both runs.
     for (const [id, other] of this.active) {
@@ -321,7 +321,7 @@ export class AgentService {
       this.publish(session, true)
       before = await snapshotFiles(session.cwd)
       if (signal.aborted) return
-      session.status = 'running'; session.activity = `正在连接 ${AGENT_LABELS[session.provider]}`
+      session.status = 'running'; session.activity = `正在连接 ${AGENT_LABELS[session.provider]}`; delete session.activityKind;
       this.publish(session, true)
       const prefix = randomUUID()
       const upsert = (id: string, value: Partial<AgentMessage> & Pick<AgentMessage, 'role' | 'text'>, delta = false) => {
@@ -349,11 +349,13 @@ export class AgentService {
         sessionId: id => { session.providerSessionId = id; this.publish(session) },
         model: id => { if (session.usedModel !== id) { session.usedModel = id; this.publish(session) } },
         message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
-        tool: (id, title, text, state, files, images) => {
+        tool: (id, title, text, state, files, images, step) => {
           if (this.deps.media && redundantMediaTool(title, state)) return
           title = title.replace(/^(?:mcp__canvas_media__)?plugin_check$/, '检查插件').replace(/^(?:mcp__canvas_media__)?plugin_use$/, '使用插件')
           const references = files && before ? sourceReferences(session.cwd,files,before.files) : []
-          upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}) })
+          const existing = session.messages.find(m => m.id === `${prefix}:${id}`)
+          upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}), ...(step && {step}),
+            ...(state !== 'running' && !existing?.endedAt && { endedAt: Date.now() }) })
           const message = images?.length && session.messages.find(m => m.id === `${prefix}:${id}`)
           if (message) pictures.push(Promise.all(images.slice(0, MAX_IMAGES).map(image =>
             saveToolImage(session.projectRoot!, session.cwd, image).catch(() => undefined))).then(names => {
@@ -362,14 +364,19 @@ export class AgentService {
           }))
         },
         ...this.deps.usage?.meter(prefix, session),
-        activity: text => { if (signal.aborted) return; session.activity = text; this.publish(session) },
+        activity: (text, kind) => {
+          if (signal.aborted) return
+          session.activity = text
+          if (kind) session.activityKind = kind; else delete session.activityKind
+          this.publish(session)
+        },
         request: request => {
           if (signal.aborted) return Promise.resolve({ approved: false })
           if (request.kind === 'approval' && request.autoEligible && this.mode(session) !== 'ask')
             return Promise.resolve({ approved: true })
           const id = randomUUID()
           session.requests.push({ ...request, id })
-          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : '等待你补充信息'
+          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : '等待你补充信息'; delete session.activityKind;
           const answer = new Promise<AgentAnswer>(resolve => run.answers.set(id, resolve))
           this.publish(session, true)
           return answer
@@ -430,7 +437,7 @@ export class AgentService {
       run.finishing = true
       delete session.canSteer
       if (!signal.aborted && outcome === 'completed') {
-        session.activity = '正在核对目录变化'
+        session.activity = '正在核对目录变化'; delete session.activityKind;
         this.publish(session)
       }
       if (run.steering) await run.steering.catch(() => {})
@@ -506,14 +513,14 @@ export class AgentService {
     run.answers.delete(requestId)
     session.requests = session.requests.filter(request => request.id !== requestId)
     session.status = session.requests.length ? 'waiting' : 'running'
-    session.activity = session.requests.length ? '等待你确认操作' : '正在继续任务'
+    session.activity = session.requests.length ? '等待你确认操作' : '正在继续任务'; delete session.activityKind;
     this.publish(session, true)
     resolve(answer)
   }
   stop(sessionId: string) {
     const session = this.get(sessionId), run = this.active.get(sessionId)
     if (!run) return
-    session.activity = '正在停止任务'; run.controller.abort()
+    session.activity = '正在停止任务'; delete session.activityKind; run.controller.abort()
     for (const resolve of run.answers.values()) resolve({ approved: false })
     run.answers.clear(); session.requests = []
     this.publish(session, true)

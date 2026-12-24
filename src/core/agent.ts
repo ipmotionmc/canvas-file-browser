@@ -42,6 +42,21 @@ export interface AgentMessage {
   state?: 'running' | 'completed' | 'failed'
   /** Content-addressed screenshots returned by a tool, stored beside the session. */
   images?: string[]
+  /** What a tool step did, when the agent reported it. Older steps are described from their text. */
+  step?: ToolStep
+  /** When a tool step finished. */
+  endedAt?: number
+}
+/** A tool step in terms a person reads: which files, folder, search or command. */
+export interface ToolStep {
+  kind: 'read' | 'list' | 'search' | 'command' | 'edit' | 'image' | 'web' | 'fetch' | 'video'
+  /** Files, a folder, a search term or a web address. */
+  targets?: string[]
+  /** The command as typed, without the shell that ran it. */
+  command?: string
+  /** Where the output starts in the message text, which keeps the command before it. */
+  outputAt?: number
+  exitCode?: number
 }
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
 export interface AgentQuestion { id: string; question: string; options?: string[]; secret?: boolean; multiple?: boolean }
@@ -76,6 +91,8 @@ export interface AgentSession {
   updatedAt: number
   status: AgentStatus
   activity: string
+  /** Where the activity line came from while running: the model's own thinking or its plan. */
+  activityKind?: 'thinking' | 'plan'
   messages: AgentMessage[]
   runId?: string
   canSteer?: boolean
@@ -127,8 +144,8 @@ export interface AgentSink {
   sessionId(id: string): void
   model?(id: string): void
   message(id: string, text: string, delta?: boolean): void
-  tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[]): void
-  activity(text: string): void
+  tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[], step?: ToolStep): void
+  activity(text: string, kind?: AgentSession['activityKind']): void
   usage?(update: import('./usage').UsageUpdate): void
   /** News about the signed-in account that came with a turn. */
   account?(usage: import('./usage').AccountUsage): void
