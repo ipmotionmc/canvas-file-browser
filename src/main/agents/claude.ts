@@ -1,5 +1,6 @@
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
-import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
+import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
+import { claudeStep, stepActivity } from '@core/toolStep'
 import { addTokens, noTokens, type ModelTokens } from '@core/usage'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
@@ -26,7 +27,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
   const textMessages = new ClaudeTextMessages(sink.message)
   const resumed = session.providerSessionId
   let turn: ModelTokens = {}, model = '', context = 0
-  const tools = new Map<string, { name: string; title: string; input: string }>()
+  const tools = new Map<string, { name: string; title: string; input: string; step?: ToolStep }>()
   await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
   const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
   const webTools = browserTools(browser)
@@ -101,13 +102,14 @@ export async function runClaude(executable: string, session: AgentSession, promp
             const { name } = block
             const title = claudeToolTitle(name)
             const input = claudeToolInput(name, block.input)
-            tools.set(block.id, { name, title, input })
+            const step = claudeStep(name, block.input)
+            tools.set(block.id, { name, title, input, step })
             if (isBrowserTool(name)) continue
             sink.tool(block.id, title, input, 'running', {
               paths: block.input?.file_path ? [block.input.file_path] : [],
               command: name === 'Bash' ? block.input?.command : undefined
-            })
-            sink.activity(title === '修改文件' ? '正在写入文件' : title === '运行命令' ? '正在运行命令' : `正在使用 ${title}`)
+            }, undefined, step)
+            sink.activity(stepActivity(step, session.cwd) ?? (title === '修改文件' ? '正在写入文件' : title === '运行命令' ? '正在运行命令' : `正在使用 ${title}`))
           }
         }
       }
@@ -116,7 +118,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
         const tool = tools.get(block.tool_use_id)
         if (isBrowserTool(tool?.name)) continue
         const output = claudeToolOutput(block.content)
-        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, toolImages(block.content))
+        const step = tool?.step && (tool.input && output ? { ...tool.step, outputAt: tool.input.length + 2 } : tool.step)
+        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, toolImages(block.content), step)
       }
       if (data.type === 'result') {
         receivedResult = true

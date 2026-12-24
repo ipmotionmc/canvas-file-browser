@@ -12,7 +12,7 @@ import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
 import { referenceLabel, replaceSuggestion } from './composerSuggestions'
 import { Deliveries, FileMark } from './AgentFiles'
-import { ToolSteps } from './ToolSteps'
+import { Elapsed, ToolSteps } from './ToolSteps'
 import './timeline.css'
 import './composer.css'
 import { selectedShot } from './sequenceLinks'
@@ -134,13 +134,13 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
         {!session?.messages.length && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
         {session && feed?.displayRows.map(row => {
-          if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} image={name => assetUrl('agent-image', session.id + '/' + name)} />
+          if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} cwd={session.cwd} open={path => void previewAgentFile(path)} image={name => assetUrl('agent-image', session.id + '/' + name)} />
           if (row.kind === 'workspace') return <WorkspaceStep key={row.id} sessionId={session.id} message={row.message}
             cwd={session.cwd} assets={row.assets} active={linked?.messageId === row.id ? linked : undefined} />
           if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
           return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
         })}
-        {busy && <div className={'agent-running ' + (session?.status === 'waiting' ? 'waiting' : '')}><span className="agent-spinner" /><span>{session?.status === 'waiting' || !feed?.active.length ? session?.activity : feed.progress}</span></div>}
+        {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? session.activity : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
         {session?.error && !busy && <AgentFailure key={session.id} session={session} detecting={detecting} onRestore={() => {
           const previous = session.messages.findLast(m => m.role === 'user')
@@ -273,6 +273,19 @@ function MessageText({ text, cwd, files }: { text: string; cwd: string; files?: 
     return <button className="agent-file-link" title={path} onClick={() => void viewAgentFile({ path, name: basename(path), kind: 'modified' })}><Icon name="file" size={12} />{label}</button>
   }} />
 
+}
+
+/** What the agent is doing now: its own thinking or plan step when it shares one, and how long the turn has run. */
+function RunningLine({ session, text }: { session: AgentSession; text?: string }) {
+  const tr = useT()
+  const kind = session.status === 'running' ? session.activityKind : undefined
+  const start = session.messages.findLast(m => m.role === 'user' && !m.steering)?.at
+  return <div role="status" className={'agent-running ' + (session.status === 'waiting' ? 'waiting' : '')} data-kind={kind}>
+    <span className="agent-spinner" />
+    {kind && <strong>{tr(kind === 'thinking' ? '思考' : '计划')}</strong>}
+    <span title={text}>{text}</span>
+    {start && <small><Elapsed since={start} /></small>}
+  </div>
 }
 
 function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {

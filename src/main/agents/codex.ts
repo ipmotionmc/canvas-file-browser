@@ -4,6 +4,7 @@ import { chatTransport, codexArgs, codexEnv } from './codexTransport'
 import { bohu } from './bohuAccount'
 import { PRODUCT_NAME } from '@core/brand'
 import { toolDetail } from './toolDetail'
+import { appToolStep, codexCommandStep, stepActivity, thoughtHeadline } from '@core/toolStep'
 import { toolImages } from './toolImages'
 import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
@@ -128,34 +129,55 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     }
     if (!signal.aborted) rpc.send({ id: message.id, result })
   }
+  // The line under the conversation: the model's latest thought, else its plan step, else the step it runs.
+  let thought = '', plan = ''
+  const thoughts = new Map<string, string>()
+  const status = (fallback: string) => thought ? sink.activity(thought, 'thinking') : plan ? sink.activity(plan, 'plan') : sink.activity(fallback)
   rpc.onMessage = message => {
     if (message.method && message.id !== undefined) { void respond(message).catch(error => { if (!signal.aborted) fail(error) }); return }
     const p = message.params ?? {}
     if (p.threadId && threadId && p.threadId !== threadId) return
     if (message.method === 'turn/started') turnId = p.turn?.id ?? turnId
     if (message.method === 'item/agentMessage/delta' && typeof p.delta === 'string') sink.message(String(p.itemId), p.delta, true)
-    if (message.method === 'turn/plan/updated' && Array.isArray(p.plan)) sink.activity(p.plan.find((step: any) => step.status === 'inProgress')?.step ?? '正在处理任务')
+    if (message.method === 'turn/plan/updated' && Array.isArray(p.plan)) {
+      plan = String(p.plan.find((step: any) => step.status === 'inProgress')?.step ?? '')
+      status('正在处理任务')
+    }
+    if (message.method === 'item/reasoning/summaryTextDelta' && typeof p.delta === 'string') {
+      const key = `${p.itemId}:${p.summaryIndex ?? 0}`
+      const text = (thoughts.get(key) ?? '') + p.delta
+      thoughts.set(key, text)
+      const line = thoughtHeadline(text)
+      if (line && line !== thought) { thought = line; status(line) }
+    }
     if (message.method === 'item/started' || message.method === 'item/completed') {
       const item = p.item ?? {}
       const done = message.method === 'item/completed'
-      if (!done && item.type === 'agentMessage') sink.activity('Codex 正在回复')
+      if (!done && item.type === 'agentMessage') { thought = ''; sink.activity('Codex 正在回复') }
       if (item.type === 'agentMessage' && done) sink.message(String(item.id), String(item.text ?? ''))
       if (item.type === 'commandExecution') {
-        sink.tool(String(item.id), '运行命令', [item.command, item.aggregatedOutput].filter(Boolean).join('\n'), !done ? 'running' : ['failed', 'declined'].includes(item.status) ? 'failed' : 'completed', {
+        const command = String(item.command ?? '')
+        const step = { ...codexCommandStep(command, item.commandActions, done ? item.exitCode : undefined), ...(command && item.aggregatedOutput && { outputAt: command.length + 1 }) }
+        sink.tool(String(item.id), '运行命令', [command, item.aggregatedOutput].filter(Boolean).join('\n'), !done ? 'running' : ['failed', 'declined'].includes(item.status) ? 'failed' : 'completed', {
           cwd: item.cwd, command: item.command,
           paths: Array.isArray(item.commandActions) ? item.commandActions.filter((a:any)=>a.type==='read').map((a:any)=>a.path) : []
-        })
-        sink.activity(done ? 'Codex 正在处理结果' : '正在运行命令')
+        }, undefined, step)
+        status(done ? 'Codex 正在处理结果' : stepActivity(step, session.cwd) ?? '正在运行命令')
       }
       if (item.type === 'fileChange') {
         if (typeof item.id === 'string') approvals.fileChange(item.id,
           !done && Array.isArray(item.changes) ? item.changes : undefined)
-        sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths:(item.changes ?? []).map((change:any)=>change.path) })
-        sink.activity(done ? 'Codex 正在核对结果' : '正在写入文件')
+        const paths: string[] = (item.changes ?? []).map((change: any) => String(change.path))
+        sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths }, undefined, { kind: 'edit', targets: paths })
+        status(done ? 'Codex 正在核对结果' : stepActivity({ kind: 'edit', targets: paths }, session.cwd) ?? '正在写入文件')
       }
-      if (item.type === 'mcpToolCall') sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? toolDetail(item.error ?? item.result) : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed', undefined, done ? toolImages(item.result) : [])
+      if (item.type === 'mcpToolCall') {
+        const step = appToolStep(String(item.tool), item.arguments)
+        sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? toolDetail(item.error ?? item.result) : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed', undefined, done ? toolImages(item.result) : [], step)
+        if (!done) status(stepActivity(step, session.cwd) ?? `正在使用 ${item.tool}`)
+      }
       if (item.type === 'imageView' && done && typeof item.path === 'string')
-        sink.tool(String(item.id), '查看图片', item.path, 'completed', undefined, [{ path: item.path }])
+        sink.tool(String(item.id), '查看图片', item.path, 'completed', undefined, [{ path: item.path }], { kind: 'image', targets: [item.path] })
       if (item.type === 'imageGeneration') sink.tool(String(item.id), '生成图片', String(item.revisedPrompt ?? ''), !done ? 'running' : item.failure ? 'failed' : 'completed', undefined,
         !done ? [] : typeof item.result === 'string' && item.result ? [{ data: item.result }] : typeof item.savedPath === 'string' ? [{ path: item.savedPath }] : [])
       if (item.type === 'functionCallOutput' && done) {

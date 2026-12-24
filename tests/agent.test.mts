@@ -171,6 +171,33 @@ test('sessions in the same directory run together, and each change list says it 
   assert.equal(first.changesNote, undefined)
 })
 
+test('a step keeps what it did and when it ended, and the running line says when it is the model thinking', async t => {
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
+  await fs.mkdir(work)
+  let release!: () => void
+  const run = async (_path: string, _session: AgentSession, _prompt: string, sink: AgentSink) => {
+    sink.activity('对照角色色卡', 'thinking')
+    sink.tool('c1', '运行命令', 'cat a.md\nhello', 'running', undefined, undefined, { kind: 'read', targets: [join(work, 'a.md')], outputAt: 9 })
+    await new Promise<void>(resolve => { release = resolve })
+    sink.tool('c1', '运行命令', 'cat a.md\nhello', 'completed', undefined, undefined, { kind: 'read', targets: [join(work, 'a.md')], outputAt: 9, exitCode: 0 })
+    sink.activity('Codex 正在处理结果')
+    sink.message('answer', 'done')
+  }
+  const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }], runners: { codex: run, claude: run } })
+  await service.initialize()
+  const session = await service.create('codex', work)
+  await service.send({ sessionId: session.id, text: 'read a.md', references: [] })
+  await eventually(() => !!release)
+  const step = session.messages.find(m => m.role === 'tool')!
+  assert.equal(session.activityKind, 'thinking')
+  assert.equal(step.endedAt, undefined)
+  release()
+  await eventually(() => session.status === 'completed')
+  assert.equal(step.step?.exitCode, 0)
+  assert.ok(step.endedAt! >= step.at)
+  assert.equal(session.activityKind, undefined)
+})
+
 test('a normal model reply cannot mask a failed capture, and retry on the same session can recover',async t=>{
   const root=await fixture(t, () => service.dispose()), work=join(root,'work')
   await fs.mkdir(work)
