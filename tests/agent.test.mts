@@ -125,7 +125,7 @@ test('service binds cwd, streams and persists native session identity, gates app
   assert.equal(session.requests.length, 0)
 })
 
-test('service refuses cross-workspace references and overlapping writers before invoking the CLI', async t => {
+test('service refuses cross-workspace references before invoking the CLI', async t => {
   const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
   await fs.mkdir(work); await fs.writeFile(join(root, 'private.md'), 'private')
   let called = 0
@@ -136,10 +136,39 @@ test('service refuses cross-workspace references and overlapping writers before 
   await service.send({ sessionId: first.id, text: 'read', references: [{ name: 'private.md', path: join(root, 'private.md'), kind: 'file' }] })
   await eventually(() => first.status === 'failed'); assert.equal(called, 0)
   await service.send({ sessionId: first.id, text: 'task', references: [] })
-  await assert.rejects(service.send({ sessionId: second.id, text: 'task', references: [] }), /还有任务/)
   await eventually(() => first.status === 'waiting')
   service.stop(first.id)
   await eventually(() => !agentBusy(first.status))
+  assert.equal(second.status, 'idle')
+})
+
+test('sessions in the same directory run together, and each change list says it may include the other', async t => {
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
+  await fs.mkdir(join(work, 'sub'), { recursive: true })
+  const release: Record<string, () => void> = {}
+  const run = async (_path: string, session: AgentSession, prompt: string, sink: AgentSink) => {
+    // A follow-up prompt carries earlier turns, so only the newest instruction counts.
+    const latest = [...prompt.matchAll(/write (\S+)( and wait)?/g)].at(-1)!
+    await fs.writeFile(join(session.cwd, latest[1]), latest[1])
+    if (latest[2]) await new Promise<void>(resolve => { release[session.id] = resolve })
+    sink.message('answer', 'done')
+  }
+  const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }, { provider: 'claude', available: true, executable: 'fake' }], runners: { codex: run, claude: run } })
+  await service.initialize()
+  const first = await service.create('codex', work), second = await service.create('claude', join(work, 'sub'))
+  await service.send({ sessionId: first.id, text: 'write a.md and wait', references: [] })
+  await eventually(() => !!release[first.id])
+  await service.send({ sessionId: second.id, text: 'write b.md and wait', references: [] })
+  await eventually(() => !!release[second.id])
+  assert.equal(first.status, 'running'); assert.equal(second.status, 'running')
+  release[first.id](); release[second.id]()
+  await eventually(() => first.status === 'completed' && second.status === 'completed')
+  assert.deepEqual(first.changes.map(c => c.name).sort(), ['a.md', 'b.md'])
+  assert.match(first.changesNote ?? '', /其他会话/)
+  assert.match(second.changesNote ?? '', /其他会话/)
+  await service.send({ sessionId: first.id, text: 'write c.md', references: [] })
+  await eventually(() => first.status === 'completed' && first.changes.some(c => c.name === 'c.md'))
+  assert.equal(first.changesNote, undefined)
 })
 
 test('a normal model reply cannot mask a failed capture, and retry on the same session can recover',async t=>{
