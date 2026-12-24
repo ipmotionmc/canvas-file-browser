@@ -56,6 +56,8 @@ interface ActiveRun {
   steering?: Promise<void>
   moving?: string
   finishing?: boolean
+  /** Another session worked in an overlapping directory during this run, so the change list may include its edits. */
+  shared?: boolean
 }
 
 export class AgentService {
@@ -278,13 +280,17 @@ export class AgentService {
     if (agentBusy(session.status) || this.active.has(session.id)) throw new Error('当前任务尚未结束')
     const installation = this.installations.find(item => item.provider === session.provider && item.available)
     if (!installation?.executable) throw new Error(`未找到可用的 ${AGENT_LABELS[session.provider]}，请先安装并登录，然后重新检测`)
-    for (const other of this.sessions.values()) if (agentBusy(other.status) && (pathWithin(other.cwd, session.cwd) || pathWithin(session.cwd, other.cwd))) throw new Error('这个工作目录还有任务在运行，请等待完成或停止后再发送')
     // The chosen model was just rejected. Later turns must not return to it.
     if (retry === 'defaultModel') delete session.model
     // Reserve before awaiting filesystem checks, so simultaneous IPC sends cannot race.
     session.runId = randomUUID()
     session.status = 'starting'; session.activity = '正在准备工作目录'; session.updatedAt = Date.now()
     const run: ActiveRun = { controller: new AbortController(), moving: queuedId, answers: new Map(), done: Promise.resolve() }
+    // Sessions may share a directory. Their change lists come from before/after snapshots, so flag both runs.
+    for (const [id, other] of this.active) {
+      const cwd = this.sessions.get(id)?.cwd
+      if (cwd && (pathWithin(cwd, session.cwd) || pathWithin(session.cwd, cwd))) run.shared = other.shared = true
+    }
     this.active.set(session.id, run)
     run.done = this.execute(session, input, installation.executable, run, retry)
     this.publish(session, true)
@@ -436,6 +442,7 @@ export class AgentService {
           session.changes = changes.slice(0, 300)
           session.changesNote = before.partial || after.partial ? '目录较大或部分文件不可读，改动列表可能不完整。' : changes.length > 300 ? `共 ${changes.length} 项变化，显示前 300 项。` : undefined
         } catch { session.changesNote = '未能核对全部目录变化，请刷新画布查看。' }
+        if (run.shared) session.changesNote = ['运行期间同一目录还有其他会话在工作，改动列表可能包含它们的修改。', session.changesNote].filter(Boolean).join('')
       }
       // A model explaining why capture failed can still end its own turn normally.
       if (outcome === 'completed' && !signal.aborted && (assemblyError || (browserError && !session.changes.length))) {
