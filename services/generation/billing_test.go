@@ -199,3 +199,55 @@ func TestSignedInUsersPayWithMediaCredits(t *testing.T) {
 		t.Fatal("service token:", status)
 	}
 }
+
+func TestAudioIsChargedForTheMinutesItRuns(t *testing.T) {
+	heartbeat = time.Millisecond
+	fs := &fakeSite{}
+	siteServer := httptest.NewServer(fs)
+	defer siteServer.Close()
+	api, up := start(t, func(c *Config) {
+		c.Accounts = Accounts{URL: siteServer.URL + "/canvas/api", Token: strings.Repeat("s", 40)}
+		c.Prices = Prices{"seed-audio-1.5": {"text": 15, "video": 90}}
+	})
+
+	// Held at six minutes, settled at the 4.4 seconds Ark made, rounded up to a credit.
+	up.respond = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/api/v3/contents/generations" {
+			io.WriteString(w, `{"content":{"audios":[{"url":"https://cdn.test/a.mp3"}]},"usage":{"duration_ms":4405}}`)
+			return true
+		}
+		return false
+	}
+	status, last := send(t, api.URL+"/v1/audio", alice, `{"prompt":"旁白：烽烟四起"}`)
+	if status != 200 || last["url"] != "https://cdn.test/a.mp3" || last["durationMs"] != nil {
+		t.Fatal(status, last)
+	}
+	if hold := fs.wait(t, "hold", 1); hold["amount"] != 90.0 || hold["kind"] != "audio" {
+		t.Fatal(hold)
+	}
+	if settle := fs.wait(t, "settle", 1); settle["amount"] != 2.0 {
+		t.Fatal(settle)
+	}
+
+	// Without a length the whole hold is charged: never less than Ark may bill.
+	up.respond = nil
+	if status, _ := send(t, api.URL+"/v1/audio", alice, `{"prompt":"旁白"}`); status != 200 {
+		t.Fatal(status)
+	}
+	if settle := fs.wait(t, "settle", 2); settle["amount"] != nil {
+		t.Fatal(settle)
+	}
+
+	// A reference video is priced on its own row.
+	if b := (&audioRequest{withVideo: true}).bill(); b.size != "video" {
+		t.Fatal(b)
+	}
+}
+
+func TestAudioPriceIsPerMinute(t *testing.T) {
+	c := Config{Clients: []Client{{Name: "desktop", Token: token}}, Keys: map[string]string{"volcengine": "provider-key"},
+		Prices: Prices{"seed-audio-1.5": {"*": 20}}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "text 或 video") {
+		t.Fatal(err)
+	}
+}

@@ -15,6 +15,17 @@ type audioRequest struct {
 	Pitch      int    `json:"pitch"`
 	Subtitles  bool   `json:"subtitles"`
 	model      model
+	withVideo  bool // a reference video costs more per minute
+}
+
+// audioMinutes is the longest track Seed Audio makes, and what a track is held at.
+const audioMinutes = 6
+
+// audioResult is what the client gets. The length stays here, to settle the charge.
+type audioResult struct {
+	URL          string `json:"url"`
+	SubtitlesURL string `json:"subtitlesUrl,omitempty"`
+	durationMs   int64
 }
 
 func (r *audioRequest) check(s *service, refs []reference) (bad *Failure) {
@@ -43,6 +54,9 @@ func (r *audioRequest) check(s *service, refs []reference) (bad *Failure) {
 		}
 		if ref.kind == "video" && !s.config.Storage.ready() {
 			return &Failure{Kind: "failed", Message: "参考视频需要在生成服务配置 storage", status: 503}
+		}
+		if ref.kind == "video" {
+			r.withVideo = true
 		}
 		if ref.kind != "video" {
 			total += ref.size
@@ -82,6 +96,9 @@ func (s *service) audio(ctx context.Context, r audioRequest, refs []reference, p
 				URL    string `json:"url"`
 			} `json:"subtitles"`
 		} `json:"content"`
+		Usage struct {
+			DurationMs int64 `json:"duration_ms"`
+		} `json:"usage"`
 		Error struct {
 			Code string `json:"code"`
 		} `json:"error"`
@@ -97,10 +114,10 @@ func (s *service) audio(ctx context.Context, r audioRequest, refs []reference, p
 	if len(response.Content.Audios) == 0 || !strings.HasPrefix(response.Content.Audios[0].URL, "https://") {
 		return nil, &Failure{Kind: "failed", Message: "音频生成响应缺少下载地址，请勿重复提交", Uncertain: true, status: 502}
 	}
-	result := map[string]string{"url": response.Content.Audios[0].URL}
+	result := audioResult{URL: response.Content.Audios[0].URL, durationMs: response.Usage.DurationMs}
 	for _, item := range response.Content.Subtitles {
 		if item.Format == "srt" && strings.HasPrefix(item.URL, "https://") {
-			result["subtitlesUrl"] = item.URL
+			result.SubtitlesURL = item.URL
 		}
 	}
 	return result, nil
