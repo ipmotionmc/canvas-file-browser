@@ -341,23 +341,24 @@
   .wb .canvas-dock i { display:none; }
 }
 
-/* Conversation navigation and inline project deliverables */
+/* Conversation navigation. Every row is one line, so a running session never pushes the list down. */
 .wb .wb-sessions .wb-session {
-  width:100%; margin:2px 0; font-weight:400;
-  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; padding:8px 10px;
-  border-radius:8px; text-align:left; line-height:20px; color:var(--night-body,#414952);
+  width:100%; min-height:30px; margin:1px 0; padding:5px 8px; font-weight:400;
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 8px;
+  border-radius:7px; text-align:left; line-height:20px; color:var(--night-body,#4a5361);
 }
-.wb .wb-sessions .wb-session[aria-pressed=true] { background:var(--night-inset,#e8ebef); color:var(--night-text,#1e2731); font-weight:500; }
-.wb-session .thread-label { font-size:13px; }
-.wb-session .thread-meta { display:flex; align-items:center; gap:5px; color:var(--night-muted,#78808c); font:400 11px/16px var(--font-ui); font-variant-numeric:tabular-nums; }
-.wb .wb-sessions .thread-meta svg { width:12px; height:12px; stroke-width:1.8; }
-.wb-session:is([data-state=failed],[data-state=waiting]) .thread-meta svg { color:var(--night-warm,#ad733a); }
-.wb .wb-session .thread-match { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.wb .wb-session .thread-activity { grid-column:1/-1; color:var(--night-muted,#697783); font:400 11.5px/16px var(--font-ui); }
-.wb-session:is([data-state=starting],[data-state=running]) .thread-meta svg { color:var(--night-green,#197e67); animation:creative-spin 1.5s linear infinite; }
+.wb .wb-sessions .wb-session[aria-pressed=true] { background:var(--night-inset,#e6e9ed); color:var(--night-text,#1e2731); font-weight:500; }
+.wb-session .thread-label { font-size:12.5px; }
+.wb-session .thread-meta { display:flex; align-items:center; justify-content:flex-end; min-width:12px; color:var(--night-muted,#78808c); font:400 11px/16px var(--font-ui); font-variant-numeric:tabular-nums; }
+.wb .wb-sessions .thread-meta svg { width:13px; height:13px; stroke-width:1.8; }
+.wb-session[data-state=failed] .thread-meta svg { color:var(--night-warm,#ad733a); }
+.wb .wb-session .thread-match { grid-column:1/-1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--night-muted,#697783); font:400 11.5px/16px var(--font-ui); }
+.wb-sessions .thread-dot { display:block; flex:none; width:7px; height:7px; border-radius:50%; background:var(--night-green,#1f9a7c); box-shadow:0 0 0 3px color-mix(in srgb,var(--night-green,#1f9a7c) 18%,transparent); animation:thread-pulse 1.8s ease-in-out infinite; }
+.wb-session[data-state=waiting] .thread-dot { background:var(--night-warm,#d08a3a); box-shadow:0 0 0 3px color-mix(in srgb,var(--night-warm,#d08a3a) 20%,transparent); animation:none; }
+@keyframes thread-pulse { 50% { box-shadow:0 0 0 1px color-mix(in srgb,var(--night-green,#1f9a7c) 10%,transparent); } }
 .creative-response[data-state=running] .creative-phase .phase-spin {animation:creative-spin 1.5s linear infinite}
 @keyframes creative-spin {to {transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.wb .wb-session .thread-meta svg,.creative-response .creative-phase svg {animation:none!important}}
+@media(prefers-reduced-motion:reduce){.wb-sessions .thread-dot,.creative-response .creative-phase svg {animation:none!important}}
 
 .wb #directory-bar .history-nav .return-origin {
   align-self:center; color:var(--night-green,#356c63);
@@ -366,24 +367,29 @@
 .wb #directory-bar .history-nav .return-origin:hover { background:var(--night-green-wash,#e1efec); }
 .wb #directory-bar .return-origin svg { width:14px; height:14px; }
 
-/* Project roots and the conversations that belong to them. */
-.thread-project { margin:0 0 9px; }
-.wb .project-line { display:flex; align-items:center; border-radius:8px; color:var(--night-body,#4a5663); }
+/* Project roots and the conversations that belong to them: the project is a heading, its sessions hang off a guide line. */
+.thread-project { margin:0 0 12px; }
+.wb .project-line { display:flex; align-items:center; gap:2px; min-height:30px; padding-right:2px; border-radius:7px; color:var(--night-text,#2b343e); }
 .wb .project-line:hover { background:var(--night-inset,#edf0f3); }
-.wb .project-line button { padding:0; height:30px; gap:6px; font-size:12.5px; }
-.wb .project-line .project-open { flex:1; height:auto; min-height:30px; padding:4px 0; text-align:left; }
+.wb .project-line button { padding:0; height:24px; font-size:13px; }
+.wb .project-line .project-open { flex:0 1 auto; height:auto; min-height:30px; padding:4px 2px 4px 10px; gap:7px; font-weight:600; text-align:left; }
 .wb .project-line .project-open:hover:not(:disabled) { background:transparent; }
-.wb .project-line .project-open svg { width:15px; color:var(--night-muted,#778390); }
-.wb .project-open[aria-current] { font-weight:600; color:var(--night-text,#25313a); }
+.wb .project-line .project-open svg { width:14px; height:14px; color:var(--night-muted,#8a929c); }
 .wb .project-open[aria-current] svg { color:var(--night-green,#247562); }
 .wb .project-open small { display:block; overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left; font-weight:400; }
-.wb .project-line :is(.project-fold,.project-add) { flex:none; justify-content:center; width:23px; height:24px; color:var(--night-muted,#758190); }
-.wb .project-line .project-fold { width:18px; }
-.wb .project-fold svg { width:12px; }
+.wb .project-line :is(.project-fold,.project-add) { flex:none; justify-content:center; width:22px; color:var(--night-muted,#758190); }
+.wb .project-fold svg { width:12px; height:12px; transition:transform .12s; }
 .wb .project-fold[aria-expanded=true] svg { transform:rotate(90deg); }
-.wb .project-add svg { width:14px; }
-.wb .thread-project .wb-session { padding:6px 8px 6px 23px; margin:1px 0; gap:3px 5px; }
-.wb .thread-project p { margin:4px 0; padding-left:24px; font-size:12px; color:var(--night-muted,#828b98); }
+.wb .project-add { margin-left:auto; }
+.wb .project-add svg { width:14px; height:14px; }
+/* The fold arrow and + show on hover. A folded project keeps its arrow; the current project keeps its +. */
+.wb .project-line:not(:hover,:focus-within,[data-collapsed=true]) .project-fold,
+.wb .thread-project:not([data-current=true]) .project-line:not(:hover,:focus-within) .project-add { opacity:0; }
+.wb .project-count { display:flex; align-items:center; gap:5px; margin-left:auto; padding:0 4px; color:var(--night-muted,#8a929c); font-size:11px; font-variant-numeric:tabular-nums; }
+.wb .project-count + .project-add { margin-left:0; }
+.wb .project-count .thread-dot { width:6px; height:6px; animation:none; box-shadow:none; }
+.wb .project-sessions { margin:1px 0 0 16px; padding-left:6px; border-left:1px solid var(--night-line,#dde1e6); }
+.wb .project-sessions p { margin:4px 0; padding:5px 8px; font-size:12px; color:var(--night-muted,#828b98); }
 
 .pane-divider {
   position:absolute; top:0; bottom:0; width:12px; margin-left:-6px; z-index:19; cursor:col-resize;

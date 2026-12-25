@@ -9,7 +9,6 @@ import {
   FolderPlus, Folder, FolderOpen, ChevronRight, Plus,
   Blocks,
   LogOut,
-  LoaderCircle,
   CircleAlert,
   Pause,
   PanelLeft,
@@ -72,9 +71,9 @@ function SessionLine({ session, active, choose }: {
     failed: tr('任务未完成'), stopped: tr('已停止'), waiting: tr('等待确认'), completed: tr('已完成'),
     starting: tr('正在连接'), running: tr('正在处理'), idle: session.preview?.split('\n').at(-1) ?? '',
   }[status])
-  const StateIcon = running ? LoaderCircle : status === 'failed' || status === 'waiting'
-    ? CircleAlert : status === 'stopped' ? Pause : null
-  const showProgress = running || status === 'waiting'
+  // Every row keeps one line. What a running session is doing goes in its tooltip, not a line that pushes the list down.
+  const marker = running || status === 'waiting' ? <i className="thread-dot" aria-hidden />
+    : status === 'failed' ? <CircleAlert aria-hidden /> : status === 'stopped' ? <Pause aria-hidden /> : null
   const accessible = [title, session.excerpt, detail, stamp].filter(Boolean)
   const menu = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault()
@@ -94,10 +93,9 @@ function SessionLine({ session, active, choose }: {
       aria-label={accessible.join('，')} title={accessible.join('\n')} onClick={() => choose(session.id)}>
       <span className="thread-label">{title}</span>
       <span className="thread-meta">
-        {StateIcon ? <StateIcon /> : <time dateTime={date.toISOString()}>{stamp}</time>}
+        {marker ?? <time dateTime={date.toISOString()}>{stamp}</time>}
       </span>
-      {session.excerpt && <span className="thread-activity thread-match">{session.excerpt}</span>}
-      {showProgress && detail && <span className="thread-activity">{detail}</span>}
+      {session.excerpt && <span className="thread-match">{session.excerpt}</span>}
     </button>
   )
 }
@@ -232,20 +230,24 @@ export function Sidebar({
           const current = path === root?.path
           const collapsed = !needle && folded.has(path)
           const Mark = current ? FolderOpen : Folder
+          const busy = rows.some(row => row.status === 'running' || row.status === 'starting' || row.status === 'waiting')
           return <section key={path} className="thread-project" data-current={current} aria-label={path}>
-            <div className="project-line" onContextMenu={desktop ? event => void projectMenu(event, path) : undefined}>
-              {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
-                aria-expanded={!collapsed} onClick={() => fold(path, !collapsed)}><ChevronRight /></button>}
+            <div className="project-line" data-collapsed={collapsed} onContextMenu={desktop ? event => void projectMenu(event, path) : undefined}>
               <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
                 onClick={() => current && !needle ? fold(path, !collapsed) : void choose(undefined, path)}>
                 <Mark /><span>{name}{parent && <small>{parent}</small>}</span>
               </button>
+              {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
+                aria-expanded={!collapsed} onClick={() => fold(path, !collapsed)}><ChevronRight /></button>}
+              {collapsed && <span className="project-count" aria-hidden>{busy && <i className="thread-dot" />}{rows.length}</span>}
               <button className="project-add" title={tr('新建会话') + ' · ' + name} aria-label={tr('新建会话') + ' · ' + name}
                 onClick={() => void choose(null, path)}><Plus /></button>
             </div>
-            {!collapsed && rows.map(session => <SessionLine key={session.id} session={session}
-              active={current && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
-            {!collapsed && !rows.length && threads.loaded && !needle && <p>{tr('暂无会话')}</p>}
+            {!collapsed && (rows.length > 0 || threads.loaded && !needle) && <div className="project-sessions">
+              {rows.map(session => <SessionLine key={session.id} session={session}
+                active={current && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
+              {!rows.length && <p>{tr('暂无会话')}</p>}
+            </div>}
           </section>
         })}
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
