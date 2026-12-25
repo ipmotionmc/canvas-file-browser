@@ -1,3 +1,4 @@
+import type { RecordingController } from '../recording/controller'
 import { useT } from '../preferences/i18n'
 import { usePreferences, changePreferences } from '../preferences/store'
 import { Settings } from '../preferences/Settings'
@@ -82,11 +83,14 @@ function PluginHost() {
 export function Workbench({
   children,
   conversationTools,
+  recording,
   onRoot,
   onPick,
 }: {
   children: ReactNode
   conversationTools?: ReactNode
+  /** Its menu joins the composer's "+" menu. */
+  recording?: RecordingController
   onRoot: (r: Entry) => void
   onPick: () => void
 }) {
@@ -207,7 +211,7 @@ export function Workbench({
       {native && <LoginDialog />}
       {settings && <Settings start={settings} close={() => showSettings(false)} />}
       {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
-      <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} /> : <CloudConversation threads={cloud} />}</div>
+      <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} recording={recording} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
         {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">

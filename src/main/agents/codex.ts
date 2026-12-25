@@ -24,7 +24,7 @@ export const WORKSPACE_INSTRUCTIONS = [
 ].join('\n\n')
 
 /** Every visible model across pages, for the installed CLI and its signed-in account. */
-export async function* codexCatalog(rpc: Pick<StdioRpc, 'call'>): AsyncGenerator<{ model: string; displayName?: string; isDefault?: boolean }> {
+export async function* codexCatalog(rpc: Pick<StdioRpc, 'call'>): AsyncGenerator<{ model: string; displayName?: string; isDefault?: boolean; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown }> {
   let cursor: string | undefined
   const seen = new Set<string>()
   do {
@@ -208,7 +208,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     if (signal.aborted) return
     // On the 唐伯虎 account the gateway serves one model.
     const model = bohu.model() ?? (retryWithDefault ? await defaultCodexModel(rpc) : session.model)
-    const override = model ? { model } : {}
+    const override = { ...(model && { model }), ...(session.effort && { effort: session.effort }) }
     if (signal.aborted) return
     if (retryWithDefault) sink.activity('正在使用 ' + model + ' 重试')
     // A fork creates a fresh runtime. The CLI otherwise drops the source

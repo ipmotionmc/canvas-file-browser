@@ -112,14 +112,16 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
     pickImages: (cwd: string): Promise<import('@core/agent').AgentReference[]> => ipc.invoke('agent:pickImages',cwd),
     snapshot: (): Promise<AgentSnapshot> => ipc.invoke('agent:snapshot'),
     detect: (provider?: AgentProvider): Promise<AgentInstallation[]> => ipc.invoke('agent:detect', provider),
-    create: (provider: AgentProvider, cwd: string, model?: string): Promise<AgentSession> => ipc.invoke('agent:create', provider, cwd, model),
+    create: (provider: AgentProvider, cwd: string, model?: string, effort?: string): Promise<AgentSession> => ipc.invoke('agent:create', provider, cwd, model, effort),
     models: (provider: AgentProvider, refresh?: boolean): Promise<AgentModel[]> => ipc.invoke('agent:models', provider, refresh),
     setModel: (sessionId: string, model: string): Promise<void> => ipc.invoke('agent:setModel', sessionId, model),
+    setEffort: (sessionId: string, effort: string | null): Promise<void> => ipc.invoke('agent:setEffort', sessionId, effort),
     send: (input: AgentSendInput | AgentRetry): Promise<AgentSession> => ipc.invoke('agent:send', input),
     followUp: (request: FollowUp): Promise<void> => ipc.invoke('agent:followUp', request),
     stopSequence: (sessionId: string, id: string): Promise<void> => ipc.invoke('agent:stopSequence', sessionId, id),
     stop: (sessionId: string): Promise<void> => ipc.invoke('agent:stop', sessionId),
     setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipc.invoke('agent:approvalMode', sessionId, mode),
+    setAutoApprove: (on: boolean): Promise<void> => ipc.invoke('agent:autoApprove', on),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipc.invoke('agent:answer', sessionId, requestId, answer),
     onEvent: (listener: (event: AgentEvent) => void) => {
       const handler = (_event: unknown, event: AgentEvent) => listener(event)

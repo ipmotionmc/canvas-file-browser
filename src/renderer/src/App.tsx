@@ -143,6 +143,8 @@ export function App() {
       else if ((k === 'z' && e.shiftKey) || (k === 'y' && host.platform !== 'darwin')) { e.preventDefault(); void redoLatest() }
       else if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undoLatest() }
       else if (k === 'n') { e.preventDefault(); if (e.shiftKey) void newFolderHere(); else if (dir) void newFile(dir) }
+      // Text selected anywhere, such as in the conversation, is what ⌘C copies. The canvas selection stays for later.
+      else if ((k === 'c' || k === 'x') && window.getSelection()?.toString().trim()) return
       else if (k === 'c' && selected && (e.altKey || (host.platform !== 'darwin' && e.shiftKey))) { e.preventDefault(); void host.copyText(selected.path).then(() => toast(tr('已复制路径'))) }
       else if ((k === 'c' || k === 'x') && editable) { e.preventDefault(); void copyFiles(selected, k === 'x' ? 'cut' : 'copy') }
       else if (k === 'v' && dir) { e.preventDefault(); void pasteFiles(dir) }
@@ -180,7 +182,7 @@ export function App() {
   }
 
   return (
-    <Workbench onPick={pick} onRoot={openRoot} conversationTools={recording && <RecordingControls controller={recording} compact={workspaceView === 'workspace'} />}>
+    <Workbench onPick={pick} onRoot={openRoot} recording={recording ?? undefined} conversationTools={recording && <RecordingControls controller={recording} compact={workspaceView === 'workspace'} inMenu={workspaceView !== 'workspace'} />}>
       {picking && <ProjectPicker close={() => setPicking(false)} choose={openRoot} />}
       <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
       {canvasSelection && !composing && (mediaSelected || canvasSelection.seed) &&

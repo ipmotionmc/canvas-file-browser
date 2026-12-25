@@ -1,14 +1,34 @@
 import { useT } from '../preferences/i18n'
 import { History, Square, Save, FileOutput } from 'lucide-react'
 import { useStore } from 'zustand'
+import type { MenuItem } from '@core/types'
 import type { RecordingController } from './controller'
+
+/** The recording menu's entries, for the toolbar button or another menu that holds them. */
+export function recordingMenu(controller: RecordingController, tr: (text: string) => string) {
+  const { status } = controller.store.getState()
+  const items: MenuItem[] = [
+    { id: 'history', label: tr('项目创作历史') },
+    { id: 'toggle', label: tr('录制创作') },
+    { id: 'resume', label: tr('继续已有录制') },
+    ...(status.path ? [{ id: 'export', label: tr('导出回放') }] : []),
+  ]
+  const run = async (command: string | null) => {
+    if (command === 'history') await window.desktop.history.open()
+    if (command === 'toggle' || command === 'resume' || command === 'export') void controller.run(command)
+  }
+  return { items, run, busy: controller.store.getState().busy }
+}
 
 export function RecordingControls({
   controller,
   compact,
+  inMenu,
 }: {
   controller: RecordingController
   compact?: boolean
+  /** Its menu lives in another menu, so the idle button is left out. */
+  inMenu?: boolean
 }) {
   const tr = useT()
   const { status, busy } = useStore(controller.store)
@@ -18,18 +38,8 @@ export function RecordingControls({
 
   const choose = async (event: React.MouseEvent<HTMLButtonElement>) => {
     const { left, top } = event.currentTarget.getBoundingClientRect()
-    const command = await window.desktop.popupMenu(
-      [
-        { id: 'history', label: tr('项目创作历史') },
-        { id: 'toggle', label: tr('录制创作') },
-        { id: 'resume', label: tr('继续已有录制') },
-        ...(status.path ? [{ id: 'export', label: tr('导出回放') }] : []),
-      ],
-      Math.round(left),
-      Math.round(top)
-    )
-    if (command === 'history') await window.desktop.history.open()
-    if (command === 'toggle' || command === 'resume' || command === 'export') void controller.run(command)
+    const menu = recordingMenu(controller, tr)
+    await menu.run(await window.desktop.popupMenu(menu.items, Math.round(left), Math.round(top)))
   }
   return (
     <div className="recording-controls">
@@ -55,7 +65,7 @@ export function RecordingControls({
           <FileOutput />
           {tr('导出回放')}
         </button>
-      ) : (
+      ) : inMenu ? null : (
         <button
           type="button"
           disabled={busy}

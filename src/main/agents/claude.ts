@@ -1,3 +1,4 @@
+import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk'
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
 import { claudeStep, stepActivity } from '@core/toolStep'
@@ -49,6 +50,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
     abortController: controller,
     resume: session.providerSessionId,
     ...(session.model && { model: session.model }),
+    ...(session.effort && { effort: session.effort as EffortLevel }),
     settingSources: ['user', 'project', 'local'],
     permissionMode: 'default',
     includePartialMessages: true,
