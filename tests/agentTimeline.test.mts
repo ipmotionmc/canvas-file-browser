@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { AgentMessage, AgentSession, AgentFileChange } from '../src/core/agent.ts'
 import type { MediaState } from '../src/core/media.ts'
-import { timeline, sidebarSession, orderedChanges, mediaPath } from '../src/renderer/src/agent/timeline.ts'
+import { timeline, sidebarSession, orderedChanges, mediaPath, runningStepShown } from '../src/renderer/src/agent/timeline.ts'
 
 const cwd = '/project'
 const tool = (id: string, extra: Partial<AgentMessage> = {}): AgentMessage => ({
@@ -317,4 +317,14 @@ test('a finished board stays above replies and commands that came after it', () 
   const failed = timeline([tool('user', { role: 'user', at: 1 }), tool('sequence:none', { at: 2, state: 'failed',
     assemblyStep: { sequenceId: 'none', board: { shots: [{ name: 'b.mp4', durationSeconds: 5, video: { state: 'waiting' } }] } } }), later], cwd)
   assert.deepEqual(failed.displayRows.map(row => row.id), ['user', 'sequence:none', 'later'])
+})
+
+test('the status line leaves a running step to its own row', () => {
+  const running = { status: 'running' as const, messages: [user, tool('cmd', { state: 'running' })] }
+  assert.equal(runningStepShown(running), true)
+  // Thinking or a plan step says something the steps don't.
+  assert.equal(runningStepShown({ ...running, activityKind: 'thinking' }), false)
+  // Between steps the line still says what the agent is doing.
+  assert.equal(runningStepShown({ status: 'running', messages: [user, tool('cmd')] }), false)
+  assert.equal(runningStepShown({ ...running, status: 'waiting' }), false)
 })

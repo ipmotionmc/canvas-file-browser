@@ -9,7 +9,7 @@ import { useT } from '../preferences/i18n'
 import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
-import { sessionTimeline } from './timeline'
+import { runningStepShown, sessionTimeline } from './timeline'
 import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
 import { referenceLabel, replaceSuggestion } from './composerSuggestions'
@@ -159,7 +159,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
           if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
           return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
         })}
-        {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? session.activity : feed.progress} />}
+        {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? (runningStepShown(session) ? tr('本轮进行中') : session.activity) : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
         {session?.error && !busy && <AgentFailure key={session.id} session={session} detecting={detecting} onRestore={() => {
           const previous = session.messages.findLast(m => m.role === 'user')

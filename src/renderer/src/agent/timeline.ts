@@ -196,6 +196,11 @@ export function sessionTimeline(session: AgentSession) {
   return result
 }
 
+/** A running step shows what it does and its own time in the conversation, so the status line need not repeat it. Thinking and plan lines say something the steps don't. */
+export function runningStepShown(session: Pick<AgentSession, 'status' | 'activityKind' | 'messages'>) {
+  return session.status === 'running' && !session.activityKind && session.messages.some(m => m.role === 'tool' && m.state === 'running')
+}
+
 export function sidebarSession(session: AgentSession): AgentSession {
   if (!['completed', 'running', 'starting', 'stopped'].includes(session.status)) return session
   const { progress, active, sequence } = sessionTimeline(session)
