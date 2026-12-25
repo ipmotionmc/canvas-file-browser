@@ -88,12 +88,17 @@ func (c *Config) validate() error {
 		}
 	}
 	for id, sizes := range c.Prices {
-		if !slices.ContainsFunc(models, func(m model) bool { return m.ID == id }) {
+		i := slices.IndexFunc(models, func(m model) bool { return m.ID == id })
+		if i < 0 {
 			return fmt.Errorf("prices 里的模型 %s 不存在", id)
 		}
 		for size, n := range sizes {
 			if n < 0 {
 				return fmt.Errorf("prices.%s.%s 不能为负数", id, size)
+			}
+			// Audio used to be one price per request under "*". Read as a minute it would undercharge.
+			if models[i].Kind == "audio" && size != "text" && size != "video" {
+				return fmt.Errorf("prices.%s 按分钟计价，键只能是 text 或 video", id)
 			}
 		}
 	}

@@ -35,7 +35,8 @@ type Accounts struct {
 func (a Accounts) on() bool { return a.URL != "" }
 
 // Prices are in media credits, per model ID: a picture by its size, a second
-// of video by its resolution, and an audio request under "*".
+// of video by its resolution, and a minute of audio under "text", or "video"
+// when a reference video is attached.
 type Prices map[string]map[string]int64
 
 // bill is what a request is charged for.
@@ -52,9 +53,14 @@ func (r *imageRequest) bill() bill { return bill{kind: "image", model: r.model, 
 func (r *videoRequest) bill() bill {
 	return bill{kind: "video", model: r.model, size: r.Resolution, seconds: r.DurationSeconds}
 }
-func (r *audioRequest) bill() bill { return bill{kind: "audio", model: r.model, size: "*"} }
+func (r *audioRequest) bill() bill {
+	if r.withVideo {
+		return bill{kind: "audio", model: r.model, size: "video"}
+	}
+	return bill{kind: "audio", model: r.model, size: "text"}
+}
 
-// rate is the model's price per picture, per second of video or per audio request.
+// rate is the model's price per picture, per second of video or per minute of audio.
 func (c *Config) rate(b bill) (int64, bool) {
 	n, ok := c.Prices[b.model.ID][b.size]
 	return n, ok && n >= 0
@@ -65,6 +71,10 @@ func (c *Config) price(b bill) (int64, *Failure) {
 	rate, ok := c.rate(b)
 	if !ok {
 		return 0, invalid(b.model.Label + " 的这个规格还没有定价，暂时不能用唐伯虎账号生成")
+	}
+	if b.kind == "audio" {
+		// The length is only known once the track is made: hold the longest, settle what was made.
+		return rate * audioMinutes, nil
 	}
 	if b.kind != "video" {
 		return rate, nil
@@ -82,7 +92,7 @@ type charge struct {
 	User   string    `json:"user"`
 	Device string    `json:"device"` // the device token's hash, to know its owner without asking
 	Held   int64     `json:"held"`
-	Rate   int64     `json:"rate"` // per second, for a video
+	Rate   int64     `json:"rate"` // per second for a video, per minute for audio
 	At     time.Time `json:"at"`
 }
 
@@ -188,7 +198,7 @@ func (s *service) end(c *charge, settle bool, amount *int64, reason string) {
 	}()
 }
 
-// finish ends a picture's or an audio's charge once the provider answered.
+// finish ends a picture's charge, or a track's that failed, once the provider answered.
 // An uncertain failure may have been billed by the provider, so it is charged.
 func (s *service) finish(c *charge, bad *Failure) {
 	switch {
@@ -199,6 +209,17 @@ func (s *service) finish(c *charge, bad *Failure) {
 	default:
 		s.end(c, false, nil, bad.Message)
 	}
+}
+
+// used is what a finished track costs: its length at the minute rate, rounded
+// up to a whole credit. Nil, which settles the whole hold, when Ark gave no length.
+func (a audioResult) used(c *charge) *int64 {
+	if a.durationMs <= 0 || c.Rate <= 0 {
+		slog.Warn("audio without a length, charged in full", "charge", c.ID)
+		return nil
+	}
+	n := min(c.Held, (c.Rate*a.durationMs+59_999)/60_000)
+	return &n
 }
 
 // ledger remembers which video task holds which charge until the task ends.

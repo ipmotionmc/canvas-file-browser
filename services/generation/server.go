@@ -177,6 +177,9 @@ func (s *service) run(w http.ResponseWriter, r *http.Request, client *Client, ki
 			if task, ok := value.(map[string]string); ok && bad == nil && kind == "video" {
 				// A video is charged when it is fetched and done.
 				s.ledger.put(task["id"], held)
+			} else if track, ok := value.(audioResult); ok && bad == nil {
+				// A track is charged for the minutes it runs.
+				s.end(held, true, track.used(held), "")
 			} else {
 				s.finish(held, bad)
 			}
@@ -244,7 +247,7 @@ func (s *service) handler() http.Handler {
 		caps := map[string]any{"image": s.enabled("image"), "video": video, "audio": s.enabled("audio"),
 			"references": video && s.config.Storage.ready(), "models": s.offered()}
 		if s.config.Accounts.on() {
-			// In media credits: per picture by size, per second of video by resolution, per audio request.
+			// In media credits: per picture by size, per second of video by resolution, per minute of audio.
 			prices := map[string]map[string]int64{}
 			for _, id := range s.offered() {
 				if p := s.config.Prices[id]; len(p) > 0 {
