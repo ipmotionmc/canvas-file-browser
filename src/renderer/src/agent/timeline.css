@@ -81,14 +81,15 @@
 .wb .step-command footer { display:flex; gap:10px; padding:6px 12px; border-top:1px solid var(--edge); font-size:11px; color:var(--night-muted,#647185); }
 .wb .step-command .step-meta { margin-left:auto; }
 /* The line under the conversation while a turn runs. */
+/* Same left edge as the step rows above: the spinner sits where a step's icon does, and the text where its verb does. */
 .wb .agent-running {
-  gap:9px; margin:14px 0; padding:9px 12px; border-radius:10px; font-size:12px; line-height:1.5;
+  gap:7px; margin:12px 0 12px -6px; width:100%; box-sizing:border-box; padding:7px 10px 7px 5px; border-radius:8px; font-size:12px; line-height:1.5;
   background:var(--night-surface,#f7f9f8); border:1px solid var(--edge); color:var(--night-body,#3e4a5d);
 }
 .wb .agent-running>span:not(.agent-spinner) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--night-body,#3e4a5d); }
 .wb .agent-running.waiting>span:not(.agent-spinner) { color:inherit; }
 .wb .agent-running>strong { flex:none; font-size:11px; font-weight:600; color:var(--night-green,#16836b); }
 .wb .agent-running>small { flex:none; margin-left:auto; font-size:11px; color:var(--night-muted,#647185); font-variant-numeric:tabular-nums; }
-.wb .agent-running .agent-spinner { border-color:var(--night-green,#16836b); border-top-color:transparent; }
+.wb .agent-running .agent-spinner { margin:0 .5px; border-color:var(--night-green,#16836b); border-top-color:transparent; }
 .wb .agent-running.waiting { color:var(--night-warm,#aa4b27); }
 .wb .agent-running.waiting .agent-spinner { border-color:var(--night-warm,#aa4b27); }

@@ -638,6 +638,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "追加到本轮": ["Send to current task", "追加到本輪"],
   "可先输入要求，Tab 加入队列…": ["Write a follow-up, Tab to queue…", "可先輸入要求，Tab 加入佇列…"],
   "本轮补充": ["Follow-up", "本輪補充"],
+  "本轮进行中": ["This turn is running", "本輪進行中"],
   "请先处理输入框中的草稿": ["Send or clear your draft first", "請先處理輸入框中的草稿"],
   "待发送": ["Queued", "待傳送"],
   "已暂停": ["Paused", "已暫停"],
