@@ -13,7 +13,16 @@ export interface AgentInstallation {
   error?: string
 }
 /** resolved is the full model name behind an alias such as "opus". */
-export interface AgentModel { id: string; label: string; resolved?: string; isDefault?: boolean }
+export interface AgentModel {
+  id: string; label: string; resolved?: string; isDefault?: boolean
+  /** Thinking levels the model takes, in the CLI's order. Empty when it has none to choose. */
+  efforts?: string[]
+  /** The level a turn uses when none is chosen. */
+  defaultEffort?: string
+}
+/** Thinking levels both CLIs name. Anything else is passed as is. */
+export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+export const effortValue = (value: unknown) => typeof value === 'string' && /^[a-z]{1,16}$/.test(value) ? value : undefined
 export function findModel(models: AgentModel[] | undefined, id: string) {
   const base = id.replace(/\[[^\]]*\]$/, '')
   return models?.find(m => m.id === id) ?? models?.find(m => m.resolved === id) ??
@@ -87,6 +96,8 @@ export interface AgentSession {
   model?: string
   /** Last model the CLI reported for this conversation. */
   usedModel?: string
+  /** Thinking level chosen by the user. Unset leaves it to the model. */
+  effort?: string
   createdAt: number
   updatedAt: number
   status: AgentStatus
@@ -130,7 +141,10 @@ export function retryableMessage(session: AgentSession) {
   const last = session.messages.at(-1)
   if ((unsupportedCodexModel(session) || codexWriterConflict(session)) && last?.role === 'user' && !last.steering && !session.changes.length && !session.changesNote) return last
 }
-export interface AgentSnapshot { approvalModes?: Record<string, ApprovalMode>; sessions: AgentSession[]; installations: AgentInstallation[]; warning?: string }
+export interface AgentSnapshot { approvalModes?: Record<string, ApprovalMode>
+  /** Every conversation approves on its own, as an app setting kept across restarts. */
+  autoApprove?: boolean
+  sessions: AgentSession[]; installations: AgentInstallation[]; warning?: string }
 export type AgentEvent = { type: 'session'; session: AgentSession; approvalMode?: ApprovalMode }
 
 export const TOOL_IMAGE_NAME = /^[a-f0-9]{64}\.(?:png|jpg|gif|webp)$/

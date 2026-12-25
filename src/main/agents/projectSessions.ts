@@ -86,6 +86,7 @@ const binding = z.object({
   tools: z.number().optional(),
   model: str.optional(),
   usedModel: str.optional(),
+  effort: str.optional(),
   // Unsent drafts stay on this device. Never deserialize permission to run.
   queue: z.array(z.object({
     id: z.uuid(), text: str, references: ref.array(),
@@ -113,6 +114,7 @@ export function restore(root: string, raw: unknown, local?: Binding): AgentSessi
     session.mediaToolsVersion = local.tools
     session.model = local.model
     session.usedModel = local.usedModel
+    session.effort = local.effort
     if (local.queue?.length) session.queue = local.queue
   }
   if (agentBusy(session.status)) {
@@ -254,6 +256,7 @@ export class ProjectSessions {
       tools: s.mediaToolsVersion,
       model: s.model,
       usedModel: s.usedModel,
+      effort: s.effort,
       queue: s.queue?.map(({ id, text, references, skill, replyLanguage }) => ({ id, text, references, skill, replyLanguage })),
       revision: this.revisions.get(s.id),
     }

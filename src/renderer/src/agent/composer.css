@@ -118,11 +118,14 @@
 .wb .agent-tools button.agent-model { flex:0 1 auto; min-width:0; max-width:150px; gap:3px; white-space:nowrap; }
 .wb .agent-tools .agent-model > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .wb .agent-tools .agent-model:disabled { opacity:.6; cursor:default; }
+/* The level is one or two characters: the model name gives up room before it does. */
+.wb .agent-tools button.agent-model.agent-effort { flex:none; max-width:none; }
 /* The model name needs the room more than the default approval label, which keeps its icon and tooltip. */
 @container (max-width: 430px) {
   .wb .agent-tools .agent-approval[data-value=ask] :is(span,.lucide-chevron-down) { display:none; }
 }
 @container (max-width: 410px) {
   .wb .agent-tools .agent-model .lucide-chevron-down { display:none; }
+  .wb .agent-tools .agent-effort .lucide-chevron-down { display:none; }
   .wb .agent-tools:has(.stop) .agent-model { display:none; }
 }

@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os'
 import { PRODUCT_NAME } from '@core/brand'
-import type { AgentInstallation, AgentModel } from '@core/agent'
+import { effortValue, type AgentInstallation, type AgentModel } from '@core/agent'
 import { ClaudeInbox } from './claudeInbox'
 import { codexCatalog } from './codex'
 import { codexArgs, codexEnv } from './codexTransport'
@@ -16,7 +16,11 @@ export async function codexModels(rpc: Pick<StdioRpc, 'call'>): Promise<AgentMod
   let recommended: string | undefined
   for await (const item of codexCatalog(rpc)) {
     if (item.isDefault) recommended ??= item.model
-    if (!models.some(m => m.id === item.model)) models.push({ id: item.model, label: item.displayName?.trim() || item.model })
+    const efforts = (Array.isArray(item.supportedReasoningEfforts) ? item.supportedReasoningEfforts : [])
+      .map(option => effortValue(option?.reasoningEffort)).filter((e): e is string => !!e)
+    const defaultEffort = effortValue(item.defaultReasoningEffort)
+    if (!models.some(m => m.id === item.model)) models.push({ id: item.model, label: item.displayName?.trim() || item.model,
+      ...(efforts.length && { efforts }), ...(defaultEffort && { defaultEffort }) })
   }
   const configured = await rpc.call('config/read', { includeLayers: false }, 5000).then(r => r?.config?.model, () => undefined)
   const id = typeof configured === 'string' && configured ? configured : recommended
@@ -24,7 +28,7 @@ export async function codexModels(rpc: Pick<StdioRpc, 'call'>): Promise<AgentMod
   return models.map(m => m.id === id ? { ...m, isDefault: true } : m)
 }
 
-interface ClaudeRow { value: string; displayName?: string; resolvedModel?: string }
+interface ClaudeRow { value: string; displayName?: string; resolvedModel?: string; supportsEffort?: boolean; supportedEffortLevels?: unknown[] }
 /** Claude repeats its recommendation as a "default" alias. Mark the real row instead of listing it twice. */
 export function claudeModels(rows: ClaudeRow[], applied?: string): AgentModel[] {
   const alias = rows.find(r => r.value === 'default')
@@ -33,11 +37,20 @@ export function claudeModels(rows: ClaudeRow[], applied?: string): AgentModel[] 
   const list = alias && !named.some(r => r.resolvedModel === alias.resolvedModel) ? rows : named
   const active = list.find(r => r.value === current) ?? list.find(r => r.resolvedModel === current)
   const models = list.map(r => ({
-    id: r.value, label: r.displayName?.trim() || r.value,
+    id: r.value, label: r.displayName?.trim() || r.value, ...claudeEfforts(r),
     ...(r.resolvedModel && { resolved: r.resolvedModel }), ...(r === active && { isDefault: true }),
   }))
   return current && !active ? [{ id: current, label: current, isDefault: true }, ...models] : models
 }
+
+function claudeEfforts(row: ClaudeRow): Pick<AgentModel, 'efforts'> {
+  if (row.supportsEffort === false) return {}
+  const efforts = (row.supportedEffortLevels ?? []).map(effortValue).filter((e): e is string => !!e)
+  return efforts.length ? { efforts } : {}
+}
+
+/** The 唐伯虎 gateway's model reports no levels. These three are what every reasoning model takes. */
+export const GATEWAY_EFFORTS = ['low', 'medium', 'high']
 
 async function readCodex(executable: string, env: NodeJS.ProcessEnv) {
   const rpc = new StdioRpc(executable, codexArgs(false), codexEnv(env), tmpdir())
@@ -80,7 +93,7 @@ export async function listModels({ provider, executable }: AgentInstallation): P
     // The account's gateway serves the model its key allows; the CLI's own catalog doesn't apply.
     const credential = await bohu.prepare()
     // The account already says who pays; the picker has room for the model's own name only.
-    if (credential) return [{ id: credential.model, label: credential.model.replace(/^codex\//, ''), isDefault: true }]
+    if (credential) return [{ id: credential.model, label: credential.model.replace(/^codex\//, ''), isDefault: true, efforts: GATEWAY_EFFORTS }]
   }
   const env = cliEnvironment(executable, await executablePaths())
   const models = await (provider === 'codex' ? readCodex : readClaude)(executable, env)

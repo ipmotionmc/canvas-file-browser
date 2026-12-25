@@ -14,9 +14,13 @@ interface AgentUi {
   installations: AgentInstallation[]
   approvalModes: Record<string, ApprovalMode>
   newApproval: ApprovalMode
+  /** The app setting that approves in every conversation. */
+  autoApprove: boolean
   models: Partial<Record<AgentProvider, AgentModel[]>>
   modelErrors: Partial<Record<AgentProvider, string>>
   newModels: Partial<Record<AgentProvider, string>>
+  /** Thinking level for new conversations, per CLI. */
+  newEfforts: Partial<Record<AgentProvider, string>>
   activeId: string | null
   projectRoot: string | null
   view: WorkspaceView
@@ -41,6 +45,7 @@ interface AgentUi {
   refreshInstallations(provider: AgentProvider): Promise<void>
   loadModels(provider: AgentProvider, refresh?: boolean): Promise<void>
   setModel(id: string): Promise<void>
+  setEffort(effort: string | null): Promise<void>
   retryTask(sessionId: string, retryMessageId: string, strategy: RetryStrategy): Promise<void>
   send(directory: string | null, queue?: boolean): Promise<void>
 }
@@ -52,6 +57,13 @@ export function draftKey(state: Pick<AgentUi, 'activeId' | 'projectRoot'>) {
 export function newModel({ models, newModels }: Pick<AgentUi, 'models' | 'newModels'>, provider: AgentProvider) {
   const id = newModels[provider], list = models[provider]
   return id && (!list || findModel(list, id)) ? id : undefined
+}
+
+// The remembered level for new conversations, while the chosen model still takes it.
+export function newEffort(state: Pick<AgentUi, 'models' | 'newModels' | 'newEfforts'>, provider: AgentProvider) {
+  const effort = state.newEfforts[provider], id = newModel(state, provider), list = state.models[provider]
+  const model = id ? findModel(list, id) : list?.find(m => m.isDefault)
+  return effort && (!list || model?.efforts?.includes(effort)) ? effort : undefined
 }
 
 function activateProject(path: string | null, initial = false) {
@@ -73,8 +85,8 @@ function activateProject(path: string | null, initial = false) {
 const storedView = read<WorkspaceView | 'canvas'>('agent-view', 'split')
 const storedProvider = read<AgentProvider>('agent-provider', 'codex')
 export const useAgent = create<AgentUi>((set, get) => ({
-  models: {}, modelErrors: {}, newModels: read('agent-models', {}),
-  approvalModes: {}, newApproval: 'ask', loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
+  models: {}, modelErrors: {}, newModels: read('agent-models', {}), newEfforts: read('agent-efforts', {}),
+  approvalModes: {}, newApproval: 'ask', autoApprove: false, loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
   view: storedView === 'canvas' || storedView === 'workspace' ? 'workspace' : storedView === 'conversation' ? 'conversation' : 'split',
   sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 425)) || 380)),
   provider: storedProvider === 'claude' ? 'claude' : 'codex', pendingDirectory: null,
@@ -154,6 +166,16 @@ export const useAgent = create<AgentUi>((set, get) => ({
     save('agent-models', newModels)
     set({ newModels })
   },
+  setEffort: async effort => {
+    const { activeId, provider } = get()
+    if (activeId) {
+      try { await window.desktop.agent.setEffort(activeId, effort) } catch (error) { set({ error: String(error) }) }
+      return
+    }
+    const newEfforts = { ...get().newEfforts, [provider]: effort ?? undefined }
+    save('agent-efforts', newEfforts)
+    set({ newEfforts })
+  },
   retryTask: async (sessionId, retryMessageId, strategy) => {
     if (get().sending || get().activeId !== sessionId) return
     set({ sending: true, error: null })
@@ -175,7 +197,7 @@ export const useAgent = create<AgentUi>((set, get) => ({
     try {
       if (!session) {
         const mode = get().newApproval
-        session = await window.desktop.agent.create(get().provider, directory!, newModel(get(), get().provider))
+        session = await window.desktop.agent.create(get().provider, directory!, newModel(get(), get().provider), newEffort(get(), get().provider))
         if (mode !== 'ask' && draftKey(get()) === key && get().newApproval === mode)
           await window.desktop.agent.setApprovalMode(session.id, mode)
         get().upsert(session)
@@ -229,7 +251,7 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
     const path = useUi.getState().root?.path
     if (path) roots.push(path)
     const restored = Array.from(sessions.values(), session => ({ ...session, projectRoot: sessionProject(session, roots) }))
-    useAgent.setState({ approvalModes: { ...snapshot.approvalModes, ...bufferedModes }, loaded: true, sessions: restored.sort((a,b) => b.updatedAt - a.updatedAt), installations: snapshot.installations, error: snapshot.warning ?? null })
+    useAgent.setState({ approvalModes: { ...snapshot.approvalModes, ...bufferedModes }, autoApprove: snapshot.autoApprove === true, loaded: true, sessions: restored.sort((a,b) => b.updatedAt - a.updatedAt), installations: snapshot.installations, error: snapshot.warning ?? null })
     activateProject(path ?? null, true)
   }).catch(error => { if (alive) useAgent.setState({ loaded: true, error: '无法连接 Agent 服务：' + String(error) }) })
   return () => { alive = false; stopProject(); unsubscribe() }

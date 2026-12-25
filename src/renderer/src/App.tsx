@@ -143,6 +143,8 @@ export function App() {
       else if ((k === 'z' && e.shiftKey) || (k === 'y' && host.platform !== 'darwin')) { e.preventDefault(); void redoLatest() }
       else if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undoLatest() }
       else if (k === 'n') { e.preventDefault(); if (e.shiftKey) void newFolderHere(); else if (dir) void newFile(dir) }
+      // Text selected anywhere, such as in the conversation, is what ⌘C copies. The canvas selection stays for later.
+      else if ((k === 'c' || k === 'x') && window.getSelection()?.toString().trim()) return
       else if (k === 'c' && selected && (e.altKey || (host.platform !== 'darwin' && e.shiftKey))) { e.preventDefault(); void host.copyText(selected.path).then(() => toast(tr('已复制路径'))) }
       else if ((k === 'c' || k === 'x') && editable) { e.preventDefault(); void copyFiles(selected, k === 'x' ? 'cut' : 'copy') }
       else if (k === 'v' && dir) { e.preventDefault(); void pasteFiles(dir) }

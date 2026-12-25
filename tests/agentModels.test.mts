@@ -104,3 +104,69 @@ test('model choice reaches the runner, survives restart privately and is cleared
   assert.equal(restored.model, undefined)
   assert.deepEqual(used, ['first', 'vendor/second[1m]', undefined])
 })
+
+test('thinking levels come from each CLI catalog, and a model without them offers none', async () => {
+  const levels = { async call(method: string) {
+    if (method === 'config/read') return { config: {} }
+    return { data: [
+      { model: 'a', displayName: 'A', isDefault: true, defaultReasoningEffort: 'medium',
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }, { reasoningEffort: '--bad' }] },
+      { model: 'b', displayName: 'B', supportedReasoningEfforts: [] },
+    ] }
+  } }
+  assert.deepEqual(await codexModels(levels), [
+    { id: 'a', label: 'A', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', isDefault: true },
+    { id: 'b', label: 'B' },
+  ])
+  const rows = [
+    { value: 'opus', displayName: 'Opus', supportsEffort: true, supportedEffortLevels: ['low', 'high', 'max'] },
+    { value: 'haiku', displayName: 'Haiku', supportsEffort: false, supportedEffortLevels: ['low'] },
+  ]
+  assert.deepEqual(claudeModels(rows).map(m => [m.id, m.efforts]), [['opus', ['low', 'high', 'max']], ['haiku', undefined]])
+})
+
+test('thinking level reaches the runner, survives restart and can go back to the default', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'bohu-effort-')))
+  const work = join(root, 'work')
+  await fs.mkdir(work)
+  const used: (string | undefined)[] = []
+  let release: (() => void) | undefined
+  const run = async (_: string, session: AgentSession, _prompt: string, sink: AgentSink) => {
+    used.push(session.effort)
+    sink.sessionId('thread')
+    await new Promise<void>(resolve => { release = resolve })
+  }
+  const start = async () => {
+    const service = new AgentService({
+      currentRoot: () => work, directory: join(root, 'app'), emit: () => {},
+      detect: async () => [{ provider: 'codex', executable: 'fake', available: true, version: '1' }],
+      runners: { codex: run, claude: run },
+    })
+    await service.initialize()
+    return service
+  }
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 400; i++) { if (fn()) return; await wait(5) } assert.fail('Timed out') }
+  let service = await start()
+  t.after(async () => { release?.(); await service.dispose(); await fs.rm(root, { recursive: true, force: true }) })
+
+  await assert.rejects(service.create('codex', work, undefined, '--x'), /思考强度/)
+  const session = await service.create('codex', work, undefined, 'high')
+  const turn = async () => {
+    release = undefined
+    await service.send({ sessionId: session.id, text: 'go', references: [] })
+    await until(() => !!release)
+    assert.throws(() => service.setEffort(session.id, 'low'), /任务结束后/)
+    release!()
+    await until(() => !service.hasActiveRuns)
+  }
+  await turn()
+  assert.throws(() => service.setEffort(session.id, 'LOW; rm'), /思考强度/)
+  service.setEffort(session.id, 'low')
+  await service.dispose()
+  service = await start()
+  const restored = service.snapshot().sessions.find(s => s.id === session.id)!
+  assert.equal(restored.effort, 'low')
+  service.setEffort(session.id, null)
+  await turn()
+  assert.deepEqual(used, ['high', undefined])
+})

@@ -8,7 +8,7 @@ import type { AgentBrowser } from './browserTools'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { agentBusy, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer, SteerClosedError } from '@core/agent'
+import { agentBusy, effortValue, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -70,6 +70,8 @@ export class AgentService {
   // Runtime consent belongs to this exact session instance. Project files and
   // restored histories must never be able to turn automatic approvals on.
   private approvalModes = new WeakMap<AgentSession, ApprovalMode>()
+  /** The app setting: every conversation approves on its own, unless one chose otherwise this run. */
+  private autoApprove = false
   private active = new Map<string, ActiveRun>()
   get hasActiveRuns() { return this.active.size > 0 }
   private repository: ProjectSessions
@@ -84,7 +86,9 @@ export class AgentService {
   private readOnly = false
   private closing = false
   constructor(private deps: Dependencies) { this.repository = new ProjectSessions(deps.directory) }
+  private get preferences() { return join(this.deps.directory, 'agent-preferences.json') }
   async initialize() {
+    try { this.autoApprove = JSON.parse(await fs.readFile(this.preferences, 'utf8'))?.autoApprove === true } catch {}
     const root = this.deps.currentRoot()
     try {
       for (const session of await this.repository.load(root)) {
@@ -135,23 +139,40 @@ export class AgentService {
     if (!session.projectRoot || session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
     return toolImageFile(session.projectRoot, name)
   }
-  private mode(session: AgentSession) { return this.approvalModes.get(session) ?? 'ask' }
+  private mode(session: AgentSession) { return this.approvalModes.get(session) ?? (this.autoApprove ? 'session' : 'ask') }
+  /** Turns the app setting on or off. Either way each conversation's own choice is dropped, so all follow it. */
+  async setAutoApprove(on: boolean) {
+    this.mutable()
+    if (typeof on !== 'boolean') throw Error('无效的授权设置')
+    const tmp = this.preferences + '.' + randomUUID() + '.tmp'
+    await fs.mkdir(this.deps.directory, { recursive: true, mode: 0o700 })
+    await fs.writeFile(tmp, JSON.stringify({ autoApprove: on }), { mode: 0o600 })
+    await fs.rename(tmp, this.preferences)
+    this.autoApprove = on
+    this.approvalModes = new WeakMap()
+    for (const session of this.sessions.values()) {
+      if (on) this.approveWaiting(session)
+      this.deps.emit({ type: 'session', session, approvalMode: this.mode(session) })
+    }
+  }
+  private approveWaiting(session: AgentSession) {
+    const run = this.active.get(session.id)
+    if (!run || run.controller.signal.aborted) return
+    for (const request of [...session.requests]) {
+      if (request.kind === 'approval' && request.autoEligible && run.answers.has(request.id))
+        this.answer(session.id, request.id, { approved: true })
+    }
+  }
   setApprovalMode(sessionId: string, mode: ApprovalMode) {
     this.mutable()
     const session = this.get(sessionId)
     if (!['ask', 'turn', 'session'].includes(mode)) throw Error('无效的授权范围')
     if (mode !== 'ask' && session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
     this.approvalModes.set(session, mode)
-    const run = this.active.get(sessionId)
-    if (mode !== 'ask' && run && !run.controller.signal.aborted) {
-      for (const request of [...session.requests]) {
-        if (request.kind === 'approval' && request.autoEligible && run.answers.has(request.id))
-          this.answer(sessionId, request.id, { approved: true })
-      }
-    }
+    if (mode !== 'ask') this.approveWaiting(session)
     this.deps.emit({ type: 'session', session, approvalMode: mode })
   }
-  snapshot() { return { approvalModes: Object.fromEntries([...this.sessions.values()]
+  snapshot() { return { autoApprove: this.autoApprove, approvalModes: Object.fromEntries([...this.sessions.values()]
     .filter(s => this.mode(s) !== 'ask').map(s => [s.id, this.mode(s)])), sessions: [...this.sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt), installations: this.installations, warning: this.warning } }
   async detect() { this.installations = await (this.deps.detect ?? detectAgents)(); return this.installations }
   /** One probe per installed CLI version. Failures are not cached, so a retry asks again. */
@@ -166,6 +187,15 @@ export class AgentService {
     request.catch(() => { if (this.catalogs.get(key) === request) this.catalogs.delete(key) })
     return request
   }
+  setEffort(sessionId: string, effort: string | null) {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (agentBusy(session.status) || this.active.has(session.id)) throw Error('任务结束后可切换思考强度')
+    if (effort === null) delete session.effort
+    else session.effort = effortValue(effort) ?? (() => { throw Error('思考强度参数无效') })()
+    this.publish(session, true)
+  }
   setModel(sessionId: string, model: string) {
     this.mutable()
     const session = this.get(sessionId)
@@ -176,10 +206,11 @@ export class AgentService {
   }
   private get(id: string) { const session = this.sessions.get(id); if (!session) throw new Error('会话不存在'); return session }
   private mutable() { if (this.readOnly) throw new Error(this.warning); if (this.closing) throw new Error('客户端正在关闭') }
-  async create(provider: AgentProvider, cwd: string, model?: string) {
+  async create(provider: AgentProvider, cwd: string, model?: string, effort?: string) {
     this.mutable()
     if (!['codex', 'claude'].includes(provider) || typeof cwd !== 'string') throw new Error('会话参数无效')
     if (model !== undefined) modelId(model)
+    if (effort !== undefined && !effortValue(effort)) throw new Error('思考强度参数无效')
     const root = this.deps.currentRoot()
     if (!root) throw new Error('请先打开一个文件夹')
     const [realRoot, realCwd] = await Promise.all([fs.realpath(root), fs.realpath(cwd)])
@@ -187,7 +218,7 @@ export class AgentService {
     if (root !== this.deps.currentRoot()) throw new Error('文件夹已切换，请重试')
     this.mutable()
     const time = Date.now()
-    const session: AgentSession = { id: randomUUID(), title: '新的创作会话', provider, projectRoot: root, cwd: realCwd, createdAt: time, updatedAt: time, status: 'idle', activity: '准备就绪', messages: [], requests: [], changes: [], ...(model && { model }) }
+    const session: AgentSession = { id: randomUUID(), title: '新的创作会话', provider, projectRoot: root, cwd: realCwd, createdAt: time, updatedAt: time, status: 'idle', activity: '准备就绪', messages: [], requests: [], changes: [], ...(model && { model }), ...(effort && { effort }) }
     await this.repository.save([session])
     this.sessions.set(session.id, session)
     this.publish(session, true)

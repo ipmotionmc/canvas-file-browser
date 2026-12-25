@@ -2,7 +2,7 @@ import { SessionUsage } from '../usage/UsageEntry'
 import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
 import { AgentPicker } from './AgentPicker'
-import { ModelPicker } from './ModelPicker'
+import { EffortPicker, ModelPicker } from './ModelPicker'
 import { useT } from '../preferences/i18n'
 import { ArrowUp, ListEnd, ChevronDown, Folder, Paperclip, AtSign, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
@@ -214,6 +214,7 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
           {cwd && state.loaded && <ApprovalPicker key={JSON.stringify([session?.id, provider, cwd])} id={session?.id} cwd={cwd} />}
           <AgentPicker provider={provider} locked={!!session} busy={busy} detecting={detecting} detect={() => void refreshCli()} />
           {state.loaded && <ModelPicker session={session} provider={provider} />}
+          {state.loaded && <EffortPicker session={session} provider={provider} />}
           {busy && <>
             <button type="button" disabled={!ready} aria-label={tr('加入队列')} title={tr('本轮完成后发送 · Tab')}
               onClick={() => send(true)}><ListEnd /></button>

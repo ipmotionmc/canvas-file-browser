@@ -385,3 +385,49 @@ test('auto-approval covers every tool Claude Code asks about, while questions st
   service.answer(session.id, session.requests[0].id, { approved: true })
   await eventually(() => session.status === 'completed')
 })
+
+test('approving every conversation is an app setting that outlives a restart until turned off', async t => {
+  const root = await fixture(t, async () => { await service.dispose() })
+  const work = join(root, 'work')
+  await fs.mkdir(work)
+  const run = async (_path: string, _session: AgentSession, _prompt: string, sink: AgentSink) => {
+    await sink.request({ kind: 'approval', title: 'local', detail: '', autoEligible: true })
+    await sink.request({ kind: 'approval', title: 'external', detail: '' })
+  }
+  const make = () => new AgentService({
+    directory: join(root, 'store'), currentRoot: () => work, emit: () => {},
+    detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }],
+    runners: { codex: run, claude: run },
+  })
+  let service = make()
+  await service.initialize()
+  assert.equal(service.snapshot().autoApprove, false)
+  const a = await service.create('codex', work)
+  await service.send({ sessionId: a.id, text: 'work', references: [] })
+  await eventually(() => a.requests[0]?.title === 'local')
+  // Turning it on answers what is already waiting.
+  await service.setAutoApprove(true)
+  await eventually(() => a.requests[0]?.title === 'external')
+  service.answer(a.id, a.requests[0].id, { approved: true })
+  await eventually(() => a.status === 'completed')
+  await service.dispose()
+
+  service = make()
+  await service.initialize()
+  assert.equal(service.snapshot().autoApprove, true)
+  const b = await service.create('codex', work)
+  await service.send({ sessionId: b.id, text: 'work', references: [] })
+  await eventually(() => b.requests[0]?.title === 'external')
+  service.answer(b.id, b.requests[0].id, { approved: true })
+  await eventually(() => b.status === 'completed')
+
+  await service.setAutoApprove(false)
+  await service.send({ sessionId: b.id, text: 'again', references: [] })
+  await eventually(() => b.requests[0]?.title === 'local')
+  service.stop(b.id)
+  await eventually(() => b.status === 'stopped')
+  await service.dispose()
+  service = make()
+  await service.initialize()
+  assert.equal(service.snapshot().autoApprove, false)
+})
