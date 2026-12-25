@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react'
 import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 import { fmtSize } from '../canvas/engine'
 import { largeImageUrl } from '../canvas/media'
+import { VideoPlayer, type Shortcut } from './VideoPlayer'
+
+const FILE_KEYS: Shortcut[] = [['↑ / ↓', '上一个 / 下一个文件'], ['Esc', '关闭预览']]
 
 const TEXT_EXT = ['txt', 'md', 'csv', 'tsv', 'json', 'yaml', 'yml', 'xml', 'log', 'srt', 'vtt', 'js', 'ts', 'py', 'html', 'css']
 const extOf = (n: string) => n.slice(n.lastIndexOf('.') + 1).toLowerCase()
@@ -30,7 +33,13 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest('textarea,input,[contenteditable],select')) return
-      if ((e.target as HTMLElement)?.closest('video,audio') && (e.key === ' ' || e.key.startsWith('Arrow'))) return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.target as HTMLElement)?.closest('audio') && (e.key === ' ' || e.key.startsWith('Arrow'))) return
+      // The video player takes space and ← →; ↑ ↓ still move between files.
+      const video = entry.fileType === 'video' && browserPlayable(entry.name)
+      if (video && (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
+      // Esc leaves full screen first.
+      if (e.key === 'Escape' && document.fullscreenElement) return
       if (e.key === 'Escape' || (e.key === ' ' && entry.fileType !== 'video' && entry.fileType !== 'audio')) { e.preventDefault(); onClose() }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); onIndex((index + 1) % files.length) }
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); onIndex((index - 1 + files.length) % files.length) }
@@ -117,12 +126,8 @@ function Body({ autoPlay, entry, url, playable, actual, setInfo, source }: { aut
       return <img className={actual ? 'actual' : ''} src={imgUrl} alt={entry.name} draggable={false}
         onLoad={e => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}${playable ? '' : ' ' + tr('预览图')}`)} onError={() => setFailed(true)} />
     case 'video':
-      return <video aria-label={entry.name} src={url} controls playsInline autoPlay={autoPlay}
-        onLoadedMetadata={e => {
-          const v = e.currentTarget
-          if (v.videoWidth && v.videoHeight) v.style.setProperty('--video-aspect', String(v.videoWidth / v.videoHeight))
-          setInfo(`${v.videoWidth} × ${v.videoHeight} · ${fmtDur(v.duration)}`)
-        }}
+      return <VideoPlayer label={entry.name} src={url} memory={entry.path} autoPlay={autoPlay} keys="window" hints={FILE_KEYS}
+        onLoadedMetadata={v => setInfo(`${v.videoWidth} × ${v.videoHeight} · ${fmtDur(v.duration)}`)}
         onError={() => setFailed(true)} />
     case 'audio':
       return <div className="pv-audio">

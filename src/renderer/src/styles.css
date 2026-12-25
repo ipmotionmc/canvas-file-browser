@@ -198,7 +198,7 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 .pv-body { position: relative; min-height: 0; display: grid; place-items: center; padding: 24px 72px; overflow: hidden; }
 .pv-body.actual { place-items: start center; overflow: auto; }
 /* 媒体绝对定位铺满内容区，object-fit 负责等比缩放 */
-.pv-body > img, .pv-body > video {
+.pv-body > img, .pv-body > .vp {
   position: absolute; left: 72px; top: 24px; width: calc(100% - 144px); height: calc(100% - 48px);
   object-fit: contain; outline: none; background: transparent;
 }
@@ -226,7 +226,7 @@ button:focus-visible { outline: 2px solid #86bfb3; outline-offset: 3px; }
 @media (max-width: 760px) {
   #hint { display: none; }
   .pv-body { padding: 16px; }
-  .pv-body > img, .pv-body > video { left: 16px; top: 16px; width: calc(100% - 32px); height: calc(100% - 32px); }
+  .pv-body > img, .pv-body > .vp { left: 16px; top: 16px; width: calc(100% - 32px); height: calc(100% - 32px); }
   .pv-actions button:not(.pv-close) { display: none; }
 }
 
