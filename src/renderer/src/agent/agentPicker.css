@@ -23,3 +23,20 @@ div.ui-popover.agent-menu { width:312px; padding:6px; }
 .wb .agent-tools .agent-choice[aria-expanded=true] { background:var(--night-surface,#f1f3f5); }
 .wb .agent-tools .agent-choice .lucide-chevron-down { transition:transform .15s; }
 .wb .agent-tools .agent-choice[aria-expanded=true] .lucide-chevron-down { transform:rotate(180deg); }
+
+/* The model chip's menu: agents side by side, then models, then thinking levels. */
+div.ui-popover.agent-run-menu { width:288px; }
+.agent-run-menu p.agent-menu-heading { margin:8px 10px 3px; font-size:11px; font-weight:600; color:var(--ui-muted); }
+.agent-run-menu p.agent-menu-heading:first-child { margin-top:4px; }
+.agent-run-agents { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+.wb .agent-tools .agent-run-menu .agent-run-agents button[role] { justify-content:center; gap:7px; padding:7px 8px; font-size:12.5px; font-weight:500; }
+.wb .agent-tools .agent-run-menu .agent-run-agents svg { width:15px; height:15px; }
+.agent-run-agents small { font-size:11px; }
+.agent-run-models { display:grid; gap:1px; max-height:228px; overflow-y:auto; }
+.wb .agent-tools .agent-run-menu .agent-run-models button[role] { gap:8px; padding:6px 30px 6px 10px; font-size:12.5px; font-weight:400; border-radius:8px; }
+.wb .agent-tools .agent-run-menu .agent-run-models button[aria-checked=true][role] { font-weight:500; }
+.agent-run-models button > small { flex:none; margin-left:auto; }
+.wb .agent-tools .agent-run-menu .agent-run-models .lucide-check { top:7px; width:14px; height:14px; }
+.agent-run-efforts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:0 2px; }
+.wb .agent-tools .agent-run-menu .agent-run-efforts button[role] { width:auto; justify-content:center; padding:5px 4px; font-size:12px; font-weight:400; border:1px solid var(--ui-line); border-radius:8px; }
+.wb .agent-tools .agent-run-menu .agent-run-efforts button[aria-checked=true][role] { font-weight:600; color:var(--ui-accent); border-color:color-mix(in srgb,var(--ui-accent) 45%,transparent); }

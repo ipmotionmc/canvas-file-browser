@@ -182,7 +182,7 @@ export function App() {
   }
 
   return (
-    <Workbench onPick={pick} onRoot={openRoot} conversationTools={recording && <RecordingControls controller={recording} compact={workspaceView === 'workspace'} />}>
+    <Workbench onPick={pick} onRoot={openRoot} recording={recording ?? undefined} conversationTools={recording && <RecordingControls controller={recording} compact={workspaceView === 'workspace'} inMenu={workspaceView !== 'workspace'} />}>
       {picking && <ProjectPicker close={() => setPicking(false)} choose={openRoot} />}
       <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
       {canvasSelection && !composing && (mediaSelected || canvasSelection.seed) &&

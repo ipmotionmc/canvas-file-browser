@@ -2,9 +2,11 @@ import { SessionUsage } from '../usage/UsageEntry'
 import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
 import { AgentPicker } from './AgentPicker'
-import { EffortPicker, ModelPicker } from './ModelPicker'
+import { recordingMenu } from '../recording/RecordingControls'
+import type { RecordingController } from '../recording/controller'
+import type { MenuItem } from '@core/types'
 import { useT } from '../preferences/i18n'
-import { ArrowUp, ListEnd, ChevronDown, Folder, Paperclip, AtSign, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
+import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
 import { sessionTimeline } from './timeline'
@@ -37,7 +39,7 @@ const statusText: Record<AgentSession['status'], string> = { idle: '准备就绪
 
 function AgentMark({ provider }: { provider: string }) { return <span className={'agent-mark ' + provider}>{provider === 'claude' ? '✳' : 'C'}</span> }
 
-export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
+export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; recording?: RecordingController }) {
   const tr = useT()
   const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected), navigation = useUi(s => s.navigation)
   const reference = useUi(workspaceReference)
@@ -109,15 +111,32 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
     state.setView('split')
     void jumpToPath(cwd)
   }
-  const pickDirectory = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (session || !root) return revealDirectory()
+  // Attachments, the working folder and recording share one menu, so the toolbar keeps room for the model.
+  const openMore = async (event: React.MouseEvent<HTMLButtonElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
+    const record = recording && recordingMenu(recording, tr)
+    const folder = cwd ? basename(cwd) : tr('未选择目录')
+    const add: MenuItem[] = [
+      ...(native ? [{ id: 'images', label: tr('添加图片'), enabled: !!cwd }] : []),
+      ...(reference ? [{ id: 'reference', label: tr('引用') + ' ' + reference.name }] : []),
+    ]
+    const directory: MenuItem = session || !root
+      ? { id: 'reveal', label: tr('定位工作目录') + ' · ' + folder, enabled: !!cwd }
+      : { id: 'directory', label: tr('工作目录') + ' · ' + folder, submenu: [
+        { id: 'dir:root', label: `工作区根目录：${root.name}` },
+        { id: 'dir:current', label: `当前浏览目录：${navigation.dir?.name ?? root.name}`, enabled: !!navigation.dir },
+        ...(selected?.kind === 'dir' ? [{ id: 'dir:selected', label: `选中文件夹：${selected.name}` }] : []),
+      ] }
     const id = await window.desktop.popupMenu([
-      { id: 'root', label: `工作区根目录：${root.name}` },
-      { id: 'current', label: `当前浏览目录：${navigation.dir?.name ?? root.name}`, enabled: !!navigation.dir },
-      ...(selected?.kind === 'dir' ? [{ id: 'selected', label: `选中文件夹：${selected.name}` }] : []),
+      ...add, ...(add.length ? [{ type: 'separator' as const }] : []), directory,
+      ...(record ? [{ type: 'separator' as const }, { id: 'recording', label: tr('创作录制与回放'), enabled: !record.busy,
+        submenu: record.items.map(item => 'id' in item ? { ...item, id: 'rec:' + item.id } : item) }] : []),
     ], rect.left, rect.top)
-    if (id) state.setDirectory(id === 'root' ? root.path : id === 'current' ? navigation.dir?.path ?? root.path : selected!.path)
+    if (id === 'images') void pickImages()
+    else if (id === 'reference' && reference) { referenceEntry(reference); textRef.current?.focus() }
+    else if (id === 'reveal') revealDirectory()
+    else if (id?.startsWith('dir:') && root) state.setDirectory(id === 'dir:root' ? root.path : id === 'dir:current' ? navigation.dir?.path ?? root.path : selected!.path)
+    else if (id?.startsWith('rec:')) void record?.run(id.slice(4))
   }
   const pickImages = async () => {
     if (!cwd) return
@@ -203,18 +222,11 @@ export function AgentWorkspace({ tools }: { tools?: React.ReactNode }) {
             }} rows={2} />
         </form>
         <div className="agent-tools">
-          {native && <button aria-label={tr('添加图片')} title={tr('添加图片')} disabled={!cwd} onClick={pickImages}><Paperclip /></button>}
-          {reference && <button className="agent-add-selection" aria-label={`引用 ${reference.name}`} title={`引用 ${reference.name}`}
-            onClick={() => { referenceEntry(reference); textRef.current?.focus() }}><AtSign /></button>}
+          <button className="agent-more" aria-haspopup="menu" aria-label={tr('添加与设置')} data-reference={!!reference || undefined}
+            title={[tr('添加图片、引用选中文件、工作目录、录制'), cwd ? tr('本机 ·') + ' ' + cwd : tr('先打开一个文件夹')].join('\n')} onClick={openMore}><Plus /></button>
           {tools}
-          <button className="agent-directory" disabled={!cwd} aria-label={session ? tr('定位工作目录') : tr('选择工作目录')}
-            title={cwd ? tr('本机 ·') + ' ' + cwd : tr('先打开一个文件夹')} onClick={pickDirectory}>
-            <Folder /><span>{cwd ? basename(cwd) : tr('未选择目录')}</span>{!session && <ChevronDown />}
-          </button>
           {cwd && state.loaded && <ApprovalPicker key={JSON.stringify([session?.id, provider, cwd])} id={session?.id} cwd={cwd} />}
-          <AgentPicker provider={provider} locked={!!session} busy={busy} detecting={detecting} detect={() => void refreshCli()} />
-          {state.loaded && <ModelPicker session={session} provider={provider} />}
-          {state.loaded && <EffortPicker session={session} provider={provider} />}
+          <AgentPicker session={session} provider={provider} detecting={detecting} detect={() => void refreshCli()} />
           {busy && <>
             <button type="button" disabled={!ready} aria-label={tr('加入队列')} title={tr('本轮完成后发送 · Tab')}
               onClick={() => send(true)}><ListEnd /></button>

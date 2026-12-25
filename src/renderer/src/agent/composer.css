@@ -34,11 +34,17 @@
 .wb .agent-tools button:not(.agent-send):hover:not(:disabled) { color:var(--night-text,#202933); background:var(--night-surface,#f1f3f5); }
 .wb .agent-tools .lucide { width:16px; height:16px; }
 .wb .agent-tools .lucide-chevron-down { width:12px; height:12px; }
-.wb .agent-tools button.agent-directory { flex:0 1 auto; min-width:26px; max-width:42%; overflow:hidden; justify-content:flex-start; }
-.wb .agent-tools .agent-directory span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.wb .agent-tools .agent-directory svg:first-child { width:14px; height:14px; }
-.wb .agent-tools button.agent-choice { margin-left:auto; gap:4px; color:var(--night-text,#39424c); }
-.wb .agent-tools button.agent-add-selection { color:var(--night-green,#17785f); background:var(--night-surface,#eff7f4); }
+.wb .agent-tools button.agent-more { position:relative; }
+.wb .agent-tools .agent-more svg { width:17px; height:17px; }
+/* A selected canvas file can be referenced from the menu. */
+.wb .agent-tools .agent-more[data-reference]::after { content:""; position:absolute; top:5px; right:4px; width:5px; height:5px; border-radius:50%; background:var(--night-green,#17785f); }
+/* One chip for agent, model and thinking level. It takes the free room and gives way first. */
+.wb .agent-tools button.agent-run { flex:0 1 auto; min-width:0; margin-left:auto; gap:5px; padding:0 7px; color:var(--night-text,#39424c); background:var(--night-surface,#f1f3f5); white-space:nowrap; }
+.wb .agent-tools .agent-run > svg:first-child { width:14px; height:14px; flex:none; color:var(--night-muted,#637080); }
+.wb .agent-tools .agent-run .agent-run-model { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.wb .agent-tools .agent-run .agent-run-effort { flex:none; color:var(--night-muted,#637080); font-weight:400; }
+.wb .agent-tools .agent-run .agent-run-effort::before { content:"· "; }
+.wb .agent-tools .agent-run .lucide-chevron-down { flex:none; }
 .wb .agent-tools .recording-controls { gap:3px; max-width:36%; color:var(--night-warm,#926339); }
 .wb .agent-tools .recording-controls span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .wb .agent-tools .recording-controls button.is-recording { color:var(--night-warm,#bd433a); background:var(--night-warm-wash,#fff1ef); max-width:100%; gap:4px; font-size:11px; font-variant-numeric:tabular-nums; }
@@ -49,21 +55,15 @@
 .wb .agent-tools .agent-send:disabled { background:var(--night-inset,#edf0f3); color:var(--night-muted,#99a2ae); opacity:1; cursor:default; }
 @container (max-width:305px) {
   .wb .agent-tools { gap:1px; }
-  .wb .agent-tools .agent-directory :is(span,.lucide-chevron-down) { display:none; }
   .wb .agent-tools .recording-controls { max-width:24%; }
-  .wb .agent-tools button.agent-choice { min-width:0; flex-shrink:1; white-space:nowrap; overflow:hidden; }
+  .wb .agent-tools .agent-run .lucide-chevron-down { display:none; }
 }
 
-.wb .agent-tools .ui-select.agent-approval {
-  width:auto; margin-left:auto; gap:3px; white-space:nowrap;
-}
+/* The shield alone says the state: plain when it asks, warm when it approves on its own. The menu names it. */
+.wb .agent-tools .ui-select.agent-approval { width:auto; }
+.wb .agent-tools .agent-approval :is(span,.lucide-chevron-down) { display:none; }
 .wb .agent-tools .ui-select.agent-approval:not([data-value=ask]) {
   color:var(--night-warm,#925317); background:var(--night-warm-wash,#fff2dc);
-}
-.wb .agent-tools .agent-approval ~ button.agent-choice { margin-left:0; }
-@container (max-width: 360px) {
-  .wb .agent-approval[data-value=ask] span, .wb .agent-approval .lucide-chevron-down { display:none; }
-  .wb .agent-tools button.agent-directory { min-width:24px; }
 }
 .wb dialog.agent-approval-confirm {
   box-sizing:border-box; width:min(380px,92vw); margin:auto; padding:22px; border-radius:17px;
@@ -85,13 +85,8 @@
   margin-left:0; border:none;
 }
 .wb .agent-tools .agent-send.stop:hover:not(:disabled) { color:#be4336; background:#d8544115; }
-.wb .agent-tools:has(.stop) .agent-directory span { display:none; }
-.wb .agent-tools:has(.stop) .agent-choice { min-width:0; flex-shrink:1; overflow:hidden; white-space:nowrap; }
-@container (max-width: 410px) {
-  .wb .agent-tools:has(.stop) .agent-approval :is(span,.lucide-chevron-down) { display:none; }
-}
 @container (max-width: 330px) {
-  .wb .agent-tools:has(.stop) button.agent-directory { display:none; }
+  .wb .agent-tools:has(.stop) .agent-run .agent-run-effort { display:none; }
 }
 .wb .prompt-queue {
   margin:0 2px 10px; padding-bottom:8px; border-bottom:1px solid var(--night-line,#e8ebee);
@@ -114,18 +109,3 @@
 .wb .queued-prompt button:hover:enabled { background:var(--night-inset,#eef1f4); color:var(--night-text,#24313a); }
 .wb .queued-prompt button:last-child { color:var(--night-green,#16755b); }
 .wb .queued-prompt button:disabled { cursor:default; opacity:.4; }
-/* button.agent-model: the toolbar's button rule above (flex:none) would otherwise keep it from shrinking. */
-.wb .agent-tools button.agent-model { flex:0 1 auto; min-width:0; max-width:150px; gap:3px; white-space:nowrap; }
-.wb .agent-tools .agent-model > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.wb .agent-tools .agent-model:disabled { opacity:.6; cursor:default; }
-/* The level is one or two characters: the model name gives up room before it does. */
-.wb .agent-tools button.agent-model.agent-effort { flex:none; max-width:none; }
-/* The model name needs the room more than the default approval label, which keeps its icon and tooltip. */
-@container (max-width: 430px) {
-  .wb .agent-tools .agent-approval[data-value=ask] :is(span,.lucide-chevron-down) { display:none; }
-}
-@container (max-width: 410px) {
-  .wb .agent-tools .agent-model .lucide-chevron-down { display:none; }
-  .wb .agent-tools .agent-effort .lucide-chevron-down { display:none; }
-  .wb .agent-tools:has(.stop) .agent-model { display:none; }
-}
