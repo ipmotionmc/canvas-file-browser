@@ -3,6 +3,8 @@ import { AudioLines, Film, LoaderCircle, Pause, Play } from 'lucide-react'
 import { useT } from '../preferences/i18n'
 import { assetUrl } from '../sources/runtime'
 import { useSeen, useThumbnail } from './thumbnail'
+import { VideoPlayer } from '../ui/VideoPlayer'
+import { openedVideos } from '../ui/playback'
 import './mediaResult.css'
 
 /** Width over height of a shape such as 9:16. Undefined when only the finished file can tell. */
@@ -37,16 +39,18 @@ export function VideoResult({ path, name, ratio }: { path: string; name: string;
   const tr = useT()
   const box = useRef<HTMLDivElement>(null)
   const poster = useThumbnail(box, path, 'video', 640)
-  const [playing, play] = useState(false)
+  // A clip opened earlier comes back as a player at the same place when the conversation is shown again.
+  const [playing, play] = useState(() => openedVideos.has(path))
+  const [fresh, setFresh] = useState(false)
   const [failed, fail] = useState(false)
   const [shape, setShape] = useState(shapeOf(ratio))
   return <div ref={box} className="made made-video" style={shaped(shape)}>
     {failed ? <span className="made-failed"><Film />{tr('视频已移动，或无法在这里播放')}</span>
       // The player is created on demand. A long conversation would otherwise hold a decoder for every clip.
-      : playing ? <video aria-label={name} src={fileUrl(path)} poster={poster || undefined} controls autoPlay playsInline
-          onPlay={event => quiet(event.currentTarget)} onError={() => fail(true)}
-          onLoadedMetadata={event => { const { videoWidth: w, videoHeight: h } = event.currentTarget; if (w && h) setShape(w / h) }} />
-        : <button type="button" aria-label={tr('播放') + ' ' + name} onClick={() => play(true)}>
+      : playing ? <VideoPlayer label={name} src={fileUrl(path)} memory={path} poster={poster || undefined} autoPlay={fresh} keys="focus"
+          onPlay={quiet} onError={() => fail(true)}
+          onLoadedMetadata={video => { const { videoWidth: w, videoHeight: h } = video; if (w && h) setShape(w / h) }} />
+        : <button type="button" aria-label={tr('播放') + ' ' + name} onClick={() => { openedVideos.add(path); setFresh(true); play(true) }}>
             {poster && <img src={poster} alt="" draggable={false} onLoad={event => { if (!shape) setShape(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight) }} />}
             <i><Play fill="currentColor" /></i>
           </button>}

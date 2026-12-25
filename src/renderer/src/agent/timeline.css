@@ -1,14 +1,14 @@
 .wb .tool-steps { margin:10px 0; color:var(--night-muted,#647185); font-size:12px; line-height:1.55; }
-.wb .tool-steps button, .wb .result-files button {
+.wb .tool-steps button:not(.vp *), .wb .result-files button:not(.vp *) {
   display:flex; align-items:center; gap:7px; padding:0; border:0; background:transparent;
   text-align:left; cursor:pointer; font:inherit; color:inherit; border-radius:7px;
 }
-.wb .tool-steps button { padding:5px 6px; margin-left:-6px; max-width:100%; }
-.wb .tool-steps button:hover, .wb .result-files button:hover:not(:disabled) { background:var(--night-inset,#eef2f7); color:var(--night-text,#243349); }
-.wb .tool-steps button>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb .tool-steps button:not(.vp *) { padding:5px 6px; margin-left:-6px; max-width:100%; }
+.wb .tool-steps button:not(.vp *):hover, .wb .result-files button:not(.vp *):hover:not(:disabled) { background:var(--night-inset,#eef2f7); color:var(--night-text,#243349); }
+.wb .tool-steps button:not(.vp *)>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wb .tool-steps small { flex:none; font-size:11px; }
 .wb .tool-steps svg, .wb .result-more svg { width:14px; height:14px; }
-.wb .tool-steps button[aria-expanded=true] svg:last-child { transform:rotate(90deg); }
+.wb .tool-steps button:not(.vp *)[aria-expanded=true] svg:last-child { transform:rotate(90deg); }
 .wb .tool-steps .step-done { color:var(--night-green,#238068); }
 .wb .tool-steps .step-error, .wb .result-files [data-phase=error] small { color:var(--night-warm,#aa4b27); }
 .wb .tool-children { margin:3px 0 6px 7px; padding-left:15px; border-left:1px solid var(--edge); }
@@ -53,16 +53,16 @@
 .wb .background-jobs[data-error=true] { color:var(--night-warm,#aa4b27); }
 .wb .agent-md .agent-file-link { color:var(--night-blue,#275ea6); background:var(--night-blue-wash,#edf4ff); cursor:pointer; font-size:.94em; }
 /* Each step says what it did: a verb, then the files, search or command it touched. */
-.wb .tool-steps button>.step-verb { flex:none; max-width:100%; color:var(--night-body,#3e4a5d); }
+.wb .tool-steps button:not(.vp *)>.step-verb { flex:none; max-width:100%; color:var(--night-body,#3e4a5d); }
 .wb .tool-steps .step-group>.step-verb { flex:0 1 auto; }
-.wb .tool-steps button>.step-target { flex:0 1 auto; min-width:0; color:var(--night-muted,#647185); }
+.wb .tool-steps button:not(.vp *)>.step-target { flex:0 1 auto; min-width:0; color:var(--night-muted,#647185); }
 .wb .tool-steps .step-target[data-mono=true] { font:11px var(--font-mono); }
 .wb .tool-steps .step-kind { flex:none; color:var(--night-muted,#647185); }
 .wb .tool-steps .step-time { margin-left:auto; color:var(--night-muted,#647185); font-variant-numeric:tabular-nums; }
 .wb .tool-steps .step-error+.step-time:empty { display:none; }
 .wb .tool-steps .step-chevron { flex:none; margin-left:auto; }
 .wb .tool-steps .step-time+.step-chevron { margin-left:0; }
-.wb .tool-steps button { width:calc(100% + 6px); }
+.wb .tool-steps button:not(.vp *) { width:calc(100% + 6px); }
 .wb .tool-detail[data-state=running]>button { background:var(--night-green-wash,#eef5f2); color:var(--night-text,#243043); }
 .wb .tool-detail[data-state=running]>button>.step-verb { color:var(--night-text,#243043); font-weight:500; }
 .wb .tool-detail[data-state=running] .step-time, .wb .tool-detail[data-state=running] .step-spin { color:var(--night-green,#16836b); }
