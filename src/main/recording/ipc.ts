@@ -12,7 +12,8 @@ import type { RecordingService } from './service'
 export function registerRecordingIpc(
   recording: RecordingService,
   currentRoot: () => string | null,
-  ownsSession: (id: string, path: string) => boolean
+  ownsSession: (id: string, path: string) => boolean,
+  stopped: () => unknown = () => {}
 ) {
   const validate = async (path: string, sessionId?: string) => {
     const root = currentRoot()
@@ -44,7 +45,7 @@ export function registerRecordingIpc(
   })
   ipcMain.handle('recording:stop', async (event) => {
     trusted(event)
-    return recording.stop()
+    try { return await recording.stop() } finally { await stopped() }
   })
   ipcMain.handle('recording:resume', async (event, path: string, sessionId?: string) => {
     trusted(event)

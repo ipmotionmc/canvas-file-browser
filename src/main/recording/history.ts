@@ -24,7 +24,8 @@ interface Take {
   videos: Map<string, ReturnType<typeof setTimeout>>
 }
 
-/** Project lifetimes are independent of tabs, focus, CLI threads and manual recording. */
+/** Saves a project's history only while the user is recording it, so ordinary work leaves no copies of its media behind.
+ * Within a recording, an episode's lifetime is independent of tabs, focus and CLI threads. */
 export class ProjectHistoryService {
   private active = new Map<string, Take>()
   private errors = new Map<string, string>()
@@ -33,7 +34,9 @@ export class ProjectHistoryService {
   private sealing = new Map<string, number>()
   constructor(
     private journal: ReplayJournal,
-    private activeChanged: () => void = () => {}
+    private activeChanged: () => void = () => {},
+    /** Whether the user is recording this project now. */
+    private recording: (root: string) => boolean = () => true
   ) {}
   observing(root: string) {
     return this.active.has(root)
@@ -42,6 +45,7 @@ export class ProjectHistoryService {
     if (this.closed) return
     const open = this.active.get(root)
     if (open) return open
+    if (!this.recording(root)) return
     try {
       if (!this.journal.enabled(root)) return
     } catch (error) {
@@ -292,6 +296,10 @@ export class ProjectHistoryService {
     this.errors.delete(root)
     if (!paused) this.journal.setEnabled(root, true)
     return this.list(root)
+  }
+  /** The recording ended: close every open episode, so nothing more is saved until the next one. */
+  async recordingStopped() {
+    await Promise.all([...this.active.keys()].map((root) => this.flush(root, true)))
   }
   async close() {
     this.closed = true

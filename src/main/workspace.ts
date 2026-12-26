@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs, realpathSync } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
 import type { LayoutWrite } from '@core/directoryLayout'
 import type { NewFileKind } from '@core/fileTemplates'
@@ -18,6 +18,7 @@ import type { MediaService } from './media/service'
 import { registerSeedIpc } from './media/ipc'
 import { readProjectLayout, saveProjectLayouts } from './projectLayout'
 import { localSearch } from './projectSearch'
+import { pathWithin } from './pathWithin'
 import { ProjectHistoryService } from './recording/history'
 import { ReplayJournal } from './recording/journal'
 import { RecordingService } from './recording/service'
@@ -66,7 +67,8 @@ export class Workspace {
   constructor(private options: WorkspaceOptions) {
     this.capture = new RecordingService(join(options.userData, 'recordings'), () => this.root)
     try {
-      this.history = new ProjectHistoryService(new ReplayJournal(join(options.userData, 'project-history')), () => this.historyStatus())
+      this.history = new ProjectHistoryService(new ReplayJournal(join(options.userData, 'project-history')), () => this.historyStatus(),
+        root => this.recording(root))
     } catch (error) { console.warn('Automatic project history unavailable', error) }
     this.plugins = new PluginService({
       userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
@@ -115,6 +117,18 @@ export class Workspace {
   get busy() {
     return !!this.agents?.hasActiveRuns || this.capture.status().active || !!this.media?.hasActiveJobs ||
       [...this.fileTasks.values()].some(task => !taskFinished(task))
+  }
+  /** History is saved only for the project being recorded, whether the recording covers all of it or one folder. */
+  private recording(root: string) {
+    const { active, root: recorded } = this.capture.status()
+    if (!active || !recorded) return false
+    let real = root
+    try { real = realpathSync(root) } catch { /* A removed folder is compared as written. */ }
+    return pathWithin(real, recorded) || pathWithin(recorded, real)
+  }
+  /** Called once a recording has ended, whether or not it saved. */
+  recordingStopped() {
+    return this.history?.recordingStopped()
   }
   private historyStatus() {
     this.options.broadcast('history:active', !!this.root && !!this.history?.observing(this.root))
