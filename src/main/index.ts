@@ -199,7 +199,7 @@ async function startWorkspace() {
   })
   registerNative(host)
   registerNativeAgentIpc(registry, agents, root)
-  registerRecordingIpc(capture, root, (id, cwd) => host.ownsSession(id, cwd))
+  registerRecordingIpc(capture, root, (id, cwd) => host.ownsSession(id, cwd), () => host.recordingStopped())
   attachUpdates = registerUpdates(release, () => shuttingDown || host.busy)
   ready = true
   createWindow()

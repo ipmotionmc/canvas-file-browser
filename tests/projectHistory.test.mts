@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, realpath, mkdir, writeFile, rm, symlink, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { ReplayTimeline, parseReplay, type ReplayBundle } from '../src/core/operations.ts'
 import { ReplayJournal } from '../src/main/recording/journal.ts'
@@ -441,4 +442,39 @@ test('an instruction during a tool stays in the same replay with the final tool 
   assert.equal(state.tools[0].status, 'completed')
   assert.equal(state.tools[0].detail, 'finished')
   assert.ok(!JSON.stringify(bundle).includes('unsent-private'))
+})
+
+test('history is saved only while the project is being recorded, and a stopped recording closes the episode', async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'project-replay-')))
+  const root = join(base, 'project')
+  await mkdir(root)
+  let recording = false
+  const history = new ProjectHistoryService(new ReplayJournal(join(base, 'private')), () => {}, () => recording)
+  t.after(async () => {
+    await history.close()
+    await rm(base, { recursive: true, force: true })
+  })
+  const file = join(root, 'notes.md')
+  await writeFile(file, 'draft')
+  history.edit(root, [file])
+  await history.beforeEdit(root, file)
+  assert.equal(history.observing(root), false)
+  await history.flush(root, true)
+  assert.equal((await history.list(root)).items.length, 0)
+  assert.equal(existsSync(join(base, 'private', 'media')), false)
+
+  recording = true
+  await writeFile(file, 'recorded')
+  history.edit(root, [file])
+  assert.equal(history.observing(root), true)
+  recording = false
+  await history.recordingStopped()
+  assert.equal(history.observing(root), false)
+  assert.equal((await history.list(root)).items.length, 1)
+
+  // After the recording, edits start nothing new.
+  await writeFile(file, 'after')
+  history.edit(root, [file])
+  assert.equal(history.observing(root), false)
+  assert.equal((await history.list(root)).items.length, 1)
 })
