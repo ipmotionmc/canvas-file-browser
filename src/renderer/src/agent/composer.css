@@ -24,8 +24,27 @@
   border-radius:4px;
 }
 .wb .desktop-dock #agent-prompt::placeholder { color:var(--night-muted,#8b929c); }
-.wb .desktop-dock .agent-reference-list { flex-wrap:wrap; max-height:82px; gap:5px; margin:0 2px 9px; scrollbar-width:thin; }
-.wb .desktop-dock .agent-reference { max-width:100%; padding:4px 6px; border-radius:7px; }
+/* Pictures going with the message lead the row above the text: a thumbnail, a larger look on hover, remove on the corner. */
+.wb .agent-draft-image { position:relative; display:inline-flex; flex:none; }
+.wb .agent-draft-image > button:first-child {
+  display:grid; place-items:center; width:52px; height:52px; padding:0; overflow:hidden; cursor:zoom-in;
+  border:1px solid var(--night-line,#dce0e5); border-radius:9px; background:var(--night-inset,#eef1f4); color:var(--night-muted,#637080);
+}
+.wb .agent-draft-image > button:first-child img { display:block; width:100%; height:100%; object-fit:cover; }
+.wb .agent-draft-image > button:first-child:hover { border-color:color-mix(in srgb,var(--night-green,#1c705e) 55%,transparent); }
+.wb .agent-draft-image-remove {
+  position:absolute; top:-6px; right:-6px; display:grid; place-items:center; width:18px; height:18px; padding:0; cursor:pointer;
+  border:1px solid var(--night-line,#dce0e5); border-radius:50%; background:var(--night-surface,#f1f3f5); color:var(--night-text,#36424d);
+  opacity:0; transition:opacity .12s;
+}
+.wb .agent-draft-image:is(:hover,:focus-within) .agent-draft-image-remove { opacity:1; }
+.agent-image-peek {
+  position:fixed; z-index:1000; display:block; width:auto; height:auto; max-width:min(280px,70vw); max-height:210px; object-fit:contain; pointer-events:none;
+  border:1px solid var(--night-line,#dce0e5); border-radius:10px; background:var(--night-inset,#eef1f4); box-shadow:0 10px 30px #0003;
+}
+.wb .desktop-dock .agent-reference-list { flex-wrap:wrap; max-height:136px; gap:6px; margin:-6px -4px 8px 2px; padding:6px 6px 2px 0; scrollbar-width:thin; }
+.wb .desktop-dock .agent-reference { max-width:100%; gap:5px; padding:4px 7px; border-radius:7px; font-size:12px; line-height:1.4; }
+.wb .desktop-dock .agent-reference > span { max-width:220px; }
 .wb .desktop-dock .agent-reference button { color:inherit; cursor:pointer; padding:2px; }
 .wb .desktop-dock .agent-reference.agent-skill,
 .wb .agent-message.user .agent-message-references > span.agent-skill {

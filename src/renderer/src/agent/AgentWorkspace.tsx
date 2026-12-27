@@ -15,6 +15,8 @@ import { useComposerPicker } from './ComposerPicker'
 import { replaceSuggestion } from './composerSuggestions'
 import { PromptMentions } from './PromptMentions'
 import { mentionKey, outOfMention } from './mentionKeys'
+import { DraftImage, referenceImage } from './PromptImages'
+import { clipboardImages, pastedImages } from './pastedImages'
 import { Deliveries, FileMark } from './AgentFiles'
 import { Elapsed, ToolSteps } from './ToolSteps'
 import './timeline.css'
@@ -55,6 +57,9 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   // Files mentioned in the text show there; the row above the input keeps only the rest.
   const inline = mentioned(draft.text, draft.references)
   const detached = draft.references.filter(file => !inline.has(file.path))
+  // Attached pictures lead the row as thumbnails, so you can see which ones go with the message.
+  const pictures = detached.flatMap(file => { const src = referenceImage(file, cwd); return src ? [{ file, src }] : [] })
+  const others = detached.filter(file => !pictures.some(p => p.file === file))
   /** Deleting a file's mention from the text also drops the file from this message. */
   const changeDraft = (text: string) => {
     const kept = mentioned(text, draft.references)
@@ -145,12 +150,19 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     else if (id?.startsWith('dir:') && root) state.setDirectory(id === 'dir:root' ? root.path : id === 'dir:current' ? navigation.dir?.path ?? root.path : selected!.path)
     else if (id?.startsWith('rec:')) void record?.run(id.slice(4))
   }
+  /** A pasted screenshot or copied picture becomes a file in the working folder, attached above the text. */
+  const pasteImages = async (files: File[]) => {
+    if (!cwd) { toast(tr('先打开文件夹，再开始创作…'), { kind: 'bad' }); return }
+    try {
+      const error = state.reference(await window.desktop.agent.pasteImages(cwd, await pastedImages(files, window.desktop.filePath)), cwd)
+      if (error) toast(tr(error), { kind: 'bad' })
+    } catch (error) { toast(tr('图片没有贴上：') + (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }) }
+  }
   const pickImages = async () => {
     if (!cwd) return
     try {
-      const files = await window.desktop.agent.pickImages(cwd)
-      const result = mentionReferences(files, cwd)
-      if ('error' in result) toast(tr(result.error), { kind: 'bad' })
+      const error = state.reference(await window.desktop.agent.pickImages(cwd), cwd)
+      if (error) toast(tr(error), { kind: 'bad' })
     } catch (error) { toast(String(error), { kind:'bad' }) }
   }
 
@@ -190,6 +202,8 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         {picker.menu}
         {(draft.skill || detached.length > 0) && (
           <div className="agent-reference-list">
+            {pictures.map(({ file, src }) => <DraftImage key={file.path} file={file} src={src} open={() => void previewAgentFile(file.path)}
+              remove={() => { state.removeReference(file.path); textRef.current?.focus() }} />)}
             {draft.skill && <span className="agent-reference agent-skill" title={draft.skill.instructions}>
               <Icon name="spark" size={12} />
               <span>{tr(draft.skill.title)}</span>
@@ -198,7 +212,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
                 textRef.current?.focus()
               }}><Icon name="close" size={12} /></button>
             </span>}
-            {detached.map(file => (
+            {others.map(file => (
               <span key={file.path} className="agent-reference" title={file.path}>
                 {file.kind === 'dir' ? <Folder size={12} /> : <FileMark name={file.name} path={file.path} />}
                 <span>{file.name}</span>
@@ -218,6 +232,12 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
             maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}
             onBlur={picker.close} onClick={event => { outOfMention(event.currentTarget, draft.references); picker.update(event.currentTarget) }}
             onChange={event => { changeDraft(event.target.value); picker.update(event.currentTarget) }}
+            onPaste={event => {
+              const files = clipboardImages(event.clipboardData, window.desktop.filePath)
+              if (!files.length) return
+              event.preventDefault()
+              void pasteImages(files)
+            }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229 || picker.keyDown(event)) return
               const move = mentionKey(event, draft.text, draft.references)

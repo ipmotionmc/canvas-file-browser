@@ -133,6 +133,7 @@ export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'saveImage
 }
 export const cloud: DirectoryHost = {
   platform: 'linux',
+  filePath: () => '',
   popupMenu,
   root: () => rpc('root'),
   searchProject: query => request<import('@core/projectSearch').SearchPage>('searchProject',JSON.stringify(query)),
