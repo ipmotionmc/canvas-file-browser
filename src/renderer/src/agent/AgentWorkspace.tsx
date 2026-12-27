@@ -14,7 +14,9 @@ import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
 import { replaceSuggestion } from './composerSuggestions'
 import { PromptMentions } from './PromptMentions'
-import { mentionKey, outOfMention } from './mentionKeys'
+import { mentionKey, outOfMention, withoutMention } from './mentionKeys'
+import { PromptImages, referenceImage } from './PromptImages'
+import { clipboardImages, pastedImages } from './pastedImages'
 import { Deliveries, FileMark } from './AgentFiles'
 import { Elapsed, ToolSteps } from './ToolSteps'
 import './timeline.css'
@@ -54,7 +56,8 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const cwd = session?.cwd ?? state.pendingDirectory ?? root?.path ?? null
   // Files mentioned in the text show there; the row above the input keeps only the rest.
   const inline = mentioned(draft.text, draft.references)
-  const detached = draft.references.filter(file => !inline.has(file.path))
+  // Pictures show as thumbnails whether or not the text mentions them; other files left out of the text show as chips.
+  const detached = draft.references.filter(file => !inline.has(file.path) && !referenceImage(file, cwd))
   /** Deleting a file's mention from the text also drops the file from this message. */
   const changeDraft = (text: string) => {
     const kept = mentioned(text, draft.references)
@@ -145,6 +148,15 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     else if (id?.startsWith('dir:') && root) state.setDirectory(id === 'dir:root' ? root.path : id === 'dir:current' ? navigation.dir?.path ?? root.path : selected!.path)
     else if (id?.startsWith('rec:')) void record?.run(id.slice(4))
   }
+  /** A pasted screenshot or copied picture becomes a file in the working folder, mentioned where the cursor is. */
+  const pasteImages = async (files: File[]) => {
+    if (!cwd) { toast(tr('先打开文件夹，再开始创作…'), { kind: 'bad' }); return }
+    try {
+      const saved = await window.desktop.agent.pasteImages(cwd, await pastedImages(files, window.desktop.filePath))
+      const result = mentionReferences(saved, cwd)
+      if ('error' in result) toast(tr(result.error), { kind: 'bad' })
+    } catch (error) { toast(tr('图片没有贴上：') + (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }) }
+  }
   const pickImages = async () => {
     if (!cwd) return
     try {
@@ -188,6 +200,12 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       <div className="agent-composer">
         {session && !!session.queue?.length && <PromptQueue session={session} focus={() => textRef.current?.focus()} />}
         {picker.menu}
+        <PromptImages files={draft.references} cwd={cwd} open={file => void previewAgentFile(file.path)} remove={file => {
+          const text = withoutMention(draft.text, draft.references, file.path)
+          state.removeReference(file.path)
+          state.draft(text)
+          textRef.current?.focus()
+        }} />
         {(draft.skill || detached.length > 0) && (
           <div className="agent-reference-list">
             {draft.skill && <span className="agent-reference agent-skill" title={draft.skill.instructions}>
@@ -212,12 +230,18 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         )}
         <form id="agent-task-form" onSubmit={event => { event.preventDefault(); send() }}>
           <div className="agent-prompt-field">
-          <PromptMentions text={draft.text} references={draft.references} input={textRef} />
+          <PromptMentions text={draft.text} references={draft.references} input={textRef} image={file => referenceImage(file, cwd)} />
           <textarea ref={textRef} id="agent-prompt" aria-label={tr('给 Agent 的任务')} value={draft.text}
             placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : busy ? (session?.canSteer ? tr('补充要求… Enter 追加，Tab 排队') : tr('可先输入要求，Tab 加入队列…')) : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
             maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}
             onBlur={picker.close} onClick={event => { outOfMention(event.currentTarget, draft.references); picker.update(event.currentTarget) }}
             onChange={event => { changeDraft(event.target.value); picker.update(event.currentTarget) }}
+            onPaste={event => {
+              const files = clipboardImages(event.clipboardData, window.desktop.filePath)
+              if (!files.length) return
+              event.preventDefault()
+              void pasteImages(files)
+            }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229 || picker.keyDown(event)) return
               const move = mentionKey(event, draft.text, draft.references)

@@ -1163,6 +1163,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "同时引用": ["Include", "同時引用"],
   "移除技能": ["Remove skill", "移除技能"],
   "移除引用": ["Remove reference", "移除引用"],
+  "移除图片": ["Remove image", "移除圖片"],
+  "图片没有贴上：": ["Could not paste the image: ", "圖片沒有貼上："],
   "选择文件夹": ["Select folder", "選擇資料夾"],
   "读取失败": ["Failed to load", "讀取失敗"],
   "项目创作历史": ["Project history", "專案創作歷史"],

@@ -15,9 +15,9 @@ export interface Transport {
   on(channel: string, listener: (event: unknown, ...args: any[]) => void): void
   removeListener(channel: string, listener: (event: unknown, ...args: any[]) => void): void
 }
-export interface HostInfo { platform: string; shell: 'electron' | 'browser'; assets: string }
+export interface HostInfo { platform: string; shell: 'electron' | 'browser'; assets: string; filePath?: (file: File) => string }
 
-export function createDesktopApi(ipc: Transport, { platform, shell, assets }: HostInfo) {
+export function createDesktopApi(ipc: Transport, { platform, shell, assets, filePath }: HostInfo) {
   return {
   updates: {
     mounted: () => ipc.send('updates:mounted'),
@@ -110,6 +110,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
     referenceFiles: (cwd: string): Promise<{ files: import('@core/agent').AgentReference[]; partial: boolean }> =>
       ipc.invoke('agent:referenceFiles', cwd),
     pickImages: (cwd: string): Promise<import('@core/agent').AgentReference[]> => ipc.invoke('agent:pickImages',cwd),
+    pasteImages: (cwd: string, images: import('@core/agent').PastedImage[]): Promise<import('@core/agent').AgentReference[]> =>
+      ipc.invoke('agent:pasteImages', cwd, images),
     snapshot: (): Promise<AgentSnapshot> => ipc.invoke('agent:snapshot'),
     detect: (provider?: AgentProvider): Promise<AgentInstallation[]> => ipc.invoke('agent:detect', provider),
     create: (provider: AgentProvider, cwd: string, model?: string, effort?: string): Promise<AgentSession> => ipc.invoke('agent:create', provider, cwd, model, effort),
@@ -246,6 +248,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
   shell,
   /** Prefix for project files and saved tool pictures. */
   assets,
+  /** Where a pasted or dropped file is on disk. Empty for pictures that are not files, and in the browser edition. */
+  filePath: (file: File): string => { try { return filePath?.(file) ?? '' } catch { return '' } },
 }
 }
 

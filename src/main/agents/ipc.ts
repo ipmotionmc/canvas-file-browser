@@ -1,9 +1,10 @@
-import type { ApprovalMode, AgentAnswer, AgentProvider, AgentSendInput, FollowUp, AgentRetry } from '@core/agent'
+import type { ApprovalMode, AgentAnswer, AgentProvider, AgentSendInput, FollowUp, AgentRetry, PastedImage } from '@core/agent'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type { SetupAction } from '@core/codexSetup'
 import type { Registry } from '../host'
 import { referenceFiles } from './files'
+import { agentDirectory, savePastedImages } from './pastedImages'
 import { checkSetup } from './setup'
 import { checkCodexAccount } from './codexAccount'
 import { bohu } from './bohuAccount'
@@ -21,6 +22,8 @@ export async function registerAgentIpc({ handle }: Registry, service: AgentServi
     if (root !== currentRoot()) throw new Error('工作目录已切换')
     return result
   })
+  handle('agent:pasteImages', async (_, cwd: string, images: PastedImage[]) =>
+    savePastedImages(await agentDirectory(cwd, currentRoot(), service.snapshot().sessions.map(s => s.cwd)), images))
   handle('agent:snapshot', () => service.snapshot())
   const checked = join(userData, 'codex-verified')
   service.verifiedTransport = await fs.access(checked).then(() => true, () => false)

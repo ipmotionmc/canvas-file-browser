@@ -47,3 +47,14 @@ export function outOfMention(field: Pick<HTMLTextAreaElement, 'selectionStart' |
   const hit = mentionParts(field.value, references).find(m => m.file && m.from < at && at < m.to)
   if (hit) field.setSelectionRange(hit.to, hit.to)
 }
+
+/** The text without its mentions of one file, as if each had been deleted with Backspace. */
+export function withoutMention(text: string, references: AgentReference[], path: string) {
+  const hits = mentionParts(text, references).filter(part => part.file?.path === path)
+  for (const hit of hits.reverse()) {
+    let to = hit.to
+    if (text[to] === ' ' && (hit.from === 0 || text[hit.from - 1] === ' ' || text[hit.from - 1] === '\n')) to++
+    text = text.slice(0, hit.from) + text.slice(to)
+  }
+  return text
+}
