@@ -70,6 +70,8 @@ export class AgentService {
   // Runtime consent belongs to this exact session instance. Project files and
   // restored histories must never be able to turn automatic approvals on.
   private approvalModes = new WeakMap<AgentSession, ApprovalMode>()
+  /** Web pages and sites approved in a conversation, kept across its turns for this run. */
+  private webAllowed = new WeakMap<AgentSession, Set<string>>()
   /** The app setting: every conversation approves on its own, unless one chose otherwise this run. */
   private autoApprove = false
   private active = new Map<string, ActiveRun>()
@@ -448,7 +450,8 @@ export class AgentService {
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
       if (browser && this.deps.web) {
-        const allowed = new Set<string>()
+        const allowed = this.webAllowed.get(session) ?? new Set<string>()
+        this.webAllowed.set(session, allowed)
         run.allowUserLinks = text => addUserLinks(allowed, text)
         run.allowUserLinks(input.text)
         browser.web = webBridge(this.deps.web, session.cwd, signal, allowed, sink, (id, step) => {

@@ -35,7 +35,7 @@ test('generic browser is lazy, observes a user source, scrolls and follows only 
   assert.equal(calls[2][0], snapshot.links[0].href)
   assert.equal(requests.length, 0)
   assert.equal((await tool({ action: 'follow', link: 2 })).success, false)
-  assert.deepEqual(requests, [snapshot.links[1].href])
+  assert.deepEqual(requests.map(detail => detail.split('\n')[0]), [snapshot.links[1].href])
   for (const url of ['file:///etc/hosts', 'javascript:void(0)', 'https://a:b@example.org/'])
     assert.equal((await tool({ action: 'open', url })).success, false)
   assert.equal((await tool({ action: 'read', script: 'bad' })).success, false)
@@ -62,4 +62,26 @@ test('web observation is scoped to one frame and stops on tab change or cancella
   page.send = () => controller.abort()
   await assert.rejects(observe(page, undefined, 0, controller.signal), /停止/)
   assert.equal(ipc.listenerCount('web:observation'), 0)
+})
+
+test('web approvals follow automatic approval and an approved site is kept for the conversation', async () => {
+  const requests: { title: string; autoEligible?: boolean }[] = []
+  const allowed = new Set<string>()
+  const task: WebTask = async (url) => ({ ...snapshot, url: url ?? source })
+  const turn = () => webBridge(task, '/project', new AbortController().signal, allowed, {
+    request: async request => { requests.push(request); return { approved: true } },
+  }, () => {})
+  const first = turn()
+  assert.ok((await first({ action: 'read' })).success)
+  assert.ok((await first({ action: 'open', url: 'https://news.example/a' })).success)
+  assert.deepEqual(requests.map(r => r.autoEligible), [true, true])
+  // Another page of the same site, in a later turn of the same conversation, is not asked again.
+  const second = turn()
+  assert.ok((await second({ action: 'open', url: 'https://news.example/b?x=1' })).success)
+  assert.ok((await second({ action: 'read' })).success)
+  assert.equal(requests.length, 2)
+  // Another site still asks once.
+  assert.ok((await second({ action: 'open', url: 'https://other.example/' })).success)
+  assert.equal(requests.length, 3)
+  assert.match(requests[2].title, /新网站/)
 })
