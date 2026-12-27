@@ -74,6 +74,17 @@
 .agent-composer form { display:flex; align-items:flex-end; gap:10px; }
 #agent-prompt { min-height:42px; max-height:140px; line-height:1.7; flex:1; min-width:0; resize:none; font:12px/1.7 var(--font-ui); color:#d3e0cb; padding:0; border:0; outline:none; background:none; -webkit-user-select:text; user-select:text; scrollbar-width:thin; }
 #agent-prompt::placeholder { color:#6e8662; }
+/* Mentioned files are painted behind the prompt's own text, in a layer laid out exactly like the textarea. */
+.agent-prompt-field { position:relative; flex:1; min-width:0; display:flex; }
+.agent-prompt-field>#agent-prompt { position:relative; scrollbar-gutter:stable; }
+.agent-prompt-mentions {
+  position:absolute; inset:0; overflow:hidden; scrollbar-gutter:stable; scrollbar-width:thin; pointer-events:none;
+  font:12px/1.7 var(--font-ui); padding:0; color:transparent; white-space:pre-wrap; overflow-wrap:break-word; word-break:normal;
+}
+.agent-prompt-mentions mark {
+  color:transparent; background:#b4d19e33; border-radius:4px; box-shadow:0 0 0 1.5px #b4d19e33;
+  -webkit-box-decoration-break:clone; box-decoration-break:clone;
+}
 .agent-send { display:flex; align-items:center; justify-content:center; padding:0; border:0; width:30px; height:30px; flex-shrink:0; border-radius:8px; color:#263923; background:#c0d1ae; margin-bottom:2px; }
 .agent-send:hover:not(:disabled) { background:#d1e1bf; }
 .agent-send.stop { background:#394a30; color:#c9ddb7; border:1px solid #98b57950; }

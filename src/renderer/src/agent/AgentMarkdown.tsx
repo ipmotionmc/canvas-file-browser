@@ -2,21 +2,21 @@ import { Fragment, memo, type ReactNode } from 'react'
 import { markdown, tableCells } from './markdown'
 import type { SyntaxNode } from '@lezer/common'
 
-type Props = { text: string; inlineFile?: (label: string) => ReactNode; fileLink?: (label: string, url: string) => ReactNode; image?: (label: string, url: string) => ReactNode }
+type Props = { text: string; plain?: (text: string) => ReactNode; inlineFile?: (label: string) => ReactNode; fileLink?: (label: string, url: string) => ReactNode; image?: (label: string, url: string) => ReactNode }
 
 /** Render an allowlist of syntax as React elements. HTML, embedded images and
  * arbitrary URLs stay inert. Only the host can activate a workspace link or picture. */
-export const AgentMarkdown = memo(function AgentMarkdown({ text, fileLink, inlineFile, image }: Props) {
+export const AgentMarkdown = memo(function AgentMarkdown({ text, plain = t => t, fileLink, inlineFile, image }: Props) {
   const raw = (node: SyntaxNode) => text.slice(node.from, node.to)
   function children(parent: SyntaxNode, inline = false, depth = 0) {
     const pieces: ReactNode[] = []
     let offset = parent.from
     for (let node = parent.firstChild; node; node = node.nextSibling) {
-      if (inline && node.from > offset) pieces.push(text.slice(offset, node.from))
+      if (inline && node.from > offset) pieces.push(plain(text.slice(offset, node.from)))
       pieces.push(<Fragment key={node.from}>{render(node, depth + 1)}</Fragment>)
       offset = node.to
     }
-    if (inline && offset < parent.to) pieces.push(text.slice(offset, parent.to))
+    if (inline && offset < parent.to) pieces.push(plain(text.slice(offset, parent.to)))
     return pieces
   }
   function render(node: SyntaxNode, depth: number): ReactNode {

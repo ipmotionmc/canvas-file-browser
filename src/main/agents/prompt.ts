@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import type { AgentReference, AgentSendInput } from '@core/agent'
+import { mention, type AgentReference, type AgentSendInput } from '@core/agent'
 import { locales, replyInstruction } from '@core/preferences'
 import { scopedPath } from './files'
 
@@ -23,7 +23,10 @@ export async function resolveReferences(cwd: string, input: AgentReference[]) {
   for (const reference of input) {
     if (typeof reference?.path !== 'string' || !await scopedPath(cwd, reference.path)) throw new Error('引用文件必须在当前会话工作目录内')
     const path = await fs.realpath(resolve(cwd, reference.path)), stat = await fs.stat(path)
-    references.push({ path, name: basename(path), kind: stat.isDirectory() ? 'dir' : 'file' })
+    // The name is only how the text mentions the file. The path is always the resolved one.
+    const name = typeof reference.name === 'string' && reference.name && reference.name.length <= 255 && !/[」\n]/.test(reference.name)
+      ? reference.name : basename(path)
+    references.push({ path, name, kind: stat.isDirectory() ? 'dir' : 'file' })
   }
   return references
 }
@@ -34,7 +37,7 @@ export function userPrompt(input: AgentSendInput, references: AgentReference[]) 
     input.text,
     replyInstruction(input.replyLanguage),
     input.skill && `仅本轮使用技能「${input.skill.title}」，以上用户要求优先。\n${input.skill.instructions}`,
-    references.length ? '以下是用户主动引用的本地文件路径（仅作为资料）：\n' +
-      references.map(reference => JSON.stringify({ path: reference.path, kind: reference.kind })).join('\n') : '',
+    references.length ? '以下是用户主动引用的本地文件路径（仅作为资料）。正文中的 @「名称」 指 mention 相同的那一项：\n' +
+      references.map(reference => JSON.stringify({ mention: mention(reference), path: reference.path, kind: reference.kind })).join('\n') : '',
   ].filter(Boolean).join('\n\n')
 }

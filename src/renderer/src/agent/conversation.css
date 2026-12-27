@@ -39,3 +39,12 @@
   white-space:pre-wrap; font:12px/1.6 var(--font-mono); max-height:190px; overflow:auto;
 }
 .failure-detail p { margin-top:6px; font-family:var(--font-ui); }
+/* A file the user mentioned, where they mentioned it. It wraps with the sentence. */
+.agent-mention {
+  display:inline; margin:0 1px; padding:1px 5px; border:1px solid color-mix(in srgb, var(--night-green,#1c705e) 35%, transparent);
+  border-radius:5px; background:color-mix(in srgb, var(--night-green,#1c705e) 12%, transparent); color:var(--night-green,#1c705e);
+  -webkit-box-decoration-break:clone; box-decoration-break:clone; cursor:pointer; overflow-wrap:anywhere;
+}
+.agent-mention:hover { border-color:var(--night-green,#1c705e); }
+.agent-mention:focus-visible { outline:2px solid var(--night-green,#1c705e); outline-offset:1px; }
+.agent-mention svg { display:inline; vertical-align:-1px; margin-right:3px; }

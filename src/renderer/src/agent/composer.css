@@ -16,7 +16,13 @@
   border-color:var(--night-line,#9ebcb4);
   box-shadow:0 0 0 3px #1775550c,0 4px 14px #17263c07;
 }
-.wb .desktop-dock #agent-prompt { padding:0 4px; font:14px/1.55 var(--font-ui); }
+.wb .desktop-dock #agent-prompt, .wb .desktop-dock .agent-prompt-mentions { padding:0 4px; font:14px/1.55 var(--font-ui); }
+/* A clear tint with a thin outline, and no spread above or below, so a chip that wraps stays two separate pieces. */
+.wb .desktop-dock .agent-prompt-mentions mark {
+  background:color-mix(in srgb, var(--night-green,#1c705e) 17%, transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--night-green,#1c705e) 42%, transparent);
+  border-radius:4px;
+}
 .wb .desktop-dock #agent-prompt::placeholder { color:var(--night-muted,#8b929c); }
 .wb .desktop-dock .agent-reference-list { flex-wrap:wrap; max-height:82px; gap:5px; margin:0 2px 9px; scrollbar-width:thin; }
 .wb .desktop-dock .agent-reference { max-width:100%; padding:4px 6px; border-radius:7px; }
