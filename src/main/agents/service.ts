@@ -8,7 +8,7 @@ import type { AgentBrowser } from './browserTools'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { agentBusy, effortValue, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type Steer, SteerClosedError } from '@core/agent'
+import { agentBusy, effortValue, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -18,6 +18,7 @@ import { ProjectSessions } from './projectSessions'
 import { changedFiles, pathWithin, snapshotFiles } from './files'
 import { runCodex, type CodexOptions } from './codex'
 import { runClaude } from './claude'
+import { cleanTitle, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
 import type { SequenceProgress } from '../media/sequences'
 import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
@@ -41,6 +42,19 @@ interface Dependencies {
   plugins?: (cwd: string) => HostedTools | undefined
   /** What enabled plugins can do in any conversation. */
   pluginTools?: (cwd: string, signal: AbortSignal) => HostedTools['tools']
+  /** Naming conversations in each CLI's own records. */
+  titles?: Partial<Titles>
+}
+interface Titles {
+  /** Asks the conversation's CLI for a short name and saves it in that CLI's records. */
+  name: (executable: string, session: AgentSession, compatibility: boolean) => Promise<string>
+  rename: (session: AgentSession, title: string, executable?: string) => Promise<unknown>
+}
+const titles: Titles = {
+  name: (executable, session, compatibility) => session.provider === 'claude' ? nameClaudeSession(executable, session) : nameCodexThread(executable, session, compatibility),
+  rename: (session, title, executable) => !session.providerSessionId ? Promise.resolve()
+    : session.provider === 'claude' ? renameClaude(session.providerSessionId, title, session.cwd)
+    : executable ? renameCodex(executable, session.providerSessionId, title, session.cwd) : Promise.resolve(),
 }
 // Passed to the CLI as an argument value, so it must never look like a flag.
 function modelId(value: unknown) {
@@ -220,7 +234,7 @@ export class AgentService {
     if (root !== this.deps.currentRoot()) throw new Error('文件夹已切换，请重试')
     this.mutable()
     const time = Date.now()
-    const session: AgentSession = { id: randomUUID(), title: '新的创作会话', provider, projectRoot: root, cwd: realCwd, createdAt: time, updatedAt: time, status: 'idle', activity: '准备就绪', messages: [], requests: [], changes: [], ...(model && { model }), ...(effort && { effort }) }
+    const session: AgentSession = { id: randomUUID(), title: UNTITLED, provider, projectRoot: root, cwd: realCwd, createdAt: time, updatedAt: time, status: 'idle', activity: '准备就绪', messages: [], requests: [], changes: [], ...(model && { model }), ...(effort && { effort }) }
     await this.repository.save([session])
     this.sessions.set(session.id, session)
     this.publish(session, true)
@@ -350,7 +364,7 @@ export class AgentService {
       const deliveries = deliveryContext(session)
       session.error = undefined; session.changes = []; session.changesNote = undefined
       if (!retry) session.messages.push({ id: randomUUID(), role: 'user', text: input.text.trim(), references, skill: input.skill, replyLanguage: input.replyLanguage, at: Date.now() })
-      if (session.title === '新的创作会话') session.title = input.text.trim().replace(/\s+/g, ' ').slice(0, 36)
+      if (session.title === UNTITLED && !session.titleSource) session.title = plainTitle(input.text) || UNTITLED
       this.publish(session, true)
       before = await snapshotFiles(session.cwd)
       if (signal.aborted) return
@@ -381,6 +395,7 @@ export class AgentService {
         },
         sessionId: id => { session.providerSessionId = id; this.publish(session) },
         model: id => { if (session.usedModel !== id) { session.usedModel = id; this.publish(session) } },
+        title: value => this.agentTitle(session, value),
         message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
         tool: (id, title, text, state, files, images, step) => {
           if (this.deps.media && redundantMediaTool(title, state)) return
@@ -521,6 +536,7 @@ export class AgentService {
       if (!next) for (const item of session.queue ?? []) delete item.automatic
       if (this.mode(session) === 'turn') this.approvalModes.delete(session)
       this.publish(session, true, false)
+      if (status === 'completed' && !this.closing) this.nameConversation(session, executable)
       if (next) {
         try { await this.send({ ...next, sessionId: session.id }, next.id) }
         catch (error) {
@@ -586,6 +602,38 @@ export class AgentService {
     else session.messages.push({id:'media-job:'+job.jobId,at:job.createdAt,...value})
     if (session.status==='running' || session.status==='starting') session.activity=job.phase
     if (broadcast) this.publish(session)
+  }
+  private agentTitle(session: AgentSession, value: string) {
+    const title = cleanTitle(value)
+    if (!title || session.titleSource === 'user' || (session.titleSource === 'agent' && session.title === title)) return
+    session.title = title; session.titleSource = 'agent'
+    this.publish(session, true)
+  }
+  /** Neither CLI names a conversation it runs for another app. After the first finished turn, ask it for a name in the background. */
+  private naming = new Set<string>()
+  private nameConversation(session: AgentSession, executable: string) {
+    if (session.titleSource || !session.providerSessionId || this.naming.has(session.id)) return
+    if (session.messages.filter(m => m.role === 'user').length > 3) return
+    this.naming.add(session.id)
+    void (this.deps.titles?.name ?? titles.name)(executable, session, this.verifiedTransport)
+      .then(title => { if (!this.closing && this.sessions.get(session.id) === session) this.agentTitle(session, title) })
+      .catch(error => console.warn(AGENT_LABELS[session.provider] + ' 起标题失败', error))
+      .finally(() => this.naming.delete(session.id))
+  }
+  /** The user's own name for a conversation. It replaces any automatic one, here and in the CLI's records. */
+  rename(sessionId: string, value: string) {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (typeof value !== 'string') throw Error('会话名称无效')
+    const title = value.replace(/\s+/g, ' ').trim()
+    if (!title) throw Error('会话名称不能为空')
+    if ([...title].length > TITLE_LIMIT) throw Error('会话名称最多 ' + TITLE_LIMIT + ' 个字')
+    if (title === session.title && session.titleSource === 'user') return
+    session.title = title; session.titleSource = 'user'
+    this.publish(session, true)
+    const executable = this.installations.find(item => item.provider === session.provider && item.available)?.executable
+    void (this.deps.titles?.rename ?? titles.rename)(session, title, executable)
+      .catch(error => console.warn('未能同步会话名称到 ' + AGENT_LABELS[session.provider], error))
   }
   private publish(session: AgentSession, immediate = false, changed = true) {
     if (changed) this.dirty.add(session.id)

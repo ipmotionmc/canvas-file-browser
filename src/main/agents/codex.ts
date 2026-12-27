@@ -138,6 +138,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     const p = message.params ?? {}
     if (p.threadId && threadId && p.threadId !== threadId) return
     if (message.method === 'turn/started') turnId = p.turn?.id ?? turnId
+    if (message.method === 'thread/name/updated' && typeof p.threadName === 'string' && p.threadName) sink.title?.(p.threadName)
     if (message.method === 'item/agentMessage/delta' && typeof p.delta === 'string') sink.message(String(p.itemId), p.delta, true)
     if (message.method === 'turn/plan/updated' && Array.isArray(p.plan)) {
       plan = String(p.plan.find((step: any) => step.status === 'inProgress')?.step ?? '')
@@ -225,6 +226,8 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     if (dynamicTools.length && !(wider && threadId === session.providerSessionId)) session.mediaToolsVersion = version
     sink.sessionId(threadId!)
     if (typeof result.model === 'string' && result.model) sink.model?.(result.model)
+    // A name given in the Codex app follows the conversation here.
+    if (typeof result.thread.name === 'string' && result.thread.name) sink.title?.(result.thread.name)
     if (signal.aborted) return
     sink.activity('Codex 正在处理任务')
     const turn = await rpc.call('turn/start', { ...override, threadId, cwd: session.cwd, input: codexInput(prompt, references), approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [session.cwd], networkAccess: false } })

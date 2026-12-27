@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { ClaudeTextMessages } from './claudeText'
 import { claudeApproval, claudeToolInput, claudeToolOutput, claudeToolTitle } from './claudeTools'
 import { toolImages } from './toolImages'
+import { claudeTitle } from './titles'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
 const count = (u: any) => ({ input: (Number(u?.input_tokens) || 0) + (Number(u?.cache_read_input_tokens) || 0) + (Number(u?.cache_creation_input_tokens) || 0), cached: Number(u?.cache_read_input_tokens) || 0, output: Number(u?.output_tokens) || 0 })
@@ -136,6 +137,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
         // The turn is over, though the CLI may keep running (background commands).
         // Later messages wait in the queue for the next turn instead of failing.
         if (!data.queued_turn_count) { inbox.close(); sink.onSteer?.() }
+        // Claude Code names the conversation during its first turn, in the transcript.
+        if (data.session_id && sink.title) await claudeTitle(data.session_id, session.cwd).then(title => title && sink.title?.(title), () => {})
         if (data.is_error || data.subtype !== 'success') throw new Error(data.errors?.join('\n') || data.result || 'Claude Code 未完成任务')
         if (Array.isArray(data.permission_denials) && data.permission_denials.length) sink.tool('permission-denials', '部分操作未获授权', data.permission_denials.map((d: any) => d.tool_name).join('、'), 'failed')
       }
