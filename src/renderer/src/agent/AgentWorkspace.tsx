@@ -14,8 +14,8 @@ import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
 import { replaceSuggestion } from './composerSuggestions'
 import { PromptMentions } from './PromptMentions'
-import { mentionKey, outOfMention, withoutMention } from './mentionKeys'
-import { PromptImages, referenceImage } from './PromptImages'
+import { mentionKey, outOfMention } from './mentionKeys'
+import { DraftImage, referenceImage } from './PromptImages'
 import { clipboardImages, pastedImages } from './pastedImages'
 import { Deliveries, FileMark } from './AgentFiles'
 import { Elapsed, ToolSteps } from './ToolSteps'
@@ -56,8 +56,10 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const cwd = session?.cwd ?? state.pendingDirectory ?? root?.path ?? null
   // Files mentioned in the text show there; the row above the input keeps only the rest.
   const inline = mentioned(draft.text, draft.references)
-  // Pictures show as thumbnails whether or not the text mentions them; other files left out of the text show as chips.
-  const detached = draft.references.filter(file => !inline.has(file.path) && !referenceImage(file, cwd))
+  const detached = draft.references.filter(file => !inline.has(file.path))
+  // Attached pictures lead the row as thumbnails, so you can see which ones go with the message.
+  const pictures = detached.flatMap(file => { const src = referenceImage(file, cwd); return src ? [{ file, src }] : [] })
+  const others = detached.filter(file => !pictures.some(p => p.file === file))
   /** Deleting a file's mention from the text also drops the file from this message. */
   const changeDraft = (text: string) => {
     const kept = mentioned(text, draft.references)
@@ -148,21 +150,19 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     else if (id?.startsWith('dir:') && root) state.setDirectory(id === 'dir:root' ? root.path : id === 'dir:current' ? navigation.dir?.path ?? root.path : selected!.path)
     else if (id?.startsWith('rec:')) void record?.run(id.slice(4))
   }
-  /** A pasted screenshot or copied picture becomes a file in the working folder, mentioned where the cursor is. */
+  /** A pasted screenshot or copied picture becomes a file in the working folder, attached above the text. */
   const pasteImages = async (files: File[]) => {
     if (!cwd) { toast(tr('先打开文件夹，再开始创作…'), { kind: 'bad' }); return }
     try {
-      const saved = await window.desktop.agent.pasteImages(cwd, await pastedImages(files, window.desktop.filePath))
-      const result = mentionReferences(saved, cwd)
-      if ('error' in result) toast(tr(result.error), { kind: 'bad' })
+      const error = state.reference(await window.desktop.agent.pasteImages(cwd, await pastedImages(files, window.desktop.filePath)), cwd)
+      if (error) toast(tr(error), { kind: 'bad' })
     } catch (error) { toast(tr('图片没有贴上：') + (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }) }
   }
   const pickImages = async () => {
     if (!cwd) return
     try {
-      const files = await window.desktop.agent.pickImages(cwd)
-      const result = mentionReferences(files, cwd)
-      if ('error' in result) toast(tr(result.error), { kind: 'bad' })
+      const error = state.reference(await window.desktop.agent.pickImages(cwd), cwd)
+      if (error) toast(tr(error), { kind: 'bad' })
     } catch (error) { toast(String(error), { kind:'bad' }) }
   }
 
@@ -200,14 +200,10 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       <div className="agent-composer">
         {session && !!session.queue?.length && <PromptQueue session={session} focus={() => textRef.current?.focus()} />}
         {picker.menu}
-        <PromptImages files={draft.references} cwd={cwd} open={file => void previewAgentFile(file.path)} remove={file => {
-          const text = withoutMention(draft.text, draft.references, file.path)
-          state.removeReference(file.path)
-          state.draft(text)
-          textRef.current?.focus()
-        }} />
         {(draft.skill || detached.length > 0) && (
           <div className="agent-reference-list">
+            {pictures.map(({ file, src }) => <DraftImage key={file.path} file={file} src={src} open={() => void previewAgentFile(file.path)}
+              remove={() => { state.removeReference(file.path); textRef.current?.focus() }} />)}
             {draft.skill && <span className="agent-reference agent-skill" title={draft.skill.instructions}>
               <Icon name="spark" size={12} />
               <span>{tr(draft.skill.title)}</span>
@@ -216,7 +212,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
                 textRef.current?.focus()
               }}><Icon name="close" size={12} /></button>
             </span>}
-            {detached.map(file => (
+            {others.map(file => (
               <span key={file.path} className="agent-reference" title={file.path}>
                 {file.kind === 'dir' ? <Folder size={12} /> : <FileMark name={file.name} path={file.path} />}
                 <span>{file.name}</span>
@@ -230,7 +226,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         )}
         <form id="agent-task-form" onSubmit={event => { event.preventDefault(); send() }}>
           <div className="agent-prompt-field">
-          <PromptMentions text={draft.text} references={draft.references} input={textRef} image={file => referenceImage(file, cwd)} />
+          <PromptMentions text={draft.text} references={draft.references} input={textRef} />
           <textarea ref={textRef} id="agent-prompt" aria-label={tr('给 Agent 的任务')} value={draft.text}
             placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : busy ? (session?.canSteer ? tr('补充要求… Enter 追加，Tab 排队') : tr('可先输入要求，Tab 加入队列…')) : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
             maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}

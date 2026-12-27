@@ -3,10 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mention, type AgentReference } from '../src/core/agent.ts'
+import type { AgentReference } from '../src/core/agent.ts'
 import { agentDirectory, imageType, savePastedImages, screenshotName } from '../src/main/agents/pastedImages.ts'
 import { clipboardImages } from '../src/renderer/src/agent/pastedImages.ts'
-import { withoutMention } from '../src/renderer/src/agent/mentionKeys.ts'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9])
@@ -85,11 +84,4 @@ test('a paste attaches pictures only when they are what was copied', () => {
   assert.equal(clipboardImages(clip([file('image/png')], '姓名\t年龄'), none).length, 0)
   assert.equal(clipboardImages(clip([file('image/png'), file('image/jpeg')], 'a.png\nb.jpg'), finder).length, 2)
   assert.equal(clipboardImages(clip([file('application/pdf')]), finder).length, 0)
-})
-
-test('removing a picture takes its mention out of the text', () => {
-  const shot: AgentReference = { path: '/p/attachments/截图.png', name: '截图.png', kind: 'file' }
-  const other: AgentReference = { path: '/p/a.md', name: 'a.md', kind: 'file' }
-  const text = '看 ' + mention(shot) + ' 和 ' + mention(other) + ' 再对比 ' + mention(shot)
-  assert.equal(withoutMention(text, [shot, other], shot.path), '看 和 ' + mention(other) + ' 再对比 ')
 })
