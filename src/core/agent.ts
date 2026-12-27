@@ -90,6 +90,8 @@ export interface AgentSession {
   projectRoot?: string
   id: string
   title: string
+  /** Who named the conversation: its agent, or the user. Unset is the first message's own words. */
+  titleSource?: 'agent' | 'user'
   provider: AgentProvider
   cwd: string
   providerSessionId?: string
@@ -159,6 +161,8 @@ export interface AgentSink {
   onSteer?(deliver?: Steer): void
   sessionId(id: string): void
   model?(id: string): void
+  /** The name the CLI gave the conversation. A name the user chose is kept. */
+  title?(title: string): void
   message(id: string, text: string, delta?: boolean): void
   tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[], step?: ToolStep): void
   activity(text: string, kind?: AgentSession['activityKind']): void
@@ -189,4 +193,11 @@ export function mentionParts(text: string, references: readonly AgentReference[]
 /** References that the text mentions inline. */
 export function mentioned(text: string, references: readonly AgentReference[]) {
   return new Set(mentionParts(text, references).flatMap(p => p.file ? [p.file.path] : []))
+}
+
+export const UNTITLED = '新的创作会话'
+/** A title fit for one line: mentions read as their file name, all whitespace is one space. */
+export function plainTitle(text: string, max = 36) {
+  const plain = text.replace(MENTION, (_, name: string) => name.split('/').at(-1) ?? name).replace(/\s+/g, ' ').trim()
+  return [...plain].slice(0, max).join('')
 }

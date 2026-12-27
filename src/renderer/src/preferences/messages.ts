@@ -887,6 +887,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "适应窗口": ["Fit window", "適應視窗"],
   "实际大小": ["Actual size", "實際大小"],
   "显示会话文件": ["Show conversation file", "顯示對話檔案"],
+  "双击重命名": ["Double-click to rename", "按兩下重新命名"],
+  "会话名称": ["Conversation name", "對話名稱"],
   "无法定位会话文件，请检查项目目录": ["Cannot find the conversation file. Check the project folder.", "找不到對話檔案，請檢查專案資料夾"],
   "在文件夹中显示": ["Show in folder", "在資料夾中顯示"],
   "上一个": ["Previous", "上一個"],

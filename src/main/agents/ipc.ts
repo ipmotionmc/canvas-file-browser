@@ -61,6 +61,7 @@ export async function registerAgentIpc({ handle }: Registry, service: AgentServi
   handle('agent:create', (_, provider: AgentProvider, cwd: string, model?: string, effort?: string) => { return service.create(provider, cwd, model, effort) })
   handle('agent:models', (_, provider: AgentProvider, refresh?: boolean) => { return service.models(provider, refresh === true) })
   handle('agent:setModel', (_, sessionId: string, model: string) => { service.setModel(sessionId, model) })
+  handle('agent:rename', (_, sessionId: string, title: string) => { service.rename(sessionId, title) })
   handle('agent:setEffort', (_, sessionId: string, effort: string | null) => { service.setEffort(sessionId, effort) })
   handle('agent:send', (_, input: AgentSendInput | AgentRetry) => { return service.send(input) })
   handle('agent:followUp', (_, request: FollowUp) => { return service.followUp(request) })

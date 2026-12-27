@@ -51,6 +51,25 @@ function resultSummary(session: ConversationSummary) {
       return answerPreview(session.answer)
   }
 }
+/** Renames in place. Enter or leaving the field keeps the name, Esc keeps the old one. */
+function TitleField({ title, save, done }: { title: string; save: (title: string) => Promise<void>; done: () => void }) {
+  const tr = useT()
+  const finished = useRef(false)
+  const finish = (value?: string) => {
+    if (finished.current) return
+    finished.current = true
+    done()
+    const next = value?.replace(/\s+/g, ' ').trim()
+    if (next && next !== title) void save(next).catch(error => toast(error instanceof Error ? error.message : String(error), { kind: 'bad' }))
+  }
+  return <input className="thread-rename" defaultValue={title} maxLength={64} autoFocus aria-label={tr('会话名称')}
+    onFocus={event => event.currentTarget.select()} onBlur={event => finish(event.currentTarget.value)}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return
+      if (event.key === 'Enter') { event.preventDefault(); finish(event.currentTarget.value) }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish() }
+    }} />
+}
 function SessionLine({ session, active, choose }: {
   session: ThreadResult
   active: boolean
@@ -58,6 +77,8 @@ function SessionLine({ session, active, choose }: {
 }) {
   const tr = useT()
   const { status = 'idle', title, activity } = session
+  const [editing, setEditing] = useState(false)
+  const renameable = desktop && !!window.desktop.agent?.rename
   const running = status === 'running' || status === 'starting'
   const locale = usePreferences(s => s.locale)
   const date = new Date(session.updatedAt)
@@ -79,8 +100,9 @@ function SessionLine({ session, active, choose }: {
     event.preventDefault()
     try {
       const action = await window.desktop.popupMenu(
-        [{ id: 'folder', label: tr('打开工作目录') }, { id: 'show', label: tr('显示会话文件') }], event.clientX, event.clientY
+        [{ id: 'rename', label: tr('重命名') }, { id: 'folder', label: tr('打开工作目录') }, { id: 'show', label: tr('显示会话文件') }], event.clientX, event.clientY
       )
+      if (action === 'rename') setEditing(true)
       if (action === 'folder') {
         await window.desktop.agent.openDirectory({ sessionId: session.id })
           .catch(() => toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }))
@@ -88,9 +110,13 @@ function SessionLine({ session, active, choose }: {
       if (action === 'show') await window.desktop.agent.revealSession(session.id)
     } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
   }
+  if (editing) return <div className="wb-session" data-state={status} data-editing aria-pressed={active}>
+    <TitleField title={title} done={() => setEditing(false)} save={next => window.desktop.agent.rename(session.id, next)} />
+  </div>
   return (
     <button className="wb-session" onContextMenu={native ? menu : undefined} data-state={status} aria-pressed={active}
-      aria-label={accessible.join('，')} title={accessible.join('\n')} onClick={() => choose(session.id)}>
+      aria-label={accessible.join('，')} title={accessible.join('\n') + (renameable ? '\n' + tr('双击重命名') : '')}
+      onClick={() => choose(session.id)} onDoubleClick={renameable ? () => setEditing(true) : undefined}>
       <span className="thread-label">{title}</span>
       <span className="thread-meta">
         {marker ?? <time dateTime={date.toISOString()}>{stamp}</time>}

@@ -26,7 +26,10 @@
 }
 [data-theme] .wb .agent-composer:focus-within {border-color:color-mix(in srgb,var(--ui-accent) 48%,var(--edge))}
 [data-theme] .wb .agent-message.user {background:var(--soft)}
-[data-theme] .wb .wb-sessions .wb-session[aria-pressed=true] {background:var(--ui-wash);color:var(--ink)}
+[data-theme] .wb .wb-sessions .wb-session[aria-pressed=true],
+[data-theme] .wb .wb-sessions .wb-session[aria-pressed=true]:hover:not(:disabled) {background:color-mix(in srgb,var(--ui-accent) 12%,transparent);color:var(--ui-accent)}
+[data-theme] .wb .wb-sessions .wb-session[aria-pressed=true] .thread-meta {color:inherit}
+[data-theme] .wb .wb-sessions .thread-rename {border-color:var(--ui-accent);background:var(--panel);color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-accent) 20%,transparent)}
 [data-theme] .wb :is(.wb-sidebar,.canvas-dock,.wb-tab-row,.agent-tools) button:hover:not(:disabled) {background:var(--hover);color:var(--ink)}
 [data-theme] .wb .canvas-dock button[aria-pressed=true] {color:var(--ui-accent);background:var(--ui-wash)}
 [data-theme] .wb :is(.agent-composer,.wb-search,.skill-page,.preferences) :is(input,textarea)::placeholder {color:var(--dim)}

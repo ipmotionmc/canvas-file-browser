@@ -67,6 +67,7 @@ export const portable = z.object({
   cwd: str,
   provider: z.enum(['codex', 'claude']),
   title: str,
+  titleSource: z.enum(['agent', 'user']).optional(),
   createdAt: timestamp,
   updatedAt: timestamp,
   activity: str,

@@ -118,6 +118,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     models: (provider: AgentProvider, refresh?: boolean): Promise<AgentModel[]> => ipc.invoke('agent:models', provider, refresh),
     setModel: (sessionId: string, model: string): Promise<void> => ipc.invoke('agent:setModel', sessionId, model),
     setEffort: (sessionId: string, effort: string | null): Promise<void> => ipc.invoke('agent:setEffort', sessionId, effort),
+    rename: (sessionId: string, title: string): Promise<void> => ipc.invoke('agent:rename', sessionId, title),
     send: (input: AgentSendInput | AgentRetry): Promise<AgentSession> => ipc.invoke('agent:send', input),
     followUp: (request: FollowUp): Promise<void> => ipc.invoke('agent:followUp', request),
     stopSequence: (sessionId: string, id: string): Promise<void> => ipc.invoke('agent:stopSequence', sessionId, id),
