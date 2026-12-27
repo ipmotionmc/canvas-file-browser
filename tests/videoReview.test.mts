@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readNotes, reviewPrompt, saveNotes, sortNotes, stamp } from '../src/renderer/src/ui/review.ts'
+import { cleanStrokes, readNotes, reviewPrompt, saveNotes, shotName, sortNotes, stamp } from '../src/renderer/src/ui/review.ts'
 
 function memoryStorage() {
   const items = new Map<string, string>()
@@ -47,10 +47,36 @@ test('the agent gets the video mention and every note at its moment', () => {
     { id: '3', t: 31, text: '字幕有错字' },
   ]))
   assert.equal(prompt, [
-    '审阅 @「片头.mp4」，共 3 条意见（时间点为视频中的位置），请逐条处理：',
+    '审阅 @「片头.mp4」，共 3 条意见（时间点为视频中的位置），请逐条处理。',
     '1. 00:12.4 开头太慢',
     '   可以剪掉前两秒',
     '2. 00:31.0 字幕有错字',
     '3. 01:05.2 配乐换轻一点的',
   ].join('\n'))
+})
+
+test('each note can carry its screenshot, and drawn ones say the red lines are what was circled', () => {
+  const notes = [
+    { id: '1', t: 12.4, text: '开头太慢' },
+    { id: '2', t: 31, text: '这里的字幕', strokes: [[0.1, 0.2, 0.3, 0.4]] },
+  ]
+  const prompt = reviewPrompt('@「片头.mp4」', notes, { '1': '@「片头 00-12.4.png」', '2': '@「片头 00-31.0.png」' })
+  assert.equal(prompt, [
+    '审阅 @「片头.mp4」，共 2 条意见（时间点为视频中的位置），请逐条处理。每条附当时画面的截图，截图中的红色笔迹是审阅时圈出的重点。',
+    '1. 00:12.4 开头太慢',
+    '   截图 @「片头 00-12.4.png」',
+    '2. 00:31.0 这里的字幕',
+    '   截图 @「片头 00-31.0.png」',
+  ].join('\n'))
+  assert.match(reviewPrompt('@「a.mp4」', [notes[0]], { '1': '@「a 00-12.4.png」' }), /每条附当时画面的截图。\n/)
+  assert.equal(shotName('片头.final.mp4', 72.35), '片头.final 01-12.3.png')
+})
+
+test('drawings are kept with their note and anything off the picture is dropped', () => {
+  const storage = memoryStorage()
+  saveNotes(storage, '/p/a.mp4', [{ id: 'a', t: 1, text: '圈这里', strokes: [[0.123456, 0.5, 0.6, 0.7], [0.1, 1.2, 0.3, 0.4], [0.5], 'x' as never] }])
+  assert.deepEqual(readNotes(storage, '/p/a.mp4'), [{ id: 'a', t: 1, text: '圈这里', strokes: [[0.1235, 0.5, 0.6, 0.7]] }])
+  saveNotes(storage, '/p/a.mp4', [{ id: 'a', t: 1, text: '没画', strokes: [] }])
+  assert.deepEqual(readNotes(storage, '/p/a.mp4'), [{ id: 'a', t: 1, text: '没画' }])
+  assert.deepEqual(cleanStrokes(null), [])
 })

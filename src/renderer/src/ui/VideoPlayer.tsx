@@ -54,11 +54,15 @@ interface Props {
   onPlay?: (video: HTMLVideoElement) => void
   onError?: () => void
   onEnded?: () => void
+  onPause?: () => void
+  onSeeked?: (video: HTMLVideoElement) => void
   review?: PlayerReview
+  /** Drawn over the picture and under the controls, sized to the picture exactly. */
+  overlay?: React.ReactNode
   control?: React.RefObject<PlayerControl | null>
 }
 
-export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys, hints = [], className, onLoadedMetadata, onPlay, onError, onEnded, review, control }: Props) {
+export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys, hints = [], className, onLoadedMetadata, onPlay, onError, onEnded, onPause, onSeeked, review, control, overlay }: Props) {
   const tr = useT()
   const root = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), bar = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -251,9 +255,9 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
       <video ref={video} src={src} poster={poster} playsInline preload="metadata" loop={loop}
         onClick={() => { setMenu(null); toggle() }} onDoubleClick={fullscreen}
         onPlay={event => { setPlaying(true); wake(); onPlay?.(event.currentTarget) }}
-        onPause={() => { setPlaying(false); setAwake(true); remember() }}
+        onPause={() => { setPlaying(false); setAwake(true); remember(); onPause?.() }}
         onEnded={() => { setPlaying(false); setAwake(true); remember(); onEnded?.() }}
-        onSeeked={() => remember()}
+        onSeeked={event => { remember(); onSeeked?.(event.currentTarget) }}
         onTimeUpdate={event => {
           const v = event.currentTarget
           setAt(v.currentTime)
@@ -275,6 +279,7 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
         }}
         onError={onError} />
       {!playing && <button type="button" className="vp-big" tabIndex={-1} aria-label={tr('播放')} onMouseDown={keepFocus} onClick={toggle}><Play fill="currentColor" /></button>}
+      {overlay}
       {note && <output key={note.id} className="vp-note">{note.text}</output>}
       {menu === 'keys' && <div className="vp-keys" role="dialog" aria-label={tr('快捷键')}>
         <h4>{tr('快捷键')}</h4>

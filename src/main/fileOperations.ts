@@ -1,8 +1,8 @@
 import { promises as fs } from 'node:fs'
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
-import { entryRevision, type FileClipboardState, type MoveResult, type PasteResult } from '@core/types'
+import { entryRevision, type FileClipboardState, type ImageWrite, type MoveResult, type PasteResult, type SaveImagesResult } from '@core/types'
 import { FileTask, type ProgressListener } from './fileTask'
 import { planCopy, copyPlanned, verifyCopySource, CopyCollision, type CopyPlan } from './fileTransfer'
 import { freeName, makeDir, moveEntry, renameEntry, removeEmptyDir, statEntry } from './localSource'
@@ -21,6 +21,11 @@ const inside = (root: string, path: string) => {
   const rel = relative(root, path)
   return rel === '' || (rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel))
 }
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+/** One plain name: no folders, nothing hidden, nothing the file system reads specially. */
+const plainName = (name: unknown): name is string => typeof name === 'string' && name.length > 0 && name.length <= 120 &&
+  name === name.trim() && !name.startsWith('.') && !/[\\/:*?"<>|\x00-\x1f]/.test(name)
 
 /** Disk operations stay in the main process; a clipboard cut is only consumed after success. */
 export class FileOperations {
@@ -51,6 +56,32 @@ export class FileOperations {
         try { await fs.writeFile(path, template.content, { flag: 'wx' }); return { ok: true, path } }
         catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
       }
+    } catch (e) { return { ok: false, error: errorText(e) } }
+  }
+
+  /** Pictures made in the app, such as review screenshots, written into a folder under `dir`. Never over an existing file. */
+  async saveImages(dir: string, folder: string, images: ImageWrite[]): Promise<SaveImagesResult> {
+    try {
+      const root = this.root()
+      if (!root) throw new Error('还没有打开素材库')
+      if (!plainName(folder) || !Array.isArray(images) || !images.length || images.length > 50) throw new Error('保存图片的请求无效')
+      const files = images.map(image => {
+        const bytes = Buffer.from(typeof image?.data === 'string' ? image.data : '', 'base64')
+        if (!plainName(image?.name) || !/\.png$/i.test(image.name) || bytes.length > 40 * 1024 * 1024 || !bytes.subarray(0, 8).equals(PNG))
+          throw new Error('图片内容无效')
+        return { name: image.name, bytes }
+      })
+      await this.directory(root, dir)
+      const target = join(dir, folder)
+      await fs.mkdir(target).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e })
+      await this.directory(root, target)
+      const paths: string[] = []
+      for (const file of files) for (;;) {
+        const path = await freeName(target, file.name)
+        try { await fs.writeFile(path, file.bytes, { flag: 'wx' }); paths.push(path); break }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
+      }
+      return { ok: true, paths }
     } catch (e) { return { ok: false, error: errorText(e) } }
   }
 

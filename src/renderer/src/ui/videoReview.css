@@ -59,3 +59,19 @@
 @container pv-body (max-width:900px) {
   .pv-review[data-open] { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(200px,42%); gap:12px; }
 }
+
+/* The pen. The stage is sized to the picture, so 0–1 across the layer is 0–1 across the frame, as in the saved screenshot. */
+.rv-ink { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+.rv-ink[data-drawing] { pointer-events:auto; cursor:crosshair; touch-action:none; }
+.rv-ink polyline {
+  fill:none; stroke:#ff3b30; stroke-width:max(2px, 0.6cqw); stroke-linecap:round; stroke-linejoin:round;
+  vector-effect:non-scaling-stroke; filter:drop-shadow(0 0 1px #0008);
+}
+/* While drawing, the play button in the middle would be in the way. */
+.vp-stage:has(> .rv-ink[data-drawing]) .vp-big { display:none; }
+
+.rv-pen { display:flex; align-items:center; gap:6px; min-height:26px; color:var(--muted); font-size:12px; }
+.rv-pen > svg { width:14px; height:14px; color:#ff6b61; flex:none; }
+.rv-pen span { flex:1; min-width:0; }
+.rv-drawn { display:inline-block; width:12px; height:12px; margin-left:6px; vertical-align:-1px; color:#ff6b61; }
+.rv-list li[data-shown] { background:var(--surface); box-shadow:inset 2px 0 0 #ffc857; }

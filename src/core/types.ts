@@ -74,6 +74,9 @@ export interface Resolved {
 }
 
 export type MoveResult = { ok: true; path: string } | { ok: false; error: string }
+/** PNG images, base64 encoded so they cross the browser build's JSON transport too. */
+export type ImageWrite = { name: string; data: string }
+export type SaveImagesResult = { ok: true; paths: string[] } | { ok: false; error: string }
 
 /** 右键菜单项：渲染进程描述，主进程用原生菜单弹出，返回被点的 id */
 export type MenuItem = { id: string; label: string; enabled?: boolean; accelerator?: string; submenu?: MenuItem[] } | { type: 'separator' }

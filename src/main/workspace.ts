@@ -2,6 +2,7 @@ import { promises as fs, realpathSync } from 'node:fs'
 import { join, relative, isAbsolute, resolve } from 'node:path'
 import type { LayoutWrite } from '@core/directoryLayout'
 import type { NewFileKind } from '@core/fileTemplates'
+import type { ImageWrite } from '@core/types'
 import type { CsvSchema } from '@core/csvTable'
 import type { CanvasScene } from '@core/canvasScene'
 import { taskFinished, type FileTaskProgress } from '@core/fileTask'
@@ -242,6 +243,12 @@ export class Workspace {
       const root = this.root
       const result = await files.createFile(dir, kind)
       if (result.ok && result.path) history?.edit(root, [result.path])
+      return result
+    })
+    handle('fs:saveImages', async (_, dir: string, folder: string, images: ImageWrite[]) => {
+      const root = this.root
+      const result = await files.saveImages(dir, folder, images)
+      if (result.ok) history?.edit(root, result.paths)
       return result
     })
     handle('fs:trash', (caller, path: string, expectedRevision?: string) => files.trash(path, expectedRevision, progress(caller)))
