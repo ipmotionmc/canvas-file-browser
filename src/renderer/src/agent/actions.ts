@@ -59,6 +59,35 @@ export function referenceEntries(entries: Entry[], context?: string): boolean {
   return true
 }
 
+/** Put a finished review into the composer of the project's conversation: the video and its screenshots as mentions,
+ * then the notes. The user reads it over and sends it. Returns false when nothing was put in.
+ * `compose` gets the mention for each referenced path. */
+export function reviewToAgent(entry: Entry, shots: string[], compose: (mentionOf: (path: string) => string) => string): boolean {
+  const state = useAgent.getState(), session = state.sessions.find(s => s.id === state.activeId)
+  const cwd = session?.cwd ?? state.pendingDirectory ?? useUi.getState().root?.path
+  if (!cwd) { toast('请先打开一个工作目录'); return false }
+  const files: AgentReference[] = [entry.path, ...shots].map(path => ({ path, name: path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1), kind: 'file' }))
+  const error = state.reference(files, cwd)
+  if (error) { toast(error, { kind: 'bad' }); return false }
+  const draft = useAgent.getState().drafts[draftKey(useAgent.getState())]
+  const references = draft?.references ?? []
+  if (files.some(file => !references.some(r => r.path === file.path))) return false
+  const before = draft?.text.trimEnd() ?? ''
+  const text = (before ? before + '\n\n' : '') + compose(path => mention(references.find(r => r.path === path)!))
+  if (text.length > 100000) { toast('内容过长，请先精简草稿', { kind: 'bad' }); return false }
+  state.draft(text)
+  if (window.innerWidth <= 690) state.setView('conversation')
+  else if (state.view === 'workspace') state.setView('split')
+  requestAnimationFrame(() => {
+    const field = prompt()
+    if (!field) return
+    field.focus()
+    field.setSelectionRange(text.length, text.length)
+    field.scrollTop = field.scrollHeight
+  })
+  return true
+}
+
 // Preview and canvas navigation share the user's most recent file intent.
 let fileRequest = 0
 export async function viewAgentFile(change: AgentFileChange) {

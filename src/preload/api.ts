@@ -1,5 +1,5 @@
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
-import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult } from '@core/types'
+import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult, ImageWrite, SaveImagesResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
 import type { ApprovalMode, AgentAnswer, AgentEvent, AgentInstallation, AgentModel, AgentProvider, AgentSendInput, FollowUp, AgentRetry, AgentSession, AgentSnapshot } from '@core/agent'
@@ -214,6 +214,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets }: Ho
   rename: (src: string, name: string): Promise<MoveResult> => ipc.invoke('fs:rename', src, name),
   rmdirEmpty: (path: string): Promise<MoveResult> => ipc.invoke('fs:rmdirEmpty', path),
   createFile: (dir: string, kind: NewFileKind): Promise<MoveResult> => ipc.invoke('fs:createFile', dir, kind),
+  saveImages: (dir: string, folder: string, images: ImageWrite[]): Promise<SaveImagesResult> => ipc.invoke('fs:saveImages', dir, folder, images),
   trash: (path: string, expectedRevision?: string): Promise<MoveResult> => ipc.invoke('fs:trash', path, expectedRevision),
   copyFiles: (path: string, mode: 'copy' | 'cut'): Promise<MoveResult> => ipc.invoke('clip:files', path, mode),
   fileClipboardState: (): Promise<FileClipboardState> => ipc.invoke('clip:state'),

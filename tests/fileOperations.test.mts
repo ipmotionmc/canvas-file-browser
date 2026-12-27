@@ -121,3 +121,25 @@ test('rename refuses collisions and never escapes its parent', async t => {
   assert.equal(await fs.readFile(b, 'utf8'), 'b')
   assert.ok((await renameEntry(a, '中文.txt')).ok)
 })
+
+test('saved pictures go into a folder in the library, never over a file, and only real PNGs', async t => {
+  const f = await fixture(t)
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('frame')]).toString('base64')
+  const first = await f.ops.saveImages(f.root, '审阅截图', [{ name: '片头 00-12.4.png', data: png }, { name: '片头 00-12.4.png', data: png }])
+  assert.ok(first.ok)
+  assert.deepEqual(first.paths.map(p => basename(p)), ['片头 00-12.4.png', '片头 00-12.4 2.png'])
+  assert.ok(first.paths.every(p => p.startsWith(join(f.root, '审阅截图'))))
+  // The folder already being there is fine.
+  const again = await f.ops.saveImages(f.root, '审阅截图', [{ name: '片头 00-12.4.png', data: png }])
+  assert.ok(again.ok && basename(again.paths[0]) === '片头 00-12.4 3.png')
+  const refused = [
+    await f.ops.saveImages(f.outside, '审阅截图', [{ name: 'a.png', data: png }]),
+    await f.ops.saveImages(f.root, '../escape', [{ name: 'a.png', data: png }]),
+    await f.ops.saveImages(f.root, '审阅截图', [{ name: '../a.png', data: png }]),
+    await f.ops.saveImages(f.root, '审阅截图', [{ name: 'a.txt', data: png }]),
+    await f.ops.saveImages(f.root, '审阅截图', [{ name: 'a.png', data: Buffer.from('not a png').toString('base64') }]),
+    await f.ops.saveImages(f.root, '审阅截图', []),
+  ]
+  assert.ok(refused.every(r => !r.ok))
+  assert.deepEqual(await fs.readdir(f.outside), [])
+})
