@@ -20,6 +20,10 @@ export const webInstructions = '根据用户目标自行决定是否浏览。需
 
 type Report = (id: string, message: Pick<AgentMessage, 'browserStep' | 'text' | 'title' | 'state'>) => void
 
+/** Approval covers a whole site: once one page is allowed, the conversation does not ask about its other pages. */
+const site = (url: string) => 'site:' + new URL(url).origin
+const CURRENT_PAGE = 'current-page'
+
 export function addUserLinks(allowed: Set<string>, input: string) {
   for (const match of input.matchAll(/https?:\/\/[^\s<>"'，。！？【】]+/gi)) {
     const url = webAddress(match[0].replaceAll('\\&', '&').replace(/[)\]}>.,;]+$/, ''))
@@ -52,16 +56,19 @@ export function webBridge(task: WebTask, cwd: string, signal: AbortSignal, input
         if (!link || !webAddress(link.href)) throw Error('链接编号无效，请重新读取页面')
         target = link.href
       }
-      if (!target && !last) {
-        const answer = await sink.request({ kind: 'approval', title: '读取当前网页',
+      // Both follow the conversation's automatic approval, and an answer is kept for the rest of the conversation.
+      if (!target && !last && !allowed.has(CURRENT_PAGE)) {
+        const answer = await sink.request({ kind: 'approval', title: '读取当前网页', autoEligible: true,
           detail: '允许 Agent 读取内置浏览器当前页面的可见文字与链接？' })
         if (!answer.approved) throw Error('用户拒绝读取当前网页')
+        allowed.add(CURRENT_PAGE)
       }
-      if (target && !allowed.has(target) && !(args.action === 'follow' && last &&
+      if (target && !allowed.has(target) && !allowed.has(site(target)) && !(args.action === 'follow' && last &&
           new URL(last.url).origin === new URL(target).origin)) {
-        const answer = await sink.request({ kind: 'approval', title: '打开并读取新网址', detail: target })
+        const answer = await sink.request({ kind: 'approval', title: '打开并读取新网站', autoEligible: true,
+          detail: target + '\n同意后，本对话内不再询问 ' + new URL(target).hostname + ' 的其他页面。' })
         if (!answer.approved) throw Error('用户拒绝打开该网址')
-        allowed.add(target)
+        allowed.add(site(target))
       }
       signal.throwIfAborted()
       update('running', target ? new URL(target).hostname : '正在读取当前页面…')
