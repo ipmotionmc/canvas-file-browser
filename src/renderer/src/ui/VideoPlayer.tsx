@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Keyboard, Maximize, Minimize, Pause, Play, Repeat, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { Keyboard, Maximize, MessageSquarePlus, Minimize, Pause, Play, Repeat, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useT } from '../preferences/i18n'
 import { clock, readSound, savedPosition, savePosition, saveSound } from './playback'
 import './videoPlayer.css'
@@ -17,10 +17,26 @@ export const PLAYER_SHORTCUTS: Shortcut[] = [
   ['M', '静音'],
   ['F', '全屏'],
 ]
+const REVIEW_KEY: Shortcut = ['N', '暂停并写批注']
 /** Clicks on the bar must not move focus off the player, or the keys would stop reaching it. */
 const keepFocus = (event: React.MouseEvent) => event.preventDefault()
 // Text fields, other controls and other players keep their own keys.
 const OWN_KEYS = '.vp,input,textarea,select,[contenteditable]:not([contenteditable=false]),button,a[href],[role=menuitem],[role=option],[role=tab]'
+
+/** What the page around the player can do with it, such as a review list jumping to a note. */
+export interface PlayerControl {
+  seek(t: number): void
+  play(): void
+  pause(): void
+  time(): number
+  focus(): void
+}
+/** Review notes: where they sit on the bar, and what N and the note button do. */
+export interface PlayerReview {
+  marks: { id: string; t: number; text: string }[]
+  /** Called paused, with the moment the note is about. */
+  annotate(t: number): void
+}
 
 interface Props {
   src: string
@@ -37,9 +53,12 @@ interface Props {
   onLoadedMetadata?: (video: HTMLVideoElement) => void
   onPlay?: (video: HTMLVideoElement) => void
   onError?: () => void
+  onEnded?: () => void
+  review?: PlayerReview
+  control?: React.RefObject<PlayerControl | null>
 }
 
-export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys, hints = [], className, onLoadedMetadata, onPlay, onError }: Props) {
+export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys, hints = [], className, onLoadedMetadata, onPlay, onError, onEnded, review, control }: Props) {
   const tr = useT()
   const root = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), bar = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -134,6 +153,19 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
     seek(v.currentTime + direction * frame.current)
     say(direction > 0 ? tr('下一帧') : tr('上一帧'))
   }
+  function annotate() {
+    const v = video.current
+    if (!v || !review) return
+    v.pause()
+    review.annotate(v.currentTime)
+  }
+  if (control) control.current = {
+    seek: t => { const v = video.current; if (v) { v.pause(); seek(t) } },
+    play: () => { void video.current?.play().catch(() => {}) },
+    pause: () => video.current?.pause(),
+    time: () => video.current?.currentTime ?? 0,
+    focus: () => root.current?.focus({ preventScroll: true }),
+  }
   function changeSound(next: Partial<typeof sound>) {
     const v = video.current!
     const value = { ...sound, ...next }
@@ -182,6 +214,7 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
       else if (/^(Digit|Numpad)[0-9]$/.test(code)) seek(v.duration * Number(code.slice(-1)) / 10)
       else if (code === 'KeyM') { changeSound({ muted: !sound.muted }); say(sound.muted ? tr('取消静音') : tr('静音')) }
       else if (code === 'KeyF') fullscreen()
+      else if (code === 'KeyN' && review) annotate()
       else if (event.key === '?') setMenu(menu === 'keys' ? null : 'keys')
       else if (code === 'Escape' && menu) setMenu(null)
       else return false
@@ -219,7 +252,7 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
         onClick={() => { setMenu(null); toggle() }} onDoubleClick={fullscreen}
         onPlay={event => { setPlaying(true); wake(); onPlay?.(event.currentTarget) }}
         onPause={() => { setPlaying(false); setAwake(true); remember() }}
-        onEnded={() => { setPlaying(false); setAwake(true); remember() }}
+        onEnded={() => { setPlaying(false); setAwake(true); remember(); onEnded?.() }}
         onSeeked={() => remember()}
         onTimeUpdate={event => {
           const v = event.currentTarget
@@ -245,7 +278,7 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
       {note && <output key={note.id} className="vp-note">{note.text}</output>}
       {menu === 'keys' && <div className="vp-keys" role="dialog" aria-label={tr('快捷键')}>
         <h4>{tr('快捷键')}</h4>
-        <dl>{[...PLAYER_SHORTCUTS, ...hints].map(([keys, action]) => <div key={keys}><dt>{tr(keys)}</dt><dd>{tr(action)}</dd></div>)}</dl>
+        <dl>{[...PLAYER_SHORTCUTS, ...(review ? [REVIEW_KEY] : []), ...hints].map(([keys, action]) => <div key={keys}><dt>{tr(keys)}</dt><dd>{tr(action)}</dd></div>)}</dl>
       </div>}
       <div className="vp-controls" onMouseDown={keepFocus}>
         <div ref={bar} className="vp-bar" role="slider" tabIndex={-1} aria-label={tr('播放进度')}
@@ -269,6 +302,8 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
           }}
           onPointerLeave={() => { if (!scrub.current) setHover(null) }}>
           <i className="vp-track" />
+          {review && Number.isFinite(length) && length > 0 && review.marks.map(mark =>
+            <i key={mark.id} className="vp-mark" style={{ left: Math.min(1, mark.t / length) * 100 + '%' }} title={clock(mark.t) + ' ' + mark.text} />)}
           {hover !== null && Number.isFinite(length) && <span className="vp-hover" style={{ left: hover * 100 + '%' }}>{clock(hover * length)}</span>}
         </div>
         <div className="vp-row">
@@ -286,6 +321,9 @@ export function VideoPlayer({ src, label, memory, autoPlay = false, poster, keys
           </div>
           <time>{clock(at)} <span>/ {clock(length)}</span></time>
           <span className="vp-gap" />
+          {review && <button type="button" tabIndex={-1} className="vp-annotate" aria-label={tr('暂停并写批注')} title={tr('暂停并写批注') + ' (N)'} onClick={annotate}>
+            <MessageSquarePlus /><span>{tr('批注')}</span>
+          </button>}
           <button type="button" tabIndex={-1} className="vp-loop" aria-pressed={loop} aria-label={tr('循环播放')} title={tr('循环播放')} onClick={() => setLoop(!loop)}><Repeat /></button>
           <div className="vp-rate">
             <button type="button" tabIndex={-1} aria-label={tr('播放速度')} aria-expanded={menu === 'rate'} title={tr('播放速度') + ' (< / >)'}

@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 import { fmtSize } from '../canvas/engine'
 import { largeImageUrl } from '../canvas/media'
-import { VideoPlayer, type Shortcut } from './VideoPlayer'
+import type { Shortcut } from './VideoPlayer'
+import { VideoReview } from './VideoReview'
 
 const FILE_KEYS: Shortcut[] = [['↑ / ↓', '上一个 / 下一个文件'], ['Esc', '关闭预览']]
 
@@ -126,7 +127,7 @@ function Body({ autoPlay, entry, url, playable, actual, setInfo, source }: { aut
       return <img className={actual ? 'actual' : ''} src={imgUrl} alt={entry.name} draggable={false}
         onLoad={e => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}${playable ? '' : ' ' + tr('预览图')}`)} onError={() => setFailed(true)} />
     case 'video':
-      return <VideoPlayer label={entry.name} src={url} memory={entry.path} autoPlay={autoPlay} keys="window" hints={FILE_KEYS}
+      return <VideoReview entry={entry} url={url} autoPlay={autoPlay} hints={FILE_KEYS}
         onLoadedMetadata={v => setInfo(`${v.videoWidth} × ${v.videoHeight} · ${fmtDur(v.duration)}`)}
         onError={() => setFailed(true)} />
     case 'audio':

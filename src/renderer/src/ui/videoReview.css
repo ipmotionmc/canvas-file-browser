@@ -1,0 +1,61 @@
+/* The preview's player, with the review list beside it once there is something to review. */
+.pv-review { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.pv-review[data-open] { grid-template-columns:minmax(0,1fr) 300px; }
+.pv-review > .vp { min-height:0; }
+
+.rv {
+  display:flex; flex-direction:column; min-height:0; border:1px solid var(--line); border-radius:10px;
+  background:var(--bg); color:var(--text); font-size:13px; overflow:hidden;
+}
+.rv header { display:flex; align-items:center; gap:8px; padding:10px 8px 10px 14px; border-bottom:1px solid var(--line); }
+.rv header strong { font-weight:600; font-size:13px; }
+.rv-count { min-width:18px; padding:0 6px; border-radius:9px; background:var(--surface); color:var(--muted); font-size:11px; line-height:18px; text-align:center; font-family:var(--font-mono); }
+.rv header .rv-icon { margin-left:auto; }
+.rv-icon { display:inline-grid; place-items:center; width:26px; height:26px; padding:0; border-color:transparent; background:none; color:var(--muted); }
+.rv-icon:hover, .rv-icon:focus-visible { color:var(--text); background:var(--surface); border-color:transparent; }
+.rv-icon svg { width:14px; height:14px; }
+
+.rv-add {
+  display:flex; align-items:center; gap:8px; margin:10px 10px 4px; padding:8px 10px; border-style:dashed; background:none; color:var(--muted); text-align:left;
+}
+.rv-add:hover { color:var(--text); }
+.rv-add svg { width:15px; height:15px; flex:none; }
+.rv-add kbd { margin-left:auto; }
+
+.rv-draft { display:grid; gap:6px; margin:10px 10px 4px; }
+.rv-list .rv-draft { margin:0; }
+.rv time { font-family:var(--font-mono); font-size:12px; color:#ffc857; font-variant-numeric:tabular-nums; }
+.rv-draft textarea {
+  width:100%; box-sizing:border-box; resize:vertical; min-height:58px; padding:7px 9px; border:1px solid var(--line); border-radius:7px;
+  background:var(--surface); color:var(--text); font:inherit; font-size:13px; line-height:1.5; outline:none;
+}
+.rv-draft textarea:focus { border-color:var(--accent); }
+.rv-row { display:flex; align-items:center; gap:6px; }
+.rv-row small { flex:1; min-width:0; color:var(--muted); font-size:11px; }
+.rv-row button { font-size:12px; padding:4px 10px; }
+.rv-save:not(:disabled) { background:var(--accent); border-color:var(--accent); color:#1a1407; font-weight:600; }
+.rv button:disabled { opacity:.5; cursor:default; }
+
+.rv-list { flex:1; min-height:0; overflow:auto; margin:0; padding:6px; list-style:none; }
+.rv-list li { position:relative; display:flex; align-items:flex-start; border-radius:7px; }
+.rv-list li[data-editing] { padding:6px; background:var(--surface); }
+.rv-list li:hover { background:var(--surface); }
+.rv-jump {
+  flex:1; min-width:0; display:grid; grid-template-columns:auto 1fr; gap:10px; align-items:baseline; padding:7px 8px; border:0; background:none; text-align:left;
+}
+.rv-jump span { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
+.rv-actions { display:flex; padding:4px 4px 0 0; opacity:0; }
+.rv-list li:hover .rv-actions, .rv-actions:focus-within { opacity:1; }
+.rv-empty { flex:1; margin:8px 14px; color:var(--muted); font-size:12px; line-height:1.6; }
+
+.rv footer { display:grid; gap:6px; padding:10px; border-top:1px solid var(--line); }
+.rv footer p { margin:0; color:var(--muted); font-size:12px; text-align:center; }
+.rv-send { display:flex; justify-content:center; align-items:center; gap:7px; padding:8px 10px; }
+.rv-send svg { width:14px; height:14px; }
+.rv-send[data-ready]:not(:disabled) { background:var(--accent); border-color:var(--accent); color:#1a1407; font-weight:600; }
+
+/* Beside a conversation the preview is narrow: the list goes under the video, so the video keeps its size. */
+.pv-body:has(> .pv-review) { container:pv-body / inline-size; }
+@container pv-body (max-width:900px) {
+  .pv-review[data-open] { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(200px,42%); gap:12px; }
+}

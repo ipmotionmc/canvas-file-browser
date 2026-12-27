@@ -44,6 +44,11 @@
   background:#fff; box-shadow:0 0 0 1px #0003; transform:scale(0); transition:transform .12s;
 }
 .vp-bar:hover::after { transform:scale(1.15); }
+/* Review notes on the bar. They let clicks through, so the bar still seeks there. */
+.vp-mark {
+  position:absolute; top:3px; width:3px; height:9px; margin-left:-1.5px; border-radius:2px; pointer-events:none;
+  background:#ffc857; box-shadow:0 0 0 1px #0006;
+}
 .vp-hover {
   position:absolute; bottom:18px; transform:translateX(-50%); padding:2px 6px; border-radius:5px;
   background:#10161de6; color:#fff; font-size:11px; font-variant-numeric:tabular-nums; pointer-events:none; white-space:nowrap;
@@ -59,6 +64,8 @@
 .vp-row time { margin-left:6px; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .vp-row time span { opacity:.65; }
 .vp-gap { flex:1; }
+.vp-row .vp-annotate { display:inline-flex; gap:5px; padding:0 9px 0 7px; }
+.vp-annotate span { font-size:12px; }
 .vp-loop[aria-pressed=true] { color:var(--ui-accent-light,#8fd3b9); opacity:1; }
 
 .vp-volume { display:flex; align-items:center; }
@@ -90,7 +97,7 @@
 
 /* A small card in the conversation keeps play, time, sound and full screen. */
 @container vp-stage (max-width:420px) {
-  .vp-row .vp-loop, .vp-row .vp-help { display:none; }
+  .vp-row .vp-loop, .vp-row .vp-help, .vp-annotate span { display:none; }
   .vp-row time span { display:none; }
   .vp-stage .vp-big { width:40px; height:40px; }
   .vp-stage .vp-big svg { width:17px; height:17px; margin-left:2px; }
