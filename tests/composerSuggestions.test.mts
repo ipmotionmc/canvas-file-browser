@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { referenceFiles } from '../src/main/agents/files.ts'
+import { mention } from '../src/core/agent.ts'
 import {
   matchFiles,
-  referenceLabel,
   replaceSuggestion,
   suggestionQuery,
 } from '../src/renderer/src/agent/composerSuggestions.ts'
@@ -30,10 +30,10 @@ test('prompt triggers respect CJK text, selection, addresses, and completed ment
 
 test('pick in the middle preserves both sides of an unfinished prompt and restores its caret', () => {
   const text = '🌁用@图做结尾'
-  const label = referenceLabel({ path: '/project/镜头 A/图.jpg', name: '图.jpg', kind: 'file' }, '/project/')
-  assert.equal(label, '@「镜头 A/图.jpg」')
+  const label = mention({ name: '图.jpg' })
+  assert.equal(label, '@「图.jpg」')
   assert.deepEqual(replaceSuggestion(text, suggestionQuery(text, 5)!, label + ' '), {
-    text: '🌁用@「镜头 A/图.jpg」 做结尾',
+    text: '🌁用@「图.jpg」 做结尾',
     caret: ('🌁用' + label + ' ').length,
   })
 })

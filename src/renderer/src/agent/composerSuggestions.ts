@@ -18,11 +18,6 @@ export function replaceSuggestion(text: string, query: SuggestionQuery, insert: 
   return { text: head + text.slice(query.to), caret: head.length }
 }
 
-export function referenceLabel(file: AgentReference, cwd: string) {
-  const relative = file.path.slice(cwd.replace(/[/\\]+$/, '').length + 1).replaceAll('\\', '/')
-  return '@「' + relative + '」'
-}
-
 const normalize = (text: string) => text.normalize('NFC').toLowerCase()
 export function matchFiles(files: AgentReference[], cwd: string, search: string, limit = 30) {
   // Keep BFS order within each rank. No sorting or metadata reads on each keystroke.

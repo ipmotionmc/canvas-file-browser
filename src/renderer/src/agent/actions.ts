@@ -1,5 +1,5 @@
 import { host } from '../sources/runtime'
-import type { AgentFileChange } from '@core/agent'
+import { mention, type AgentFileChange, type AgentReference } from '@core/agent'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { jumpToPath, toast } from '../ui/ops'
@@ -10,17 +10,48 @@ export function referenceEntry(entry: Entry, context?: string) {
   referenceEntries([entry], context)
 }
 
+const prompt = () => document.getElementById('agent-prompt') as HTMLTextAreaElement | null
+
+/** Add files to the draft and mention each one in the text where the cursor is, so the message says which file is meant.
+ * `range` is the text the mentions replace (an @ query); otherwise the current selection, or the end. */
+export function mentionReferences(files: AgentReference[], cwd: string, range?: { from: number; to: number }): { caret: number } | { error: string } {
+  const state = useAgent.getState()
+  const error = state.reference(files, cwd)
+  if (error) return { error }
+  const draft = useAgent.getState().drafts[draftKey(useAgent.getState())] ?? { text: '', references: [] }
+  const text = draft.text, input = prompt()
+  const added = files.flatMap(file => draft.references.find(r => r.path === file.path) ?? [])
+  // A file already mentioned is not mentioned twice, unless the user picked it for this spot.
+  const labels = added.map(mention).filter(label => range || !text.includes(label))
+  const at = range ?? (input && input.value === text ? { from: input.selectionStart, to: input.selectionEnd } : { from: text.length, to: text.length })
+  if (!labels.length) return { caret: at.to }
+  const before = text.slice(0, at.from), after = text.slice(at.to)
+  const insert = (before && !/\s$/.test(before) ? ' ' : '') + labels.join(' ') + (after.startsWith(' ') ? '' : ' ')
+  if (before.length + insert.length + after.length > 100000) return { error: '内容过长，请先精简草稿' }
+  state.draft(before + insert + after)
+  const caret = before.length + insert.length
+  requestAnimationFrame(() => {
+    const field = prompt()
+    if (!field) return
+    field.focus()
+    field.setSelectionRange(caret, caret)
+  })
+  return { caret }
+}
+
 export function referenceEntries(entries: Entry[], context?: string): boolean {
   if (!entries.length) return false
   const state = useAgent.getState(), session = state.sessions.find(s => s.id === state.activeId)
   const cwd = session?.cwd ?? state.pendingDirectory ?? useUi.getState().root?.path
   if (!cwd) { toast('请先打开一个工作目录'); return false }
-  const draft = state.drafts[draftKey(state)]
-  const text = context && draft?.text.endsWith(context) ? draft.text : [draft?.text, context].filter(Boolean).join('\n\n')
-  if (context && text.length > 100000) { toast('所选内容过长，请减少行数'); return false }
-  const error = state.reference(entries.map(({ path, name, kind }) => ({ path, name, kind })), cwd)
-  if (error) { toast(error, { kind: 'bad' }); return false }
-  if (context) state.draft(text)
+  const result = mentionReferences(entries.map(({ path, name, kind }) => ({ path, name, kind })), cwd)
+  if ('error' in result) { toast(result.error, { kind: 'bad' }); return false }
+  if (context) {
+    const draft = useAgent.getState().drafts[draftKey(useAgent.getState())]
+    const text = draft?.text.endsWith(context) ? draft.text : [draft?.text, context].filter(Boolean).join('\n\n')
+    if (text.length > 100000) toast('所选内容过长，请减少行数')
+    else state.draft(text)
+  }
   if (window.innerWidth <= 690) state.setView('conversation')
   else if (state.view === 'workspace') state.setView('split')
   toast(entries.length === 1 ? `已引用「${entries[0].name}」` : '已引用 ' + entries.length + ' 项')

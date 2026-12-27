@@ -12,7 +12,9 @@ import { AgentFailure } from './AgentFailure'
 import { runningStepShown, sessionTimeline } from './timeline'
 import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
-import { referenceLabel, replaceSuggestion } from './composerSuggestions'
+import { replaceSuggestion } from './composerSuggestions'
+import { PromptMentions } from './PromptMentions'
+import { mentionKey, outOfMention } from './mentionKeys'
 import { Deliveries, FileMark } from './AgentFiles'
 import { Elapsed, ToolSteps } from './ToolSteps'
 import './timeline.css'
@@ -25,12 +27,12 @@ import { workspaceImage } from './workspaceImage'
 import { assetUrl, host, native } from '../sources/runtime'
 import { ProjectTasks } from '../workbench/ProjectTasks'
 import { memo, useEffect, useRef, useState } from 'react'
-import { agentBusy, AGENT_LABELS, type AgentAnswer, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
+import { agentBusy, mentioned, mentionParts, AGENT_LABELS, type AgentAnswer, type AgentReference, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
 import { Icon } from '../ui/Icon'
 import { useUi, workspaceReference } from '../ui/store'
 import { jumpToPath, toast } from '../ui/ops'
-import { previewAgentFile, referenceEntry, viewAgentFile } from './actions'
+import { mentionReferences, previewAgentFile, referenceEntry, viewAgentFile } from './actions'
 import { draftKey, useAgent } from './store'
 import { MediaJobCard } from './MediaJobCard'
 
@@ -50,6 +52,15 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const provider = session?.provider ?? state.provider
   const draft = state.drafts[draftKey(state)] ?? { text: '', references: [] }
   const cwd = session?.cwd ?? state.pendingDirectory ?? root?.path ?? null
+  // Files mentioned in the text show there; the row above the input keeps only the rest.
+  const inline = mentioned(draft.text, draft.references)
+  const detached = draft.references.filter(file => !inline.has(file.path))
+  /** Deleting a file's mention from the text also drops the file from this message. */
+  const changeDraft = (text: string) => {
+    const kept = mentioned(text, draft.references)
+    for (const path of inline) if (!kept.has(path)) state.removeReference(path)
+    state.draft(text)
+  }
   const busy = !!session && agentBusy(session.status)
   const install = state.installations.find(i => i.provider === provider)
   const refreshCli = async () => {
@@ -61,17 +72,13 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     input: textRef, text: draft.text, scope: JSON.stringify([draftKey(state), cwd, state.view]),
     local: { cwd: cwd ?? '', references: draft.references, skill: draft.skill?.title },
     apply(query, { skill, file }) {
-      const next = replaceSuggestion(draft.text, query, file ? referenceLabel(file, cwd!) + ' ' : '')
-      if (next.text.length > textRef.current!.maxLength) {
-        toast(tr('内容过长，请先精简草稿'), { kind: 'bad' })
-        return
-      }
       if (file) {
-        const error = state.reference(file, cwd!)
-        if (error) { toast(error, { kind: 'bad' }); return }
-      } else {
-        state.setSkill({ title: skill.title, instructions: skillPrompt(skill, '', 100) })
+        const result = mentionReferences([file], cwd!, query)
+        if ('error' in result) { toast(tr(result.error), { kind: 'bad' }); return }
+        return result.caret
       }
+      const next = replaceSuggestion(draft.text, query, '')
+      state.setSkill({ title: skill.title, instructions: skillPrompt(skill, '', 100) })
       state.draft(next.text)
       return next.caret
     },
@@ -142,8 +149,8 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     if (!cwd) return
     try {
       const files = await window.desktop.agent.pickImages(cwd)
-      files.forEach(file => state.reference(file))
-      textRef.current?.focus()
+      const result = mentionReferences(files, cwd)
+      if ('error' in result) toast(tr(result.error), { kind: 'bad' })
     } catch (error) { toast(String(error), { kind:'bad' }) }
   }
 
@@ -181,7 +188,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       <div className="agent-composer">
         {session && !!session.queue?.length && <PromptQueue session={session} focus={() => textRef.current?.focus()} />}
         {picker.menu}
-        {(draft.skill || !!draft.references.length) && (
+        {(draft.skill || detached.length > 0) && (
           <div className="agent-reference-list">
             {draft.skill && <span className="agent-reference agent-skill" title={draft.skill.instructions}>
               <Icon name="spark" size={12} />
@@ -191,13 +198,12 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
                 textRef.current?.focus()
               }}><Icon name="close" size={12} /></button>
             </span>}
-            {draft.references.map(file => (
+            {detached.map(file => (
               <span key={file.path} className="agent-reference" title={file.path}>
                 {file.kind === 'dir' ? <Folder size={12} /> : <FileMark name={file.name} path={file.path} />}
                 <span>{file.name}</span>
                 <button aria-label={`${tr('移除引用')} ${file.name}`} onClick={() => {
                   state.removeReference(file.path)
-                  if (cwd) state.draft(draft.text.replaceAll(referenceLabel(file, cwd), ''))
                   textRef.current?.focus()
                 }}><Icon name="close" size={12} /></button>
               </span>
@@ -205,13 +211,24 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
           </div>
         )}
         <form id="agent-task-form" onSubmit={event => { event.preventDefault(); send() }}>
+          <div className="agent-prompt-field">
+          <PromptMentions text={draft.text} references={draft.references} input={textRef} />
           <textarea ref={textRef} id="agent-prompt" aria-label={tr('给 Agent 的任务')} value={draft.text}
             placeholder={!cwd ? tr('先打开文件夹，再开始创作…') : busy ? (session?.canSteer ? tr('补充要求… Enter 追加，Tab 排队') : tr('可先输入要求，Tab 加入队列…')) : draft.skill ? tr('写下这次的具体要求…') : tr('输入 / 选择技能，@ 引用项目文件…')}
             maxLength={100000} aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.active}
-            onBlur={picker.close} onClick={event => picker.update(event.currentTarget)}
-            onChange={event => { state.draft(event.target.value); picker.update(event.currentTarget) }}
+            onBlur={picker.close} onClick={event => { outOfMention(event.currentTarget, draft.references); picker.update(event.currentTarget) }}
+            onChange={event => { changeDraft(event.target.value); picker.update(event.currentTarget) }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229 || picker.keyDown(event)) return
+              const move = mentionKey(event, draft.text, draft.references)
+              if (move) {
+                event.preventDefault()
+                if (move.text !== undefined) changeDraft(move.text)
+                const field = event.currentTarget
+                if (move.text === undefined) field.setSelectionRange(move.caret, move.caret)
+                else requestAnimationFrame(() => field.setSelectionRange(move.caret, move.caret))
+                return
+              }
               if (busy && ready && event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
                 event.preventDefault()
                 if (!event.repeat) send(true)
@@ -220,6 +237,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
                 if (!event.repeat) send()
               }
             }} rows={2} />
+          </div>
         </form>
         <div className="agent-tools">
           <button className="agent-more" aria-haspopup="menu" aria-label={tr('添加与设置')} data-reference={!!reference || undefined}
@@ -249,17 +267,20 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
 
 const Message = memo(function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
   const tr = useT()
-  const references = message.steering || message.skill || message.references?.length ? <div className="agent-message-references">
+  // Files the text mentions show as chips where they are mentioned; the row above keeps the others.
+  const inline = message.role === 'user' ? mentioned(message.text, message.references ?? []) : new Set<string>()
+  const detached = message.references?.filter(file => !inline.has(file.path)) ?? []
+  const references = message.steering || message.skill || detached.length ? <div className="agent-message-references">
     {message.steering && <span className="agent-skill">{tr('本轮补充')}</span>}
     {message.skill && <span className="agent-skill" title={message.skill.instructions}>
       <Icon name="spark" size={11} />{message.skill.title}
     </span>}
-    {message.references?.map(file => <span key={file.path} title={file.path}>
+    {detached.map(file => <span key={file.path} title={file.path}>
       <Icon name={file.kind === 'dir' ? 'folder' : 'file'} size={11} />{file.name}
     </span>)}
   </div> : null
   const pictures = message.references?.flatMap(file => file.kind === 'file' ? workspaceImage(encodeURIComponent(file.path), cwd, file.name, assetUrl) ?? [] : []) ?? []
-  const content = <MessageText files={files} text={message.text} cwd={cwd} />
+  const content = <MessageText files={files} text={message.text} cwd={cwd} references={inline.size ? message.references : undefined} />
   if (message.role === 'user') return <UserMessage references={<>{references}<ImageGallery images={pictures} open={path => void previewAgentFile(path)} /></>}>{content}</UserMessage>
   return <article className={'agent-message ' + message.role}>
     {message.role === 'assistant' && <div className="agent-message-author">
@@ -270,9 +291,16 @@ const Message = memo(function Message({ message, provider, cwd, files }: { files
 })
 
 /** Text remains escaped by React; code fences get their own copyable block. */
-function MessageText({ text, cwd, files }: { text: string; cwd: string; files?: ReadonlyMap<string,string> }) {
+function MessageText({ text, cwd, files, references }: { text: string; cwd: string; files?: ReadonlyMap<string,string>; references?: AgentReference[] }) {
   const tr = useT()
-  return <AgentMarkdown text={text} inlineFile={files && (label => {
+  const plain = references && ((run: string) => mentionParts(run, references).map(part => part.file
+    // A span, not a button, so a long name wraps with the sentence instead of being cut off.
+    ? <span key={part.from} role="button" tabIndex={0} className="agent-mention" title={tr('预览') + ' ' + part.file.path}
+      onClick={() => void previewAgentFile(part.file!.path)}
+      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void previewAgentFile(part.file!.path) } }}>
+      <Icon name={part.file.kind === 'dir' ? 'folder' : 'file'} size={11} />{part.file.name}</span>
+    : part.text))
+  return <AgentMarkdown text={text} plain={plain} inlineFile={files && (label => {
     const path = files.get(label.replace(/^\.\//, ''))
     if (path) return <button className="agent-file-link" title={tr('预览') + ' ' + path} onClick={() => void previewAgentFile(path)}>{label}</button>
   })} image={(label, url) => {

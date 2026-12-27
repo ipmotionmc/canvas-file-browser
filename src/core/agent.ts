@@ -165,3 +165,26 @@ export interface AgentSink {
   account?(usage: import('./usage').AccountUsage): void
   request(request: Omit<AgentRequest, 'id'>): Promise<AgentAnswer>
 }
+
+/** How a referenced file appears in the text of a message: inline, where the user mentions it. */
+export const mention = (file: Pick<AgentReference, 'name'>) => '@「' + file.name + '」'
+const MENTION = /@「([^」\n]{1,255})」/g
+export type MentionPart = { text: string; file?: AgentReference; from: number; to: number }
+/** Split text into plain runs and mentions of the given references. Unknown names stay plain text. */
+export function mentionParts(text: string, references: readonly AgentReference[]): MentionPart[] {
+  const parts: MentionPart[] = []
+  let at = 0
+  for (const match of text.matchAll(MENTION)) {
+    const file = references.find(r => r.name === match[1])
+    if (!file) continue
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), from: at, to: match.index })
+    parts.push({ text: match[0], file, from: match.index, to: match.index + match[0].length })
+    at = match.index + match[0].length
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), from: at, to: text.length })
+  return parts
+}
+/** References that the text mentions inline. */
+export function mentioned(text: string, references: readonly AgentReference[]) {
+  return new Set(mentionParts(text, references).flatMap(p => p.file ? [p.file.path] : []))
+}
