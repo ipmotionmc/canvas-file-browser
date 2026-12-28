@@ -1,4 +1,4 @@
-import { newer } from './macRelease'
+import { newer, validVersion } from './macRelease'
 export const CHECK_INTERVAL_MINUTES = 30
 export interface UpdateState {
   phase: 'development' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'full' | 'failed' | 'rollback'
@@ -6,6 +6,8 @@ export interface UpdateState {
   next?: string
   /** What changed in `next`, from docs/releases/<version>.md. */
   notes?: string
+  /** Every version after the installed one up to `next`, newest first, when the changelog could be read. */
+  changelog?: ChangelogEntry[]
   progress?: number
   checkedAt?: number
   automatic: boolean
@@ -40,3 +42,27 @@ export function noteItems(notes: string | undefined) {
 export function justUpdated(version: string, seen: string | null, returning: boolean) {
   return seen ? newer(version, seen) : returning
 }
+
+/** One released version: its date and what changed, as written in docs/releases/<version>.md. */
+export interface ChangelogEntry { version: string; date?: string; notes: string }
+
+/** docs/releases/index.json: every released version with its date, in any order. */
+export function changelogIndex(value: unknown): { version: string; date?: string }[] {
+  if (!Array.isArray(value)) throw Error('Invalid changelog index')
+  return value.map(item => {
+    const version = typeof item === 'string' ? item : item?.version
+    const date = typeof item === 'object' ? item?.date : undefined
+    if (!validVersion(version) || (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date))) throw Error('Invalid changelog index')
+    return { version, ...(date && { date }) }
+  })
+}
+
+/** Versions after `from` up to and including `to`, newest first: what someone skipping versions gets. */
+export function changelogRange<T extends { version: string }>(entries: T[], from: string | null, to: string) {
+  return entries
+    .filter(entry => (!from || newer(entry.version, from)) && !newer(entry.version, to))
+    .sort((a, b) => newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0)
+}
+
+/** The notes without their title line, for showing under a heading of our own. */
+export const notesBody = (notes: string) => notes.replace(/^\s*#[^\n]*\n+/, '').trim()

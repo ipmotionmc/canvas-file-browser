@@ -7,6 +7,7 @@ import type { UpdateAction, UpdateState } from '@core/updates'
 import { indexName, installerName, newer, origin, sha256, verified } from './protocol'
 import type { UpdateStore } from './store'
 import { latest, site, windowsDownload, windowsPreferences } from './windows'
+import { remoteChangelog } from './changelog'
 
 import { startChecks } from './schedule'
 
@@ -70,23 +71,31 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
     app.relaunch()
     app.quit()
   }
+  /** Fills in every skipped version's notes in the background; the update never waits on it. */
+  const describe = (next: string, notes?: string) => {
+    void remoteChangelog(state.version, next, notes).then(changelog => {
+      if (changelog?.length && state.next === next) send({ changelog })
+    })
+  }
   async function check(manual: boolean) {
     if (!preferences || ['checking', 'downloading', 'ready'].includes(state.phase)) return
     if (!manual && !state.automatic) return
-    send({ phase: 'checking', checkedAt: Date.now(), next: undefined, notes: undefined, progress: undefined })
+    send({ phase: 'checking', checkedAt: Date.now(), next: undefined, notes: undefined, changelog: undefined, progress: undefined })
     const minute = Math.floor(Date.now() / 60_000)
     try {
       if (!store) {
         const bytes = await download(new URL('windows-release.json?t=' + minute, site), 32 * 1024)
         const found = latest(JSON.parse(bytes.toString('utf8')), state.version)
+        if (found) describe(found.version, found.notes)
         return send(found ? { phase: 'full', next: found.version, notes: found.notes } : { phase: 'current' })
       }
       const bytes = await download(new URL(indexName + '?t=' + minute, origin), 32 * 1024)
       const m = verified(JSON.parse(bytes.toString('utf8')), store.publicKey)
       if (!newer(m.version, state.version)) return send({ phase: 'current' })
       if (m.version === store.rejected) return send({ phase: 'rollback', next: m.version })
-      if (m.force || m.runtime !== store.runtime) return send({ phase: 'full', next: m.version, notes: m.notes })
+      if (m.force || m.runtime !== store.runtime) { send({ phase: 'full', next: m.version, notes: m.notes }); return describe(m.version, m.notes) }
       send({ phase: 'downloading', next: m.version, notes: m.notes, progress: 0 })
+      describe(m.version, m.notes)
       const zip = await download(new URL(m.file, origin), m.size, progress => {
         if (state.progress !== progress) send({ progress })
       })

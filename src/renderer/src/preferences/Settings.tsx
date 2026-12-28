@@ -72,7 +72,7 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
           </button>
         </header>
         <nav aria-label={t('设置分类')}>
-          {sections.filter(([id]) => id === 'media' || id === 'tools' ? native : id !== 'updates' || (native && host.platform === 'darwin')).map(([id, Mark, label]) => (
+          {sections.filter(([id]) => id === 'media' || id === 'tools' ? native : id !== 'updates' || native).map(([id, Mark, label]) => (
             <button key={id} aria-pressed={id === section} onClick={() => choose(id)}>
               <Mark />
               {t(label)}

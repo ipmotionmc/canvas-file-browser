@@ -6,7 +6,7 @@ import { basename, resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { indexName, newer, origin, verified, validVersion, sha256 } from '../../src/main/updates/protocol.ts'
 import { publicFile } from './keys.mjs'
-import { releaseNotes } from './notes.mjs'
+import { releaseDate, releaseNotes } from './notes.mjs'
 
 const read = url => execFileSync('curl', ['-fsS', '--max-time', '30', '--retry', '2', url + '?t=' + Date.now()], { maxBuffer: 32768 })
 const platform = process.argv[2] === 'windows' ? 'windows' : 'mac'
@@ -30,8 +30,10 @@ if (m) {
 }
 if (version === current.version && current.sha256 && current.sha256 !== hash) throw Error('Use a new version for a different binary')
 // Windows has no signed feed. Its app reads the version and notes from here and sends people to the download page.
-const notes = m ? m.notes : releaseNotes(fileURLToPath(new URL('../../', import.meta.url)), version)
-const data = JSON.stringify({ version, size, sha256: hash, ...(notes && { notes }) }) + '\n'
+const repo = fileURLToPath(new URL('../../', import.meta.url))
+const notes = m ? m.notes : releaseNotes(repo, version)
+const date = releaseDate(repo, version)
+const data = JSON.stringify({ version, size, sha256: hash, ...(date && { date }), ...(notes && { notes }) }) + '\n'
 execFileSync('/bin/bash', [fileURLToPath(new URL('./sync-site.sh', import.meta.url)), platform, version, binary, hash], { input: data })
 if (read('https://www.shinghan.com/canvas/' + platform + '-release.json').toString() !== data)
   throw Error('Published website release mismatch. Retry sync.')

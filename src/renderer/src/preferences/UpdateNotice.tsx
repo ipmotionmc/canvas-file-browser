@@ -2,21 +2,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import { justUpdated, noteItems, type UpdateState } from '@core/updates'
+import { changelogRange, justUpdated, type ChangelogEntry, type UpdateState } from '@core/updates'
 import { PRODUCT_NAME } from '@core/brand'
 import { storageKey } from './store'
 import { useT } from './i18n'
 
-// The notes of every release are built into the app, so the version that just took effect can say what changed.
-const bundled = import.meta.glob('../../../../docs/releases/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const notesOf = (version: string) => Object.entries(bundled).find(([path]) => path.endsWith('/' + version + '.md'))?.[1]
+import { bundledChangelog, Changelog } from './Changelog'
 
 const announcedKey = 'bohu.updates.announced'
 const seenKey = 'bohu.updates.seen'
 const read = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value) } catch { /* Shown again next time. */ } }
 
-type Notice = { kind: 'available' } | { kind: 'installed'; version: string; notes: string }
+type Notice = { kind: 'available' } | { kind: 'installed'; version: string; entries: ChangelogEntry[] }
 
 /** Tells people about a new version with what changed, once when it is found and once after it takes effect. */
 export function UpdateNotice() {
@@ -36,9 +34,10 @@ export function UpdateNotice() {
       if (current.phase === 'development') return
       const seen = read(seenKey)
       write(seenKey, current.version)
-      const notes = notesOf(current.version)
-      if (notes && justUpdated(current.version, seen, read(storageKey) !== null))
-        setNotice(open => open ?? { kind: 'installed', version: current.version, notes })
+      // Everything since the version last seen, so skipping versions misses nothing.
+      const entries = changelogRange(bundledChangelog, seen, current.version)
+      if (entries.length && justUpdated(current.version, seen, read(storageKey) !== null))
+        setNotice(open => open ?? { kind: 'installed', version: current.version, entries })
     }).catch(() => {})
     return () => { active = false; off.forEach(fn => fn()) }
   }, [api])
@@ -70,7 +69,7 @@ export function UpdateNotice() {
   const installed = notice.kind === 'installed'
   const ready = !installed && phase === 'ready'
   const version = installed ? notice.version : next
-  const items = noteItems(installed ? notice.notes : state.notes)
+  const entries = installed ? notice.entries : state.changelog ?? (state.notes && next ? [{ version: next, notes: state.notes }] : [])
   return createPortal(
     <dialog className="wb-dialog update-notice" ref={dialog} aria-labelledby="update-notice-title"
       onKeyDown={e => e.stopPropagation()} onClose={() => setNotice(null)}>
@@ -85,7 +84,7 @@ export function UpdateNotice() {
         <p className="update-notice-lead">
           {installed ? t('本次更新内容') : ready ? t('已在后台下载好，重启后生效。') : t('这个版本需要下载完整安装包。')}
         </p>
-        {items.length ? <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+        {entries.length ? <Changelog entries={entries} current={installed ? notice.version : undefined} />
           : <p className="update-notice-empty">{t('这个版本没有附更新说明。')}</p>}
         {ready && <small>{t('重启前请保存正在编辑的文件。')}</small>}
       </div>
