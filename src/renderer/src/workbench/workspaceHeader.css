@@ -20,6 +20,8 @@
 .wb #crumbs button.current {
   font:550 12px var(--font-ui); color:inherit; min-width:0; gap:6px; padding:0 1px 0 9px;
   background:transparent; border:none; border-radius:6px;
+  /* The whole tab returns to the workspace, not only its name: fill the room up to the path menu. */
+  flex:1 1 auto; max-width:none; height:30px; justify-content:flex-start;
 }
 .wb #crumbs button.current svg { color:var(--night-body,#536174); }
 .wb #crumbs button.current:hover { color:var(--night-green,#126e5d); }
