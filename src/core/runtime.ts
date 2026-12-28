@@ -6,8 +6,10 @@ export interface RuntimeStatus {
   tool: RuntimeTool
   /** unsupported: no package for this system. */
   state: 'unsupported' | 'absent' | 'downloading' | 'unpacking' | 'installed' | 'failed'
-  /** The version this app installs, and the size of its download in bytes. */
+  /** The version this app installs now, and the size of its download in bytes. */
   version?: string
+  /** The newest version installed here; older than `version` while an upgrade is pending. */
+  installed?: string
   size?: number
   /** 0–100 while downloading. */
   progress?: number

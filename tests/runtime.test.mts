@@ -12,7 +12,8 @@ import { extractTgz, insideRoot } from '../src/main/runtime/tar.ts'
 import { configureRuntime, installedExecutable, installedProgram, Runtime, runtimePreferred, runtimeRoot } from '../src/main/runtime/service.ts'
 import { binary, systemBinary } from '../src/main/media/ffmpeg.ts'
 import { withRuntimeTools } from '../src/main/agents/discovery.ts'
-import { catalog, packageFor, type RuntimePackage } from '../src/main/runtime/catalog.ts'
+import { builtin, packageFor, parseManifest, resetManifest, type RuntimeManifest, type RuntimePackage } from '../src/main/runtime/catalog.ts'
+const catalog = builtin.tools
 
 /** A minimal ustar writer, so tests can build archives a normal tool would refuse to make. */
 function tar(entries: { name: string; data?: string; type?: string; mode?: number; link?: string }[]) {
@@ -185,6 +186,8 @@ test('a download cut off halfway continues where it stopped, or starts over when
   const ranges: (string | undefined)[] = []
   let honour = true
   const server = createServer((req, res) => {
+    // No manifest published: the install goes by the app's own.
+    if (req.url!.startsWith('/manifest.json')) return void res.writeHead(404).end()
     ranges.push(req.headers.range)
     const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0)
     if (!req.headers.range) {

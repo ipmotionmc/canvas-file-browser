@@ -20,7 +20,7 @@ export function FfmpegSettings() {
       <div className="setup-line">
         <div className="setup-symbol">{ours || status?.system ? <CircleCheck /> : <Clapperboard />}</div>
         <div className="setup-description">
-          <strong>FFmpeg</strong> {ours && <small>{status.version}</small>}
+          <strong>FFmpeg</strong> {ours && <small>{status.installed ?? status.version}</small>}
           <div role="status">{line}</div>
         </div>
       </div>

@@ -171,7 +171,10 @@ async function startWorkspace() {
   bohu.register(registry)
   // Codex for people who have none: installed on request into the app's own folder.
   configureRuntime(runtimeRoot(userData))
-  new Runtime(broadcast, { system: tool => tool === 'ffmpeg' ? systemBinary('ffmpeg') : undefined }).register(registry)
+  const runtime = new Runtime(broadcast, { system: tool => tool === 'ffmpeg' ? systemBinary('ffmpeg') : undefined })
+  runtime.register(registry)
+  // Installed tools follow the signed manifest on the CDN, independent of the app's own releases.
+  runtime.schedule()
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
