@@ -15,6 +15,7 @@ import {
   productId, platform, channel, runtime, indexName, installerName, verified, validVersion, sha256,
 } from '../../src/main/updates/protocol.ts'
 import { publicFile, signingKey } from './keys.mjs'
+import { releaseNotes } from './notes.mjs'
 
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Build on Apple silicon')
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -50,6 +51,8 @@ async function packageApp() {
 }
 
 async function release() {
+  // Every release says what changed. Clients show it before updating and once afterwards.
+  const notes = releaseNotes(root, version, true)
   const prepare = process.argv.includes('--prepare-update')
   const key = prepare ? null : signingKey()
   const url = installerName(version)
@@ -75,7 +78,7 @@ async function release() {
   const unpacked = execFileSync('/usr/bin/unzip', ['-p', zip, 'app.asar'], { maxBuffer: archive.length + 1 })
   if (!unpacked.equals(archive)) throw Error('EE archive did not round-trip')
   const manifest = { ...info, product: productId, channel, platform, runtime: runtime(electron),
-    sha256: sha256(readFileSync(zip)), asarSha256: sha256(archive), asarSize: archive.length }
+    sha256: sha256(readFileSync(zip)), asarSha256: sha256(archive), asarSize: archive.length, notes }
   if (prepare) {
     rmSync(index)
     json(join(artifacts, 'unsigned.json'), manifest)

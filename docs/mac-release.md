@@ -17,10 +17,17 @@
 ```sh
 npm ci
 npm version patch --no-git-tag-version --ignore-scripts
+# 写好 docs/releases/<新版本号>.md：几行用户能看懂的更新内容
 npm run typecheck
 npm test
 npm run mac:build
 ```
+
+每个版本都要在 `docs/releases/<version>.md` 写更新内容，没有这个文件制包会失败。每行一条，用户的说法，`#` 开头的标题行不显示。内容随签名清单发布（不超过 4000 字），也写进官网的 release JSON，并打包进应用：
+
+- 发现新版本时，应用弹窗列出更新内容，增量包可以立即重启或下次打开时生效，完整包打开下载。每个版本只主动弹一次，菜单「检查更新…」随时再打开。
+- 新版本第一次启动时弹一次「已更新到 x.y.z」。全新安装不弹。
+- Windows 版没有增量更新。它读取官网的 `windows-release.json`，发现新版本时同样弹窗，按钮打开官网下载页。
 
 在 `dist/releases/<version>` 中检查 DMG 和 EE 增量包。用独立的用户数据目录验证首次使用和已有项目恢复。通过后执行 `npm run mac:publish`。版本号必须递增。不要并行发布同一渠道。制包脚本拒绝覆盖已有版本目录，发布脚本会校验同名的远端产物。
 

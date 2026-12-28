@@ -10,6 +10,9 @@ import {
   channel, installerName, newer, platform, productId, runtime, sha256, verified, zipName,
   type Manifest,
 } from '../src/main/updates/protocol.ts'
+import { cleanNotes, justUpdated, noteItems, NOTES_LIMIT } from '../src/core/updates.ts'
+import { latest, windowsPreferences } from '../src/main/updates/windows.ts'
+import { releaseNotes } from '../scripts/release/notes.mjs'
 
 const keys = generateKeyPairSync('ed25519')
 const base = {
@@ -81,4 +84,46 @@ test('preferences persist, updates activate on restart and unconfirmed launches 
   fallback.ready()
   fs.writeFileSync(fallback.path!, 'modified')
   assert.equal(open().version, base.version)
+})
+
+test('release notes are signed with the update, and a release without them cannot be built', t => {
+  const notes = '# 唐伯虎 0.1.1\n\n- 审阅视频时可以圈出问题\n- 粘贴截图\n'
+  const m = signed('0.1.1', { notes })
+  assert.equal(verified(m, base.publicKey).notes, notes)
+  assert.throws(() => verified({ ...m, notes: '换掉的说明' }, base.publicKey), /signature/)
+  for (const bad of [42, 'x'.repeat(NOTES_LIMIT + 1)]) assert.throws(() => verified(signed('0.1.1', { notes: bad as string }), base.publicKey))
+  assert.deepEqual(noteItems(notes), ['审阅视频时可以圈出问题', '粘贴截图'])
+  assert.deepEqual(noteItems('1. 第一\n2、第二\n* 第三\n普通一行'), ['第一', '第二', '第三', '普通一行'])
+  assert.equal(cleanNotes(' \r\n- a\r\n'), '- a')
+  assert.equal(cleanNotes('  '), undefined)
+
+  const root = fs.mkdtempSync(join(tmpdir(), 'bohu-notes-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  assert.equal(releaseNotes(root, '0.1.1'), undefined)
+  assert.throws(() => releaseNotes(root, '0.1.1', true), /docs\/releases\/0\.1\.1\.md/)
+  fs.mkdirSync(join(root, 'docs/releases'), { recursive: true })
+  fs.writeFileSync(join(root, 'docs/releases/0.1.1.md'), notes)
+  assert.equal(releaseNotes(root, '0.1.1', true), notes.trim())
+})
+
+test('what changed is shown once after a newer version takes effect, not on a fresh install', () => {
+  assert.equal(justUpdated('0.1.5', '0.1.4', false), true)
+  assert.equal(justUpdated('0.1.5', '0.1.5', true), false)
+  assert.equal(justUpdated('0.1.4', '0.1.5', true), false, 'a rollback is not announced')
+  assert.equal(justUpdated('0.1.5', null, true), true, 'someone who used an older version without the record')
+  assert.equal(justUpdated('0.1.5', null, false), false, 'a new install')
+})
+
+test('Windows learns a newer version and its notes from the website, and remembers whether to check', t => {
+  assert.deepEqual(latest({ version: '0.1.5', size: 1, sha256: 'x', notes: '- 新功能' }, '0.1.4'), { version: '0.1.5', notes: '- 新功能' })
+  assert.deepEqual(latest({ version: '0.1.5' }, '0.1.4'), { version: '0.1.5' })
+  assert.equal(latest({ version: '0.1.4', notes: 'x' }, '0.1.4'), undefined)
+  for (const bad of [null, { version: '0.1.5/../x' }, { version: '0.1.5', notes: 7 }]) assert.throws(() => latest(bad, '0.1.4'))
+
+  const dir = fs.mkdtempSync(join(tmpdir(), 'bohu-win-updates-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'updates')
+  assert.equal(windowsPreferences(root).automatic, true)
+  windowsPreferences(root).setAutomatic(false)
+  assert.equal(windowsPreferences(root).automatic, false)
 })
