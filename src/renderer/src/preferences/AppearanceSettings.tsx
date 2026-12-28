@@ -73,7 +73,33 @@ function ColorRow({ field }: { field: 'accentColor' | 'canvasColor' }) {
 }
 
 export function CanvasColor() {
-  return <ColorRow field="canvasColor" />
+  return <>
+    <ColorRow field="canvasColor" />
+    <CanvasPreview />
+  </>
+}
+
+/**
+ * The canvas as it will look, drawn from the same colours the canvas uses: the background and its dots,
+ * a folder, a picture, a document and a selected video. The settings window covers the real one.
+ */
+export function CanvasPreview() {
+  const t = useT()
+  const { palette, settings } = usePreferences()
+  const b = palette.board
+  const style = {
+    '--cp-bg': b.background, '--cp-dot': b.dot, '--cp-paper': b.paper, '--cp-border': b.border, '--cp-title': b.title,
+    '--cp-secondary': b.secondary, '--cp-body': b.body, '--cp-line': b.line, '--cp-folder': b.folder, '--cp-folder-end': b.folderEnd,
+    '--cp-focus': b.focus, '--cp-on-focus': b.onFocus, '--cp-active': b.active,
+  } as CSSProperties
+  return (
+    <div className="canvas-preview" style={style} data-grid={settings.grid || undefined} role="img" aria-label={t('画布预览')}>
+      <div className="cp-folder"><b>{t('素材')}</b><span /><span /><span /></div>
+      <figure className="cp-picture"><i /><figcaption>{t('封面.png')}</figcaption></figure>
+      <div className="cp-doc"><b>{t('脚本.md')}</b><span /><span /><span /></div>
+      <figure className="cp-video" data-selected><i><s /></i><figcaption>{t('成片.mp4')}</figcaption></figure>
+    </div>
+  )
 }
 
 type Choice = Skin & { id: string }

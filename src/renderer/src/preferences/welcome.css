@@ -112,3 +112,5 @@
 .bohu-grants li strong[data-minus] { color:var(--dim) }
 .bohu-grants-empty { display:flex; align-items:center; gap:8px; margin:0; font-size:12px; color:var(--dim) }
 .bohu-grants-empty svg { width:15px; height:15px }
+
+.welcome-themes .canvas-preview {margin:14px 0 0}

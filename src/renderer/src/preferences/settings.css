@@ -132,3 +132,23 @@
 .update-summary+progress {width:100%;height:5px;accent-color:var(--ui-solid)}
 .pref-shell .update-toggle {padding-top:16px;border-top:1px solid var(--edge);align-items:start}
 .update-detail {display:block;color:var(--dim);line-height:1.6;margin:5px 0 0;max-width:400px;font-size:12px}
+
+/* A small canvas under the colour settings: what the background, the dots, cards and a selection will look like. */
+.canvas-preview {position:relative;height:150px;margin:2px 0 14px;border-radius:12px;overflow:hidden;background:var(--cp-bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cp-border) 60%,transparent);font:12px/1.3 var(--font-ui);transition:background .2s}
+.canvas-preview[data-grid] {background-image:radial-gradient(circle,var(--cp-dot) 1px,transparent 1.4px);background-size:16px 16px;background-position:8px 8px}
+.canvas-preview > * {position:absolute;margin:0;box-sizing:border-box}
+.canvas-preview b {display:block;font-weight:600;color:var(--cp-title);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.canvas-preview figcaption {margin-top:5px;font-size:11px;color:var(--cp-secondary);text-align:center}
+.cp-folder {left:4%;top:16px;width:30%;height:118px;padding:10px 10px 0;border-radius:10px;background:linear-gradient(180deg,var(--cp-folder),var(--cp-folder-end));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cp-border) 55%,transparent)}
+.cp-folder span {display:inline-block;width:calc(33% - 5px);height:34px;margin:9px 5px 0 0;border-radius:5px;background:var(--cp-paper);box-shadow:0 0 0 1px var(--cp-border)}
+.cp-picture {left:38%;top:18px;width:19%}
+.cp-picture i, .cp-video i {display:block;height:62px;border-radius:7px;background:linear-gradient(160deg,#9fd3ff 0%,#78b8ea 45%,#7fc08a 46%,#5b9e66 100%)}
+.cp-doc {left:38%;top:104px;width:19%;height:40px;padding:6px 8px;border-radius:7px;background:var(--cp-paper);box-shadow:0 0 0 1px var(--cp-border)}
+.cp-doc b {font-size:10.5px}
+.cp-doc span {display:block;height:2px;margin-top:4px;border-radius:2px;background:var(--cp-line)}
+.cp-doc span:nth-of-type(n+3) {display:none}
+.cp-video {left:61%;top:30px;width:35%}
+.cp-video i {position:relative;height:82px;background:linear-gradient(150deg,#ffcf8a 0%,#f39a6b 50%,#b35f7d 100%);box-shadow:0 0 0 2px var(--cp-bg),0 0 0 4px var(--cp-focus)}
+.cp-video s {position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#0006}
+.cp-video s::after {content:"";position:absolute;left:8px;top:6px;border:5px solid transparent;border-left:8px solid #fff}
+.cp-video figcaption {display:table;margin:7px auto 0;padding:1px 7px;border-radius:5px;background:var(--cp-focus);color:var(--cp-on-focus)}
