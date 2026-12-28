@@ -126,6 +126,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "检查更新": ["Check for updates", "檢查更新"],
   "重启更新": ["Restart to update", "重新啟動以更新"],
   "下载安装包": ["Get installer", "下載安裝檔"],
+  "更新日志": ["Changelog", "更新日誌"],
+  "当前版本": ["Current", "目前版本"],
   "一键安装": ["Install", "一鍵安裝"],
   "唐伯虎提供的 {name}": ["{name} from Bohu", "唐伯虎提供的 {name}"],
   "改用本机 {name}": ["Use my own {name}", "改用本機 {name}"],

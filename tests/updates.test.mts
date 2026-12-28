@@ -10,9 +10,11 @@ import {
   channel, installerName, newer, platform, productId, runtime, sha256, verified, zipName,
   type Manifest,
 } from '../src/main/updates/protocol.ts'
-import { cleanNotes, justUpdated, noteItems, NOTES_LIMIT } from '../src/core/updates.ts'
+import { changelogIndex, changelogRange, cleanNotes, justUpdated, noteItems, notesBody, NOTES_LIMIT } from '../src/core/updates.ts'
+import { remoteChangelog } from '../src/main/updates/changelog.ts'
+import { createServer } from 'node:http'
 import { latest, windowsPreferences } from '../src/main/updates/windows.ts'
-import { releaseNotes } from '../scripts/release/notes.mjs'
+import { releaseDate, releaseNotes } from '../scripts/release/notes.mjs'
 
 const keys = generateKeyPairSync('ed25519')
 const base = {
@@ -103,7 +105,11 @@ test('release notes are signed with the update, and a release without them canno
   assert.throws(() => releaseNotes(root, '0.1.1', true), /docs\/releases\/0\.1\.1\.md/)
   fs.mkdirSync(join(root, 'docs/releases'), { recursive: true })
   fs.writeFileSync(join(root, 'docs/releases/0.1.1.md'), notes)
+  assert.throws(() => releaseNotes(root, '0.1.1', true), /index\.json/, 'a release needs its date too')
+  assert.equal(releaseNotes(root, '0.1.1'), notes.trim())
+  fs.writeFileSync(join(root, 'docs/releases/index.json'), JSON.stringify([{ version: '0.1.1', date: '2026-12-28' }]))
   assert.equal(releaseNotes(root, '0.1.1', true), notes.trim())
+  assert.equal(releaseDate(root, '0.1.1'), '2026-12-28')
 })
 
 test('what changed is shown once after a newer version takes effect, not on a fresh install', () => {
@@ -126,4 +132,33 @@ test('Windows learns a newer version and its notes from the website, and remembe
   assert.equal(windowsPreferences(root).automatic, true)
   windowsPreferences(root).setAutomatic(false)
   assert.equal(windowsPreferences(root).automatic, false)
+})
+
+test('the changelog lists every version someone skips, newest first, and fetching it never holds up an update', async t => {
+  const index = changelogIndex(['0.1.3', { version: '0.1.5', date: '2026-12-28' }, { version: '0.1.4', date: '2026-12-18' }, '0.1.6'])
+  assert.deepEqual(changelogRange(index, '0.1.3', '0.1.5').map(e => e.version), ['0.1.5', '0.1.4'])
+  assert.deepEqual(changelogRange(index, null, '0.1.4').map(e => e.version), ['0.1.4', '0.1.3'])
+  assert.deepEqual(changelogRange(index, '0.1.5', '0.1.5'), [])
+  for (const bad of [{}, [{ version: '1' }], [{ version: '0.1.1', date: 'yesterday' }]]) assert.throws(() => changelogIndex(bad))
+  assert.equal(notesBody('# 唐伯虎 0.1.5\n\n- 🎬 审阅视频'), '- 🎬 审阅视频')
+
+  const files: Record<string, string> = {
+    'index.json': JSON.stringify([{ version: '0.1.4', date: '2026-12-18' }, { version: '0.1.5', date: '2026-12-28' }, { version: '0.1.6', date: '2027-01-05' }]),
+    '0.1.5.md': '# 0.1.5\n- 粘贴截图', '0.1.6.md': '# 0.1.6\n- unsigned copy',
+  }
+  const server = createServer((req, res) => {
+    const body = files[new URL(req.url!, 'http://x').pathname.slice(1)]
+    res.writeHead(body ? 200 : 404).end(body)
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/'
+  const entries = await remoteChangelog('0.1.4', '0.1.6', '- 🔔 signed', base)
+  assert.deepEqual(entries, [
+    { version: '0.1.6', date: '2027-01-05', notes: '- 🔔 signed' },
+    { version: '0.1.5', date: '2026-12-28', notes: '# 0.1.5\n- 粘贴截图' },
+  ], 'the new version keeps its signed notes')
+  assert.equal(await remoteChangelog('0.1.4', '0.1.6', undefined, 'http://127.0.0.1:1/'), undefined)
+  delete files['index.json']
+  assert.equal(await remoteChangelog('0.1.4', '0.1.6', '- x', base), undefined)
 })

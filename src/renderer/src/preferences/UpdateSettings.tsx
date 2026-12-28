@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CHECK_INTERVAL_MINUTES, type UpdateAction, type UpdateState } from '@core/updates'
 import { PRODUCT_NAME } from '@core/brand'
 import { useT } from './i18n'
+import { bundledChangelog, Changelog } from './Changelog'
 
 const label: Record<UpdateState['phase'], string> = {
   idle: '', development: '开发版不接收自动更新', current: '已是最新版本', checking: '正在检查更新…',
@@ -58,6 +59,10 @@ export function UpdateSettings() {
           <input type="checkbox" role="switch" checked={state.automatic}
             onChange={e => act(e.target.checked ? 'enable' : 'disable')} />
         </label>
+      </>}
+      {bundledChangelog.length > 0 && <>
+        <h3 className="changelog-title">{t('更新日志')}</h3>
+        <Changelog entries={bundledChangelog} current={state?.version ?? bundledChangelog[0].version} headings />
       </>}
     </>
   )
