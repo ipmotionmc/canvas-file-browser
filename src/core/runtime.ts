@@ -12,4 +12,6 @@ export interface RuntimeStatus {
   /** 0–100 while downloading. */
   progress?: number
   error?: string
+  /** Used instead of the person's own installation. */
+  preferred?: boolean
 }

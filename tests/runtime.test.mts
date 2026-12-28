@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { RuntimeStatus } from '../src/core/runtime.ts'
 import { extractTgz, insideRoot } from '../src/main/runtime/tar.ts'
-import { configureRuntime, installedExecutable, Runtime, runtimeRoot } from '../src/main/runtime/service.ts'
+import { configureRuntime, installedExecutable, Runtime, runtimePreferred, runtimeRoot } from '../src/main/runtime/service.ts'
 import { catalog, packageFor, type RuntimePackage } from '../src/main/runtime/catalog.ts'
 
 /** A minimal ustar writer, so tests can build archives a normal tool would refuse to make. */
@@ -142,8 +142,21 @@ test('Codex installs from the CDN with progress, only when it matches, and can b
   if (process.platform !== 'win32') assert.equal(execFileSync(exe, { encoding: 'utf8' }), 'codex-cli 0.180.0\n')
   assert.deepEqual(await fs.readdir(join(dir, 'runtime', 'codex')), [catalog.codex.version], 'no download or unpack folder is left behind')
 
+  // Installing is choosing it. People with their own Codex can go back to it, and the choice is kept.
+  assert.equal(done.preferred, true)
+  assert.equal(runtimePreferred('codex'), true)
+  assert.equal(runtime.use('codex', false).preferred, false)
+  configureRuntime(join(dir, 'runtime'))
+  assert.equal(runtimePreferred('codex'), false)
+  runtime.use('codex', true)
+  configureRuntime(join(dir, 'runtime'))
+  assert.equal(runtimePreferred('codex'), true)
+  assert.deepEqual(await fs.readdir(join(dir, 'runtime')), ['codex', 'settings.json'])
+
   await runtime.remove('codex')
   assert.equal(runtime.status('codex').state, 'absent')
+  assert.equal(runtimePreferred('codex'), false, 'removing it goes back to their own')
+  assert.throws(() => runtime.use('codex', true), /请先下载/)
   pkg = { ...good, file: 'codex/bad.tgz' }
   const failed = await runtime.install('codex')
   assert.equal(failed.state, 'failed')

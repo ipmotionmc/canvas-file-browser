@@ -1,4 +1,4 @@
-import { constants, createReadStream, existsSync, promises as fs } from 'node:fs'
+import { constants, createReadStream, existsSync, readFileSync, writeFileSync, promises as fs } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -14,7 +14,21 @@ let root: string | undefined
 export function runtimeRoot(userData: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform) {
   return platform === 'win32' && env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'Bohu', 'runtime') : join(userData, 'runtime')
 }
-export function configureRuntime(folder: string) { root = folder }
+/** Tools the person chose to run from this folder even though they have their own. */
+let preferred: Partial<Record<RuntimeTool, boolean>> = {}
+export function configureRuntime(folder: string) {
+  root = folder
+  try { preferred = JSON.parse(readFileSync(join(folder, 'settings.json'), 'utf8'))?.preferred ?? {} } catch { preferred = {} }
+}
+export const runtimePreferred = (tool: RuntimeTool) => !!preferred[tool]
+function prefer(tool: RuntimeTool, value: boolean) {
+  if (!root || !!preferred[tool] === value) return
+  preferred = { ...preferred, [tool]: value }
+  try {
+    if (!existsSync(root)) return
+    writeFileSync(join(root, 'settings.json'), JSON.stringify({ preferred }))
+  } catch { /* Kept for this run. */ }
+}
 
 const folderOf = (tool: RuntimeTool) => join(root!, tool, catalog[tool].version)
 /** The installed program, when this app installed it. Used after the person's own installation. */
@@ -86,10 +100,10 @@ export class Runtime {
 
   status(tool: RuntimeTool): RuntimeStatus {
     const pkg = this.pkg(tool)
-    const base = { tool, version: catalog[tool].version, size: pkg?.size }
+    const base = { tool, version: catalog[tool].version, size: pkg?.size, preferred: runtimePreferred(tool) }
     if (!pkg || !root) return { ...base, state: 'unsupported' }
     const live = this.states.get(tool)
-    if (live && live.state !== 'installed') return live
+    if (live && live.state !== 'installed') return { ...live, preferred: base.preferred }
     return { ...base, state: installedExecutable(tool, pkg) ? 'installed' : 'absent' }
   }
   private set(tool: RuntimeTool, patch: Partial<RuntimeStatus>) {
@@ -134,6 +148,8 @@ export class Runtime {
       for (const name of await fs.readdir(parent)) {
         if (name !== catalog[tool].version) await fs.rm(join(parent, name), { recursive: true, force: true }).catch(() => {})
       }
+      // Installing is choosing it: it is used from now on, also by people who have their own.
+      prefer(tool, true)
       return this.set(tool, { state: 'installed', progress: undefined })
     } catch (error) {
       const cancelled = controller.signal.aborted
@@ -147,9 +163,16 @@ export class Runtime {
     }
   }
   cancel(tool: RuntimeTool) { this.jobs.get(tool)?.abort() }
+  /** Switches between the installed copy and the person's own. */
+  use(tool: RuntimeTool, value: boolean) {
+    if (value && !installedExecutable(tool, this.pkg(tool))) throw Error('请先下载')
+    prefer(tool, value)
+    return this.set(tool, {})
+  }
   async remove(tool: RuntimeTool) {
     this.cancel(tool)
     if (root) await fs.rm(join(root, tool), { recursive: true, force: true })
+    prefer(tool, false)
     this.states.delete(tool)
     return this.set(tool, { state: this.status(tool).state === 'unsupported' ? 'unsupported' : 'absent', progress: undefined, error: undefined })
   }
@@ -163,5 +186,6 @@ export class Runtime {
     handle('runtime:install', (_, tool) => this.install(valid(tool)))
     handle('runtime:cancel', (_, tool) => { this.cancel(valid(tool)) })
     handle('runtime:remove', (_, tool) => this.remove(valid(tool)))
+    handle('runtime:use', (_, tool, value) => this.use(valid(tool), value === true))
   }
 }

@@ -45,6 +45,16 @@
 .wb .setup-line button.setup-install {color:white;border-color:transparent;background:var(--ui-solid);white-space:nowrap}
 .wb .setup-line button.setup-install:hover:not(:disabled) {background:var(--ui-solid);filter:brightness(1.08)}
 .setup-progress {display:block;width:calc(100% - 48px);height:4px;margin:10px 0 0 48px;accent-color:var(--ui-accent)}
+.runtime-choice {display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:14px 0 0 48px;padding:11px 12px;border:1px solid var(--edge);border-radius:10px;background:var(--soft)}
+.runtime-choice[data-preferred=true] {border-color:color-mix(in srgb,var(--ui-accent) 45%,var(--edge));background:color-mix(in srgb,var(--ui-accent) 7%,var(--panel))}
+.runtime-choice-text {flex:1;min-width:180px;line-height:1.55}
+.runtime-choice-text strong {font-size:12.5px}
+.runtime-choice-text small {margin-left:4px;color:var(--dim);font-weight:400;font-variant-numeric:tabular-nums}
+.runtime-choice-text div {font-size:12px;color:var(--dim)}
+.wb .runtime-choice button {border:1px solid var(--edge);background:var(--panel);font-size:12px;padding:6px 11px;white-space:nowrap}
+.wb .runtime-choice button.setup-install {color:white;border-color:transparent;background:var(--ui-solid)}
+.wb .runtime-choice button.runtime-remove {border:none;background:none;color:var(--dim);padding:6px 4px}
+.runtime-choice .setup-progress {flex-basis:100%;width:100%;margin:2px 0 0}
 .wb .setup-actions .setup-later {color:var(--dim)}
 .wb .setup-actions .setup-confirm,.wb .welcome-folder button[data-chosen=false] {
   color:white;border:none;background:var(--ui-solid);padding:9px 15px;
