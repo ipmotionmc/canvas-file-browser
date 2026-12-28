@@ -53,8 +53,8 @@ async function packageApp() {
 async function release() {
   // Every release says what changed. Clients show it before updating and once afterwards. Branch builds in CI
   // (--prepare-update without a version tag) are not releases and may have none yet.
-  const notes = releaseNotes(root, version, !prepare || process.env.GITHUB_REF?.startsWith('refs/tags/v'))
   const prepare = process.argv.includes('--prepare-update')
+  const notes = releaseNotes(root, version, !prepare || process.env.GITHUB_REF?.startsWith('refs/tags/v'))
   const key = prepare ? null : signingKey()
   const url = installerName(version)
   mkdirSync(artifacts)
