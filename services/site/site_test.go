@@ -345,3 +345,33 @@ func TestMediaChargesNeedTheServiceToken(t *testing.T) {
 		t.Fatalf("release: %d %v", code, out)
 	}
 }
+
+func TestDownloadsRedirectToTheCDN(t *testing.T) {
+	srv := &Server{Prefix: "/canvas/api"}
+	site := httptest.NewServer(srv.Handler())
+	defer site.Close()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for path, want := range map[string]string{
+		"/canvas/api/download/mac?v=0.1.6":     "https://oss.zqyd.setbug.com/bohu/beta/macos-arm64/Bohu-mac-0.1.6-arm64.dmg",
+		"/canvas/api/download/windows?v=0.1.6": "https://oss.zqyd.setbug.com/bohu/beta/windows-x64/Bohu-win-0.1.6-x64.exe",
+	} {
+		res, err := client.Get(site.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusFound || res.Header.Get("Location") != want {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+	for _, path := range []string{"/canvas/api/download/mac", "/canvas/api/download/mac?v=0.1.6/../x", "/canvas/api/download/linux?v=0.1.6", "/canvas/api/download/mac?v=https://evil.test"} {
+		res, err := client.Get(site.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s: %d", path, res.StatusCode)
+		}
+	}
+}

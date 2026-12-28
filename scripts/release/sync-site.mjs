@@ -1,7 +1,7 @@
 // Promote immutable artifacts only after validating the signed Mac feed or the CI checksum.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { indexName, newer, origin, verified, validVersion, sha256 } from '../../src/main/updates/protocol.ts'
@@ -32,6 +32,24 @@ if (m) {
       sums.length !== 2 || sums[0] !== hash || sums[1] !== winName) throw Error('Expected Windows CI artifact with SHA256SUMS')
 }
 if (version === current.version && current.sha256 && current.sha256 !== hash) throw Error('Use a new version for a different binary')
+// The download page sends people to the CDN (through the site's /api/download redirect, which is counted).
+// The Mac installer is already there with its updates; the Windows one goes up beside it, once, and is read back.
+if (!m) {
+  const key = 'bohu/beta/windows-x64/' + winName, url = 'https://oss.zqyd.setbug.com/' + key
+  const stat = spawnSync('qshell', ['stat', 'oss-xinghan', key], { encoding: 'utf8', timeout: 30000 })
+  const missing = /no such file/i.test(stat.stdout + stat.stderr)
+  if (!missing && stat.status !== 0) throw Error('Storage stat failed for ' + key)
+  if (missing) {
+    console.log('Uploading', winName, 'to the CDN')
+    const put = spawnSync('qshell', ['fput', '-t', 'application/vnd.microsoft.portable-executable', 'oss-xinghan', key, binary], { timeout: 1_800_000, stdio: 'inherit' })
+    if (put.status !== 0) throw Error('Upload failed for ' + key)
+  }
+  const copy = binary + '.cdn'
+  try {
+    execFileSync('curl', ['-fsS', '--retry', '5', '--retry-all-errors', '-C', '-', '--max-time', '1800', '-o', copy, url])
+    if (sha256(readFileSync(copy)) !== hash) throw Error('CDN copy does not match for ' + key)
+  } finally { rmSync(copy, { force: true }) }
+}
 // The Windows app downloads and runs the installer named here, so its release is signed with the release key
 // (bound to Windows installers of this app). Older Windows apps read only the version and notes and ignore the rest.
 const repo = fileURLToPath(new URL('../../', import.meta.url))
