@@ -37,3 +37,116 @@
 /* A gift arrived that has not been looked at yet: a dot on the avatar, which leaves the name its room. */
 .account-avatar { position:relative }
 .account-avatar[data-gift]::after { content:""; position:absolute; top:-2px; right:-2px; width:8px; height:8px; border-radius:50%; background:var(--ui-warm,#e0802f); box-shadow:0 0 0 2px var(--ui-sidebar,#f6f7f8) }
+
+/* A gift arriving: a sealed card, a ribbon and a seal to open. Each look is one set of colours and its own decoration. */
+.gift-pop {
+  --g-bg:radial-gradient(130% 90% at 50% 0%, #1d4a9c 0%, #143a85 40%, #0c2559 100%);
+  --g-text:#f6e3b4; --g-title:#f3d79b; --g-amount:#ffe2a0; --g-glow:#f5c86a40; --g-dot:#fff6d8;
+  --g-ribbon:linear-gradient(180deg,#fbe8b9 0%,#e5c17a 45%,#c99b4b 100%);
+  --g-star:#c7cde8; --g-face:radial-gradient(circle at 40% 35%, #ffe8b5 0%, #f2cf8a 55%, #d9ab5c 100%); --g-ink:#6b3d12;
+  --g-take:linear-gradient(180deg,#ffe8b5,#e9c27a); --g-take-ink:#5a330e; --g-panel:#ffffff12; --g-line:#ffffff18; --g-veil:#050b1acc;
+  width:min(340px,92vw); padding:0 0 64px; border:none; background:transparent; overflow:visible; color:var(--g-text)
+}
+/* 鸿运：中国红，金色云点 */
+.gift-pop[data-style=festive] {
+  --g-bg:radial-gradient(130% 90% at 50% 0%, #e8483f 0%, #c62b2b 45%, #8c1117 100%);
+  --g-text:#ffe8c6; --g-title:#ffe0a0; --g-amount:#ffe08a; --g-glow:#ffcf6a55; --g-dot:#ffd98a;
+  --g-star:#f6c45f; --g-ink:#8a1c14; --g-take-ink:#7a1a12; --g-panel:#00000020; --g-veil:#1a0405cc
+}
+/* 青瓷：青绿釉色，银白丝带，玉章 */
+.gift-pop[data-style=jade] {
+  --g-bg:radial-gradient(130% 90% at 50% 0%, #6fb5a1 0%, #2f7d6c 45%, #164a41 100%);
+  --g-text:#e3f3ea; --g-title:#f4fbf7; --g-amount:#ffffff; --g-glow:#c8f5e255; --g-dot:#e6fff6;
+  --g-ribbon:linear-gradient(180deg,#ffffff 0%,#dfeae6 45%,#a9bdb7 100%);
+  --g-star:#d3e9df; --g-face:radial-gradient(circle at 40% 35%, #f6fcf9 0%, #cfe7dc 55%, #94c3ae 100%); --g-ink:#1d5a4b;
+  --g-take:linear-gradient(180deg,#ffffff,#d9eee5); --g-take-ink:#1d5a4b; --g-veil:#03140fcc
+}
+/* 墨金：墨黑底，烫金细线 */
+.gift-pop[data-style=ink] {
+  --g-bg:radial-gradient(130% 90% at 50% 0%, #2e2d33 0%, #18181c 55%, #0a0a0c 100%);
+  --g-text:#e9d8b2; --g-title:#f0d48e; --g-amount:#f5d98f; --g-glow:#e9c06a40; --g-dot:#d8b56a;
+  --g-star:#3a3a42; --g-ink:#3a2408; --g-panel:#ffffff0d; --g-line:#e9c06a22; --g-veil:#000000d0
+}
+/* 樱花：粉色，白丝带，落花 */
+.gift-pop[data-style=blossom] {
+  --g-bg:radial-gradient(130% 90% at 50% 0%, #f4a3bd 0%, #e07c9e 45%, #b24670 100%);
+  --g-text:#fff4f7; --g-title:#ffffff; --g-amount:#ffffff; --g-glow:#ffffff66; --g-dot:#fff0f4;
+  --g-ribbon:linear-gradient(180deg,#ffffff 0%,#fbe3eb 45%,#e8b3c6 100%);
+  --g-star:#ffe2eb; --g-face:radial-gradient(circle at 40% 35%, #ffffff 0%, #ffd3df 55%, #f29ab5 100%); --g-ink:#a93b62;
+  --g-take:linear-gradient(180deg,#ffffff,#ffe3ec); --g-take-ink:#a93b62; --g-panel:#ffffff26; --g-line:#ffffff33; --g-veil:#2a0a14c8
+}
+.gift-pop::backdrop { background:var(--g-veil,#050b1acc); backdrop-filter:blur(5px); animation:gift-fade .25s ease-out }
+@keyframes gift-fade { from { opacity:0 } }
+.gift-card { position:relative; overflow:hidden; min-height:480px; display:flex; flex-direction:column; border-radius:26px; text-align:center;
+  background:var(--g-bg); box-shadow:0 30px 90px #000a, inset 0 0 0 1px #ffffff14; animation:gift-in .5s cubic-bezier(.2,1.2,.3,1) }
+@keyframes gift-in { from { opacity:0; transform:scale(.86) translateY(24px) } }
+/* Decoration under everything: stars, confetti, ripples, gold lines or petals. */
+.gift-sky { position:absolute; inset:0; pointer-events:none }
+.gift-sky i { position:absolute; border-radius:50%; background:var(--g-dot); opacity:.55; animation:gift-twinkle 3.2s ease-in-out infinite }
+@keyframes gift-twinkle { 50% { opacity:.15 } }
+.gift-pop[data-style=festive] .gift-sky i { border-radius:1px; transform:rotate(calc(var(--r) * 1deg)) scale(1.6); opacity:.7 }
+.gift-pop[data-style=festive] .gift-card::before { content:""; position:absolute; inset:0; pointer-events:none; opacity:.16;
+  background:radial-gradient(circle at 12% 18%, #ffd98a 0 26px, transparent 27px), radial-gradient(circle at 22% 14%, #ffd98a 0 18px, transparent 19px),
+    radial-gradient(circle at 86% 30%, #ffd98a 0 30px, transparent 31px), radial-gradient(circle at 76% 26%, #ffd98a 0 18px, transparent 19px),
+    radial-gradient(circle at 18% 88%, #ffd98a 0 34px, transparent 35px), radial-gradient(circle at 30% 92%, #ffd98a 0 20px, transparent 21px) }
+.gift-pop[data-style=jade] .gift-card::before { content:""; position:absolute; left:50%; top:63%; width:640px; height:640px; margin:-320px 0 0 -320px; pointer-events:none; opacity:.14;
+  background:repeating-radial-gradient(circle, #ffffff 0 1px, transparent 2px 22px) }
+.gift-pop[data-style=ink] .gift-sky i { animation-duration:4.6s; opacity:.35 }
+.gift-pop[data-style=ink] .gift-card::before { content:""; position:absolute; inset:0; pointer-events:none; opacity:.08;
+  background:repeating-linear-gradient(135deg, #e9c06a 0 1px, transparent 1px 14px) }
+.gift-pop[data-style=ink] .gift-card { box-shadow:0 30px 90px #000c, inset 0 0 0 1px #e9c06a40 }
+.gift-pop[data-style=blossom] .gift-sky i { width:9px !important; height:6px !important; border-radius:80% 0 80% 0; opacity:.75;
+  transform:rotate(calc(var(--r) * 1deg)); animation:gift-fall 6s linear infinite; animation-delay:calc(var(--r) * -0.07s) }
+@keyframes gift-fall { from { translate:0 -30px } to { translate:14px 40px } }
+.gift-pop[data-style=blossom] :is(.gift-head, .gift-inside) { text-shadow:0 1px 8px #8f2c5466 }
+.gift-pop[data-style=blossom] .gift-actions button { text-shadow:none }
+.gift-head { position:relative; padding:42px 24px 0 }
+.gift-from { margin:0; font-size:12.5px; letter-spacing:.08em; color:color-mix(in srgb,var(--g-text) 72%,transparent) }
+.gift-head h2 { margin:8px 0 0; font-size:22px; font-weight:700; color:var(--g-title); letter-spacing:.02em }
+.gift-note { margin:10px 0 0; font-size:14px; color:color-mix(in srgb,var(--g-text) 82%,transparent) }
+/* The ribbon crosses the card through the seal, and loosens once opened. */
+.gift-ribbon { position:absolute; left:-30%; right:-30%; top:63%; height:16px; transform:rotate(-27deg);
+  background:var(--g-ribbon); box-shadow:0 2px 6px #0006; transition:opacity .45s ease, transform .6s cubic-bezier(.3,.8,.3,1) }
+.gift-pop[data-opened] .gift-ribbon { opacity:0; transform:rotate(-27deg) translateY(120px) scaleX(1.2) }
+.gift-seal { position:absolute; left:50%; top:63%; width:104px; height:104px; margin:-52px 0 0 -52px; padding:0; border:none; background:none; cursor:pointer;
+  display:grid; place-items:center; transition:transform .2s ease }
+.gift-seal:hover { transform:scale(1.05) }
+.wb .gift-pop :is(.gift-seal,.gift-take,.gift-review,.gift-close):focus-visible { outline:2px solid color-mix(in srgb,var(--g-title) 80%,transparent); outline-offset:4px }
+.wb .gift-pop .gift-seal:focus-visible { border-radius:50%; outline-offset:2px }
+.gift-seal-star, .gift-seal-star::after { position:absolute; inset:10px; border-radius:18px; background:var(--g-star); opacity:.9 }
+.gift-seal-star { transform:rotate(22.5deg) }
+.gift-seal-star::after { content:""; inset:0; transform:rotate(45deg) }
+.gift-seal-face { position:relative; display:grid; place-items:center; width:78px; height:78px; border-radius:50%;
+  background:var(--g-face); box-shadow:0 4px 12px #0005, inset 0 0 0 2px #ffffff66;
+  font:600 40px/1 "Songti SC","STSong","Noto Serif SC",serif; color:var(--g-ink) }
+.gift-seal[data-turning] { animation:gift-turn .62s cubic-bezier(.4,.1,.3,1) forwards }
+@keyframes gift-turn { 0% { transform:perspective(400px) rotateY(0) } 100% { transform:perspective(400px) rotateY(540deg) scale(.4); opacity:0 } }
+/* Inside: how much, for what, and until when. */
+.gift-inside { position:relative; flex:1; padding:14px 26px 22px; display:flex; flex-direction:column; align-items:center;
+  animation:gift-rise .5s cubic-bezier(.2,1,.3,1) both }
+@keyframes gift-rise { from { opacity:0; transform:translateY(22px) } }
+/* With little inside, the amount sits in the middle rather than under the title. */
+.gift-inside > :first-child { margin-top:auto }
+.gift-amount { display:block; margin:8px 0 0; font-size:50px; line-height:1.1; font-weight:750; color:var(--g-amount); letter-spacing:-.01em; font-variant-numeric:tabular-nums; text-shadow:0 2px 14px var(--g-glow) }
+.gift-amount small { margin-left:8px; font-size:16px; font-weight:600; color:color-mix(in srgb,var(--g-text) 82%,transparent); letter-spacing:0 }
+.gift-extra { margin:6px 0 0; font-size:17px; font-weight:650; color:var(--g-amount) }
+.gift-use { margin:8px 0 0; font-size:12px; color:color-mix(in srgb,var(--g-text) 62%,transparent) }
+.gift-list { list-style:none; width:100%; margin:14px 0 0; padding:4px 12px; border-radius:14px; background:var(--g-panel); text-align:left; max-height:180px; overflow:auto; box-sizing:border-box }
+.gift-list li { display:flex; align-items:baseline; gap:10px; padding:7px 0; font-size:13px; color:var(--g-text) }
+.gift-list li + li { border-top:1px solid var(--g-line) }
+.gift-list span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.gift-list b { font-weight:650; color:var(--g-amount); white-space:nowrap; font-variant-numeric:tabular-nums }
+.gift-expiry { margin:12px 0 0; font-size:12px; color:color-mix(in srgb,var(--g-text) 66%,transparent) }
+.gift-actions { display:grid; gap:6px; width:100%; margin-top:auto; padding-top:18px }
+.wb .gift-actions button { height:44px; border-radius:14px; font:650 15px var(--font-ui); cursor:pointer }
+.wb .gift-actions .gift-take { border:none; color:var(--g-take-ink); background:var(--g-take); box-shadow:0 6px 18px #0005 }
+.wb .gift-actions .gift-take:hover { filter:brightness(1.05) }
+.wb .gift-actions .gift-review { height:34px; border:none; background:none; color:color-mix(in srgb,var(--g-text) 82%,transparent); font-size:13px; font-weight:500 }
+.wb .gift-actions .gift-review:hover { color:var(--g-title); background:#ffffff14 }
+/* The way out sits under the card. */
+.wb .gift-close { position:absolute; left:50%; bottom:6px; width:40px; height:40px; margin-left:-20px; padding:0; display:grid; place-items:center;
+  border-radius:50%; border:1.5px solid #ffffffb3; background:transparent; color:#fff; cursor:pointer }
+.wb .gift-close:hover { background:#ffffff1f }
+.gift-close svg { width:20px; height:20px }
+@media (prefers-reduced-motion: reduce) { .gift-card, .gift-inside, .gift-sky i, .gift-pop::backdrop { animation:none !important } .gift-ribbon { transition:none } }
+:root[data-motion=reduce] :is(.gift-card, .gift-inside, .gift-sky i) { animation:none !important }

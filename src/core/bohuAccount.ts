@@ -29,6 +29,10 @@ export const BOHU_SITE = 'https://www.shinghan.com/canvas/account/'
 /** One thing the account received: the welcome gift, a gift, a purchase, a compensation or an adjustment. */
 export interface BohuGrant {
   id: string; amount: number; unit: 'token' | 'media'; kind: string; title: string
+  /** A line from whoever granted it. */
+  note?: string
+  /** How its card looks, when the site chose; otherwise it follows the kind. */
+  style?: GiftStyle
   createdAt: number; expiresAt?: number; expired?: boolean
   /** Seen on the website's account center. */
   read: boolean
@@ -43,8 +47,21 @@ export function grantsFrom(records: unknown): BohuGrant[] {
     return [{
       id: r.id, amount: r.amount, unit: r.unit === 'media' ? 'media' : 'token', kind: typeof r.kind === 'string' ? r.kind : 'gift',
       title: typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 80) : GRANT_KINDS[r.kind] ?? '积分',
+      ...(typeof r.note === 'string' && r.note.trim() && { note: r.note.trim().slice(0, 200) }),
+      ...(GIFT_STYLES.includes(r.style) && { style: r.style as GiftStyle }),
       createdAt: r.created_at, ...(Number.isFinite(r.expires_at) && { expiresAt: r.expires_at }), ...(r.expired === true && { expired: true }),
       read: r.read_at != null,
     }]
   }).sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/** The looks a gift's card can have. */
+export const GIFT_STYLES = ['night', 'festive', 'jade', 'ink', 'blossom'] as const
+export type GiftStyle = typeof GIFT_STYLES[number]
+const STYLE_OF_KIND: Record<string, GiftStyle> = { signup: 'night', gift: 'festive', compensation: 'jade', purchase: 'ink', adjustment: 'blossom' }
+
+/** The card for these gifts: the newest one's chosen look, or the look of its kind. */
+export function giftStyle(gifts: Pick<BohuGrant, 'kind' | 'style' | 'createdAt'>[]): GiftStyle {
+  const first = [...gifts].sort((a, b) => b.createdAt - a.createdAt)[0]
+  return first?.style ?? STYLE_OF_KIND[first?.kind ?? ''] ?? 'night'
 }
