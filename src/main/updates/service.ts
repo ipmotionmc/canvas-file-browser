@@ -6,11 +6,12 @@ import { join } from 'node:path'
 import type { UpdateAction, UpdateState } from '@core/updates'
 import { indexName, installerName, newer, origin, sha256, verified } from './protocol'
 import type { UpdateStore } from './store'
+import { latest, site, windowsDownload, windowsPreferences } from './windows'
 
 import { startChecks } from './schedule'
 
-async function download(file: string, limit: number, progress?: (percent: number) => void) {
-  const response = await fetch(new URL(file, origin), {
+async function download(url: URL, limit: number, progress?: (percent: number) => void) {
+  const response = await fetch(url, {
     signal: AbortSignal.timeout(progress ? 120_000 : 15_000),
     redirect: 'error', cache: 'no-store', credentials: 'omit',
   })
@@ -30,9 +31,13 @@ async function download(file: string, limit: number, progress?: (percent: number
 }
 
 export function registerUpdates(store: UpdateStore | undefined, busy: () => boolean) {
+  // An installed Windows app has no signed feed. It still learns about new versions and their notes.
+  const windowsApp = !store && app.isPackaged && process.platform === 'win32'
+    ? windowsPreferences(join(app.getPath('userData'), 'updates')) : undefined
+  const preferences = store ?? windowsApp
   let state: UpdateState = {
-    version: store?.version ?? app.getVersion(), automatic: store?.automatic ?? false,
-    phase: !store ? 'development' : store.rejected ? 'rollback' : 'idle',
+    version: store?.version ?? app.getVersion(), automatic: preferences?.automatic ?? false,
+    phase: !preferences ? 'development' : store?.rejected ? 'rollback' : 'idle',
   }
   const windows = new Set<WebContents>()
   let menuItem: MenuItem | undefined
@@ -44,31 +49,45 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
       : state.phase === 'downloading' ? '正在下载更新 ' + state.progress + '%'
       : state.phase === 'checking' ? '正在检查更新…' : '检查更新…'
   }
-  async function restart() {
+  /** Opens the update window with its notes. False when no window can show it. */
+  const show = () => {
+    const open = [...windows].filter(w => !w.isDestroyed())
+    for (const w of open) w.send('updates:show', state)
+    return open.length > 0
+  }
+  async function restart(ask = true) {
     if (state.phase !== 'ready') return
     const detail = '有任务正在运行，请在任务结束后重启。也可以等到下次打开应用时更新。'
     if (busy()) { await dialog.showMessageBox({ message: '稍后安装更新', detail }); return }
-    const choice = await dialog.showMessageBox({
-      message: '重启唐伯虎并更新至 ' + state.next + '？', detail: '请先保存正在编辑的文件。',
-      buttons: ['重启更新', '稍后'], cancelId: 1, defaultId: 1,
-    })
-    if (choice.response !== 0) return
-    if (busy()) { await dialog.showMessageBox({ message: '稍后安装更新', detail }); return }
+    if (ask) {
+      const choice = await dialog.showMessageBox({
+        message: '重启唐伯虎并更新至 ' + state.next + '？', detail: '请先保存正在编辑的文件。',
+        buttons: ['重启更新', '稍后'], cancelId: 1, defaultId: 1,
+      })
+      if (choice.response !== 0) return
+      if (busy()) { await dialog.showMessageBox({ message: '稍后安装更新', detail }); return }
+    }
     app.relaunch()
     app.quit()
   }
   async function check(manual: boolean) {
-    if (!store || ['checking', 'downloading', 'ready'].includes(state.phase)) return
+    if (!preferences || ['checking', 'downloading', 'ready'].includes(state.phase)) return
     if (!manual && !state.automatic) return
-    send({ phase: 'checking', checkedAt: Date.now(), next: undefined, progress: undefined })
+    send({ phase: 'checking', checkedAt: Date.now(), next: undefined, notes: undefined, progress: undefined })
+    const minute = Math.floor(Date.now() / 60_000)
     try {
-      const bytes = await download(indexName + '?t=' + Math.floor(Date.now() / 60_000), 32 * 1024)
+      if (!store) {
+        const bytes = await download(new URL('windows-release.json?t=' + minute, site), 32 * 1024)
+        const found = latest(JSON.parse(bytes.toString('utf8')), state.version)
+        return send(found ? { phase: 'full', next: found.version, notes: found.notes } : { phase: 'current' })
+      }
+      const bytes = await download(new URL(indexName + '?t=' + minute, origin), 32 * 1024)
       const m = verified(JSON.parse(bytes.toString('utf8')), store.publicKey)
       if (!newer(m.version, state.version)) return send({ phase: 'current' })
       if (m.version === store.rejected) return send({ phase: 'rollback', next: m.version })
-      if (m.force || m.runtime !== store.runtime) return send({ phase: 'full', next: m.version })
-      send({ phase: 'downloading', next: m.version, progress: 0 })
-      const zip = await download(m.file, m.size, progress => {
+      if (m.force || m.runtime !== store.runtime) return send({ phase: 'full', next: m.version, notes: m.notes })
+      send({ phase: 'downloading', next: m.version, notes: m.notes, progress: 0 })
+      const zip = await download(new URL(m.file, origin), m.size, progress => {
         if (state.progress !== progress) send({ progress })
       })
       if (zip.length !== m.size || sha256(zip) !== m.sha256) throw Error('Update checksum mismatch')
@@ -90,13 +109,15 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
   }
   const installer = () => {
     if ((state.phase === 'full' || state.phase === 'rollback') && state.next)
-      return shell.openExternal(origin + installerName(state.next))
+      return shell.openExternal(store ? origin + installerName(state.next) : windowsDownload)
   }
   async function fromMenu() {
+    if (state.phase === 'ready' && show()) return
     if (state.phase === 'ready') return restart()
     if (state.phase === 'downloading' || state.phase === 'checking') return
     await check(true)
     const result: UpdateState = { ...state }
+    if ((result.phase === 'ready' || result.phase === 'full') && show()) return
     if (result.phase === 'ready') return restart()
     const full = result.phase === 'full' || result.phase === 'rollback'
     const message = full ? '请下载安装包更新至 ' + result.next : result.phase === 'current'
@@ -106,31 +127,33 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
   }
   ipcMain.handle('updates:action', async (event, action?: UpdateAction) => {
     if (!windows.has(event.sender) || event.senderFrame !== event.sender.mainFrame ||
-        (store && !event.sender.getURL().startsWith('file://')))
+        (preferences && !event.sender.getURL().startsWith('file://')))
       throw Error('Invalid update sender')
-    if (!store) return state
+    if (!preferences) return state
     if (action === 'check') await check(true)
-    if (action === 'restart') await restart()
+    if (action === 'restart' || action === 'relaunch') await restart(action === 'restart')
     if (action === 'installer') await installer()
     if (action === 'enable' || action === 'disable') {
-      store.setAutomatic(action === 'enable')
-      send({ automatic: store.automatic })
-      if (store.automatic) void check(false)
+      preferences.setAutomatic(action === 'enable')
+      send({ automatic: preferences.automatic })
+      if (preferences.automatic) void check(false)
     }
     return state
   })
   ipcMain.on('updates:mounted', event => {
-    if (started || !store || !windows.has(event.sender) || event.senderFrame !== event.sender.mainFrame ||
+    if (started || !preferences || !windows.has(event.sender) || event.senderFrame !== event.sender.mainFrame ||
         !event.sender.getURL().startsWith('file://')) return
     started = true
-    try { store.ready() } catch { send({ phase: 'failed' }) }
-    app.setAboutPanelOptions({ applicationVersion: state.version, version: state.version })
-    const menu = Menu.getApplicationMenu()
-    const appMenu = menu?.items[0]?.submenu
-    if (menu && appMenu) {
-      menuItem = new MenuItem({ label: '检查更新…', click: () => void fromMenu() })
-      appMenu.insert(1, menuItem)
-      Menu.setApplicationMenu(menu)
+    if (store) {
+      try { store.ready() } catch { send({ phase: 'failed' }) }
+      app.setAboutPanelOptions({ applicationVersion: state.version, version: state.version })
+      const menu = Menu.getApplicationMenu()
+      const appMenu = menu?.items[0]?.submenu
+      if (menu && appMenu) {
+        menuItem = new MenuItem({ label: '检查更新…', click: () => void fromMenu() })
+        appMenu.insert(1, menuItem)
+        Menu.setApplicationMenu(menu)
+      }
     }
     startChecks(() => void check(false))
   })

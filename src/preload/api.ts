@@ -27,6 +27,12 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       ipc.on('updates:change', handle)
       return () => { ipc.removeListener('updates:change', handle) }
     },
+    /** The app menu found an update and asks the window to show it with its notes. */
+    onShow: (fn: (state: UpdateState) => void) => {
+      const handle = (_: unknown, state: UpdateState) => fn(state)
+      ipc.on('updates:show', handle)
+      return () => { ipc.removeListener('updates:show', handle) }
+    },
   },
   mediaSettings: {
     read: (): Promise<import('@core/mediaSettings').MediaSettings> => ipc.invoke('media:settings'),
