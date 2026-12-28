@@ -29,6 +29,8 @@ export const BOHU_SITE = 'https://www.shinghan.com/canvas/account/'
 /** One thing the account received: the welcome gift, a gift, a purchase, a compensation or an adjustment. */
 export interface BohuGrant {
   id: string; amount: number; unit: 'token' | 'media'; kind: string; title: string
+  /** A line from whoever granted it. */
+  note?: string
   createdAt: number; expiresAt?: number; expired?: boolean
   /** Seen on the website's account center. */
   read: boolean
@@ -43,6 +45,7 @@ export function grantsFrom(records: unknown): BohuGrant[] {
     return [{
       id: r.id, amount: r.amount, unit: r.unit === 'media' ? 'media' : 'token', kind: typeof r.kind === 'string' ? r.kind : 'gift',
       title: typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 80) : GRANT_KINDS[r.kind] ?? '积分',
+      ...(typeof r.note === 'string' && r.note.trim() && { note: r.note.trim().slice(0, 200) }),
       createdAt: r.created_at, ...(Number.isFinite(r.expires_at) && { expiresAt: r.expires_at }), ...(r.expired === true && { expired: true }),
       read: r.read_at != null,
     }]
