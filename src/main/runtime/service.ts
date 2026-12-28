@@ -2,7 +2,7 @@ import { constants, createReadStream, existsSync, readFileSync, writeFileSync, p
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { RUNTIME_TOOLS, type RuntimeStatus, type RuntimeTool } from '@core/runtime'
 import type { Broadcast, Registry } from '../host'
 import { catalog, packageFor, runtimeOrigin, type RuntimePackage } from './catalog'
@@ -35,6 +35,14 @@ const folderOf = (tool: RuntimeTool) => join(root!, tool, catalog[tool].version)
 export function installedExecutable(tool: RuntimeTool, pkg = packageFor(tool)) {
   if (!root || !pkg) return
   const file = join(folderOf(tool), pkg.entry)
+  return existsSync(file) ? file : undefined
+}
+
+/** Another program from an installed tool's bin folder, such as ffprobe next to ffmpeg. */
+export function installedProgram(tool: RuntimeTool, name: string, pkg = packageFor(tool)) {
+  const main = installedExecutable(tool, pkg)
+  if (!main) return
+  const file = join(dirname(main), name + (process.platform === 'win32' ? '.exe' : ''))
   return existsSync(file) ? file : undefined
 }
 
@@ -93,17 +101,24 @@ export class Runtime {
   private jobs = new Map<RuntimeTool, AbortController>()
   private origin: string
   private pkg: (tool: RuntimeTool) => RuntimePackage | undefined
-  constructor(private broadcast: Broadcast, options: { origin?: string; pkg?: (tool: RuntimeTool) => RuntimePackage | undefined } = {}) {
+  private system: (tool: RuntimeTool) => string | undefined
+  constructor(private broadcast: Broadcast, options: {
+    origin?: string
+    pkg?: (tool: RuntimeTool) => RuntimePackage | undefined
+    /** Where the person's own copy is, if any. */
+    system?: (tool: RuntimeTool) => string | undefined
+  } = {}) {
     this.origin = options.origin ?? runtimeOrigin
     this.pkg = options.pkg ?? (tool => packageFor(tool))
+    this.system = options.system ?? (() => undefined)
   }
 
   status(tool: RuntimeTool): RuntimeStatus {
     const pkg = this.pkg(tool)
-    const base = { tool, version: catalog[tool].version, size: pkg?.size, preferred: runtimePreferred(tool) }
+    const base = { tool, version: catalog[tool].version, size: pkg?.size, preferred: runtimePreferred(tool), system: this.system(tool) }
     if (!pkg || !root) return { ...base, state: 'unsupported' }
     const live = this.states.get(tool)
-    if (live && live.state !== 'installed') return { ...live, preferred: base.preferred }
+    if (live && live.state !== 'installed') return { ...live, preferred: base.preferred, system: base.system }
     return { ...base, state: installedExecutable(tool, pkg) ? 'installed' : 'absent' }
   }
   private set(tool: RuntimeTool, patch: Partial<RuntimeStatus>) {
@@ -139,7 +154,7 @@ export class Runtime {
       await fs.rename(unpack, folderOf(tool))
       // The first start of a new program is slow while the system checks it. Do it here, with time to spare,
       // so detection right after finds it, and an install that cannot start is not kept.
-      try { await promisify(execFile)(join(folderOf(tool), pkg.entry), ['--version'], { timeout: 120_000, windowsHide: true }) }
+      try { await promisify(execFile)(join(folderOf(tool), pkg.entry), pkg.check ?? ['--version'], { timeout: 120_000, windowsHide: true }) }
       catch (error) {
         await fs.rm(folderOf(tool), { recursive: true, force: true }).catch(() => {})
         throw Error('安装后无法启动：' + (error instanceof Error ? error.message.split('\n')[0] : String(error)))

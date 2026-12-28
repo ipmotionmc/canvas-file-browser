@@ -9,7 +9,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { RuntimeStatus } from '../src/core/runtime.ts'
 import { extractTgz, insideRoot } from '../src/main/runtime/tar.ts'
-import { configureRuntime, installedExecutable, Runtime, runtimePreferred, runtimeRoot } from '../src/main/runtime/service.ts'
+import { configureRuntime, installedExecutable, installedProgram, Runtime, runtimePreferred, runtimeRoot } from '../src/main/runtime/service.ts'
+import { binary, systemBinary } from '../src/main/media/ffmpeg.ts'
+import { withRuntimeTools } from '../src/main/agents/discovery.ts'
 import { catalog, packageFor, type RuntimePackage } from '../src/main/runtime/catalog.ts'
 
 /** A minimal ustar writer, so tests can build archives a normal tool would refuse to make. */
@@ -105,10 +107,12 @@ test('the tools folder is beside the data on macOS and under Local AppData on Wi
   assert.equal(packageFor('codex', 'darwin-arm64')?.entry, 'bin/codex')
   assert.equal(packageFor('codex', 'win32-x64')?.entry, 'bin/codex.exe')
   assert.equal(packageFor('codex', 'linux-x64'), undefined)
-  for (const pkg of Object.values(catalog.codex.packages)) {
+  for (const tool of ['codex', 'ffmpeg'] as const) for (const [key, pkg] of Object.entries(catalog[tool].packages)) {
     assert.match(pkg!.sha256, /^[a-f0-9]{64}$/)
-    assert.ok(pkg!.file.startsWith('codex/' + catalog.codex.version + '/') && pkg!.size > 1e8)
+    assert.ok(pkg!.file.startsWith(tool + '/' + catalog[tool].version + '/') && pkg!.size > 1e7, tool + ' ' + key)
+    assert.ok(pkg!.entry.startsWith('bin/') && pkg!.entry.endsWith(key.startsWith('win32') ? '.exe' : tool))
   }
+  assert.deepEqual(packageFor('ffmpeg', 'darwin-arm64')?.check, ['-hide_banner', '-version'])
 })
 
 test('Codex installs from the CDN with progress, only when it matches, and can be removed', async t => {
@@ -209,4 +213,39 @@ test('a download cut off halfway continues where it stopped, or starts over when
     assert.ok(Number(ranges[1]!.slice(6, -1)) > 0)
     assert.equal((await fs.readFile(installedExecutable('codex', pkg)!)).length, program.length)
   }
+})
+
+test('the installed FFmpeg is found by media and agents: first when chosen, otherwise after the person\'s own', { skip: process.platform === 'win32' }, async t => {
+  const dir = await scratch(t)
+  const archive = tar([
+    { name: 'ffmpeg-9.1/bin/ffmpeg', data: '#!/bin/sh\necho "ffmpeg version 9.1"\n', mode: 0o755 },
+    { name: 'ffmpeg-9.1/bin/ffprobe', data: '#!/bin/sh\necho "ffprobe version 9.1"\n', mode: 0o755 },
+    { name: 'ffmpeg-9.1/LICENSE.txt', data: 'GNU GENERAL PUBLIC LICENSE' },
+  ])
+  const server = createServer((_, res) => { res.writeHead(200, { 'content-length': archive.length }); res.end(archive) })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const pkg: RuntimePackage = { file: 'ffmpeg/x.tgz', size: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
+    root: 'ffmpeg-9.1/', entry: 'bin/ffmpeg', check: ['-hide_banner', '-version'] }
+  configureRuntime(join(dir, 'runtime'))
+  const own = systemBinary('ffmpeg')
+  const runtime = new Runtime(() => {}, { origin: 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/', pkg: () => pkg, system: () => own })
+  assert.equal(runtime.status('ffmpeg').system, own)
+  const done = await runtime.install('ffmpeg')
+  assert.equal(done.state, 'installed', done.error)
+  const ffmpeg = installedExecutable('ffmpeg', pkg)!, ffprobe = installedProgram('ffmpeg', 'ffprobe', pkg)!
+  assert.equal(await fs.readFile(join(dir, 'runtime/ffmpeg', catalog.ffmpeg.version, 'LICENSE.txt'), 'utf8'), 'GNU GENERAL PUBLIC LICENSE')
+  assert.ok(ffprobe.endsWith('/bin/ffprobe'))
+
+  // installedExecutable in binary() looks at the real catalog entry, whose entry path is the same.
+  assert.equal(await binary('ffmpeg'), ffmpeg, 'chosen by installing it')
+  assert.equal(await binary('ffprobe'), ffprobe)
+  assert.deepEqual(withRuntimeTools(['/usr/bin', '/bin']), [join(ffmpeg, '..'), '/usr/bin', '/bin'])
+  runtime.use('ffmpeg', false)
+  assert.equal(await binary('ffmpeg'), own ?? ffmpeg, 'the person\'s own first, ours when they have none')
+  assert.deepEqual(withRuntimeTools(['/usr/bin', '/bin']), ['/usr/bin', '/bin', join(ffmpeg, '..')])
+  await runtime.remove('ffmpeg')
+  if (own) assert.equal(await binary('ffmpeg'), own)
+  else await assert.rejects(binary('ffmpeg'), /设置 → 视频工具/)
+  assert.deepEqual(withRuntimeTools(['/usr/bin']), ['/usr/bin'])
 })

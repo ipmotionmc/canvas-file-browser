@@ -1,6 +1,6 @@
 // Command-line tools the app installs for people who do not have them, kept in its own folder.
-export type RuntimeTool = 'codex'
-export const RUNTIME_TOOLS: readonly RuntimeTool[] = ['codex']
+export type RuntimeTool = 'codex' | 'ffmpeg'
+export const RUNTIME_TOOLS: readonly RuntimeTool[] = ['codex', 'ffmpeg']
 
 export interface RuntimeStatus {
   tool: RuntimeTool
@@ -14,4 +14,6 @@ export interface RuntimeStatus {
   error?: string
   /** Used instead of the person's own installation. */
   preferred?: boolean
+  /** Where the person's own copy is, when they have one (FFmpeg). */
+  system?: string
 }

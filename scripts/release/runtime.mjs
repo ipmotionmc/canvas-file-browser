@@ -1,6 +1,7 @@
 // Uploads the runtime packages listed in src/main/runtime/catalog.ts to the CDN, unchanged.
 //   gh release download rust-v<version> --repo openai/codex -p 'codex-npm-darwin-arm64-<version>.tgz' -p 'codex-npm-win32-x64-<version>.tgz' -D <dir>
-//   npm run runtime:publish -- <dir>
+//   npm run runtime:publish -- <dir> [codex|ffmpeg]
+//   FFmpeg packages come from scripts/release/ffmpeg-package.mjs.
 // Each file must match the size and digest pinned in the catalog (the digests GitHub publishes).
 // Existing files are never replaced. Every upload is read back from the CDN and checked again.
 import { createHash } from 'node:crypto'
@@ -13,6 +14,8 @@ import { catalog, runtimeOrigin } from '../../src/main/runtime/catalog.ts'
 const bucket = 'oss-xinghan'
 const prefix = new URL(runtimeOrigin).pathname.slice(1)
 const dir = resolve(process.argv[2] ?? '.')
+const only = process.argv[3]
+if (only && !(only in catalog)) throw Error('Unknown tool ' + only)
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
 function stat(key) {
@@ -24,6 +27,7 @@ function stat(key) {
 }
 
 for (const [tool, release] of Object.entries(catalog)) {
+  if (only && tool !== only) continue
   for (const [platform, pkg] of Object.entries(release.packages)) {
     const key = prefix + pkg.file
     const local = join(dir, basename(pkg.file))

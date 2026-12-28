@@ -7,6 +7,18 @@ import { installedExecutable, runtimePreferred } from '../runtime/service'
 
 /** Finder-launched Electron doesn't inherit nvm's PATH. Discover, never source shell profiles. */
 export async function executablePaths(): Promise<string[]> {
+  return withRuntimeTools(await searchPaths())
+}
+
+/** Agents find the FFmpeg this app installed on PATH: first when chosen, otherwise after the person's own. */
+export function withRuntimeTools(dirs: string[]) {
+  const ffmpeg = installedExecutable('ffmpeg')
+  if (!ffmpeg) return dirs
+  const bin = dirname(ffmpeg)
+  return runtimePreferred('ffmpeg') ? [bin, ...dirs.filter(d => d !== bin)] : [...dirs.filter(d => d !== bin), bin]
+}
+
+async function searchPaths(): Promise<string[]> {
   const home = homedir()
   const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
   if (process.platform === 'win32') {
