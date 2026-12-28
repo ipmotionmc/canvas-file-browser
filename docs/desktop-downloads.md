@@ -4,7 +4,7 @@
 
 ## GitHub Actions
 
-当前开发分支、默认分支、指向默认分支的 PR 和 v 开头的版本标签会构建 Windows x64 与 macOS ARM64。开发分支的 PR 复用 push 构建。合入默认分支后也可手动运行。安装包和 SHA256SUMS 保存 14 天。Windows 通过 NSIS 静默安装后检查欢迎页，Mac 验证 DMG，并用临时密钥检查签名与篡改拒绝逻辑。
+指向 main 的 PR 和 main 上的提交只跑一个检查任务（macOS）：类型检查、全部测试、下载统计脚本的测试和官网构建，不打安装包。v 开头的版本标签（或手动运行）才构建 Windows x64 与 macOS ARM64：Windows 静默安装后检查欢迎页，Mac 验证 DMG，并用临时密钥检查签名与篡改拒绝逻辑。安装包和 SHA256SUMS 保存 14 天。
 
 仅当标签等于 package.json 中版本号加前缀 v 且两端都通过时，独立的 Linux 任务才使用 release 环境中的 BOHU_UPDATE_PRIVATE_KEY。该环境只允许 v* 标签。签名任务验证 DMG、增量压缩包和内部 app.asar，再生成 Bohu-signed-update。普通构建中的 unsigned.json 不能发布。此签名只用于 Mac 增量更新。安装程序未做 Apple 公证或 Windows Authenticode 签名。
 
