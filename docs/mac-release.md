@@ -32,6 +32,19 @@ npm run mac:build
 - 官网下载页显示每个平台的更新日期和完整更新日志。日期和最新说明来自 release JSON（`sync-site` 写入），历史版本随官网构建。
 - Windows 版没有增量更新。它读取官网的 `windows-release.json`，发现新版本时同样弹窗，按钮打开官网下载页。
 
+## 自动发布
+
+推送 `v*` 标签后，CI 依次构建并校验两个平台的安装包、签名 Mac 增量清单，然后由 `publish` 任务自动发布：`mac:publish`（含 `mac:sync-site` 和 `changelog:publish`）、`win:publish`（签名 `windows-release.json`），最后开 PR 记录官网的 release JSON 备用值并合并。每一步都会从 CDN 或官网回读校验，失败时后面的步骤不会执行，可以在本机用同样的命令补发。
+
+`publish` 运行在 `release` 环境，需要：
+
+- Secrets：`BOHU_UPDATE_PRIVATE_KEY`（发布私钥）、`QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY`（七牛上传和刷新 CDN）、`DEPLOY_SSH_KEY`（只用于发布的 SSH 私钥）。
+- Variables：`DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER`、`DEPLOY_KNOWN_HOSTS`（服务器的 `ssh-keyscan` 结果）。
+
+本机发布仍然可用，SSH 参数来自星汉的部署环境（`scripts/release/remote.sh`）。
+
+## 本机发布
+
 在 `dist/releases/<version>` 中检查 DMG 和 EE 增量包。用独立的用户数据目录验证首次使用和已有项目恢复。通过后执行 `npm run mac:publish`。版本号必须递增。不要并行发布同一渠道。制包脚本拒绝覆盖已有版本目录，发布脚本会校验同名的远端产物。
 
 - 七牛使用本机 qshell 配置，前缀为 `bohu/beta/macos-arm64/`。先上传 DMG 和 EE ZIP 并从 CDN 回读校验，最后发布签名清单，刷新清单缓存。

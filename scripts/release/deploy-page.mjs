@@ -57,7 +57,7 @@ cd $root
 ln -sfn "$new" current.next && mv -T current.next current
 echo "$old" > .previous-release
 echo "current -> $new (previous $old)"`
-  const deploy = join(process.env.XINGHAN_ROOT || join(process.env.HOME, 'dev/xinghan-editor'), 'tools/scripts/deploy/_common.sh')
+  const deploy = fileURLToPath(new URL('./remote.sh', import.meta.url))
   execFileSync('/bin/bash', ['-c', 'source "$0"; SSH_OPTS+=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o LogLevel=ERROR); rssh "$1"', deploy, remote],
     { input: readFileSync(archive), stdio: ['pipe', 'inherit', 'inherit'] })
   // The public page now loads exactly these files.
