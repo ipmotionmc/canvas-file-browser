@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import type { BohuGrant } from '@core/bohuAccount'
+import { giftStyle, type BohuGrant } from '@core/bohuAccount'
 import { tokenText } from '@core/usage'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -10,7 +10,7 @@ import './account.css'
 
 // A fixed sky of stars, so the card looks the same every time.
 const STARS = Array.from({ length: 34 }, (_, i) => ({
-  x: (i * 37 + 11) % 100, y: (i * 61 + 7) % 100, size: i % 7 === 0 ? 3 : i % 3 === 0 ? 2 : 1.4, delay: (i % 9) * 0.4,
+  x: (i * 37 + 11) % 100, y: (i * 61 + 7) % 100, size: i % 7 === 0 ? 3 : i % 3 === 0 ? 2 : 1.4, delay: (i % 9) * 0.4, turn: (i * 47) % 180,
 }))
 
 /**
@@ -46,11 +46,11 @@ export function GiftCelebration({ gifts, close, review }: { gifts: BohuGrant[]; 
   const note = single?.note ?? t('祝创作顺利')
   const host = document.querySelector('.wb') ?? document.body
   return createPortal(
-    <dialog className="gift-pop" ref={dialog} aria-labelledby="gift-title" data-opened={opened || undefined}
+    <dialog className="gift-pop" ref={dialog} aria-labelledby="gift-title" data-opened={opened || undefined} data-style={giftStyle(gifts)}
       onCancel={(e) => { e.preventDefault(); close() }} onKeyDown={(e) => e.stopPropagation()}>
       <div className="gift-card">
         <div className="gift-sky" aria-hidden>
-          {STARS.map((s, i) => <i key={i} style={{ left: s.x + '%', top: s.y + '%', width: s.size, height: s.size, animationDelay: s.delay + 's' }} />)}
+          {STARS.map((s, i) => <i key={i} style={{ left: s.x + '%', top: s.y + '%', width: s.size, height: s.size, animationDelay: s.delay + 's', ['--r' as string]: s.turn }} />)}
         </div>
         <header className="gift-head">
           <p className="gift-from">{t('唐伯虎送你的礼物')}</p>
