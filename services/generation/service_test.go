@@ -473,3 +473,40 @@ func TestLinkedReferencesAreRemovedWhenRejected(t *testing.T) {
 		t.Fatal(string(text), up.objects)
 	}
 }
+
+func TestKeyLimitedToAudio(t *testing.T) {
+	api, _ := start(t, func(c *Config) {
+		c.Video.Provider = "ppio"
+		c.Keys = map[string]string{"ppio": "provider-key", "volcengine": "ark-key"}
+		c.Only = map[string][]string{"volcengine": {"audio"}}
+	})
+	req, _ := http.NewRequest("GET", api.URL+"/v1/capabilities", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, _ := http.DefaultClient.Do(req)
+	data, _ := io.ReadAll(res.Body)
+	// PPIO keeps its videos, Ark only pays for audio: no Seedance that only Ark has.
+	if !strings.Contains(string(data), `"audio":true`) || !strings.Contains(string(data), `"seed-audio-1.5"`) ||
+		strings.Contains(string(data), `"seedance-2.6"`) || strings.Contains(string(data), `"seedance-2.5-flash"`) || !strings.Contains(string(data), `"seedance-2.5"`) {
+		t.Error(string(data))
+	}
+	if status, _ := post(t, api.URL+"/v1/videos", `{"prompt":"x","durationSeconds":5,"model":"seedance-2.6"}`); status != 400 {
+		t.Error("seedance-2.6 must not reach Ark", status)
+	}
+}
+
+func TestOnlyNamesKnownProvidersAndKinds(t *testing.T) {
+	base := func() *Config {
+		c := &Config{Clients: []Client{{Name: "a", Token: strings.Repeat("t", 32)}}, Keys: map[string]string{"volcengine": ""}}
+		return c
+	}
+	c := base()
+	c.Only = map[string][]string{"volcano": {"audio"}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "only.volcano") {
+		t.Error(err)
+	}
+	c = base()
+	c.Only = map[string][]string{"volcengine": {"music"}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "image、video、audio") {
+		t.Error(err)
+	}
+}

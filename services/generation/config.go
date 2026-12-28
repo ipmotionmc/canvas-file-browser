@@ -21,8 +21,11 @@ type Config struct {
 	Video struct {
 		Provider string `yaml:"provider"`
 	} `yaml:"video"`
-	Keys    map[string]string `yaml:"keys"`
-	Storage Storage           `yaml:"storage"`
+	Keys map[string]string `yaml:"keys"`
+	// Only limits a key to some kinds, such as a Volcengine key that pays for audio and nothing else.
+	// A provider not listed serves every kind it has.
+	Only    map[string][]string `yaml:"only"`
+	Storage Storage             `yaml:"storage"`
 	// AssetCache keeps reviewed reference IDs across restarts. Empty keeps them in memory.
 	AssetCache string `yaml:"assetCache"`
 	Limits     struct {
@@ -85,6 +88,16 @@ func (c *Config) validate() error {
 		c.Accounts.URL = strings.TrimRight(c.Accounts.URL, "/")
 		if len(c.Accounts.Token) < 32 || strings.ContainsAny(c.Accounts.Token, " \t\r\n") {
 			return errors.New("accounts.token 不少于 32 位")
+		}
+	}
+	for name, kinds := range c.Only {
+		if _, known := c.Keys[name]; !known {
+			return fmt.Errorf("only.%s 不是 keys 里的供应商", name)
+		}
+		for _, kind := range kinds {
+			if kind != "image" && kind != "video" && kind != "audio" {
+				return fmt.Errorf("only.%s 只能填 image、video、audio", name)
+			}
 		}
 	}
 	for id, sizes := range c.Prices {
