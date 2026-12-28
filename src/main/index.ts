@@ -19,7 +19,7 @@ import { registerNativeAgentIpc } from './agents/nativeIpc'
 
 import { configureProfile } from './profile'
 import type { UpdateStore } from './updates/store'
-import { registerUpdates } from './updates/service'
+import { installOnStart, registerUpdates } from './updates/service'
 import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
 import { systemBinary } from './media/ffmpeg'
 
@@ -152,6 +152,8 @@ if (!app.hasSingleInstanceLock() && !app.requestSingleInstanceLock()) {
 
 let ready = false
 async function startWorkspace() {
+  // Windows: an update left over from last time installs first; the installer opens the app again.
+  if (installOnStart(release)) return
   app.dock?.setIcon(appIcon)
   const userData = app.getPath('userData')
   // The browser edition uses the same sessions and media jobs. Only one of them may write.

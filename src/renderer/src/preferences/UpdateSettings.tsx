@@ -53,7 +53,7 @@ export function UpdateSettings() {
         <label className="pref-row update-toggle">
           <span>
             {t('自动检查更新')}
-            <span className="update-detail">{t('启动后及每 {n} 分钟检查一次。增量更新在后台下载，下次打开时生效。')
+            <span className="update-detail">{t('启动后及每 {n} 分钟检查一次。新版本在后台下载，下次打开时生效。')
               .replace('{n}', String(CHECK_INTERVAL_MINUTES))}</span>
           </span>
           <input type="checkbox" role="switch" checked={state.automatic}

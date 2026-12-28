@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { basename, resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { indexName, newer, origin, verified, validVersion, sha256 } from '../../src/main/updates/protocol.ts'
-import { publicFile } from './keys.mjs'
+import { publicFile, signingKey } from './keys.mjs'
+import { signWindowsRelease, verifyWindowsRelease } from '../../src/main/updates/windowsInstaller.ts'
 import { releaseDate, releaseNotes } from './notes.mjs'
 
 const read = url => execFileSync('curl', ['-fsS', '--max-time', '30', '--retry', '2', url + '?t=' + Date.now()], { maxBuffer: 32768 })
@@ -16,6 +17,8 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 if (!validVersion(version) || newer(current.version, version)) throw Error('Invalid website version')
 const winName = 'Bohu-win-' + version + '-x64.exe'
 const m = platform === 'mac' ? verified(JSON.parse(read(origin + indexName)), readFileSync(publicFile, 'utf8')) : null
+// Read the release key before anything is uploaded, so a missing key changes nothing.
+const key = m ? null : signingKey()
 const binary = m ? resolve('dist/releases', version, m.fullFile.fileName) : resolve(process.argv[3] || 'dist/installers/' + winName)
 const bytes = readFileSync(binary)
 const size = bytes.length
@@ -29,11 +32,14 @@ if (m) {
       sums.length !== 2 || sums[0] !== hash || sums[1] !== winName) throw Error('Expected Windows CI artifact with SHA256SUMS')
 }
 if (version === current.version && current.sha256 && current.sha256 !== hash) throw Error('Use a new version for a different binary')
-// Windows has no signed feed. Its app reads the version and notes from here and sends people to the download page.
+// The Windows app downloads and runs the installer named here, so its release is signed with the release key
+// (bound to Windows installers of this app). Older Windows apps read only the version and notes and ignore the rest.
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const notes = m ? m.notes : releaseNotes(repo, version)
 const date = releaseDate(repo, version)
-const data = JSON.stringify({ version, size, sha256: hash, ...(date && { date }), ...(notes && { notes }) }) + '\n'
+const fields = { version, size, sha256: hash, ...(date && { date }), ...(notes && { notes }) }
+const release = m ? fields : verifyWindowsRelease(signWindowsRelease(fields, key), readFileSync(publicFile, 'utf8'))
+const data = JSON.stringify(release) + '\n'
 execFileSync('/bin/bash', [fileURLToPath(new URL('./sync-site.sh', import.meta.url)), platform, version, binary, hash], { input: data })
 if (read('https://www.shinghan.com/canvas/' + platform + '-release.json').toString() !== data)
   throw Error('Published website release mismatch. Retry sync.')

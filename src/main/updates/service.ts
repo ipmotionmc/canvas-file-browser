@@ -8,6 +8,8 @@ import { indexName, installerName, newer, origin, sha256, verified } from './pro
 import type { UpdateStore } from './store'
 import { latest, site, windowsDownload, windowsPreferences } from './windows'
 import { remoteChangelog } from './changelog'
+import { releasePublicKey } from './releaseKey'
+import { runInstaller, verifyWindowsRelease, windowsMirror, windowsOrigin, windowsUpdater, type WindowsUpdater } from './windowsInstaller'
 
 import { startChecks } from './schedule'
 
@@ -31,15 +33,51 @@ async function download(url: URL, limit: number, progress?: (percent: number) =>
   return Buffer.concat(chunks)
 }
 
+// An installed Windows app (no EE store) downloads the signed full installer and runs it silently.
+const installedOnWindows = (store?: UpdateStore) => !store && app.isPackaged && process.platform === 'win32'
+let selfUpdater: WindowsUpdater | undefined
+const windowsSelf = () => selfUpdater ??=
+  windowsUpdater(join(app.getPath('userData'), 'updates', 'windows'), releasePublicKey, app.getVersion())
+
+/**
+ * Windows: an update that was downloaded but not installed when the app last quit (it was ended, or the
+ * install did not finish) is installed now, before the workspace opens, and the app starts again after it.
+ * True when the app is quitting for it.
+ */
+export function installOnStart(store: UpdateStore | undefined) {
+  if (!installedOnWindows(store)) return false
+  try {
+    const file = windowsSelf().take(false)
+    if (!file) return false
+    runInstaller(file, true)
+    app.quit()
+    return true
+  } catch (error) {
+    console.warn('[update]', error instanceof Error ? error.message : 'install failed')
+    return false
+  }
+}
+
 export function registerUpdates(store: UpdateStore | undefined, busy: () => boolean) {
-  // An installed Windows app has no signed feed. It still learns about new versions and their notes.
-  const windowsApp = !store && app.isPackaged && process.platform === 'win32'
-    ? windowsPreferences(join(app.getPath('userData'), 'updates')) : undefined
+  const windowsApp = installedOnWindows(store) ? windowsPreferences(join(app.getPath('userData'), 'updates')) : undefined
+  const self = windowsApp && windowsSelf()
+  let staged: ReturnType<WindowsUpdater['staged']>
+  try { staged = self?.staged() } catch { /* downloaded again on the next check */ }
   const preferences = store ?? windowsApp
   let state: UpdateState = {
     version: store?.version ?? app.getVersion(), automatic: preferences?.automatic ?? false,
-    phase: !preferences ? 'development' : store?.rejected ? 'rollback' : 'idle',
+    phase: !preferences ? 'development' : store?.rejected ? 'rollback' : staged ? 'ready' : 'idle',
+    ...(staged && { next: staged.version, notes: staged.notes }),
   }
+  // A downloaded Windows update installs when the app quits, and starts the app again when that was asked for.
+  let relaunch = false
+  if (self) app.on('quit', () => {
+    if (state.phase !== 'ready') return
+    try {
+      const file = self.take(relaunch)
+      if (file) runInstaller(file, relaunch)
+    } catch (error) { console.warn('[update]', error instanceof Error ? error.message : 'install failed') }
+  })
   const windows = new Set<WebContents>()
   let menuItem: MenuItem | undefined
   let started = false
@@ -68,7 +106,9 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
       if (choice.response !== 0) return
       if (busy()) { await dialog.showMessageBox({ message: '稍后安装更新', detail }); return }
     }
-    app.relaunch()
+    // On Windows the installer runs once the app has quit and starts it again.
+    if (self) relaunch = true
+    else app.relaunch()
     app.quit()
   }
   /** Fills in every skipped version's notes in the background; the update never waits on it. */
@@ -85,9 +125,19 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
     try {
       if (!store) {
         const bytes = await download(new URL('windows-release.json?t=' + minute, site), 32 * 1024)
-        const found = latest(JSON.parse(bytes.toString('utf8')), state.version)
-        if (found) describe(found.version, found.notes)
-        return send(found ? { phase: 'full', next: found.version, notes: found.notes } : { phase: 'current' })
+        const value = JSON.parse(bytes.toString('utf8'))
+        const found = latest(value, state.version)
+        if (!found) return send({ phase: 'current' })
+        describe(found.version, found.notes)
+        // A release published before releases were signed still sends people to the download page.
+        if (!self || !('signature' in value)) return send({ phase: 'full', next: found.version, notes: found.notes })
+        const release = verifyWindowsRelease(value, releasePublicKey)
+        send({ phase: 'downloading', next: release.version, notes: release.notes, progress: 0 })
+        await self.download(release, {
+          sources: [windowsOrigin, windowsMirror],
+          onProgress: progress => { if (state.progress !== progress) send({ progress }) },
+        })
+        return send({ phase: 'ready', progress: 100 })
       }
       const bytes = await download(new URL(indexName + '?t=' + minute, origin), 32 * 1024)
       const m = verified(JSON.parse(bytes.toString('utf8')), store.publicKey)
@@ -164,6 +214,7 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
         Menu.setApplicationMenu(menu)
       }
     }
+    if (state.phase === 'ready' && staged) describe(staged.version, staged.notes)
     startChecks(() => void check(false))
   })
   return (win: BrowserWindow) => {
