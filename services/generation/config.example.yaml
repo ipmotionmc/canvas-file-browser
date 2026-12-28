@@ -28,6 +28,9 @@ keys:
 # only:
 #   volcengine: [audio]
 
+# 不提供的模型，例如供应商账号还没开通的：hidden: [seedance-2.6]
+# hidden: []
+
 # Cloudflare R2。视频和音频的参考素材需要，四项同时填写或全部留空。
 storage:
   accountId: ""

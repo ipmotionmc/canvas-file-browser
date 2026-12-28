@@ -7,7 +7,8 @@ import { audioReferenceIssue, defaultModel, mediaModel, modelReferenceIssue, mos
 import type { MediaReference } from './contracts'
 
 export class MediaError extends Error {
-  constructor(message:string,readonly uncertain=false) {super(message)}
+  /** detail: the provider's own words, for whoever needs to find out why. */
+  constructor(message:string,readonly uncertain=false,readonly detail?:string) {super(message)}
 }
 const mimeTypes: Record<string, string> = { '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.mp4':'video/mp4', '.mov':'video/quicktime', '.webm':'video/webm', '.mp3':'audio/mpeg', '.wav':'audio/wav', '.m4a':'audio/mp4' }
 export function within(root: string, path: string) { const rel = relative(root, path); return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) }

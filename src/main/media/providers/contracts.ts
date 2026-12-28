@@ -10,6 +10,8 @@ export interface VideoPoll {
   lastFrameUrl?: string
   /** Safe to show: a moderation category or a short summary, never the upstream text. */
   reason?: string
+  /** The provider's own code and message, for an agent to tell why. */
+  detail?: string
 }
 
 export interface GenerationProvider {

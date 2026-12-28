@@ -200,6 +200,7 @@ export class MediaService {
           videoChannel: channelSchema.optional(),
           origin: originSchema.optional(),
           error: z.string().optional(),
+          detail: z.string().optional(),
         })
         .strict()
         .parse(row)
@@ -215,7 +216,7 @@ export class MediaService {
       ) {
         job.state = 'succeeded'
         job.phase = '已恢复本地成品'
-        job.error = undefined
+        job.error = job.detail = undefined
       }
       this.jobs.set(job.jobId, job)
       if (job.origin) this.submittedSeeds.set(job.origin.seed.seedId.toLowerCase(), job)
@@ -310,7 +311,7 @@ export class MediaService {
   private queueRecovery(job: Job) {
     job.state = 'submitted'
     job.phase = '等待恢复原任务'
-    job.error = undefined
+    job.error = job.detail = undefined
     this.recoveryQueue.add(job)
   }
   private drainRecovery() {
@@ -332,7 +333,7 @@ export class MediaService {
   private resumeJob(job: Job) {
     job.state = 'submitted'
     job.phase = '正在恢复查询'
-    job.error = undefined
+    job.error = job.detail = undefined
     const task = this.changed(job)
       .then(() => this.poll(job))
       .catch(async (error) => {
@@ -340,6 +341,7 @@ export class MediaService {
         job.state = 'interrupted'
         job.phase = '远端任务保留，可继续查询'
         job.error = error instanceof MediaError ? error.message : '查询暂时失败'
+        job.detail = error instanceof MediaError ? error.detail : undefined
         await this.changed(job)
       })
     this.track(job, task)
@@ -429,7 +431,7 @@ export class MediaService {
       .map((job) => this.view(job))
   }
   private view(job: Job): MediaJobView {
-    const { jobId, kind, state, phase, outputPath, references, createdAt, updatedAt, error } = job
+    const { jobId, kind, state, phase, outputPath, references, createdAt, updatedAt, error, detail } = job
     const seedPath = job.origin && relative(job.cwd, job.origin.seedPath)
     const shape = job.origin && job.origin.seed.kind !== 'audio' && job.origin.seed.parameters.aspectRatio
     return {
@@ -446,6 +448,7 @@ export class MediaService {
       ...(shape && shape !== 'auto' ? { aspectRatio: shape } : {}),
       ...(job.origin && this.canResume(jobId) ? { resumable: true } : {}),
       ...(error ? { error } : {}),
+      ...(error && detail ? { detail } : {}),
     }
   }
   private async changed(job: Job) {
@@ -667,6 +670,7 @@ export class MediaService {
           this.cooldownUntil[kind] = Math.max(this.cooldownUntil[kind], Date.now() + error.delayMs)
         job.state = job.providerId || (error instanceof MediaError && error.uncertain) ? 'interrupted' : 'failed'
         job.error = error instanceof MediaError ? error.message : '生成服务处理失败；不会自动重新提交'
+        job.detail = error instanceof MediaError ? error.detail : undefined
         job.phase = job.providerId
           ? '远端任务保留，可继续查询'
           : job.state === 'interrupted'
@@ -691,7 +695,7 @@ export class MediaService {
     if (job.origin?.hash && (await this.archive.recover(job.origin).catch(() => false))) {
       job.state = 'succeeded'
       job.phase = '已恢复本地成品'
-      job.error = undefined
+      job.error = job.detail = undefined
       await this.changed(job)
       return
     }
@@ -707,7 +711,7 @@ export class MediaService {
         if (job.state === 'running' && job.phase === phase) return
         job.state = 'running'
         job.phase = phase
-        job.error = undefined
+        job.error = job.detail = undefined
         await this.changed(job)
       },
       this.options.pollMs
@@ -717,12 +721,13 @@ export class MediaService {
       job.state = 'failed'
       job.phase = '视频生成失败'
       job.error = result.reason ?? '供应商未完成该任务'
+      job.detail = result.detail
     } else {
       const target = await outputTarget(job.cwd, job.outputPath, 'video')
       await this.publish(job, target, result.data)
       job.state = 'succeeded'
       job.phase = '视频已保存到工作目录' + await this.saveLastFrame(job, result.lastFrameUrl)
-      job.error = undefined
+      job.error = job.detail = undefined
     }
     await this.changed(job)
   }
