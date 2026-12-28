@@ -1040,7 +1040,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "从博主主页逐条整理作品评论，汇成一张表。交给 Agent 后，继续产出选题和分镜。": ["Collect comments across a creator’s videos, then plan topics and shots.", "從博主主頁逐條整理作品評論，匯成一張表。交給 Agent 後，繼續產出選題和分鏡。"],
   "把抖音作品下已加载的留言整理成表格，保留昵称、发布信息、点赞和来源。": ["Save loaded Douyin comments with names, dates, likes and sources.", "把抖音作品下已載入的留言整理成表格，保留暱稱、釋出資訊、點贊和來源。"],
   "从抖音博主主页收集作品标题与链接，去重后保存到项目。": ["Collect unique video titles and links from a Douyin profile.", "從抖音博主主頁收集作品標題與連結，去重後儲存到專案。"],
-  "使用抖音提供的下载入口，将允许下载的视频保存到作品目录。": ["Save videos available through Douyin’s official download option.", "使用抖音提供的下載入口，將允許下載的影片儲存到作品目錄。"],
+  "下载抖音作品视频，保存为 MP4。": ["Download a Douyin video as an MP4.", "下載抖音作品影片，儲存為 MP4。"],
   "提炼反复出现的需求、争议与问题，为下一条视频找选题。": ["Find recurring needs, debates and questions for your next video.", "提煉反覆出現的需求、爭議與問題，為下一條影片找選題。"],
   "用已有评论表找出观众在意的问题，给出三个选题和一份可拍的 30 秒分镜。": ["Turn a comments table into three ideas and a 30-second storyboard.", "用已有評論表找出觀眾在意的問題，給出三個選題和一份可拍的 30 秒分鏡。"],
   "核对镜头、配音和字幕，用已有素材在本机剪出一版短片。": ["Check clips, audio and captions, then render a local preview.", "核對鏡頭、配音和字幕，用已有素材在本機剪出一版短片。"],

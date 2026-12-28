@@ -229,6 +229,29 @@ test('symlinked collection directories and invalid video content are refused', a
   )
 })
 
+test('missing download button returns control to the Agent without waiting for a click', { timeout: 2000 }, async (t) => {
+  const root = await sandbox(t)
+  const capture = new Capture(() => root, new SiteDownload(new EventEmitter() as any), () => {})
+  const page = {
+    getURL: () => url,
+    isDestroyed: () => false,
+    ipc: new EventEmitter(),
+    mainFrame: {},
+    send(_channel: string, token: string) {
+      page.ipc.emit('capture:result', { senderFrame: page.mainFrame }, token, { url, state: 'missing', rows: [] })
+    },
+  } as any
+  const tool = browserBridge(async (request, cwd, signal, report) => {
+    assert.equal(request.kind, 'download')
+    return capture.run(page, request, cwd, signal, report)
+  }, root, signal)
+  const result = await tool({ kind: 'download', url })
+  assert.equal(result.success, false)
+  assert.match(result.text, /其他工具/)
+  assert.equal(capture.busy, false)
+  assert.deepEqual(await fs.readdir(root), [])
+})
+
 test('only an armed download from this work and tab can publish a video', async (t) => {
   const root = await sandbox(t)
   const session = new EventEmitter()

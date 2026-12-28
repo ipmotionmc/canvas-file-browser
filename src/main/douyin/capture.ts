@@ -36,7 +36,7 @@ export class Capture {
     request: CaptureRequest,
     dir?: string,
     agent?: AbortSignal,
-    report?: (message: string) => void
+    reportToAgent?: (message: string) => void
   ): Promise<CaptureResult> {
     if (this.running) throw Error('已有采集任务进行中')
     const project = this.root()
@@ -76,7 +76,7 @@ export class Capture {
     }
     const progress = (message: string) => {
       this.send({ ...context, busy: true, message })
-      report?.(message)
+      reportToAgent?.(message)
     }
     const inspect: Inspect = async (action, scroll, first) => {
       check()
@@ -127,7 +127,8 @@ export class Capture {
         this.send({ ...context, busy: false, message: result.note, result, error: batch.interrupted })
         return result
       } else if (kind === 'download') {
-        const file = await this.download.save(page, source, dest, inspect, signal, check, progress)
+        const waitForClick = !reportToAgent
+        const file = await this.download.save(page, source, dest, inspect, signal, check, progress, waitForClick)
         result = { file, count: 1, source: source.url, note: '视频已保存' }
       } else {
         const rows = await collectRows(source, limit, inspect, signal, progress)

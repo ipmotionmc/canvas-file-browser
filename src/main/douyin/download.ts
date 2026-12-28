@@ -62,7 +62,8 @@ export class SiteDownload {
     inspect: Inspect,
     signal: AbortSignal,
     check: () => void,
-    progress: (s: string) => void
+    progress: (s: string) => void,
+    waitForClick = true
   ) {
     const dir = await fs.mkdtemp(join(tmpdir(), 'canvas-video-'))
     const tempPath = join(dir, 'media.mp4')
@@ -71,7 +72,7 @@ export class SiteDownload {
       await new Promise<void>((resolve, reject) => {
         let active: DownloadItem | undefined
         let ended = false
-        let timer = setTimeout(() => finish('未收到抖音的下载，请确认该作品允许下载'), 35000)
+        let timer = setTimeout(() => finish('抖音网页未开始下载'), waitForClick ? 35000 : 10000)
         const stop = () => finish('已取消下载')
         const finish = (failure?: string) => {
           if (ended) return
@@ -118,11 +119,9 @@ export class SiteDownload {
           .then((result) => {
             if (ended || active) return
             checkPage(result, source)
-            progress(
-              result.state === 'download'
-                ? '等待网页开始下载…'
-                : '请在 35 秒内点击作品自带的下载按钮。如未开放下载，请取消。'
-            )
+            if (result.state === 'download') progress('等待网页开始下载…')
+            else if (waitForClick) progress('请在 35 秒内点击作品自带的下载按钮。')
+            else finish('网页未找到下载按钮，可改用其他工具从公开分享链接下载。')
           })
           .catch((e) => finish(e.message))
       })
