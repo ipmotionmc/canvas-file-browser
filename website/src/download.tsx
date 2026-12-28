@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Check, Copy, Download, FolderOpen, KeyRound, Terminal } from 'lucide-react'
-import { installerName, newer } from '@core/macRelease'
+import { newer } from '@core/macRelease'
 import { changelogIndex, noteItems, type ChangelogEntry } from '@core/updates'
 import changelogDates from '../../docs/releases/index.json'
 import mac from '../mac-release.json'
@@ -67,7 +67,6 @@ function Installer({ platform, onRelease }: { platform: Platform; onRelease?: (r
     return () => controller.abort()
   }, [platform, onRelease])
   const name = apple ? 'macOS' : 'Windows'
-  const file = apple ? installerName(release.version) : 'Bohu-win-' + release.version + '-x64.exe'
   function countClick() {
     // An optional same-origin signal. The normal download works even if this fails.
     void fetch('../' + platform + '-release.json?download-click=' + release.version, {
@@ -82,7 +81,8 @@ function Installer({ platform, onRelease }: { platform: Platform; onRelease?: (r
       </svg>
       <div><h2>{name}</h2><span>{apple ? 'Apple 芯片 · ARM64' : 'Intel / AMD · x64'}</span></div>
     </div>
-    <a className="download" href={'../files/' + file} download={file} onClick={countClick}>
+    {/* Installers come from the CDN; the site's redirect counts each download on the way. */}
+    <a className="download" href={'../api/download/' + platform + '?v=' + release.version} onClick={countClick}>
       <Download size={17} />下载 {name} 版
     </a>
     <div className="meta">v{release.version}{release.date && ' · ' + release.date + ' 更新'} · {apple ? 'DMG' : 'EXE'} · {(release.size / 1e6).toFixed(1)} MB</div>
