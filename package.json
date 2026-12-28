@@ -31,6 +31,7 @@
     "mac:publish": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/publish.mjs",
     "mac:sync-site": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/sync-site.mjs",
     "postmac:publish": "npm run mac:sync-site && npm run changelog:publish",
+    "site:page": "node scripts/release/deploy-page.mjs",
     "changelog:publish": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/changelog.mjs",
     "win:build": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/windows.mjs",
     "win:publish": "node --experimental-transform-types --import ./scripts/register-types.mjs scripts/release/sync-site.mjs windows",

@@ -15,6 +15,18 @@
 3. Windows 执行 `npm run win:publish -- dist/ci/Bohu-windows-x64/Bohu-win-版本号-x64.exe`。必须提供同目录 CI 校验文件。Windows 暂时通过下载新版安装包更新。
 4. 检查两个下载地址并提交 website 下两个 release.json 的更新。安装包在服务器 /srv/canvas-replay/packages 保留，部署新版静态站时将已发布包硬链接到同一文件系统的站点 files 目录。下载元数据只能指向已验证的版本，禁止覆盖同版本包。官网 SSH 和 OSS 的凭证仅由发布机持有。
 
+## 更新下载页
+
+线上站点 `/srv/canvas-replay/current` 指向 `releases/<时间>/`，里面的展示回放不是本仓库 `vite build` 的产物，不能整站覆盖。只改下载页（或其他单个页面）时：
+
+```sh
+npx vite build --config vite.website.config.ts
+npm run site:page -- download --dry-run   # 先看要上传的文件
+npm run site:page -- download
+```
+
+脚本通过星汉编辑器的 `_common.sh` 连接服务器，把当前版本硬链接复制成新的 `releases/<时间>/`，只替换该页面的 index.html，补上它引用的带哈希资源，再切换 `current`，旧版本写进 `.previous-release`。线上的 release JSON 和 files/ 安装包随硬链接保留。脚本最后从公网核对页面和每个资源。要回退，把 `current` 指回 `.previous-release` 里的目录。
+
 ## 下载统计
 
 运行 `npm run downloads:stats` 通过现有的星汉 SSH 配置查询。服务端将 scripts/release/download-stats.py 放在 /srv/canvas-replay/admin 下，每分钟在这个目录运行 `python3 download-stats.py --quiet`。命令行查询也会立即读取新增记录。聚合结果和读取位置保存在站点外的 counts.json。新增统计不保存用户标识、IP 或原始日志。
