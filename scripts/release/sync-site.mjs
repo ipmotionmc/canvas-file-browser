@@ -18,7 +18,7 @@ if (!validVersion(version) || newer(current.version, version)) throw Error('Inva
 const winName = 'Bohu-win-' + version + '-x64.exe'
 const m = platform === 'mac' ? verified(JSON.parse(read(origin + indexName)), readFileSync(publicFile, 'utf8')) : null
 // Read the release key before anything is uploaded, so a missing key changes nothing.
-const key = m ? null : signingKey()
+const releaseKey = m ? null : signingKey()
 const binary = m ? resolve('dist/releases', version, m.fullFile.fileName) : resolve(process.argv[3] || 'dist/installers/' + winName)
 const bytes = readFileSync(binary)
 const size = bytes.length
@@ -38,7 +38,7 @@ const repo = fileURLToPath(new URL('../../', import.meta.url))
 const notes = m ? m.notes : releaseNotes(repo, version)
 const date = releaseDate(repo, version)
 const fields = { version, size, sha256: hash, ...(date && { date }), ...(notes && { notes }) }
-const release = m ? fields : verifyWindowsRelease(signWindowsRelease(fields, key), readFileSync(publicFile, 'utf8'))
+const release = m ? fields : verifyWindowsRelease(signWindowsRelease(fields, releaseKey), readFileSync(publicFile, 'utf8'))
 const data = JSON.stringify(release) + '\n'
 execFileSync('/bin/bash', [fileURLToPath(new URL('./sync-site.sh', import.meta.url)), platform, version, binary, hash], { input: data })
 if (read('https://www.shinghan.com/canvas/' + platform + '-release.json').toString() !== data)
