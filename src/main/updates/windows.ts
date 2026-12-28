@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { newer, validVersion } from '../../core/macRelease'
 import { validNotes } from '../../core/updates'
 
-// Windows installs from the website. The app only learns that a newer version exists and what changed, then opens the download page.
+// The website's windows-release.json. An installed app verifies its signature and installs by itself (windowsInstaller.ts);
+// a release without one still only tells people about the new version and opens the download page.
 export const site = 'https://www.shinghan.com/canvas/'
 export const windowsRelease = site + 'windows-release.json'
 export const windowsDownload = site + 'download/'

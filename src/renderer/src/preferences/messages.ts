@@ -122,7 +122,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "验证会发一条简短的测试消息，可能消耗少量额度，不包含项目文件。": ["Verification sends a short test message without project files. It may use a small amount of your quota.", "驗證會發一則簡短的測試訊息，可能消耗少量額度，不包含專案檔案。"],
   "软件更新": ["Updates", "軟體更新"],
   "自动检查更新": ["Check automatically", "自動檢查更新"],
-  "启动后及每 {n} 分钟检查一次。增量更新在后台下载，下次打开时生效。": ["Check at startup and every {n} minutes. App updates download in the background and take effect on next launch.", "啟動後及每 {n} 分鐘檢查一次。增量更新在背景下載，下次開啟時生效。"],
+  "启动后及每 {n} 分钟检查一次。新版本在后台下载，下次打开时生效。": ["Check at startup and every {n} minutes. App updates download in the background and take effect on next launch.", "啟動後及每 {n} 分鐘檢查一次。新版本在背景下載，下次開啟時生效。"],
   "检查更新": ["Check for updates", "檢查更新"],
   "重启更新": ["Restart to update", "重新啟動以更新"],
   "下载安装包": ["Get installer", "下載安裝檔"],
