@@ -24,6 +24,10 @@ keys:
   novita: ""
   volcengine: ""
 
+# 只让某个密钥用于部分类型，例如火山方舟只付音频：only: { volcengine: [audio] }。不写则不限。
+# only:
+#   volcengine: [audio]
+
 # Cloudflare R2。视频和音频的参考素材需要，四项同时填写或全部留空。
 storage:
   accountId: ""

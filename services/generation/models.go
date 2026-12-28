@@ -42,6 +42,9 @@ var models = func() []model {
 func (c *Config) provider(m model) string {
 	preferred := map[string]string{"image": c.Image.Provider, "video": c.Video.Provider}[m.Kind]
 	for _, name := range []string{preferred, "volcengine"} {
+		if only, limited := c.Only[name]; limited && !slices.Contains(only, m.Kind) {
+			continue
+		}
 		if c.Keys[name] != "" && m.Upstream[name] != "" {
 			return name
 		}
