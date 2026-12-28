@@ -3,9 +3,22 @@ import { delimiter, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import spawn from 'cross-spawn'
 import type { AgentInstallation, AgentProvider } from '@core/agent'
+import { installedExecutable, runtimePreferred } from '../runtime/service'
 
 /** Finder-launched Electron doesn't inherit nvm's PATH. Discover, never source shell profiles. */
 export async function executablePaths(): Promise<string[]> {
+  return withRuntimeTools(await searchPaths())
+}
+
+/** Agents find the FFmpeg this app installed on PATH: first when chosen, otherwise after the person's own. */
+export function withRuntimeTools(dirs: string[]) {
+  const ffmpeg = installedExecutable('ffmpeg')
+  if (!ffmpeg) return dirs
+  const bin = dirname(ffmpeg)
+  return runtimePreferred('ffmpeg') ? [bin, ...dirs.filter(d => d !== bin)] : [...dirs.filter(d => d !== bin), bin]
+}
+
+async function searchPaths(): Promise<string[]> {
   const home = homedir()
   const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
   if (process.platform === 'win32') {
@@ -82,5 +95,12 @@ export async function detectAgents(): Promise<AgentInstallation[]> {
     findAgent('codex', paths, bundled),
     findAgent('claude', paths, candidates('claude')),
   ])
-  return [chooseCodex(local, desktop), claude]
+  // The person's own Codex comes first, unless they chose the copy this app installed. That copy is also used when theirs does not work.
+  let codex = chooseCodex(local, desktop)
+  const runtime = installedExecutable('codex')
+  if (runtime && (runtimePreferred('codex') || !codex.available)) {
+    const installed = await findAgent('codex', paths, [runtime])
+    if (installed.available) codex = installed
+  }
+  return [codex, claude]
 }

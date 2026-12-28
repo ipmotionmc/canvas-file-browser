@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
-import { isAbsolute } from 'node:path'
-import { constants, promises as fs } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import { accessSync, constants, promises as fs } from 'node:fs'
+import { installedProgram, runtimePreferred } from '../runtime/service'
 import { MediaError } from './files'
 
 export type Binary = 'ffprobe' | 'ffmpeg'
@@ -10,27 +11,31 @@ export const inputPolicy = [
   '-format_whitelist',
   'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav,png_pipe',
 ]
-export async function binary(name: Binary) {
-  const key = 'CANVAS_MEDIA_' + name.toUpperCase()
-  const override = process.env[key]
-  if (override && !isAbsolute(override)) throw new MediaError(key + ' 必须是绝对路径')
+/** The person's own copy: the usual install folders on macOS, PATH on Windows. */
+export function systemBinary(name: Binary) {
   const dirs =
     process.platform === 'win32'
       ? (process.env.PATH ?? '').split(';').filter(isAbsolute)
       : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
-  const candidates = override
-    ? [override]
-    : dirs.map((dir) => dir + '/' + name + (process.platform === 'win32' ? '.exe' : ''))
-  for (const file of candidates) {
-    if (
-      await fs.access(file, constants.X_OK).then(
-        () => true,
-        () => false
-      )
-    )
-      return file
+  for (const dir of dirs) {
+    const file = join(dir, name + (process.platform === 'win32' ? '.exe' : ''))
+    try { accessSync(file, constants.X_OK); return file } catch { /* Next folder. */ }
   }
-  throw new MediaError('未找到 ' + name + '，请安装 FFmpeg 或配置 ' + key)
+}
+
+export async function binary(name: Binary) {
+  const key = 'CANVAS_MEDIA_' + name.toUpperCase()
+  const override = process.env[key]
+  if (override && !isAbsolute(override)) throw new MediaError(key + ' 必须是绝对路径')
+  if (override) {
+    if (await fs.access(override, constants.X_OK).then(() => true, () => false)) return override
+    throw new MediaError('未找到 ' + name + '，请检查 ' + key)
+  }
+  // The copy this app installed is used when chosen, or when the person has none.
+  const own = systemBinary(name), installed = installedProgram('ffmpeg', name)
+  const file = runtimePreferred('ffmpeg') ? installed ?? own : own ?? installed
+  if (file) return file
+  throw new MediaError('未找到 ' + name + '，可在「设置 → 视频工具」一键安装 FFmpeg')
 }
 
 export function runBinary(

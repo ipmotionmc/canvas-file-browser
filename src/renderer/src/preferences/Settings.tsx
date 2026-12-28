@@ -1,6 +1,6 @@
 import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
-import { FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Paintbrush, Scan, Sparkles, X } from 'lucide-react'
+import { FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Paintbrush, Scan, Sparkles, X, Clapperboard } from 'lucide-react'
 import { type Preferences } from '@core/preferences'
 import { useAgent } from '../agent/store'
 import { desktop, native, host } from '../sources/runtime'
@@ -11,6 +11,7 @@ import { AppearanceSettings, CanvasColor } from './AppearanceSettings'
 import { BohuAccount } from './BohuAccount'
 import { CodexConnection } from './CodexConnection'
 import { MediaPanel } from './MediaSettings'
+import { FfmpegSettings } from './FfmpegSettings'
 import { UpdateSettings } from './UpdateSettings'
 import './settings.css'
 
@@ -21,6 +22,7 @@ const sections = [
   ['folders', FolderClosed, '文件夹显示'],
   ['agent', Sparkles, 'Agent'],
   ['media', ImagePlay, '生成服务'],
+  ['tools', Clapperboard, '视频工具'],
   ['keys', Keyboard, '快捷键'],
   ['updates', CircleArrowDown, '软件更新'],
 ] as const
@@ -70,7 +72,7 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
           </button>
         </header>
         <nav aria-label={t('设置分类')}>
-          {sections.filter(([id]) => id === 'media' ? native : id !== 'updates' || (native && host.platform === 'darwin')).map(([id, Mark, label]) => (
+          {sections.filter(([id]) => id === 'media' || id === 'tools' ? native : id !== 'updates' || (native && host.platform === 'darwin')).map(([id, Mark, label]) => (
             <button key={id} aria-pressed={id === section} onClick={() => choose(id)}>
               <Mark />
               {t(label)}
@@ -79,6 +81,7 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
         </nav>
         <section key={section}>
           {section === 'media' && <MediaPanel />}
+          {section === 'tools' && <FfmpegSettings />}
           {section === 'updates' && <UpdateSettings />}
           {section === 'general' && (
             <>

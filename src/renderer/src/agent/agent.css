@@ -97,6 +97,11 @@
 .agent-activity b { font:10px var(--font-mono); }
 .agent-install-state { display:flex; gap:8px; align-items:center; margin-top:11px; padding-top:10px; border-top:1px solid #b5c99d20; font-size:10px; color:#afbd96; }
 .agent-install-state button { font-size:10px; padding:3px 5px; background:none; border:1px solid #b3c59e30; color:#bccaa6; flex-shrink:0; }
+.agent-install-state.codex-install { flex-wrap:wrap; font-size:11.5px; line-height:1.5; }
+.agent-install-state.codex-install > span { flex:1; min-width:160px; }
+.agent-install-state.codex-install button { font-size:11.5px; padding:4px 9px; border-radius:6px; display:inline-flex; align-items:center; gap:4px; }
+.agent-install-state.codex-install .codex-install-detect { border:none; padding:4px; }
+.agent-install-state.codex-install progress { flex-basis:100%; width:100%; height:3px; accent-color:var(--ui-accent,#1f9a7c); }
 .agent-inline-error { display:flex; align-items:flex-start; gap:8px; padding:9px 0 0; color:#d9b193; font-size:10px; overflow-wrap:anywhere; line-height:1.6; max-height:110px; overflow:auto; -webkit-user-select:text; user-select:text; }
 .agent-inline-error>span { flex:1; }
 .agent-inline-error button { border:0; background:none; padding:0; color:#c7a98a; }

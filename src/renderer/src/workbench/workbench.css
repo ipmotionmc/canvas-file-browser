@@ -61,6 +61,8 @@
 .wb .agent-composer textarea, .note-form textarea { color:var(--ink); background:none; border:none; font:14px/1.6 var(--font-ui); outline:none; width:100%; resize:none; box-sizing:border-box; }
 .wb .agent-composer textarea::placeholder, .note-form textarea::placeholder { color:var(--night-muted,#87909f); }
 .wb .agent-composer :is(.agent-install-state,.agent-install-state button) { color:var(--night-body,#5a6779); border-color:var(--edge); }
+.wb .agent-composer .codex-install .codex-install-go { color:white; border-color:transparent; background:var(--ui-solid,#1f9a7c); }
+.wb .agent-composer .codex-install[data-state=failed] > span { color:var(--night-warm,#9c4128); }
 .wb .agent-send,.note-form button { margin:0; border-radius:50%; background:#232629; color:white; width:31px; height:31px; border:none; display:grid; place-items:center; padding:0; }
 .wb .recording-controls { margin:0; min-height:18px; }
 .wb .agent-panel-heading .icon-btn { color:var(--dim); }

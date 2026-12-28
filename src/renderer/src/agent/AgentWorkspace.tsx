@@ -37,6 +37,7 @@ import { jumpToPath, toast } from '../ui/ops'
 import { mentionReferences, previewAgentFile, referenceEntry, viewAgentFile } from './actions'
 import { draftKey, useAgent } from './store'
 import { MediaJobCard } from './MediaJobCard'
+import { CodexInstall } from './CodexInstall'
 
 const basename = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? path
 const statusText: Record<AgentSession['status'], string> = { idle: '准备就绪', starting: '正在连接', running: '进行中', waiting: '等你确认', completed: '已完成', stopped: '已停止', failed: '未完成' }
@@ -276,7 +277,10 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
             title={busy ? tr('追加到本轮 · Enter') : tr('发送任务 · Enter')}
             aria-label={busy ? tr('追加到本轮') : tr('发送给 Agent')}><ArrowUp /></button>
         </div>
-        {state.loaded && !install?.available && <div className="agent-install-state"><span>{tr('请在终端安装并登录') + ' '}{AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={() => void refreshCli()}>{detecting ? tr('检测中…') : tr('重新检测')}</button></div>}
+        {state.loaded && !install?.available && (() => {
+          const manual = <div className="agent-install-state"><span>{tr('请在终端安装并登录') + ' '}{AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={() => void refreshCli()}>{detecting ? tr('检测中…') : tr('重新检测')}</button></div>
+          return provider === 'codex' && native ? <CodexInstall detecting={detecting} detect={() => void refreshCli()} fallback={manual} /> : manual
+        })()}
         {state.error && <div className="agent-inline-error" role="alert"><span>{state.error}</span><button aria-label={tr('关闭错误提示')} onClick={state.clearError}><Icon name="close" size={12} /></button></div>}
       </div>
       <SessionUsage id={session?.id} provider={provider} />

@@ -343,7 +343,7 @@ export function SkillCenter({ close }: { close: () => void }) {
                           <span>{tr('列出缺漏，不输出文件')}</span>
                         </button>
                       </div>
-                      <p>本机需安装 FFmpeg。最多 24 镜、5 分钟，不会重新生成素材。</p>
+                      <p>需要 FFmpeg，没有可在「设置 → 视频工具」一键安装。最多 24 镜、5 分钟，不会重新生成素材。</p>
                     </div>
                   ) : (
                     <p>本地剪辑需要桌面端。请在客户端打开项目，选择分镜表或剪辑清单。</p>

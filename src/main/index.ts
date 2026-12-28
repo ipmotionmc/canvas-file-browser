@@ -20,6 +20,8 @@ import { registerNativeAgentIpc } from './agents/nativeIpc'
 import { configureProfile } from './profile'
 import type { UpdateStore } from './updates/store'
 import { registerUpdates } from './updates/service'
+import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
+import { systemBinary } from './media/ffmpeg'
 
 configureProfile()
 let release: UpdateStore | undefined
@@ -162,6 +164,9 @@ async function startWorkspace() {
   const keys = new MediaSettingsStore(userData, config.credentials, vault)
   await bohu.configure(userData, vault, broadcast, (url) => shell.openExternal(url))
   bohu.register(registry)
+  // Codex for people who have none: installed on request into the app's own folder.
+  configureRuntime(runtimeRoot(userData))
+  new Runtime(broadcast, { system: tool => tool === 'ffmpeg' ? systemBinary('ffmpeg') : undefined }).register(registry)
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleCheck, ArrowRight, Terminal, LoaderCircle, ExternalLink, RotateCw } from 'lucide-react'
+import { CircleCheck, ArrowRight, Terminal, LoaderCircle, ExternalLink, RotateCw, Download } from 'lucide-react'
 import type { CodexSetup, SetupAction } from '@core/codexSetup'
+import { useRuntime } from '../agent/runtime'
+import { RuntimeChoice } from './RuntimeChoice'
 import { useT } from './i18n'
 import { useAgent } from '../agent/store'
 import { native } from '../sources/runtime'
@@ -50,26 +52,45 @@ export function CodexConnection({ enter, hasFolder }: { enter?: () => void; hasF
       if (pending.current) void api.cancelSetup()
     }
   }, [])
+  // Without a Codex of their own, people install the one this app hosts. Others may choose it too. Either way it is detected again.
+  const runtime = useRuntime('codex', () => {
+    void run('inspect')
+    void useAgent.getState().refreshInstallations('codex')
+  })
+  const own = runtime.status
   const status = result?.status
   const install = status === 'missing' || status === 'broken'
   const login = status === 'signedOut' || status === 'loginFailed'
   const check = !install && !login
-  const message = busy === 'test' ? '正在等待模型回复…' : busy === 'login' ? '请在浏览器完成登录'
-    : busy || !status ? '正在检测…' : statuses[status]
+  const installing = install && runtime.busy
+  const message = installing ? (own?.state === 'unpacking' ? t('正在安装…') : t('正在下载 Codex') + ' ' + (own?.progress ?? 0) + '%')
+    : busy === 'test' ? t('正在等待模型回复…') : busy === 'login' ? t('请在浏览器完成登录')
+    : busy || !status ? t('正在检测…')
+    : install && own?.state === 'failed' ? t('安装没有完成') + (own.error ? '：' + own.error : '')
+    : t(statuses[status])
+  const oneClick = install && runtime.available && own?.state !== 'installed'
+  const megabytes = runtime.megabytes
   const canTest = !busy && check && (!enter || hasFolder)
   return (
     <div className="codex-connection">
       <div className="setup-line">
-        <div className="setup-symbol">{busy ? <LoaderCircle className="setup-spin" /> : status === 'ready' ? <CircleCheck /> : <Terminal />}</div>
+        <div className="setup-symbol">{busy || installing ? <LoaderCircle className="setup-spin" /> : status === 'ready' ? <CircleCheck /> : <Terminal />}</div>
         <div className="setup-description">
           <strong>Codex CLI</strong> <small>{result?.version}</small>
-          <div role="status">{t(message)}{!busy && result?.account && ' · ' + t(result.account)}</div>
+          <div role="status">{message}{!busy && result?.account && ' · ' + t(result.account)}</div>
         </div>
         {busy && busy !== 'inspect' && <button disabled={cancelled} onClick={() => { setCancelled(true); void api.cancelSetup() }}>{t('取消')}</button>}
-        {!busy && install && native && <button onClick={() => void api.installGuide()}>{t('安装指南')} <ExternalLink /></button>}
+        {installing && <button disabled={own?.state === 'unpacking'} onClick={runtime.cancel}>{t('取消')}</button>}
+        {!busy && !installing && oneClick && <button className="setup-install" onClick={runtime.install}>
+          <Download /> {t('一键安装')}{megabytes ? ' · ' + megabytes + ' MB' : ''}
+        </button>}
+        {!busy && !installing && install && native && <button onClick={() => void api.installGuide()}>{t('安装指南')} <ExternalLink /></button>}
         {!busy && login && native && <button onClick={() => void run('login')}>{t('登录 Codex')} <ExternalLink /></button>}
-        {!busy && <button className="setup-refresh" aria-label={t('重新检测')} title={t('重新检测')} onClick={() => void run('inspect')}><RotateCw /></button>}
+        {!busy && !installing && <button className="setup-refresh" aria-label={t('重新检测')} title={t('重新检测')} onClick={() => void run('inspect')}><RotateCw /></button>}
       </div>
+      {installing && <progress className="setup-progress" max={100} value={own?.progress ?? 0} aria-label={t('正在下载 Codex')} />}
+      {oneClick && !installing && <div className="setup-note">{t('没有安装 Codex 也可以直接用：一键安装官方 Codex 到唐伯虎自己的目录，不改动系统设置。登录唐伯虎账号后用账号额度，无需 OpenAI 账号。')}</div>}
+      {status && !install && runtime.available && own && <RuntimeChoice runtime={runtime} name="Codex" hasOwn />}
       {check && <div className="setup-note">{t('验证会发一条简短的测试消息，可能消耗少量额度，不包含项目文件。')}</div>}
       <div className="setup-actions">
         {enter && <button className="setup-later" disabled={!hasFolder || !!busy} onClick={enter}>{t('先浏览文件')}</button>}
