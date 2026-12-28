@@ -41,6 +41,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	p := s.Prefix
 	mux.HandleFunc("GET "+p+"/healthz", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]bool{"ok": true}) })
+	// The download page's buttons: counted in the access log, then the installer from the CDN.
+	mux.HandleFunc("GET "+p+"/download/{platform}", download)
 	mux.HandleFunc("POST "+p+"/auth/register", s.register)
 	mux.HandleFunc("POST "+p+"/auth/login", s.login)
 	mux.HandleFunc("POST "+p+"/auth/logout", s.logout)

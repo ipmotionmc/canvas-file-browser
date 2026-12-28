@@ -13,6 +13,9 @@ ENTRY = re.compile(rb'\[(\d{2}/\w{3}/\d{4}):[^\]]+\] "GET /canvas/([^ ]+) HTTP/[
 VERSION = r'(\d{1,8}\.\d{1,8}\.\d{1,8})'
 CLICK = re.compile(r'(windows|mac)-release\.json\?download-click=' + VERSION)
 FILE = re.compile(r'files/Bohu-(win|mac)-' + VERSION + r'-(arm64\.dmg|x64\.exe)(?:\?(.*))?')
+# The download page sends installers from the CDN through this redirect; each one is a download started.
+CDN = re.compile(r'api/download/(windows|mac)\?v=' + VERSION)
+COLUMNS = 5
 
 
 def record(line, sizes, totals):
@@ -23,10 +26,13 @@ def record(line, sizes, totals):
         return
     day, request, status, size = match.groups()
     path = request.decode('ascii', 'ignore')
-    click, binary = CLICK.fullmatch(path), FILE.fullmatch(path)
+    click, binary, cdn = CLICK.fullmatch(path), FILE.fullmatch(path), CDN.fullmatch(path)
     if click and status == b'200':
         platform, version = click.groups()
         column = 0
+    elif cdn and status == b'302':
+        platform, version = cdn.groups()
+        column = 4
     elif binary and binary[4] != 'verify=1':
         filename = path.split('?')[0][6:]
         if filename not in sizes:
@@ -45,7 +51,9 @@ def record(line, sizes, totals):
         return
     date = datetime.datetime.strptime(day.decode(), '%d/%b/%Y').date().isoformat()
     key = '{}  {:7}  {}'.format(date, platform, version)
-    totals.setdefault(key, [0, 0, 0, 0])[column] += 1
+    counts = totals.setdefault(key, [0] * COLUMNS)
+    counts.extend([0] * (COLUMNS - len(counts)))
+    counts[column] += 1
 
 
 def fingerprint(log, offset):
@@ -60,6 +68,8 @@ def update(logfile, packages, statefile):
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = json.loads(statefile.read_text()) if statefile.exists() else {}
         totals = state.setdefault('totals', {})
+        for counts in totals.values():
+            counts.extend([0] * (COLUMNS - len(counts)))
         with logfile.open('rb') as log:
             # Detect both renamed logs and copy-truncate rotation during the last interval.
             offset = state.get('offset', 0)
@@ -82,8 +92,8 @@ def update(logfile, packages, statefile):
 if __name__ == '__main__':
     counts = update(LOG, Path('../packages'), Path('counts.json'))
     if '--quiet' not in sys.argv:
-        print('日期        平台     版本       点击   完整   分段   失败/中断')
+        print('日期        平台     版本       点击   完整   分段   失败/中断  CDN下载')
         for key, values in sorted(counts.items(), reverse=True):
-            print('{:<28} {:>5} {:>6} {:>6} {:>6}'.format(key, *values))
-        print('总计                         {:>5} {:>6} {:>6} {:>6}'.format(
-            *(sum(v[i] for v in counts.values()) for i in range(4))))
+            print('{:<28} {:>5} {:>6} {:>6} {:>6} {:>8}'.format(key, *values))
+        print('总计                         {:>5} {:>6} {:>6} {:>6} {:>8}'.format(
+            *(sum(v[i] for v in counts.values()) for i in range(COLUMNS))))
