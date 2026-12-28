@@ -133,6 +133,7 @@ type videoState struct {
 	URL          string `json:"url,omitempty"`
 	LastFrameURL string `json:"lastFrameUrl,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	Detail       string `json:"detail,omitempty"`
 	seconds      int    // how long the finished video is, when the provider says
 }
 
@@ -161,7 +162,8 @@ func (s *service) poll(ctx context.Context, id string) (videoState, *Failure) {
 			LastFrameURL string `json:"last_frame_url"`
 		} `json:"content"`
 		Error struct {
-			Code string `json:"code"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
 		} `json:"error"`
 		Duration int `json:"duration"`
 	}
@@ -176,8 +178,9 @@ func (s *service) poll(ctx context.Context, id string) (videoState, *Failure) {
 	case "queued", "pending", "running", "processing":
 		return videoState{State: "running"}, nil
 	case "failed", "expired", "cancelled":
-		slog.Warn("video failed", "task", id, "status", status.Status, "code", status.Error.Code)
-		return videoState{State: "failed", Reason: rejectionReason(status.Error.Code)}, nil
+		detail := providerDetail(strings.TrimSpace(status.Status + " " + status.Error.Code + ": " + status.Error.Message))
+		slog.Warn("video failed", "task", id, "detail", detail)
+		return videoState{State: "failed", Reason: rejectionReason(status.Error.Code), Detail: detail}, nil
 	case "succeeded":
 		if !strings.HasPrefix(status.Content.VideoURL, "https://") {
 			return videoState{}, failed("视频已完成但缺少下载地址")

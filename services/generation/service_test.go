@@ -372,7 +372,8 @@ func TestRejectionIsExplained(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	res, _ := http.DefaultClient.Do(req)
 	data, _ := io.ReadAll(res.Body)
-	if !strings.Contains(string(data), "生成结果未通过") || strings.Contains(string(data), "secret") {
+	// The advice, and the provider's own code and words for whoever needs to look closer.
+	if !strings.Contains(string(data), "生成结果未通过") || !strings.Contains(string(data), `"detail":"failed OutputVideoSensitiveContentDetected: secret"`) {
 		t.Error(string(data))
 	}
 }
@@ -464,12 +465,14 @@ func TestLinkedReferencesAreRemovedWhenRejected(t *testing.T) {
 			return false
 		}
 		w.WriteHeader(400)
-		io.WriteString(w, `{"error":{"code":"InvalidParameter.TaskTypeConstraint","message":"private"}}`)
+		io.WriteString(w, `{"error":{"code":"InvalidParameter.TaskTypeConstraint","message":"see https://signed.example/x?X-Amz-Signature=secret"}}`)
 		return true
 	}
 	_, lines := post(t, api.URL+"/v1/videos", `{"prompt":"x","durationSeconds":8}`, file{"video/mp4", "clip"})
 	text, _ := json.Marshal(lines)
-	if !strings.Contains(string(text), "自适应") || strings.Contains(string(text), "private") || len(up.objects) != 0 {
+	// The advice and the provider's own words both come back, without the signed link.
+	if !strings.Contains(string(text), "自适应") || !strings.Contains(string(text), `"detail":"HTTP 400 InvalidParameter.TaskTypeConstraint: see [link]"`) ||
+		strings.Contains(string(text), "secret") || len(up.objects) != 0 {
 		t.Fatal(string(text), up.objects)
 	}
 }
@@ -507,6 +510,60 @@ func TestOnlyNamesKnownProvidersAndKinds(t *testing.T) {
 	c = base()
 	c.Only = map[string][]string{"volcengine": {"music"}}
 	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "image、video、audio") {
+		t.Error(err)
+	}
+}
+
+func TestProviderDetail(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{400, `{"error":{"code":"InvalidParameter.ReferenceAudioNoSpeech","message":"Reference audio without speech is not supported."}}`, "HTTP 400 InvalidParameter.ReferenceAudioNoSpeech: Reference audio without speech is not supported."},
+		{429, `{"ResponseMetadata":{"Error":{"Code":"QuotaSharedPoolExceeded","Message":"Asset quota exceeded"}}}`, "HTTP 429 QuotaSharedPoolExceeded: Asset quota exceeded"},
+		{500, `upstream down`, "HTTP 500 upstream down"},
+	} {
+		if got := upstreamDetail(c.status, []byte(c.body)); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
+		}
+	}
+	if got := providerDetail(strings.Repeat("长", 1000)); len(got) > 2010 || !strings.HasSuffix(got, "…") {
+		t.Error(len(got))
+	}
+}
+
+func TestUsedUpQuotaIsNotARateLimit(t *testing.T) {
+	api, up := start(t, func(c *Config) { c.Video.Provider = "volcengine" })
+	up.respond = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != "POST" {
+			return false
+		}
+		w.WriteHeader(429)
+		io.WriteString(w, `{"error":{"code":"QuotaExceeded","message":"quota of this account is used up"}}`)
+		return true
+	}
+	status, lines := post(t, api.URL+"/v1/videos", `{"prompt":"x","durationSeconds":8}`)
+	text, _ := json.Marshal(lines)
+	if !strings.Contains(string(text), `"kind":"failed"`) || !strings.Contains(string(text), "额度已用完") || !strings.Contains(string(text), "QuotaExceeded: quota of this account is used up") {
+		t.Fatal(status, string(text))
+	}
+}
+
+func TestHiddenModelsAreNotOffered(t *testing.T) {
+	api, _ := start(t, func(c *Config) {
+		c.Video.Provider = "volcengine"
+		c.Hidden = []string{"seedance-2.6", "seedance-2.6-flash"}
+	})
+	req, _ := http.NewRequest("GET", api.URL+"/v1/capabilities", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, _ := http.DefaultClient.Do(req)
+	data, _ := io.ReadAll(res.Body)
+	if strings.Contains(string(data), `"seedance-2.6`) || !strings.Contains(string(data), `"seedance-2.5-flash"`) {
+		t.Error(string(data))
+	}
+	c := &Config{Clients: []Client{{Name: "a", Token: strings.Repeat("t", 32)}}, Hidden: []string{"seedance-9"}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "seedance-9") {
 		t.Error(err)
 	}
 }
