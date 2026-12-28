@@ -33,5 +33,7 @@ export function useRuntime(tool: RuntimeTool, changed?: (status: RuntimeStatus) 
     cancel: () => { void api?.cancel(tool) },
     remove: () => api && run(api.remove(tool)),
     use: (value: boolean) => api && run(api.use(tool, value)),
+    /** Reads the newest manifest now and upgrades installed tools; resolves when done. */
+    check: async () => { if (!api) return; const all = await api.check(); const mine = all.find(x => x.tool === tool); if (mine) setStatus(mine) },
   }
 }

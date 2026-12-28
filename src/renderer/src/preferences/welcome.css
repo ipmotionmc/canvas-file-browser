@@ -54,6 +54,8 @@
 .wb .runtime-choice button {border:1px solid var(--edge);background:var(--panel);font-size:12px;padding:6px 11px;white-space:nowrap}
 .wb .runtime-choice button.setup-install {color:white;border-color:transparent;background:var(--ui-solid)}
 .wb .runtime-choice button.runtime-remove {border:none;background:none;color:var(--dim);padding:6px 4px}
+.wb .runtime-choice button.runtime-check {border:none;background:none;color:var(--dim);padding:6px 4px;display:grid;place-items:center}
+.wb .runtime-choice button.runtime-check svg {width:14px;height:14px}
 .runtime-choice .setup-progress {flex-basis:100%;width:100%;margin:2px 0 0}
 .wb .setup-actions .setup-later {color:var(--dim)}
 .wb .setup-actions .setup-confirm,.wb .welcome-folder button[data-chosen=false] {

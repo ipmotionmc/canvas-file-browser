@@ -12,7 +12,8 @@ import { extractTgz, insideRoot } from '../src/main/runtime/tar.ts'
 import { configureRuntime, installedExecutable, installedProgram, Runtime, runtimePreferred, runtimeRoot } from '../src/main/runtime/service.ts'
 import { binary, systemBinary } from '../src/main/media/ffmpeg.ts'
 import { withRuntimeTools } from '../src/main/agents/discovery.ts'
-import { catalog, packageFor, type RuntimePackage } from '../src/main/runtime/catalog.ts'
+import { builtin, packageFor, parseManifest, resetManifest, type RuntimeManifest, type RuntimePackage } from '../src/main/runtime/catalog.ts'
+const catalog = builtin.tools
 
 /** A minimal ustar writer, so tests can build archives a normal tool would refuse to make. */
 function tar(entries: { name: string; data?: string; type?: string; mode?: number; link?: string }[]) {
