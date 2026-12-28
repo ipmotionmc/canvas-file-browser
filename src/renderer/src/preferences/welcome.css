@@ -42,6 +42,9 @@
 .welcome-body .setup-line button,.pref-shell .setup-line button {border:1px solid var(--edge);background:var(--panel);font-size:12px;padding:7px 11px}
 .wb .setup-line button svg {width:14px;height:14px}
 .wb .setup-line button.setup-refresh {border:none;background:none;color:var(--dim);padding:8px}
+.wb .setup-line button.setup-install {color:white;border-color:transparent;background:var(--ui-solid);white-space:nowrap}
+.wb .setup-line button.setup-install:hover:not(:disabled) {background:var(--ui-solid);filter:brightness(1.08)}
+.setup-progress {display:block;width:calc(100% - 48px);height:4px;margin:10px 0 0 48px;accent-color:var(--ui-accent)}
 .wb .setup-actions .setup-later {color:var(--dim)}
 .wb .setup-actions .setup-confirm,.wb .welcome-folder button[data-chosen=false] {
   color:white;border:none;background:var(--ui-solid);padding:9px 15px;

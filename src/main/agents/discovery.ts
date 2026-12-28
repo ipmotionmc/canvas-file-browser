@@ -3,6 +3,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import spawn from 'cross-spawn'
 import type { AgentInstallation, AgentProvider } from '@core/agent'
+import { installedExecutable } from '../runtime/service'
 
 /** Finder-launched Electron doesn't inherit nvm's PATH. Discover, never source shell profiles. */
 export async function executablePaths(): Promise<string[]> {
@@ -82,5 +83,12 @@ export async function detectAgents(): Promise<AgentInstallation[]> {
     findAgent('codex', paths, bundled),
     findAgent('claude', paths, candidates('claude')),
   ])
-  return [chooseCodex(local, desktop), claude]
+  // The person's own Codex comes first. The copy this app installed is used only when there is none that works.
+  let codex = chooseCodex(local, desktop)
+  const runtime = installedExecutable('codex')
+  if (!codex.available && runtime) {
+    const installed = await findAgent('codex', paths, [runtime])
+    if (installed.available) codex = installed
+  }
+  return [codex, claude]
 }

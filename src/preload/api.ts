@@ -138,6 +138,17 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       return () => { ipc.removeListener('agent:event', handler) }
     },
   },
+  runtime: {
+    status: (tool: import('@core/runtime').RuntimeTool): Promise<import('@core/runtime').RuntimeStatus> => ipc.invoke('runtime:status', tool),
+    install: (tool: import('@core/runtime').RuntimeTool): Promise<import('@core/runtime').RuntimeStatus> => ipc.invoke('runtime:install', tool),
+    cancel: (tool: import('@core/runtime').RuntimeTool): Promise<void> => ipc.invoke('runtime:cancel', tool),
+    remove: (tool: import('@core/runtime').RuntimeTool): Promise<import('@core/runtime').RuntimeStatus> => ipc.invoke('runtime:remove', tool),
+    listen: (fn: (status: import('@core/runtime').RuntimeStatus) => void) => {
+      const handle = (_: unknown, status: import('@core/runtime').RuntimeStatus) => fn(status)
+      ipc.on('runtime:change', handle)
+      return () => { ipc.removeListener('runtime:change', handle) }
+    },
+  },
   account: {
     status: (fresh?: boolean): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:status', fresh),
     login: (email: string, password: string): Promise<import('@core/bohuAccount').BohuStatus> => ipc.invoke('account:login', email, password),
