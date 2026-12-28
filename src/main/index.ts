@@ -144,6 +144,9 @@ if (!app.hasSingleInstanceLock() && !app.requestSingleInstanceLock()) {
       createWindow()
     }
   })
+  // Without a menu of its own Electron adds an English File/Edit/View/Window bar to every window on
+  // Windows and Linux. The app works without one there; macOS keeps it in the system menu bar.
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
   void app.whenReady().then(startWorkspace)
 }
 
