@@ -1,7 +1,7 @@
 #!/bin/bash
 # Install the verified binary before atomically updating the matching website pointer.
 set -eo pipefail
-source "${XINGHAN_ROOT:-$HOME/dev/xinghan-editor}/tools/scripts/deploy/_common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/remote.sh"
 SSH_OPTS+=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o LogLevel=ERROR)
 platform=$1 version=$2 file=$3 checksum=$4
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[a-f0-9]{64}$ ]]
