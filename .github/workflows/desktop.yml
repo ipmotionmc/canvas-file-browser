@@ -2,10 +2,10 @@ name: Desktop installers
 on:
   workflow_dispatch:
   push:
-    branches: [feature/local-agent-workspace, codex/dual-runtime-workbench]
+    branches: [main, codex/dual-runtime-workbench]
     tags: ['v*']
   pull_request:
-    branches: [feature/local-agent-workspace]
+    branches: [main]
 
 permissions:
   contents: read
