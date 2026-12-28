@@ -159,6 +159,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     cancelLogin: (): Promise<void> => ipc.invoke('account:cancelLogin'),
     /** Opens the address of the sign-in that is waiting once more. */
     reopenLogin: (): Promise<void> => ipc.invoke('account:reopenLogin'),
+    openCenter: (): Promise<void> => ipc.invoke('account:openCenter'),
     /** The address to open, while a sign-in waits for the browser. */
     onBrowser: (listener: (login: import('@core/bohuAccount').BohuLogin) => void) => {
       const handler = (_event: unknown, login: import('@core/bohuAccount').BohuLogin) => listener(login)

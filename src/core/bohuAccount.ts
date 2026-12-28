@@ -12,6 +12,8 @@ export interface BohuStatus {
   } | null
   /** preparing: an operator hasn't granted the welcome gift yet. */
   gift?: 'preparing' | 'new' | 'received' | 'disabled' | 'unavailable'
+  /** What the account received, newest first, as the website's account center lists it. */
+  grants?: BohuGrant[]
   error?: string
   at?: number
 }
@@ -23,3 +25,26 @@ export interface BohuLogin { url: string; failed: boolean }
 export interface Expiring { amount: number; at: number }
 
 export const BOHU_SITE = 'https://www.shinghan.com/canvas/account/'
+
+/** One thing the account received: the welcome gift, a gift, a purchase, a compensation or an adjustment. */
+export interface BohuGrant {
+  id: string; amount: number; unit: 'token' | 'media'; kind: string; title: string
+  createdAt: number; expiresAt?: number; expired?: boolean
+  /** Seen on the website's account center. */
+  read: boolean
+}
+export const GRANT_KINDS: Record<string, string> = { signup: '新用户礼物', gift: '赠送', purchase: '购买', compensation: '补偿', adjustment: '调整' }
+
+/** The site's grant records, checked: anything malformed is left out rather than shown wrong. */
+export function grantsFrom(records: unknown): BohuGrant[] {
+  if (!Array.isArray(records)) return []
+  return records.flatMap((r): BohuGrant[] => {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !Number.isFinite(r.amount) || !Number.isFinite(r.created_at)) return []
+    return [{
+      id: r.id, amount: r.amount, unit: r.unit === 'media' ? 'media' : 'token', kind: typeof r.kind === 'string' ? r.kind : 'gift',
+      title: typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 80) : GRANT_KINDS[r.kind] ?? '积分',
+      createdAt: r.created_at, ...(Number.isFinite(r.expires_at) && { expiresAt: r.expires_at }), ...(r.expired === true && { expired: true }),
+      read: r.read_at != null,
+    }]
+  }).sort((a, b) => b.createdAt - a.createdAt)
+}

@@ -33,3 +33,7 @@
 .login-link button { height:36px; min-width:106px }
 .login-dialog header button { width:30px; height:30px; padding:0; background:none }
 .login-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px }
+
+/* A gift arrived that has not been looked at yet: a dot on the avatar, which leaves the name its room. */
+.account-avatar { position:relative }
+.account-avatar[data-gift]::after { content:""; position:absolute; top:-2px; right:-2px; width:8px; height:8px; border-radius:50%; background:var(--ui-warm,#e0802f); box-shadow:0 0 0 2px var(--ui-sidebar,#f6f7f8) }

@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { BohuLogin, BohuStatus } from '@core/bohuAccount'
+import { grantsFrom } from '@core/bohuAccount'
 import type { Broadcast, Registry } from '../host'
 import type { SecretStore } from '../media/settings'
 
@@ -57,6 +58,8 @@ class BohuAccount {
     handle('account:browserLogin', () => this.browserLogin())
     handle('account:reopenLogin', () => this.show())
     handle('account:cancelLogin', () => { this.waiting?.cancel() })
+    // The website's account center, in the system browser: balance, gifts and the account itself.
+    handle('account:openCenter', async () => { await this.open?.(process.env.CANVAS_ACCOUNT_PAGE || PAGE) })
   }
 
   private base() { return (process.env.CANVAS_ACCOUNT_URL || SITE).replace(/\/$/, '') }
@@ -186,8 +189,8 @@ class BohuAccount {
     if (!this.token) return { signedIn: false }
     if (!fresh && this.last.user && Date.now() - (this.last.at ?? 0) < 30_000) return this.last
     try {
-      const me = await this.call<{ user: BohuStatus['user']; wallet: BohuStatus['wallet']; gift: { state: BohuStatus['gift'] } }>('GET', '/device/me')
-      const status: BohuStatus = { signedIn: true, user: me.user, wallet: me.wallet, gift: me.gift.state, at: Date.now() }
+      const me = await this.call<{ user: BohuStatus['user']; wallet: BohuStatus['wallet']; gift: { state: BohuStatus['gift'] }; records?: unknown }>('GET', '/device/me')
+      const status: BohuStatus = { signedIn: true, user: me.user, wallet: me.wallet, gift: me.gift.state, grants: grantsFrom(me.records), at: Date.now() }
       this.publish(status)
       return status
     } catch (error) {
