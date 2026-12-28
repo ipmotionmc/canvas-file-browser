@@ -352,11 +352,13 @@
   background:color-mix(in srgb,var(--night-green,#1f9a7c) 12%,transparent); color:var(--night-green,#1f9a7c); font-weight:600;
 }
 .wb .wb-sessions .wb-session[aria-pressed=true] .thread-meta { color:inherit; }
-.wb .wb-sessions .wb-session[data-editing] { padding:2px 4px; }
+/* Renaming keeps the row's size and the text where it was: the field's border and padding sit inside the row's own 8px. */
+.wb .wb-sessions .wb-session { box-sizing:border-box; }
+.wb .wb-sessions .wb-session[data-editing] { padding:3px 2px; }
 .wb .wb-sessions .thread-rename {
-  grid-column:1/-1; width:100%; min-width:0; height:24px; padding:0 6px; border-radius:5px;
+  grid-column:1/-1; box-sizing:border-box; width:100%; min-width:0; height:24px; margin:0; padding:0 5px; border-radius:5px;
   border:1px solid var(--night-green,#1f9a7c); background:var(--night-panel,#fff); color:var(--night-text,#1e2731);
-  font:500 12.5px/22px var(--font-ui); outline:none; box-shadow:0 0 0 3px color-mix(in srgb,var(--night-green,#1f9a7c) 18%,transparent);
+  font:inherit; font-size:12.5px; line-height:22px; outline:none; box-shadow:0 0 0 3px color-mix(in srgb,var(--night-green,#1f9a7c) 18%,transparent);
 }
 .wb-session .thread-label { font-size:12.5px; }
 .wb-session .thread-meta { display:flex; align-items:center; justify-content:flex-end; min-width:12px; color:var(--night-muted,#78808c); font:400 11px/16px var(--font-ui); font-variant-numeric:tabular-nums; }
