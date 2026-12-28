@@ -6,7 +6,7 @@ import { changePreferences, usePreferences } from './store'
 import { languages } from './languages'
 import { useT } from './i18n'
 import { Select } from '../ui/Select'
-import { SkinPreview } from './AppearanceSettings'
+import { CanvasPreview, SkinPreview } from './AppearanceSettings'
 import { CodexConnection } from './CodexConnection'
 import './settings.css'
 import './welcome.css'
@@ -81,6 +81,8 @@ function Welcome({ folder, onFolder, done }: { folder: Entry | null; onFolder: (
               {skin.id === palette.id && <Check />}
             </button>)}
           </div>
+          {/* What the canvas will look like with this theme, before anything is open. */}
+          <CanvasPreview />
         </div>
         <div className="setup-line welcome-folder">
           <div className="setup-symbol"><FolderOpen /></div>
