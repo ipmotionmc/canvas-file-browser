@@ -14,7 +14,7 @@ export async function fetchVideoResult(
   signal: AbortSignal,
   progress: (phase: string) => Promise<void>,
   pollMs = 5000
-): Promise<{ data?: Uint8Array; lastFrameUrl?: string; reason?: string }> {
+): Promise<{ data?: Uint8Array; lastFrameUrl?: string; reason?: string; detail?: string }> {
   const deadline = Date.now() + 30 * 60 * 1000
   let pollFailures = 0
   let downloadFailures = 0
@@ -39,7 +39,7 @@ export async function fetchVideoResult(
     }
     signal.throwIfAborted()
     pollFailures = 0
-    if (result.state === 'failed') return { reason: result.reason }
+    if (result.state === 'failed') return { reason: result.reason, detail: result.detail }
     if (result.state === 'running') {
       await progress('正在生成视频')
       await wait(pollMs)

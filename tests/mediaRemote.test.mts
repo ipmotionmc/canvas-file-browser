@@ -157,3 +157,14 @@ test('without a service or keys, generation is paid by the signed-in account', a
   assert.equal(seen[0].path, '/v1/capabilities')
   assert.ok(create({ ppio: 'own-key' }) instanceof CloudMediaProvider, 'keys on this computer still come first')
 })
+
+test("the provider's own words reach the caller when a generation fails", async t => {
+  const { provider, replies } = await setup(t)
+  const detail = 'HTTP 400 InvalidParameter.ReferenceAudioNoSpeech: Reference audio without speech is not supported.'
+  replies['/v1/images'] = lines({ error: { kind: 'failed', message: '生成服务返回 HTTP 400，未自动重新提交', detail } })
+  const failed = await provider.image(image, []).catch(e => e)
+  assert.ok(failed instanceof MediaError)
+  assert.equal(failed.detail, detail)
+  replies['/v1/videos/ppio:b'] = res => res.end(JSON.stringify({ state: 'failed', reason: '内容审核', detail: 'failed OutputVideoSensitiveContentDetected: x' }))
+  assert.deepEqual(await provider.poll('ppio:b'), { state: 'failed', reason: '内容审核', detail: 'failed OutputVideoSensitiveContentDetected: x' })
+})

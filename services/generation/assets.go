@@ -81,8 +81,9 @@ func (s *service) upload(ctx context.Context, ref reference) (string, *Failure) 
 	defer file.Close()
 	key := "canvas-media-temporary/" + randomName() + extensions[ref.mime]
 	if err := s.bucket.send(ctx, "PUT", key, ref.mime, file, ref.size); err != nil {
-		slog.Warn("reference upload failed", "error", links.ReplaceAllString(err.Error(), "[link]"))
-		return key, failed("参考素材上传失败，尚未提交生成")
+		detail := providerDetail(err.Error())
+		slog.Warn("reference upload failed", "error", detail)
+		return key, &Failure{Kind: "failed", Message: "参考素材上传失败，尚未提交生成", Detail: detail, status: 502}
 	}
 	return key, nil
 }

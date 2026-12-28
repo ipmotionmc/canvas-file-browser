@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -34,7 +35,9 @@ type Failure struct {
 	Code         string `json:"code,omitempty"`
 	Uncertain    bool   `json:"uncertain,omitempty"`
 	RetryAfterMs int64  `json:"retryAfterMs,omitempty"`
-	status       int
+	// Detail is what the provider said, links removed, so the caller and its agent can see why.
+	Detail string `json:"detail,omitempty"`
+	status int
 }
 
 func (f *Failure) Error() string { return f.Message }
@@ -51,6 +54,47 @@ type gateway struct {
 }
 
 var links = regexp.MustCompile(`https?://[^\s"'\\]+`)
+
+// providerDetail keeps a provider's reply for the caller: signed links and data are replaced, the length is bounded.
+func providerDetail(text string) string {
+	text = strings.TrimSpace(links.ReplaceAllString(text, "[link]"))
+	if len(text) > 2000 {
+		text = strings.ToValidUTF8(text[:2000], "") + "…"
+	}
+	return text
+}
+
+// upstreamDetail names the provider's code and message when its reply has them, else the reply itself.
+func upstreamDetail(status int, body []byte) string {
+	var reply struct {
+		Code    any    `json:"code"`
+		Message string `json:"message"`
+		Error   struct {
+			Code    any    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+		ResponseMetadata struct {
+			Error struct {
+				Code    string `json:"Code"`
+				Message string `json:"Message"`
+			} `json:"Error"`
+		} `json:"ResponseMetadata"`
+	}
+	text := string(body)
+	if json.Unmarshal(body, &reply) == nil {
+		for _, pair := range [][2]any{{reply.Error.Code, reply.Error.Message}, {reply.ResponseMetadata.Error.Code, reply.ResponseMetadata.Error.Message}, {reply.Code, reply.Message}} {
+			code, message := fmt.Sprint(pair[0]), pair[1].(string)
+			if code == "<nil>" || code == "0" {
+				code = ""
+			}
+			if code != "" || message != "" {
+				text = strings.TrimSpace(code + ": " + message)
+				break
+			}
+		}
+	}
+	return providerDetail(fmt.Sprintf("HTTP %d %s", status, text))
+}
 
 func retryAfter(header http.Header) int64 {
 	value := header.Get("Retry-After")
@@ -96,9 +140,14 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 		}
 		body = bytes.NewReader(data)
 	}
+	var sendErr error
 	interrupted := func() *Failure {
+		detail := ""
+		if sendErr != nil {
+			detail = providerDetail(sendErr.Error())
+		}
 		if read {
-			return &Failure{Kind: "transient", Message: "查询任务时连接中断或超时", status: 502}
+			return &Failure{Kind: "transient", Message: "查询任务时连接中断或超时", Detail: detail, status: 502}
 		}
 		reason := "生成服务响应中断"
 		if ctx.Err() == context.DeadlineExceeded {
@@ -107,7 +156,7 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 		if c.submission {
 			reason += "，未确认结果，未重复提交"
 		}
-		return &Failure{Kind: "failed", Message: reason, Uncertain: c.submission, status: 502}
+		return &Failure{Kind: "failed", Message: reason, Uncertain: c.submission, Detail: detail, status: 502}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, g.origin+c.path, body)
 	if err != nil {
@@ -117,29 +166,37 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 	req.Header.Set("Content-Type", "application/json")
 	res, err := g.client.Do(req)
 	if err != nil {
+		sendErr = err
 		return interrupted()
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		// The reason stays in the server log. It may quote a signed link.
-		detail, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
-		slog.Warn("upstream rejected", "path", c.path, "status", res.StatusCode, "detail", links.ReplaceAllString(string(detail[:min(len(detail), 1000)]), "[link]"))
+		// The provider's reason goes back too, without signed links, so whoever asked can tell what went wrong.
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
+		detail := upstreamDetail(res.StatusCode, raw)
+		slog.Warn("upstream rejected", "path", c.path, "status", res.StatusCode, "detail", detail)
 		busy := res.StatusCode == 408 || res.StatusCode == 429 || res.StatusCode >= 500
-		if read && busy {
-			return &Failure{Kind: "transient", Message: "查询服务暂时不可用", RetryAfterMs: retryAfter(res.Header), status: 502}
+		// A used-up quota is not a rate limit: waiting does not help.
+		quota := strings.Contains(strings.ToLower(detail), "quota")
+		if read && busy && !quota {
+			return &Failure{Kind: "transient", Message: "查询服务暂时不可用", RetryAfterMs: retryAfter(res.Header), Detail: detail, status: 502}
 		}
-		if res.StatusCode == 429 {
+		if res.StatusCode == 429 && !quota {
 			wait := retryAfter(res.Header)
 			if wait == 0 {
 				wait = 30000
 			}
-			return &Failure{Kind: "limited", Message: "生成服务限流", RetryAfterMs: wait, status: 429}
+			return &Failure{Kind: "limited", Message: "生成服务限流", RetryAfterMs: wait, Detail: detail, status: 429}
 		}
-		if reason := rejectionIn(detail); reason != "" {
-			return failed(reason)
+		message := rejectionIn(raw)
+		if message == "" && quota {
+			message = "供应商额度已用完，请联系管理员"
 		}
-		return &Failure{Kind: "failed", Message: fmt.Sprintf("生成服务返回 HTTP %d，未自动重新提交", res.StatusCode),
-			Uncertain: c.submission && (res.StatusCode >= 500 || res.StatusCode == 408), status: 502}
+		if message == "" {
+			message = fmt.Sprintf("生成服务返回 HTTP %d，未自动重新提交", res.StatusCode)
+		}
+		return &Failure{Kind: "failed", Message: message, Detail: detail,
+			Uncertain: c.submission && !quota && (res.StatusCode >= 500 || res.StatusCode == 408), status: 502}
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, c.limit+1))
 	if err != nil {

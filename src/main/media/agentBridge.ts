@@ -115,7 +115,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
                     .join('、')
                 : '合成未完成，请检查项目文件、输出目录和本机 FFmpeg'
           actions.report?.(id, 'failed', message)
-          return { success: false, text: JSON.stringify({ error: message }) }
+          return { success: false, text: JSON.stringify({ error: message, ...(error instanceof MediaError && error.detail && { detail: error.detail }) }) }
         }
         return {
           success: false,
@@ -128,6 +128,8 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
                     ? '请使用生成结果中完整的 jobId（UUID）和 0 至 30 的整数 waitSeconds，不要使用 requestId 或重新提交生成'
                     : '工具参数不符合约定，请检查字段、时长和输出路径'
                   : '媒体工具处理失败，请检查宿主配置；未返回供应商原始错误',
+            // The provider's own code and message, so the agent can tell the person why.
+            ...(error instanceof MediaError && error.detail && { detail: error.detail }),
           }),
         }
       }

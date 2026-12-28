@@ -28,7 +28,7 @@ curl http://127.0.0.1:8080/healthz
 | Seedance 2.0 Mini | ✓ | | ✓ |
 | Seed Audio 1.5 | | | ✓ |
 
-每个模型优先使用 `image.provider` 或 `video.provider`。该供应商没有这个模型或没填密钥时，使用火山方舟，前提是填写了 `volcengine` 密钥。`only` 可以把某个密钥限定在部分类型，例如 `only: { volcengine: [audio] }` 时火山方舟只用于 Seed Audio，只有火山方舟提供的 Seedance 模型不会出现。选择只取决于配置，请求失败时不会换供应商。`GET /v1/capabilities` 只列出当前配置能用的模型。
+每个模型优先使用 `image.provider` 或 `video.provider`。该供应商没有这个模型或没填密钥时，使用火山方舟，前提是填写了 `volcengine` 密钥。`hidden` 列出的模型不会提供，例如供应商账号还没开通的模型。`only` 可以把某个密钥限定在部分类型，例如 `only: { volcengine: [audio] }` 时火山方舟只用于 Seed Audio，只有火山方舟提供的 Seedance 模型不会出现。选择只取决于配置，请求失败时不会换供应商。`GET /v1/capabilities` 只列出当前配置能用的模型。
 
 - PPIO 和 Novita 的参考素材先上传到 R2，再登记到素材库审核。内容相同的素材会复用已审核的编号，编号保存在 `assetCache` 指定的文件里。
 - 火山方舟直接接收图片和音频，视频使用 24 小时有效的 R2 链接，任务结束后删除。服务重启会丢失待删除记录，请在 R2 为 `canvas-media-temporary/` 前缀设置几天后过期的规则。
@@ -94,3 +94,7 @@ go test ./...
 ```
 
 macOS 上使用较旧的 Go 时，如果测试程序无法启动，加 `-ldflags=-linkmode=external`。
+
+## 错误信息
+
+失败时除了给用户看的 `message`，还会在 `detail` 里带上供应商的原始状态码、错误码和说明（签名链接替换为 `[link]`，最长 2000 字），客户端会原样交给 Agent，方便查错。供应商额度用完（错误里含 quota）按失败处理，不再报成限流。

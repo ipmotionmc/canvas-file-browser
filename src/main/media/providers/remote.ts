@@ -18,6 +18,7 @@ export interface MediaServiceConfig {
 const failure = z.object({ error: z.object({
   kind: z.enum(['failed', 'limited', 'transient']), message: z.string().max(500),
   uncertain: z.boolean().optional(), retryAfterMs: z.number().optional(), code: z.string().max(60).optional(),
+  detail: z.string().max(4000).optional(),
 }) })
 const line = z.union([failure, z.object({ phase: z.string() }), z.object({ id: z.string().min(1).max(220) }), z.object({ mime: z.string(), data: z.string() }),
   z.object({ url: z.string().url(), subtitlesUrl: z.string().url().optional() })])
@@ -26,11 +27,11 @@ const capabilities = z.object({ image: z.boolean(), video: z.boolean(), audio: z
   prices: z.record(z.string(), z.record(z.string(), z.number())).optional() })
 
 function fail(value: z.infer<typeof failure>): never {
-  const { kind, message, uncertain, retryAfterMs = 0 } = value.error
+  const { kind, message, uncertain, retryAfterMs = 0, detail } = value.error
   const headers = new Headers({ 'retry-after': String(Math.ceil(retryAfterMs / 1000)) })
   if (kind === 'limited') throw new SubmissionLimited(new Response(null, { headers }))
   if (kind === 'transient') throw new TransientReadError(message, new Response(null, { headers }))
-  throw new MediaError(message, uncertain)
+  throw new MediaError(message, uncertain, detail)
 }
 
 /** The access token must not cross a public network in clear text. */
@@ -174,7 +175,7 @@ export class RemoteMediaProvider implements GenerationProvider {
       throw new TransientReadError('查询服务暂时不可用')
     }
     const state = z.object({ state: z.enum(['running', 'succeeded', 'failed']), url: z.string().optional(),
-      lastFrameUrl: z.string().optional(), reason: z.string().max(200).optional() }).safeParse(value)
+      lastFrameUrl: z.string().optional(), reason: z.string().max(200).optional(), detail: z.string().max(4000).optional() }).safeParse(value)
     if (!state.success) throw new MediaError('视频任务状态响应无效')
     return state.data
   }

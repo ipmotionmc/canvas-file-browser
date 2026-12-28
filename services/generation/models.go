@@ -40,6 +40,9 @@ var models = func() []model {
 // provider names the gateway that serves a model, or "" when none does. The configured gateway comes first
 // and Volcengine covers the models it lacks. Only the configuration decides, never the outcome of a request.
 func (c *Config) provider(m model) string {
+	if slices.Contains(c.Hidden, m.ID) {
+		return ""
+	}
 	preferred := map[string]string{"image": c.Image.Provider, "video": c.Video.Provider}[m.Kind]
 	for _, name := range []string{preferred, "volcengine"} {
 		if only, limited := c.Only[name]; limited && !slices.Contains(only, m.Kind) {

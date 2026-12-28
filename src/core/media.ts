@@ -11,6 +11,8 @@ export interface MediaJobView {
   aspectRatio?: string
   jobId: string; kind: MediaKind; state: MediaState; phase: string
   outputPath: string; references: string[]; createdAt: number; updatedAt: number; error?: string
+  /** What the provider itself said when it failed, so an agent can tell why. */
+  detail?: string
 }
 // Sequence cards link to existing session jobs. No prompt, provider receipt or source path is copied.
 export interface SequenceSlot {
