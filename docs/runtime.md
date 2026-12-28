@@ -14,20 +14,14 @@
 - 只升级这台电脑装过的工具；新版本在后台下载、校验、试启动，装好之前一直用旧版本，装好后删掉旧版本。用户「用本机的还是唐伯虎的」的选择不变。升级失败只写日志，旧版本照常用。
 - 「设置」里显示已装版本；有新版本时显示「新版本 x 会在后台自动更新」或「正在更新到 x · N%」，旁边的 ↻ 可以立即检查。
 
-升级 Codex 的步骤：
+发布新版本只需要一条命令，不改代码：
 
 ```sh
-gh release download rust-v<版本> --repo openai/codex -p 'codex-npm-darwin-arm64-<版本>.tgz' -p 'codex-npm-win32-x64-<版本>.tgz' -D /tmp/codex
-shasum -a 256 /tmp/codex/*.tgz   # 与 GitHub release 页面的 digest 对照
+npm run runtime:publish -- codex 0.181.0           # 从 GitHub 下载 OpenAI 官方包，按 GitHub 公布的 digest 校验
+npm run runtime:publish -- ffmpeg 9.2 /tmp/ffmpeg  # 先用 scripts/release/ffmpeg-package.mjs 打好包
 ```
 
-在 `catalog.ts` 改版本、文件名、大小和摘要，并把 `serial` 加一，然后：
-
-```sh
-npm run runtime:publish -- /tmp/codex codex
-```
-
-脚本先上传还不存在的包并从 CDN 读回校验，再确认清单里所有包都在 CDN 上，最后用 `~/.config/bohu-release/update-private.pem` 签名、上传清单并读回比对。序号只能往前，CDN 上已有更高序号或同序号不同内容时会拒绝。只改清单时用 `npm run runtime:publish -- --manifest`。所有装了客户端的用户会自动升级，不需要发客户端版本；下次发客户端时内置清单也是新的。新版本要先用本机的协议测试（会话、审批、起标题）确认兼容。
+脚本取 CDN 上现在的清单（还没有时用客户端内置的），把这个工具换成新版本、序号加一；先上传还不存在的包并从 CDN 读回校验，再确认清单里每个包都在 CDN 上，最后用 `~/.config/bohu-release/update-private.pem` 签名、上传清单并读回比对。所有装过这个工具的客户端会在 6 小时内自动升级，新用户点「一键安装」时直接装最新版，不需要发客户端版本。`catalog.ts` 里的清单只是随客户端带的离线兜底，不用改。新版本要先用本机的协议测试（会话、审批、起标题）确认兼容。`npm run runtime:publish -- --manifest` 只重新发布当前清单。
 
 ## FFmpeg
 
@@ -35,5 +29,5 @@ npm run runtime:publish -- /tmp/codex codex
 
 - 用的是 GPL 版本（含 libx264、libx265、libass、freetype），因为合成和 Agent 写的命令都默认用 libx264。macOS 来自 martin-riedl.de（带开发者签名），Windows 来自 GitHub 上的 BtbN/FFmpeg-Builds。
 - `scripts/release/ffmpeg-package.mjs` 先按上游公布的 sha256 校验，再只保留 ffmpeg、ffprobe，并附上 GPLv3 全文（LICENSE.txt）和上游地址、摘要、构建脚本、源码提供说明（SOURCE.txt），重新打成 tgz。catalog 固定的是重新打包后的摘要。
-- 上传：`npm run runtime:publish -- <tgz 目录> ffmpeg`。
+- 上传：`npm run runtime:publish -- ffmpeg <版本> <tgz 目录>`。
 - macOS 上苹方（PingFang）是系统保留字体，任何外部程序（包括 FFmpeg 的 libass）都打不开，字幕会显示成方块。用 ASS 字幕或 drawtext 烧中文字幕时请写 Hiragino Sans GB、STHeiti 等系统可读的字体。

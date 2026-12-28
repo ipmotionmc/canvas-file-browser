@@ -141,3 +141,29 @@ test('installed tools upgrade from the CDN in the background, keep working meanw
   await runtime.refresh(publicKey)
   assert.deepEqual(requests.slice(before), ['/manifest.json'])
 })
+
+test('installing by hand takes the latest published version, not the one the app shipped with', { skip: process.platform === 'win32' }, async t => {
+  const dir = await scratch(t)
+  const archive = tar([{ name: 'package/vendor/t/bin/codex', data: '#!/bin/sh\necho codex-cli 0.300.0\n', mode: 0o755 }])
+  const next: RuntimeManifest = {
+    kind: 'bohu-runtime', serial: builtin.serial + 5,
+    tools: { ...builtin.tools, codex: { version: '0.300.0', packages: { [platformKey()]: {
+      file: 'codex/0.300.0/codex.tgz', size: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
+      root: 'package/vendor/t/', entry: 'bin/codex',
+    } } } },
+  }
+  const server = createServer((req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname
+    if (path === '/manifest.json') return res.writeHead(200).end(JSON.stringify(signed(next, keys.privateKey)))
+    if (path === '/codex/0.300.0/codex.tgz') return res.writeHead(200, { 'content-length': archive.length }).end(archive)
+    res.writeHead(404).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  configureRuntime(join(dir, 'runtime'), publicKey)
+  const runtime = new Runtime(() => {}, { origin: 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/', publicKey })
+  const done = await runtime.install('codex')
+  assert.equal(done.state, 'installed', done.error)
+  assert.equal(done.version, '0.300.0')
+  assert.equal(installedExecutable('codex'), join(dir, 'runtime', 'codex', '0.300.0', 'bin', 'codex'))
+})

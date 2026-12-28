@@ -132,15 +132,19 @@ export class Runtime {
   private origin: string
   private pkg: (tool: RuntimeTool) => RuntimePackage | undefined
   private system: (tool: RuntimeTool) => string | undefined
+  private publicKey: string
   constructor(private broadcast: Broadcast, options: {
     origin?: string
     pkg?: (tool: RuntimeTool) => RuntimePackage | undefined
     /** Where the person's own copy is, if any. */
     system?: (tool: RuntimeTool) => string | undefined
+    /** The key manifests are signed with. */
+    publicKey?: string
   } = {}) {
     this.origin = options.origin ?? runtimeOrigin
     this.pkg = options.pkg ?? (tool => packageFor(tool))
     this.system = options.system ?? (() => undefined)
+    this.publicKey = options.publicKey ?? releasePublicKey
   }
 
   status(tool: RuntimeTool): RuntimeStatus {
@@ -161,6 +165,8 @@ export class Runtime {
 
   /** Installs the manifest's version. In the background (an upgrade), the person's choice of copy is left as it is. */
   async install(tool: RuntimeTool, background = false) {
+    // Asked for by hand, it installs the latest version published, not the one the app shipped with.
+    if (!background && !this.jobs.has(tool)) await this.readManifest(this.publicKey, 5_000)
     const pkg = this.pkg(tool)
     if (!pkg || !root) throw Error('这台电脑的系统暂不支持一键安装')
     if (this.jobs.has(tool)) return this.status(tool)
@@ -222,11 +228,22 @@ export class Runtime {
    * Looks for newer tools: reads the signed manifest from the CDN, keeps it when its serial is higher,
    * then installs the new version of every tool installed here, in the background. Tools never installed are left alone.
    */
-  async refresh(publicKey = releasePublicKey) {
+  async refresh(publicKey = this.publicKey) {
+    if (!root) return
+    await this.readManifest(publicKey)
+    for (const tool of RUNTIME_TOOLS) {
+      if (installedVersions(tool, this.pkg(tool)).length) {
+        await this.tidy(tool)
+        await this.install(tool, true)
+      }
+    }
+  }
+  /** Takes the signed manifest from the CDN when it is newer than the one in use, and keeps a copy. */
+  private async readManifest(publicKey = this.publicKey, timeout = 15_000) {
     if (!root) return
     try {
       const response = await fetch(new URL(manifestName + '?t=' + Math.floor(Date.now() / 60_000), this.origin), {
-        signal: AbortSignal.timeout(15_000), redirect: 'error', cache: 'no-store', credentials: 'omit',
+        signal: AbortSignal.timeout(timeout), redirect: 'error', cache: 'no-store', credentials: 'omit',
       })
       const text = response.ok ? await response.text() : ''
       if (text && text.length < 65536) {
@@ -238,12 +255,6 @@ export class Runtime {
         }
       }
     } catch (error) { console.warn('[runtime] manifest', error instanceof Error ? error.message : error) }
-    for (const tool of RUNTIME_TOOLS) {
-      if (installedVersions(tool, this.pkg(tool)).length) {
-        await this.tidy(tool)
-        await this.install(tool, true)
-      }
-    }
   }
   /** At start, after the app settles, and then every few hours. */
   schedule(every = 6 * 3600_000, first = 30_000) {

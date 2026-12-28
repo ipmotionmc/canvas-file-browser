@@ -186,6 +186,8 @@ test('a download cut off halfway continues where it stopped, or starts over when
   const ranges: (string | undefined)[] = []
   let honour = true
   const server = createServer((req, res) => {
+    // No manifest published: the install goes by the app's own.
+    if (req.url!.startsWith('/manifest.json')) return void res.writeHead(404).end()
     ranges.push(req.headers.range)
     const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0)
     if (!req.headers.range) {
