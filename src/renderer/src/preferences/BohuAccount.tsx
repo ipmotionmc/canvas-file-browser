@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ExternalLink, Gift, LoaderCircle, LogOut, RotateCw, UserRound } from 'lucide-react'
-import { BOHU_SITE } from '@core/bohuAccount'
+import { GRANT_KINDS, type BohuGrant } from '@core/bohuAccount'
+import { freshGrants, markSeen, useGiftsSeen } from '../account/gifts'
+import { grantAmount } from '../account/grantText'
 import { tokenText } from '@core/usage'
 import { useT } from './i18n'
 import { usePreferences } from './store'
@@ -60,11 +62,13 @@ function Card() {
           <button className="setup-refresh" aria-label={t('刷新')} title={t('刷新')} disabled={!!busy} onClick={() => void refresh()}>
             {busy === 'refresh' ? <LoaderCircle className="setup-spin" /> : <RotateCw />}
           </button>
+          <button className="bohu-center" title={t('在浏览器打开官网的账号中心')} onClick={() => void window.desktop.account.openCenter()}>{t('账号中心')}<ExternalLink /></button>
           <button disabled={!!busy} onClick={() => void leave()}><LogOut />{t('退出')}</button>
         </> : waiting
           ? <button onClick={cancelLogin}><LoaderCircle className="setup-spin" />{t('取消')}</button>
           : <button className="bohu-primary" onClick={() => void browserLogin()}>{t('在浏览器中登录')}<ExternalLink /></button>}
       </div>
+      {status.signedIn && status.grants && <Grants grants={status.grants} />}
       {!status.signedIn && !waiting && (
         password ? (
           <form className="bohu-form" onSubmit={submit}>
@@ -74,11 +78,39 @@ function Card() {
           </form>
         ) : (
           <div className="bohu-links">
-            <a className="bohu-signup" href={BOHU_SITE} target="_blank" rel="noreferrer">{t('还没有账号？去官网注册')}<ExternalLink /></a>
+            <button className="bohu-signup" onClick={() => void window.desktop.account.openCenter()}>{t('还没有账号？去官网注册')}<ExternalLink /></button>
             <button className="bohu-alt" onClick={() => showPassword(true)}>{t('用邮箱和密码登录')}</button>
           </div>
         )
       )}
     </div>
+  )
+}
+
+/** What the account received, as on the website's account center. Shown here counts as seen. */
+function Grants({ grants }: { grants: BohuGrant[] }) {
+  const t = useT(), locale = usePreferences((s) => s.locale)
+  const seen = useGiftsSeen((s) => s.seen)
+  const [fresh] = useState(() => new Set(freshGrants(grants, seen).map((g) => g.id)))
+  useEffect(() => { markSeen(grants) }, [grants])
+  const day = (ms: number) => new Date(ms).toLocaleDateString(locale)
+  return (
+    <section className="bohu-grants" aria-label={t('获得记录')}>
+      <h4>{t('获得记录')}</h4>
+      {grants.length === 0 ? <p className="bohu-grants-empty"><Gift />{t('还没有记录。礼物到账后会出现在这里。')}</p> : (
+        <ul>
+          {grants.slice(0, 20).map((g) => (
+            <li key={g.id} data-fresh={fresh.has(g.id) || undefined} data-expired={g.expired || undefined}>
+              <span className="bohu-grant-mark"><Gift /></span>
+              <div>
+                <b>{g.title}{fresh.has(g.id) && <em>{t('新')}</em>}</b>
+                <small>{t(GRANT_KINDS[g.kind] ?? '积分')} · {day(g.createdAt)}{g.expiresAt ? ' · ' + (g.expired ? t('已过期') : day(g.expiresAt) + ' ' + t('到期')) : ''}</small>
+              </div>
+              <strong data-minus={g.amount < 0 || undefined}>{grantAmount(g, locale, t)}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }

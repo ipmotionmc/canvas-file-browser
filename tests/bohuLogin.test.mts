@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { grantsFrom } from '../src/core/bohuAccount.ts'
 import { createHash } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -18,7 +19,11 @@ const site = createServer(async (req, res) => {
     const data = JSON.parse(body)
     return createHash('sha256').update(data.code_verifier).digest('base64url') === challenge && data.code === 'once' ? send(200, { token: 'token' }) : send(400, { error: { message: '授权码无效' } })
   }
-  if (req.url === '/device/me') return send(200, { user: { name: '小唐', email: 'tang@example.test' }, wallet: null, gift: { state: 'none' } })
+  if (req.url === '/device/me') return send(200, { user: { name: '小唐', email: 'tang@example.test' }, wallet: null, gift: { state: 'new' }, records: [
+    { id: 'g1', amount: 500000, unit: 'token', kind: 'signup', title: 'Token 大礼包', created_at: 1766000000000, read_at: 1766000100000, expires_at: null, expired: false },
+    { id: 'g2', amount: 2000, unit: 'media', kind: 'gift', title: '春节媒体积分', created_at: 1766900000000, read_at: null, expires_at: 1769500000000, expired: false },
+    { id: 'bad', amount: 'lots', unit: 'token', kind: 'gift', title: 'x', created_at: 1 },
+  ] })
   send(200, {})
 })
 const vault = { isEncryptionAvailable: () => true, encryptString: (text: string) => Buffer.from(text), decryptString: (data: Buffer) => data.toString() }
@@ -78,4 +83,19 @@ test('a code the website refuses is an error', async () => {
   const { done, back } = await start(async () => {})
   await back('wrong')
   await assert.rejects(done, /授权码无效/)
+})
+
+test('the account lists what it received, newest first, and opens its account center in the browser', async () => {
+  const { done, back } = await start(async () => {})
+  await back('once')
+  await done
+  const status = await bohu.status(true)
+  assert.deepEqual(status.grants?.map(g => [g.id, g.unit, g.read, g.expiresAt]), [['g2', 'media', false, 1769500000000], ['g1', 'token', true, undefined]])
+  assert.equal(status.grants?.[1].title, 'Token 大礼包')
+  assert.deepEqual(grantsFrom([{ id: 'n', amount: 1, kind: 'purchase', created_at: 2 }])[0], { id: 'n', amount: 1, unit: 'token', kind: 'purchase', title: '购买', createdAt: 2, read: false })
+  assert.deepEqual(grantsFrom(null), [])
+  opened = []
+  await calls['account:openCenter']!()
+  assert.deepEqual(opened, ['https://site.test/account/'])
+  await bohu.logout()
 })
