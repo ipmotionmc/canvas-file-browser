@@ -7,51 +7,71 @@ div.ui-popover {
 [data-theme=dark] div.ui-popover { box-shadow:0 6px 16px #0003,0 20px 54px #0007; }
 @keyframes gen-in { from { opacity:0; transform:translateY(4px); } }
 
-.wb .gen-tabs { display:flex; gap:2px; margin-right:62px; min-width:0; }
-.wb .seed-inner .gen-tabs button {
-  position:relative; gap:5px; padding:6px 9px 9px; background:none; border-radius:8px; color:var(--night-muted,#6b7885); font:500 13px/1.4 var(--font-ui); white-space:nowrap;
-}
+/* One strip: what to make on the left, the file it becomes on the right. */
+.gen-head { display:flex; align-items:center; gap:2px; padding:0 8px 0 16px; border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent); }
+.wb .gen-tabs { display:flex; align-self:stretch; gap:16px; }
+.wb .seed-inner .gen-tabs button { position:relative; padding:10px 0; background:none; border-radius:0; color:var(--night-muted,#6b7885); font:500 12px/16px var(--font-ui); white-space:nowrap; }
 .wb .seed-inner .gen-tabs button:hover:not(:disabled) { color:var(--ink); background:none; }
-.wb .gen-tabs svg { width:15px; height:15px; }
 .wb .seed-inner .gen-tabs button[aria-selected=true] { color:var(--ink); }
-.wb .gen-tabs button[aria-selected=true]::after { content:''; position:absolute; bottom:2px; left:50%; width:16px; height:2px; margin-left:-8px; border-radius:2px; background:var(--night-green,#1d7a63); }
+.wb .gen-tabs button[aria-selected=true]::after { content:''; position:absolute; bottom:-1px; left:50%; width:12px; height:2px; margin-left:-6px; border-radius:2px; background:var(--night-green,#1d7a63); }
+.wb .seed-inner .gen-head :is(.seed-fold,.seed-cancel) { flex:none; margin:0; padding:6px; background:none; color:var(--night-muted,#74818e); }
+.wb .seed-inner .gen-head :is(.seed-fold,.seed-cancel):hover:not(:disabled) { background:color-mix(in srgb,var(--ink) 6%,transparent); color:var(--ink); }
+.wb .gen-head :is(.seed-fold,.seed-cancel) svg { width:15px; height:15px; }
 
-.wb .gen-refs { display:flex; align-items:center; gap:9px; padding:7px 7px 2px 2px; overflow-x:auto; scrollbar-width:none; }
-.wb .seed-composer .gen-refs .seed-ref { position:relative; flex:none; width:58px; height:58px; padding:0; border:0; cursor:grab; background:none; overflow:visible; }
-.wb .seed-composer .gen-refs .seed-ref .seed-thumb {
-  position:static; width:100%; height:100%; padding:0; overflow:hidden; border-radius:13px; cursor:zoom-in; color:var(--night-blue,#4f6a98); background:var(--night-inset,#e9eef3);
+.wb .gen-head .gen-kind { position:relative; flex:none; padding:10px 0; font:500 12px/16px var(--font-ui); }
+.gen-head .gen-kind::after { content:''; position:absolute; bottom:-1px; left:50%; width:12px; height:2px; margin-left:-6px; border-radius:2px; background:var(--night-green,#1d7a63); }
+.wb .gen-head>small { flex:none; margin-left:12px; font-size:11px; }
+.wb .gen-head .origin-records { flex:none; width:auto; margin-left:8px; padding:4px 8px; border:0; font-size:11px; }
+
+/* The badge overhangs its picture, so the scrolling row keeps room for it. */
+.wb .gen-refs { display:flex; align-items:center; gap:8px; margin:-4px; padding:4px; overflow-x:auto; scrollbar-width:none; }
+.wb .seed-inner .gen-refs .seed-ref { position:relative; flex:none; width:56px; height:56px; padding:0; border:0; cursor:grab; background:none; overflow:visible; }
+.wb .seed-inner .gen-refs .seed-ref .seed-thumb {
+  position:relative; width:100%; height:100%; padding:0; overflow:hidden; border-radius:12px; cursor:zoom-in; color:var(--night-muted,#4f6a98); background:color-mix(in srgb,var(--ink) 4%,transparent);
 }
-.wb .gen-refs .seed-thumb img { width:100%; height:100%; object-fit:cover; }
-.wb .gen-refs .seed-thumb svg { width:22px; height:22px; }
-.wb .seed-composer .gen-refs .seed-ref:has(.seed-thumb[aria-pressed=true]) { outline:none; }
-.wb .seed-composer .gen-refs .seed-thumb[aria-pressed=true] { box-shadow:0 0 0 2px var(--night-panel,#fff),0 0 0 4px var(--night-green,#24816b); }
-.wb .seed-composer .gen-refs .gen-remove {
-  position:absolute; top:-6px; right:-6px; z-index:1; width:19px; height:19px; padding:0; border-radius:50%; color:#fff; background:#27313b; font:600 11px/1 var(--font-ui);
+.wb .gen-refs .seed-thumb :is(img,video) { width:100%; height:100%; object-fit:cover; }
+.wb .gen-refs .seed-thumb svg { width:20px; height:20px; }
+.wb .gen-refs .seed-thumb .thumb-play { position:absolute; inset:0; margin:auto; width:16px; height:16px; color:#fff; fill:#fff; filter:drop-shadow(0 0 2px #0008); }
+.seed-mentions i .thumb-play { position:absolute; inset:0; margin:auto; width:9px; height:9px; color:#fff; fill:#fff; }
+.wb .seed-inner .gen-refs .seed-ref:has(.seed-thumb[aria-pressed=true]) { outline:none; }
+.wb .seed-inner .gen-refs .seed-thumb[aria-pressed=true] { box-shadow:0 0 0 2px var(--night-green,#24816b); }
+.wb .seed-composer .gen-refs .gen-remove, .gen-index {
+  position:absolute; top:-4px; right:-4px; z-index:1; width:16px; height:16px; padding:0; border-radius:50%; color:var(--night-panel,#fff); background:var(--ink); font:500 10px/1 var(--font-ui);
 }
-.wb .gen-remove svg { display:none; width:12px; height:12px; }
+.gen-index { display:grid; place-items:center; pointer-events:none; }
+.seed-recipe .gen-refs .seed-ref { cursor:default; }
+.wb .seed-composer .gen-refs .gen-remove:hover { background:var(--ink); }
+.wb .gen-remove svg { display:none; width:10px; height:10px; stroke-width:3; }
 .wb .seed-ref:hover .gen-remove svg, .wb .gen-remove:focus-visible svg { display:block; }
 .wb .seed-ref:hover .gen-remove span, .wb .gen-remove:focus-visible span { display:none; }
 .wb .seed-composer .gen-refs .gen-add {
-  flex:none; flex-direction:column; gap:2px; width:58px; height:58px; padding:0; border-radius:13px; font-size:11px;
-  color:var(--night-muted,#74818e); background:var(--night-surface,#f5f7f9); border:1px dashed var(--night-line,#cbd5dd); transition:border-color .15s,color .15s;
+  flex:none; width:48px; height:48px; padding:0; border-radius:8px; color:color-mix(in srgb,var(--ink) 55%,transparent);
+  background:color-mix(in srgb,var(--ink) 4%,transparent); border:1px solid color-mix(in srgb,var(--ink) 5%,transparent); transition:background .15s,color .15s;
 }
-.wb .seed-composer .gen-refs .gen-add:hover:not(:disabled) { color:var(--night-green,#17654f); border-color:currentColor; background:var(--night-green-wash,#eef8f4); }
-.wb .gen-add svg { width:19px; height:19px; }
+.wb .seed-composer .gen-refs .gen-add:hover:not(:disabled) { color:var(--ink); background:color-mix(in srgb,var(--ink) 8%,transparent); }
+.wb .gen-add svg { width:20px; height:20px; stroke-width:1.5; }
+.wb .seed-composer .gen-refs[data-frames=true] .gen-add, .gen-slot {
+  flex-direction:column; gap:1px; width:56px; height:56px; border-radius:12px; border:1px dashed color-mix(in srgb,var(--ink) 20%,transparent); background:none; font-size:10px;
+}
+.wb .gen-refs[data-frames=true] .gen-add svg { width:16px; height:16px; }
+.gen-slot { display:grid; place-items:center; flex:none; box-sizing:border-box; color:color-mix(in srgb,var(--ink) 40%,transparent); }
 .wb .gen-refs[data-frames=true] .seed-ref::after {
-  content:attr(data-label); position:absolute; inset:auto 0 0; padding:9px 0 4px; border-radius:0 0 13px 13px; text-align:center; font:500 10px/1.2 var(--font-ui);
+  content:attr(data-label); position:absolute; inset:auto 0 0; padding:9px 0 4px; border-radius:0 0 12px 12px; text-align:center; font:500 10px/1.2 var(--font-ui);
   color:#fff; background:linear-gradient(transparent,#0b1c33c4); pointer-events:none;
 }
 .wb .seed-composer .gen-refs .gen-swap { flex:none; padding:6px; border-radius:50%; background:none; color:var(--night-muted,#74818e); }
 .wb .gen-refs>small { color:var(--night-muted,#7b8894); font-size:12px; }
 
-.wb .seed-composer footer .gen-model { flex:none; padding:7px 9px; background:none; white-space:nowrap; }
-.wb .seed-composer footer span.gen-model { font:500 12px var(--font-ui); color:var(--night-body,#415067); }
-.wb .seed-composer footer .gen-summary { min-width:0; padding:7px 9px; margin-right:auto; background:none; }
-.wb .seed-composer footer :is(.gen-model,.gen-summary):is(button):hover:not(:disabled),
-.wb .seed-composer footer :is(.gen-model,.gen-summary)[aria-expanded=true] { background:var(--night-inset,#eef2f5); color:var(--ink); }
-.wb .gen-summary>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:inherit; font-variant-numeric:tabular-nums; }
-.wb .seed-composer footer :is(.gen-model,.gen-summary) .lucide-chevron-down { width:12px; height:12px; opacity:.6; transition:transform .15s; }
+.wb :is(.seed-composer,.seed-recipe) footer .gen-model { display:inline-flex; align-items:center; gap:4px; min-width:0; height:32px; padding:0 8px; background:none; white-space:nowrap; font:400 14px/18px var(--font-ui); color:var(--ink); }
+.wb :is(.seed-composer,.seed-recipe) footer .gen-model>span { overflow:hidden; text-overflow:ellipsis; color:inherit; font-size:inherit; }
+.wb :is(.seed-composer,.seed-recipe) footer .gen-model svg { flex:none; width:14px; height:14px; }
+.wb :is(.seed-composer,.seed-recipe) footer .gen-summary { min-width:0; padding:0 8px; margin-right:auto; background:none; color:var(--ink); font-weight:400; }
+.wb :is(.seed-composer,.seed-recipe) footer :is(.gen-model,.gen-summary):is(button):hover:not(:disabled) { background:color-mix(in srgb,var(--ink) 5%,transparent); }
+.wb :is(.seed-composer,.seed-recipe) footer :is(.gen-model,.gen-summary)[aria-expanded=true] { background:color-mix(in srgb,var(--ink) 8%,transparent); color:var(--ink); }
+.wb :is(.seed-composer,.seed-recipe) footer .gen-summary>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; line-height:18px; color:inherit; font-variant-numeric:tabular-nums; }
+.wb :is(.seed-composer,.seed-recipe) footer :is(.gen-model,.gen-summary) .lucide-chevron-down { width:12px; height:12px; opacity:.6; transition:transform .15s; }
 .wb :is(.gen-model,.gen-summary)[aria-expanded=true] .lucide-chevron-down { transform:rotate(180deg); }
+.wb .seed-recipe footer .gen-summary { display:flex; align-items:center; height:32px; }
 i.gen-ratio { display:block; flex:none; box-sizing:border-box; border:1.5px solid currentColor; border-radius:2.5px; }
 i.gen-ratio[data-auto] { border-style:dashed; border-radius:4px; }
 .gen-summary i.gen-ratio { zoom:.8; }
@@ -100,15 +120,14 @@ i.gen-ratio[data-auto] { border-style:dashed; border-radius:4px; }
 .wb .seed-inner .gen-menu button>svg:first-child { color:var(--dim); }
 .wb .seed-inner .gen-menu.gen-sources button { justify-content:flex-start; gap:9px; }
 
-.wb .seed-destination .gen-name { display:flex; align-items:center; gap:3px; flex:1; min-width:0; font-size:11px; color:var(--night-muted,#627280); }
-.gen-name svg { flex:none; width:13px; height:13px; margin-right:3px; }
-.gen-name>span { flex:none; max-width:38%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.wb .gen-head .gen-name { display:flex; align-items:center; justify-content:flex-end; gap:3px; flex:1; min-width:0; margin:0 6px 0 16px; font-size:11px; font-weight:400; white-space:nowrap; color:var(--night-muted,#627280); }
+.gen-name>span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .wb .seed-composer .gen-name input {
   field-sizing:content; flex:0 1 auto; width:auto; min-width:44px; max-width:100%; padding:3px 4px; border:0; border-radius:5px; background:none; font:inherit; color:var(--night-body,#465563); text-overflow:ellipsis;
 }
 .wb .gen-name input:hover, .wb .gen-name input:focus { background:var(--night-inset,#eef2f5); outline:none; }
 .wb .seed-inner .gen-purpose { width:100%; margin-top:6px; padding:6px 8px; font-size:12px; border:0; background:var(--night-panel,#fff); }
-@container (max-width:470px) { .wb .gen-tabs svg { display:none; } }
+@container (max-width:470px) { .wb .gen-tabs { gap:12px; } .gen-name>span:first-child { display:none; } .wb :is(.seed-composer,.seed-recipe) footer>small { display:none; } }
 @media (prefers-reduced-motion:reduce) { div.ui-popover, .gen-switch i, .gen-switch i::after { animation:none; transition:none; } }
 .wb .seed-inner .gen-menu button:disabled { opacity:.45; cursor:default; background:none; }
 .wb .seed-inner footer>.seed-save,.wb .seed-inner footer>.seed-primary { flex:none; white-space:nowrap; }

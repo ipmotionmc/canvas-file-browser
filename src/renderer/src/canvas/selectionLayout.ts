@@ -40,15 +40,16 @@ export function groupBarPosition(frame: MediaRect | undefined, width: number, he
 }
 
 /** Prefer a clear view of the asset. Reserve its caption when the tools flip
- * below it, and put long recipes beside it if there is space. */
+ * below it. A prompt opens under its card, as its editor does. */
 export function nodeToolsPosition(frame: MediaRect, width: number, height: number,
   w: number, h: number, mode: 'actions' | 'summary' | 'detail', titles: MediaRect[],
   occupied?: (rect: MediaRect) => boolean) {
-  // Reserve space for the gallery before its snapshot loads. Keep the close
-  // button anchored when expanding/collapsing references or changing records.
-  if (mode === 'detail') h = Math.min(600, Math.max(1, height - dock - edge))
   const bar = groupBarPosition(frame, width, height, w, h, 0, titles, mode === 'summary' ? 0 : 22)
+  // The prompt sits under its card, where its editor opens.
+  const under = Math.round(frame.y + frame.h + gap)
+  if (mode === 'summary' && under >= edge && under + h <= height - dock) return { x: bar.x, y: under }
   const below = Math.round(frame.y + frame.h + gap + 22)
+  if (mode === 'detail') return { x: bar.x, y: Math.max(edge, Math.min(below, height - dock - h)) }
   if (mode === 'actions' && occupied && bar.y < frame.y && below + h <= height - dock &&
       occupied({ x: bar.x, y: bar.y, w, h }) && !occupied({ x: bar.x, y: below, w, h }) &&
       !titles.some(t => t.x < bar.x + w && t.x + t.w > bar.x && t.y < below + h + 4 && t.y + t.h > below - 4))
@@ -56,14 +57,9 @@ export function nodeToolsPosition(frame: MediaRect, width: number, height: numbe
   const left = frame.x - gap - w, right = frame.x + frame.w + gap
   const fitsRight = right + w <= width - edge
   const overlaps = bar.y < frame.y + frame.h && bar.y + h > frame.y
-  if ((mode === 'detail' || overlaps) && (fitsRight || left >= edge)) {
-    const y = mode === 'detail' ? frame.y : frame.y + (frame.h - h) / 2
+  if (overlaps && (fitsRight || left >= edge)) {
+    const y = frame.y + (frame.h - h) / 2
     return { x: Math.round(fitsRight ? right : left), y: Math.round(Math.max(edge, Math.min(y, height - dock - h))) }
-  }
-  if (mode === 'detail' && overlaps) {
-    // On narrow split views leave the side nearest the selection unobstructed.
-    const bottom = Math.max(edge, height - dock - h)
-    return { x: bar.x, y: Math.round(frame.y + frame.h / 2 < (height - dock) / 2 ? bottom : edge) }
   }
   return { x: bar.x, y: bar.y }
 }

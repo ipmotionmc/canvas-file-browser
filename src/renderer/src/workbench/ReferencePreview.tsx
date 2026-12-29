@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AudioLines, Film, ImageIcon, X, ChevronLeft, ChevronRight } from 'lucide-react'
+import { AudioLines, Film, ImageIcon, Play, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { referenceName, type SeedRef } from '@core/seed'
 import { videoSizeIssue, type VideoPixelRange } from '@core/referenceVideo'
 import type { Entry } from '@core/types'
@@ -95,20 +95,31 @@ export function VideoReferenceHint({ item, limits }: { item: SeedRef; limits: Vi
 export function ReferenceThumb({
   item,
   known,
+  base = '',
   onResolve,
 }: {
   item: SeedRef
+  base?: string
   known?: Entry
   onResolve?: (entry: Entry) => void
 }) {
-  const entry = useLiveEntry(item, '', known)
+  const entry = useLiveEntry(item, base, known)
   const verified = useVerifiedEntry(entry, item.kind === 'image' ? item.expectedHash : undefined)
+  // A pinned clip is not hashed just to draw its thumbnail.
+  const shown = item.kind === 'image' ? !!verified : item.kind === 'video' && !item.expectedHash
   useEffect(() => {
-    if (!known && entry && item.kind === 'image' && verified) onResolve?.(entry)
-  }, [entry, known, item.kind, verified, onResolve])
+    if (!known && entry && shown) onResolve?.(entry)
+  }, [entry, known, shown, onResolve])
   const [broken, fail] = useState(false)
   const Icon = item.kind === 'image' ? ImageIcon : item.kind === 'video' ? Film : AudioLines
-  if (entry && !broken && verified && item.kind === 'image')
+  if (entry && !broken && shown && item.kind === 'video')
+    return (
+      <>
+        <video muted playsInline preload="metadata" src={firstFrame(source.contentUrl(entry))} onError={() => fail(true)} />
+        <Play className="thumb-play" />
+      </>
+    )
+  if (entry && !broken && shown)
     return (
       <img
         alt={item.path}
@@ -121,10 +132,15 @@ export function ReferenceThumb({
   return <Icon />
 }
 
-export function MediaPreview({ item, url }: { item: SeedRef; url: string }) {
+/** Paint the opening frame without playing the clip. */
+export const firstFrame = (url: string) => url + '#t=0.001'
+
+export function MediaPreview({ item, url, still }: { item: SeedRef; url: string; still?: boolean }) {
   const [failed, fail] = useState(false)
   if (failed) return <small role="alert">当前环境无法预览这个文件。</small>
   if (item.kind === 'image') return <img src={url} alt={item.path} onError={() => fail(true)} />
+  if (still)
+    return item.kind === 'video' ? <video muted playsInline preload="metadata" src={firstFrame(url)} onError={() => fail(true)} /> : <AudioLines />
   const props = {
     controls: true,
     src: url,
@@ -212,10 +228,12 @@ export function ReferencePreview({
   item,
   known,
   base = '',
+  still,
 }: {
   item: SeedRef
   known?: Entry
   base?: string
+  still?: boolean
 }) {
   const entry = useLiveEntry(item, base, known)
   const verified = useVerifiedEntry(entry, item.expectedHash)
@@ -230,8 +248,50 @@ export function ReferencePreview({
           {verified === false ? '原件已改变或无法核对，请从成品的生成来源查看历史快照。' : '核对原件…'}
         </small>
       ) : (
-        <MediaPreview item={item} url={source.contentUrl(entry)} />
+        <MediaPreview item={item} url={source.contentUrl(entry)} still={still} />
       )}
     </>
+  )
+}
+
+interface PeekSource { base?: string; /** Archived bytes, shown instead of the live file. */ snapshots?: (path: string) => string | undefined }
+/** Show the reference under the pointer at a readable size. The panel ignores the pointer,
+ * so it never covers what the user is reaching for. */
+export function useReferencePeek(refs: SeedRef[], images?: Map<string, Entry>, from: PeekSource = {}) {
+  const [target, set] = useState<{ path: string; anchor: Element }>()
+  const item = target && refs.find((r) => r.path === target.path)
+  return {
+    peek: (path: string, anchor: Element) => set((old) => (old?.path === path && old.anchor === anchor ? old : { path, anchor })),
+    unpeek: () => set(undefined),
+    panel: item && <Peek key={target.path} item={item} name={referenceName(refs, refs.indexOf(item))} known={images?.get(referenceKey(item))} anchor={target.anchor} {...from} />,
+  }
+}
+function Peek({ item, name, known, anchor, base, snapshots }: { item: SeedRef; name: string; known?: Entry; anchor: Element } & PeekSource) {
+  const url = snapshots?.(item.path)
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = panel.current!
+    el.showPopover?.()
+    const place = () => {
+      const rect = anchor.getBoundingClientRect(), gap = 6, edge = 8
+      const { offsetWidth: w, offsetHeight: h } = el
+      const below = rect.top < h + gap + edge && innerHeight - rect.bottom > rect.top
+      const top = below ? rect.bottom + gap : rect.top - gap - h
+      el.style.visibility = anchor.isConnected ? 'visible' : 'hidden'
+      el.style.left = Math.round(Math.max(edge, Math.min(rect.left + rect.width / 2 - w / 2, innerWidth - w - edge))) + 'px'
+      el.style.top = Math.round(Math.max(edge, Math.min(top, innerHeight - h - edge))) + 'px'
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [anchor])
+  return (
+    <div ref={panel} popover="manual" role="tooltip" className="ref-peek">
+      <div>{url ? <MediaPreview item={item} url={url} still />
+        : snapshots ? item.kind === 'image' ? <ImageIcon /> : item.kind === 'video' ? <Film /> : <AudioLines />
+          : <ReferencePreview item={item} known={known} base={base} still />}</div>
+      <small>{name}</small>
+    </div>
   )
 }

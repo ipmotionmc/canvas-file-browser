@@ -252,6 +252,7 @@ test('canvas summaries are bounded and pinned references never use live previews
   s.prompt = '清晨\n\n 山林' + '光'.repeat(200)
   const card = seedCard(s, 'project')
   assert.equal(card.coverPath, 'project/ref.png')
+  assert.deepEqual(card.referencePaths, ['project/ref.png'])
   assert.equal(card.aspectRatio, '16:9')
   assert.equal(card.referenceCount, 1)
   assert.equal(card.promptPreview?.length, 120)

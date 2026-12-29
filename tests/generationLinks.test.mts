@@ -17,22 +17,22 @@ test('only visible archived inputs are checked, once per listing, and replacemen
   let calls = 0
   const source = { mediaHash: async () => ++calls === 1 ? 'original' : 'changed' }
   const find = (...files: ReturnType<typeof hit>[]) => links.find(result.node.entry, [result, ...files], '/work', source)
-  assert.equal(find(wrong), undefined)
+  assert.deepEqual(find(wrong), [])
   assert.equal(calls, 0)
-  assert.equal(find(input), undefined)
-  assert.equal(find(input), undefined)
+  assert.deepEqual(find(input), [])
+  assert.deepEqual(find(input), [])
   await Promise.resolve()
-  assert.equal(find(input), input)
-  assert.equal(find(wrong), undefined)
+  assert.deepEqual(find(input), [input])
+  assert.deepEqual(find(wrong), [])
   assert.equal(calls, 1)
   const replacement = hit('/work/ref.png')
-  assert.equal(find(replacement), undefined)
+  assert.deepEqual(find(replacement), [])
   await Promise.resolve()
-  assert.equal(find(replacement), undefined)
+  assert.deepEqual(find(replacement), [])
   assert.equal(calls, 2)
 })
 
-test('one grouped input can match by hash, with visible images preferred over audio', async () => {
+test('grouped inputs match by hash one at a time, images first, and every proven one is linked', async () => {
   const links = new GenerationLinks()
   const output = hit('/work/group/out.mp4', 'video').node.entry
   output.generationRefs = [
@@ -48,11 +48,11 @@ test('one grouped input can match by hash, with visible images preferred over au
   } }
   links.find(output, [audio, image], '/work', source)
   await Promise.resolve()
-  assert.equal(links.find(output, [audio, image], '/work', source), image)
   assert.deepEqual(calls, [image.node.entry.path])
-  links.find(output, [audio], '/work', source)
+  assert.deepEqual(links.find(output, [audio, image], '/work', source), [image])
   await Promise.resolve()
-  assert.equal(links.find(output, [audio], '/work', source), audio)
+  assert.deepEqual(links.find(output, [audio, image], '/work', source), [image, audio])
+  assert.deepEqual(links.find(output, [audio], '/work', source), [audio])
 })
 
 test('late verification cannot connect another result or unreadable media', async () => {
@@ -65,11 +65,11 @@ test('late verification cannot connect another result or unreadable media', asyn
   const source = { mediaHash: async () => 'old' }
   links.find(first, [ref], '/work', source)
   await Promise.resolve()
-  assert.equal(links.find(second, [ref], '/work', source), undefined)
-  assert.equal(links.find(first, [ref], '/work', source), ref)
+  assert.deepEqual(links.find(second, [ref], '/work', source), [])
+  assert.deepEqual(links.find(first, [ref], '/work', source), [ref])
   const unreadable = hit('/work/ref.png')
   const failure = { mediaHash: async () => { throw Error('missing') } }
   links.find(first, [unreadable], '/work', failure)
   await Promise.resolve()
-  assert.equal(links.find(first, [unreadable], '/work', failure), undefined)
+  assert.deepEqual(links.find(first, [unreadable], '/work', failure), [])
 })
