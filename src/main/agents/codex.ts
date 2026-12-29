@@ -70,10 +70,10 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   let threadId = session.providerSessionId
   const tools = browserTools(browser)
   const dynamicTools = [...(media?.specs ?? []), ...tools.map(tool => tool.spec)]
-  const version = browser?.web ? (media ? 9 : 8) : media ? (browser ? 7 : 6) : browser ? 3 : 1
+  const version = browser?.web ? (media ? 11 : 10) : media ? (browser ? 7 : 6) : browser ? 3 : 1
   // The browser edition has no built-in browser. A thread that also declares those tools still works
   // here, so moving between the client and the browser never restarts the conversation.
-  const wider = !browser && !!media && [7, 9].includes(session.mediaToolsVersion ?? 0)
+  const wider = !browser && !!media && [7, 9, 11].includes(session.mediaToolsVersion ?? 0)
   const migrate = !!dynamicTools.length && !!threadId && session.mediaToolsVersion !== version && !wider
   if (fork && (!threadId || migrate)) throw Error('会话工具已变化，请重新编辑后发送')
   // Dynamic tools are declared at thread creation. Preserve visible history when upgrading old sessions.
@@ -105,10 +105,10 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       const toolId = 'media-call-' + String(p.callId ?? message.id)
       const browserCall = tools.find(tool => tool.spec.name === p.tool)?.call
       if (!browserCall) sink.tool(toolId,String(p.tool),JSON.stringify(p.arguments),'running')
-      const answer = browserCall ? await browserCall(p.arguments)
+      const answer: { success: boolean; text: string; image?: string } = browserCall ? await browserCall(p.arguments)
         : media?.specs.some(spec => spec.name === p.tool) ? await media.call(String(p.tool),p.arguments) : {success:false,text:'此工具需要在客户端中使用'}
       if (!browserCall) sink.tool(toolId,String(p.tool),answer.text,answer.success?'completed':'failed')
-      result = {contentItems:[{type:'inputText',text:answer.text}],success:answer.success}
+      result = {contentItems:[{type:'inputText',text:answer.text}, ...(answer.image ? [{type:'inputImage',imageUrl:'data:image/jpeg;base64,'+answer.image}] : [])],success:answer.success}
     } else if (message.method === 'item/tool/requestUserInput') {
       const questions = (Array.isArray(p.questions) ? p.questions : []).map((q: any) => ({ id: String(q.id), question: String(q.question), secret: !!q.isSecret, options: Array.isArray(q.options) ? q.options.map((o: any) => String(o.label)) : undefined }))
       const answer = await sink.request({ kind: 'question', title: 'Codex 需要补充信息', detail: '', questions })

@@ -1,4 +1,6 @@
-import { observe, type WebTask } from './web/navigation'
+import { webBrowser, type Tab, type Viewport, type WebTask } from './web/browse'
+import { PageControl } from './web/control'
+import { PageDownloads } from './web/downloads'
 import { OriginalCollector } from './ipvise/originals'
 import { ipviseProject, type IpScope } from '@core/ipviseRoute'
 import { exportPage } from './ipvise/browser'
@@ -10,23 +12,57 @@ import type { BrowserTask, BrowserRequest } from './douyin/agent'
 import { douyinAddress, targetPage, type CaptureProgress } from '@core/douyin'
 import { realpath } from 'node:fs/promises'
 import { pathWithin } from './pathWithin'
-import { WebContentsView, session, type BrowserWindow } from 'electron'
-import { webAddress, type BrowserAction, type BrowserState } from '@core/browser'
+import { WebContentsView, session, type BrowserWindow, type WebContentsViewConstructorOptions } from 'electron'
+import { PRODUCT_NAME } from '@core/brand'
+import { hexColor } from '@core/skins'
+import { webAddress, type BrowserAction, type BrowserState, type PointerLook } from '@core/browser'
 import { BROWSER_PARTITION, plainUserAgent } from './browserIdentity'
 
-/** A single remote tab per window. Only the shell's own main frame can drive it. */
-export function attachBrowser(win: BrowserWindow, root: () => string | null): BrowserTask & { web: WebTask } {
+interface BrowserTab extends Tab {
+  view: WebContentsView
+  owner?: object
+  viewport?: Viewport
+}
+const AGENT_IDLE = 90_000
+const MOST_TABS = 30
+
+/** The remote tabs of one window. Only the shell's own main frame can drive them. */
+export function attachBrowser(win: BrowserWindow, root: () => string | null): BrowserTask & { web: WebTask; release: (session: object) => void } {
+  const tabs: BrowserTab[] = []
+  let active: BrowserTab | undefined
+  // The site tools work on the tab in front.
   let view: WebContentsView | null = null
+  let area: { x: number; y: number; width: number; height: number } | undefined
+  let nextTab = 1
+  let look: PointerLook = { name: PRODUCT_NAME, color: '#16836b' }
   const shell = win.webContents
+  const remove = (tab: BrowserTab) => {
+    const index = tabs.indexOf(tab)
+    if (index < 0) return
+    if (tab === active) {
+      opening?.abort()
+      capture.stop()
+      latest = undefined
+    }
+    tabs.splice(index, 1)
+    if (tab === active) activate(tabs[Math.min(index, tabs.length - 1)])
+    if (!win.isDestroyed()) win.contentView.removeChildView(tab.view)
+    if (!tab.page.isDestroyed()) tab.page.close({ waitForBeforeUnload: false })
+    notify()
+  }
   const close = () => {
-    if (!view) return
     opening?.abort()
     capture.stop()
     latest = undefined
-    const previous = view
+    // Leave nothing to show in between.
+    for (const tab of tabs.splice(0)) {
+      if (!win.isDestroyed()) win.contentView.removeChildView(tab.view)
+      if (!tab.page.isDestroyed()) tab.page.close({ waitForBeforeUnload: false })
+    }
+    active = undefined
     view = null
-    if (!win.isDestroyed()) win.contentView.removeChildView(previous)
-    if (!previous.webContents.isDestroyed()) previous.webContents.close({ waitForBeforeUnload: false })
+    area = undefined
+    downloads.stop()
   }
   win.on('closed', close)
   shell.on('did-start-navigation', (event) => {
@@ -35,23 +71,64 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
   shell.on('render-process-gone', close)
   const isolated = session.fromPartition(BROWSER_PARTITION)
   isolated.setUserAgent(plainUserAgent(isolated.getUserAgent()))
-  isolated.setPermissionCheckHandler(() => false)
-  isolated.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
+  // Copy buttons work. Everything else a site can ask for stays off.
+  isolated.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
+  isolated.setPermissionRequestHandler((_contents, permission, answer) => answer(permission === 'clipboard-sanitized-write'))
   let latest: CaptureProgress | undefined
-  let notifyState: (() => void) | undefined
   const originals = new OriginalCollector()
-  // Every window's tab shares the session, so each window answers only its own tab's downloads.
-  const downloads = new SiteDownload(isolated, (item, from) => originals.accept?.(item, from) ?? false,
-    (from) => !!view && from === view.webContents)
-  win.on('closed', () => downloads.detach())
-  const capture = new Capture(root, downloads, (progress) => {
+  const downloads = new PageDownloads(root, () => notify())
+  // Every window's tabs share the session, so each window answers only its own tabs' downloads.
+  const siteDownloads = new SiteDownload(isolated, (item, from) => originals.accept?.(item, from) || downloads.accept(item, from),
+    (from) => tabs.some(tab => tab.page === from))
+  win.on('closed', () => siteDownloads.detach())
+  const capture = new Capture(root, siteDownloads, (progress) => {
     if (!view || shell.isDestroyed()) return
     latest = progress
     shell.send('browser:progress', progress)
   })
-  const create = () => {
-    const tab = new WebContentsView({
+  let taken: AbortSignal | true | undefined
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const notify = () => {
+    if (shell.isDestroyed()) return
+    const page = active?.page
+    const state: BrowserState = {
+      url: page?.getURL() ?? '',
+      title: page?.getTitle() ?? '',
+      loading: page?.isLoading() ?? false,
+      error: active?.error ?? '',
+      back: page?.navigationHistory.canGoBack() ?? false,
+      forward: page?.navigationHistory.canGoForward() ?? false,
+      active: active?.id ?? null,
+      tabs: tabs.map(tab => ({ id: tab.id, title: tab.page.getTitle(), url: tab.page.getURL(), loading: tab.page.isLoading(), agent: tab.control.active || undefined })),
+      downloads: downloads.state,
+      control: taken ? 'user' : tabs.some(tab => tab.control.active) ? 'agent' : null,
+    }
+    shell.send('browser:state', state)
+  }
+  /** Put the active tab in the panel and every other one out of sight, where it keeps working. */
+  const layout = () => {
+    for (const tab of tabs) {
+      const seen = tab === active && !!area
+      if (seen) tab.view.setBounds(area!)
+      tab.view.setVisible(seen)
+      tab.page.setAudioMuted(!seen)
+      void tab.resize(tab.viewport).catch(() => {})
+    }
+  }
+  const activate = (tab: BrowserTab | undefined) => {
+    if (tab) tab.background = false
+    if (tab !== active) latest = undefined
+    active = tab
+    view = tab?.view ?? null
+    layout()
+    notify()
+  }
+  const create = (background = false, popup?: WebContentsViewConstructorOptions) => {
+    if (tabs.length >= MOST_TABS) throw Error('打开的标签页过多，请先关闭一些')
+    const tabView = new WebContentsView({
+      ...popup,
       webPreferences: {
+        ...popup?.webPreferences,
         session: isolated,
         preload: join(__dirname, '../preload/browser.js'),
         sandbox: true,
@@ -63,46 +140,70 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
         navigateOnDragDrop: false,
       },
     })
-    view = tab
-    const page = tab.webContents
-    page.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const page = tabView.webContents
+    const hidden = () => tab !== active || !area || !win.isVisible() || win.isMinimized()
+    const tab: BrowserTab = {
+      id: nextTab++, view: tabView, page, background, hidden, error: '', logs: [], control: new PageControl(page, hidden, () => look),
+      async resize(size) {
+        tab.viewport = size
+        const seen = tab === active && area
+        // Out of sight a tab simply has the wanted size. In the panel the page is told so and scaled to fit.
+        if (!seen) tabView.setBounds({ x: 0, y: 0, ...(size ?? area ?? { width: 1280, height: 800 }) })
+        if (!tab.control.active) return
+        tab.control.resized = !!(seen && size)
+        if (seen && size) await tab.control.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 0, mobile: size.width < 600,
+          scale: Math.min(1, area!.width / size.width, area!.height / size.height) })
+        else await tab.control.send('Emulation.clearDeviceMetricsOverride')
+      },
+    }
+    tabs.push(tab)
+    page.setWindowOpenHandler(({ url, disposition }) => {
+      if ((url !== 'about:blank' && !webAddress(url)) || tabs.length >= MOST_TABS) return { action: 'deny' }
+      return { action: 'allow', outlivesOpener: true, createWindow: options => {
+        const quiet = disposition === 'background-tab' || tab.background
+        const opened = create(quiet, options as WebContentsViewConstructorOptions)
+        opened.owner = tab.owner
+        if (!quiet) activate(opened)
+        return opened.page
+      } }
+    })
     page.on('will-navigate', (event) => {
       if (!webAddress(event.url)) event.preventDefault()
     })
     page.on('will-redirect', (event) => {
       if (event.isMainFrame && !webAddress(event.url)) event.preventDefault()
     })
-    let error = ''
-    const notify = () => {
-      if (view !== tab || shell.isDestroyed() || page.isDestroyed()) return
-      const state: BrowserState = {
-        url: page.getURL(),
-        title: page.getTitle(),
-        loading: page.isLoading(),
-        error,
-        back: page.navigationHistory.canGoBack(),
-        forward: page.navigationHistory.canGoForward(),
-      }
-      shell.send('browser:state', state)
-    }
-    notifyState = notify
+    // The agent decided to leave, so a page cannot hold it back.
+    page.on('will-prevent-unload', (event) => { if (tab.control.active) event.preventDefault() })
+    const log = (line: string) => { tab.logs.push(line.slice(0, 1000)); if (tab.logs.length > 300) tab.logs.shift() }
+    page.on('console-message', (event) => log(`[${event.level}] ${event.message}`))
+    page.on('did-start-navigation', (event) => { if (event.isMainFrame && !event.isSameDocument) tab.control.shotScale = 1 })
     page.on('did-start-loading', () => {
-      error = ''
+      tab.error = ''
       notify()
     })
     page.on('did-stop-loading', notify)
     page.on('did-navigate', notify)
     page.on('did-navigate-in-page', notify)
     page.on('page-title-updated', notify)
-    page.on('did-fail-load', (_e, code, description, _url, main) => {
-      if (main && code !== -3) {
-        error = description
+    page.on('did-fail-load', (_e, code, description, url, main) => {
+      if (code === -3) return
+      log(`[error] ${description} ${url}`)
+      if (main) {
+        tab.error = description
         notify()
       }
     })
-    tab.setVisible(false)
-    win.contentView.addChildView(tab)
+    page.on('render-process-gone', () => { tab.error = '网页意外退出，请刷新'; notify() })
+    page.once('destroyed', () => remove(tab))
+    tabView.setBounds(area ?? { x: 0, y: 0, width: 1280, height: 800 })
+    tabView.setVisible(false)
+    win.contentView.addChildView(tabView)
     return tab
+  }
+  const front = () => {
+    if (!active) activate(create())
+    return active!.view
   }
   let opening: AbortController | undefined
   const run: BrowserTask = async (req, cwd, agentSignal, report) => {
@@ -117,7 +218,7 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       const url = req.url ? douyinAddress(req.url) : null
       if (req.url && !url) throw Error('无效的抖音链接')
       if (!view && !url) throw Error('请提供作品或博主的分享链接')
-      const page = (view ?? create()).webContents
+      const page = front().webContents
       shell.send('browser:focus')
       if (
         url &&
@@ -201,20 +302,39 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
   })
   shell.ipc.on('browser:action', (event, action: BrowserAction) => {
     if (event.senderFrame !== shell.mainFrame || !action) return
-    if (action.type === 'ready') {
-      if (view) notifyState?.()
-      if (latest) shell.send('browser:progress', latest)
-      return
+    switch (action.type) {
+      case 'ready':
+        if (tabs.length || downloads.state.length) notify()
+        if (latest) shell.send('browser:progress', latest)
+        return
+      case 'stop': return opening?.abort()
+      case 'close': return close()
+      case 'hide':
+        area = undefined
+        return layout()
+      case 'newTab': return activate(create())
+      case 'pointer':
+        look = { name: String(action.name).slice(0, 24) || PRODUCT_NAME, color: hexColor(action.color) ?? look.color }
+        return
+      case 'selectTab': {
+        const tab = tabs.find(t => t.id === action.tab)
+        return tab && activate(tab)
+      }
+      case 'closeTab': {
+        const tab = tabs.find(t => t.id === action.tab)
+        return tab && remove(tab)
+      }
+      case 'takeOver':
+        taken = working ?? true
+        opening?.abort()
+        return release()
+      case 'handBack':
+        taken = undefined
+        return notify()
+      case 'cancelDownload': return downloads.cancel(action.id)
+      case 'dismissDownload': return downloads.dismiss(action.id)
     }
-    if (action.type === 'stop') return opening?.abort()
-    if (action.type === 'close') return close()
-    if (action.type === 'hide') {
-      view?.setVisible(false)
-      view?.webContents.setAudioMuted(true)
-      return
-    }
-    const tab = view ?? create(),
-      page = tab.webContents
+    const page = front().webContents
     switch (action.type) {
       case 'show': {
         const { width, height } = win.getContentBounds()
@@ -222,10 +342,8 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
           y = Math.max(0, Math.round(action.y))
         const w = Math.min(width - x, Math.round(action.width)),
           h = Math.min(height - y, Math.round(action.height))
-        if (!(w > 0 && h > 0)) return tab.setVisible(false)
-        tab.setBounds({ x, y, width: w, height: h })
-        tab.setVisible(true)
-        page.setAudioMuted(false)
+        area = w > 0 && h > 0 ? { x, y, width: w, height: h } : undefined
+        layout()
         break
       }
       case 'navigate': {
@@ -247,26 +365,54 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
         break
     }
   })
-  const web: WebTask = async (target, direction, cwd, agentSignal, expected) => {
-    if (opening || capture.busy) throw Error('浏览器任务进行中')
-    if (target && !webAddress(target)) throw Error('无效的网页链接')
-    if (!view && !target) throw Error('请先打开网页')
-    opening = new AbortController()
-    const signal = AbortSignal.any([agentSignal, opening.signal])
-    try {
-      const current = root()
-      if (!current || !pathWithin(await realpath(current), await realpath(cwd)) || root() !== current)
-        throw Error('请先打开会话对应的项目')
-      signal.throwIfAborted()
-      const page = (view ?? create()).webContents
-      latest = undefined
-      shell.send('browser:focus')
-      const result = await observe(page, target, direction, signal, expected)
-      signal.throwIfAborted()
-      if (page.isDestroyed() || view?.webContents !== page || root() !== current)
-        throw Error('项目或网页已切换')
-      return result
-    } finally { opening = undefined }
+  let working: AbortSignal | undefined
+  /** Give every page back to the user, as an ordinary tab. */
+  const release = () => {
+    clearTimeout(idle)
+    void Promise.all(tabs.map(tab => tab.control.stop().catch(() => {}))).then(notify)
   }
-  return Object.assign(invoke, { web })
+  const browse = webBrowser({
+    tabs: () => tabs, active: () => active, downloads,
+    create: (background, session) => Object.assign(create(background), { owner: session }),
+    select: (tab) => {
+      activate(tab as BrowserTab)
+      shell.send('browser:focus')
+    },
+    close: (tab) => remove(tab as BrowserTab),
+  })
+  // Conversations share the window's browser, so their steps take turns.
+  let queue: Promise<unknown> = Promise.resolve()
+  const web: WebTask = (request, context) => {
+    const step = async () => {
+      context.signal.throwIfAborted()
+      if (taken && taken !== true && taken !== context.signal) taken = undefined
+      if (taken) throw Error('用户已接管浏览器。请停止操作，说明进展，等用户交还后再继续')
+      if (opening || capture.busy) throw Error('浏览器正在执行采集或导出任务，请稍后再试')
+      const controller = opening = new AbortController()
+      clearTimeout(idle)
+      working = context.signal
+      try {
+        const result = await browse(request, { ...context, signal: AbortSignal.any([context.signal, controller.signal]) })
+        notify()
+        return result
+      } catch (error) {
+        if (taken && !context.signal.aborted) throw Error('用户已接管浏览器。请停止操作，说明进展，等用户交还后再继续')
+        throw error
+      } finally {
+        opening = undefined
+        if (context.signal.aborted) release()
+        else idle = setTimeout(release, AGENT_IDLE)
+      }
+    }
+    const result = queue.then(step)
+    queue = result.catch(() => {})
+    return result
+  }
+  /** A turn ended. Tabs the user never saw go with it. */
+  const finish = (session: object) => {
+    taken = undefined
+    for (const tab of tabs.filter(tab => tab.background && tab.owner === session)) remove(tab)
+    if (!opening) release()
+  }
+  return Object.assign(invoke, { web, release: finish })
 }

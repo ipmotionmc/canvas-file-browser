@@ -191,7 +191,30 @@
 .wb-browser input { flex:1; min-width:0; height:32px; padding:0 12px; background:var(--soft); border-radius:10px; border:1px solid var(--edge); font:inherit; }
 .wb-browser small { padding:6px; color:var(--night-warm,#af3721); }
 .browser-viewport { flex:1; position:relative; }
-.browser-viewport svg { width:42px; height:42px; color:var(--night-blue,#568ae8); }
+.browser-tabs { display:flex; align-items:center; gap:4px; padding:6px 10px 0; overflow-x:auto; scrollbar-width:none; }
+.browser-tab { display:flex; align-items:center; flex:0 1 180px; min-width:84px; height:30px; border-radius:9px; color:var(--night-body,#506077); }
+.browser-tab:hover { background:var(--soft); }
+.browser-tab[data-active] { background:var(--soft); color:var(--ink); }
+.wb .browser-tabs button { display:flex; align-items:center; gap:6px; min-width:0; height:100%; border:0; background:none; color:inherit; font:12px/1 var(--font-ui); cursor:pointer; }
+.wb .browser-tab>button:first-child { flex:1; padding:0 2px 0 9px; }
+.wb .browser-tab>button:last-child { padding:0 8px 0 4px; opacity:.55; }
+.wb .browser-tab>button:last-child:hover { opacity:1; }
+.browser-tab span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.browser-tabs svg { flex:none; width:13px; height:13px; }
+.wb .browser-tabs .browser-tab-add { flex:none; justify-content:center; width:28px; height:28px; border-radius:8px; }
+.wb .browser-tabs .browser-tab-add:hover { background:var(--soft); }
+.browser-control,.browser-downloads>div { display:flex; align-items:center; gap:8px; padding:6px 12px; border-bottom:1px solid var(--edge); font-size:12px; }
+.browser-control { background:var(--night-green-wash,#eaf6f1); color:var(--night-green,#176653); }
+.browser-control[data-taken] { background:var(--night-warm-wash,#fdf3ec); color:var(--night-warm,#9f472a); }
+.browser-control span,.browser-downloads span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.browser-control svg,.browser-downloads svg { flex:none; width:14px; height:14px; }
+.wb :is(.browser-control,.browser-downloads) button { display:flex; align-items:center; flex:none; height:24px; padding:0 9px; border:1px solid var(--edge); border-radius:7px; background:var(--night-panel,white); color:inherit; font:12px/1 var(--font-ui); cursor:pointer; }
+.wb .browser-downloads small { flex:none; max-width:45%; padding:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--dim); }
+.wb .browser-downloads [data-state=failed] small { color:var(--night-warm,#af3721); }
+.browser-downloads { max-height:74px; overflow-y:auto; scrollbar-width:thin; }
+.wb-browser .spin { animation:browser-spin .9s linear infinite; }
+@keyframes browser-spin { to { transform:rotate(1turn); } }
+.browser-viewport .wb-placeholder svg { width:42px; height:42px; color:var(--night-blue,#568ae8); }
 
 .wb-preview .reader-tools, .wb-preview .pv-head, .wb-preview .csv-toolbar, .wb-preview .csv-footer {
   background:var(--night-panel,#fff); color:var(--night-body,#556177); border:0; border-bottom:1px solid var(--edge); box-shadow:none;

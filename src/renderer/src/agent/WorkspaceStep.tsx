@@ -102,7 +102,7 @@ export function WorkspaceStep({
       <Mark aria-hidden size={16} />
       <div>
         {cut?.sequenceId && loading && <StopSequence sessionId={sessionId} id={cut.sequenceId} />}
-        <strong>{message.title}</strong>
+        <strong>{(([verb, ...rest]) => [tr(verb), ...rest].join(' · '))((message.title ?? '').split(' · '))}</strong>
         <span role="status">{message.text}</span>
         {cut && file && !loading && !failed && <VideoResult path={file.path} name={file.name} />}
         {file && (

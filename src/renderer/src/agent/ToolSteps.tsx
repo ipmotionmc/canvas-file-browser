@@ -61,7 +61,11 @@ function targetText(step: ToolStep, cwd: string) {
 function label(row: StepRow, tr: Tr, cwd: string): { verb: string; target?: string } {
   const message = row.messages[0]
   const { step } = row
-  if (!step || sequenceLookupMiss(message)) return { verb: tr(title(message)) }
+  if (!step || sequenceLookupMiss(message)) {
+    // The browser's steps read "action · element". Only the action has a translation.
+    const [verb, ...target] = title(message).split(' · ')
+    return { verb: tr(verb), target: target.join(' · ') || undefined }
+  }
   const files = step.targets?.length ?? 0
   if (!('merged' in row) && !(byFile(step.kind) && files > 1)) return { verb: tr(VERBS[step.kind]), target: targetText(step, cwd) }
   const n = byFile(step.kind) ? files : row.messages.length
@@ -131,7 +135,7 @@ function StepLine({ row, cwd, openFile }: { row: StepRow; cwd: string; openFile:
 const RECENT = 4
 
 function summary(tools: AgentMessage[], tr: Tr) {
-  const parts = stepCounts(tools, title).map(([key, n]) => key in PHRASES
+  const parts = stepCounts(tools, step => title(step).split(' · ')[0]).map(([key, n]) => key in PHRASES
     ? count(tr, PHRASES[key as ToolStep['kind']], n)
     : tr(key) + (n > 1 ? ` ×${n}` : ''))
   return parts.slice(0, 3).join('、') + (parts.length > 3 ? ' ' + tr('等') : '')

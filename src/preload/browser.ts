@@ -1,4 +1,4 @@
-import { inspectWebPage } from '../main/web/page'
+import { pageOperations } from '../main/web/page'
 import { installIpviseExport } from './ipvise'
 import { ipcRenderer } from 'electron'
 import { targetPage, type CaptureKind } from '@core/douyin'
@@ -21,16 +21,14 @@ if (process.isMainFrame) {
   )
 }
 
-
 if (process.isMainFrame) {
-  ipcRenderer.on('web:observe', async (_event, token: string, expected: string, direction: number) => {
-    if (location.href !== expected || !/^https?:$/.test(location.protocol)) return
+  ipcRenderer.on('web:call', async (_event, token: string, name: string, args: unknown[]) => {
     try {
-      if (direction === 1 || direction === -1)
-        window.scrollBy({ top: direction * innerHeight * 0.8, behavior: 'instant' })
-      // Wait briefly for lazy content and the first client-side render.
-      await new Promise(resolve => setTimeout(resolve, direction ? 420 : 220))
-      if (location.href === expected) ipcRenderer.send('web:observation', token, inspectWebPage())
-    } catch { ipcRenderer.send('web:observation', token, null) }
+      if (!Object.hasOwn(pageOperations, name)) throw Error('不支持的网页操作')
+      const operation = pageOperations[name as keyof typeof pageOperations] as (...args: unknown[]) => unknown
+      ipcRenderer.send('web:return', token, { value: await operation(...args) })
+    } catch (error) {
+      ipcRenderer.send('web:return', token, { error: error instanceof Error ? error.message : '网页操作失败' })
+    }
   })
 }

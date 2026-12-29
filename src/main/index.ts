@@ -191,6 +191,7 @@ async function startWorkspace() {
       if (!browserTask) throw Error('请打开客户端工作区')
       return browserTask.web(...args)
     },
+    webDone: session => browserTask?.release(session),
   })
   // Nothing else here uses these, so what pages left behind after a crash can go.
   void session.defaultSession.clearStorageData({ storages: ['filesystem', 'indexdb', 'cachestorage'] }).catch(() => {})

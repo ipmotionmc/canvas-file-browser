@@ -1,5 +1,5 @@
-import { addUserLinks, webBridge } from '../web/agent'
-import type { WebTask } from '../web/navigation'
+import { webBridge } from '../web/agent'
+import type { WebTask } from '../web/browse'
 import { sourceReferences } from './toolFiles'
 import { deliveryContext } from './conversation'
 import { validateInput, resolveReferences, userPrompt } from './prompt'
@@ -35,6 +35,8 @@ interface Dependencies {
   models?: (cli: AgentInstallation) => Promise<AgentModel[]>
   browser?: BrowserTask
   web?: WebTask
+  /** A turn that used the browser is over. */
+  webDone?: (session: object) => void
   media?: MediaService
   /** Counts what a turn uses. */
   usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account'> }
@@ -66,7 +68,6 @@ interface ActiveRun {
   done: Promise<void>
   answers: Map<string, (answer: AgentAnswer) => void>
   deliver?: Steer
-  allowUserLinks?: (text: string) => void
   steering?: Promise<void>
   moving?: string
   finishing?: boolean
@@ -85,7 +86,6 @@ export class AgentService {
   // restored histories must never be able to turn automatic approvals on.
   private approvalModes = new WeakMap<AgentSession, ApprovalMode>()
   /** Web pages and sites approved in a conversation, kept across its turns for this run. */
-  private webAllowed = new WeakMap<AgentSession, Set<string>>()
   /** The app setting: every conversation approves on its own, unless one chose otherwise this run. */
   private autoApprove = false
   private active = new Map<string, ActiveRun>()
@@ -289,7 +289,6 @@ export class AgentService {
         throw Error('当前任务已结束，请重新发送')
       const id = randomUUID()
       await deliver(userPrompt(input, references), references, id)
-      run.allowUserLinks?.(text)
       if (queued) session.queue = session.queue!.filter(item => item !== queued)
       session.messages.push({ id, role: 'user', steering: true, at: Date.now(), text, references, skill, replyLanguage })
       this.publish(session, true)
@@ -465,13 +464,11 @@ export class AgentService {
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
       if (browser && this.deps.web) {
-        const allowed = this.webAllowed.get(session) ?? new Set<string>()
-        this.webAllowed.set(session, allowed)
-        run.allowUserLinks = text => addUserLinks(allowed, text)
-        run.allowUserLinks(input.text)
-        browser.web = webBridge(this.deps.web, session.cwd, signal, allowed, sink, (id, step) => {
-          upsert(id, { role: 'tool', ...step })
-          if (session.status === 'running') sink.activity(step.state === 'running' ? step.title ?? '查看网页' : '正在整理网页内容')
+        browser.web = webBridge(this.deps.web, session.cwd, signal, session, (id, { title = '操作网页', text, state, step, image, file }) => {
+          // A saved file keeps its own row, with buttons to open it and find it on the canvas.
+          if (file) upsert(id, { role: 'tool', title, text, state, browserStep: { kind: 'download', file: { ...file, kind: 'file' } } })
+          else sink.tool(id, title, text, state ?? 'running', undefined, image ? [{ data: image }] : undefined, step)
+          if (session.status === 'running') sink.activity(state === 'running' ? title : '正在处理网页结果')
         })
       }
       const invoke = (env?: NodeJS.ProcessEnv) =>
@@ -484,6 +481,7 @@ export class AgentService {
       if (!signal.aborted) { outcome = 'failed'; session.error = error instanceof Error ? error.message : String(error) }
     } finally {
       run.finishing = true
+      this.deps.webDone?.(session)
       delete session.canSteer
       if (!signal.aborted && outcome === 'completed') {
         session.activity = '正在核对目录变化'; delete session.activityKind;

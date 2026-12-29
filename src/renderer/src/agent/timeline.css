@@ -54,7 +54,7 @@
 .wb .agent-md .agent-file-link { color:var(--night-blue,#275ea6); background:var(--night-blue-wash,#edf4ff); cursor:pointer; font-size:.94em; }
 /* Each step says what it did: a verb, then the files, search or command it touched. */
 .wb .tool-steps button:not(.vp *)>.step-verb { flex:none; max-width:100%; color:var(--night-body,#3e4a5d); }
-.wb .tool-steps .step-group>.step-verb { flex:0 1 auto; }
+.wb .tool-steps .step-group>.step-verb { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .wb .tool-steps button:not(.vp *)>.step-target { flex:0 1 auto; min-width:0; color:var(--night-muted,#647185); }
 .wb .tool-steps .step-target[data-mono=true] { font:11px var(--font-mono); }
 .wb .tool-steps .step-kind { flex:none; color:var(--night-muted,#647185); }
