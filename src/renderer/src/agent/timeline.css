@@ -93,3 +93,5 @@
 .wb .agent-running .agent-spinner { margin:0 .5px; border-color:var(--night-green,#16836b); border-top-color:transparent; }
 .wb .agent-running.waiting { color:var(--night-warm,#aa4b27); }
 .wb .agent-running.waiting .agent-spinner { border-color:var(--night-warm,#aa4b27); }
+.wb .agent-earlier { display:block; margin:0 auto 18px; padding:5px 12px; border:0; border-radius:12px; background:var(--soft); color:var(--dim); font:12px/1.4 var(--font-ui); cursor:pointer; }
+.wb .agent-earlier:hover { color:var(--ink); }

@@ -9,7 +9,8 @@ import { useT } from '../preferences/i18n'
 import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
-import { runningStepShown, sessionTimeline } from './timeline'
+import { useEarlierRows } from './earlierRows'
+import { runningStepShown, sessionTimeline, type TimelineRow } from './timeline'
 import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
 import { replaceSuggestion } from './composerSuggestions'
@@ -21,7 +22,7 @@ import { Deliveries, FileMark } from './AgentFiles'
 import { Elapsed, ToolSteps } from './ToolSteps'
 import './timeline.css'
 import './composer.css'
-import { selectedShot } from './sequenceLinks'
+import { selectedShot, type SequenceSelection } from './sequenceLinks'
 import { WorkspaceStep } from './WorkspaceStep'
 import { AgentMarkdown } from './AgentMarkdown'
 import { ImageGallery } from './ImageGallery'
@@ -46,7 +47,7 @@ function AgentMark({ provider }: { provider: string }) { return <span className=
 
 export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; recording?: RecordingController }) {
   const tr = useT()
-  const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected), navigation = useUi(s => s.navigation)
+  const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected)
   const reference = useUi(workspaceReference)
   const session = state.sessions.find(s => s.id === state.activeId)
   const feed = session && sessionTimeline(session)
@@ -129,6 +130,8 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     const rect = event.currentTarget.getBoundingClientRect()
     const record = recording && recordingMenu(recording, tr)
     const folder = cwd ? basename(cwd) : tr('未选择目录')
+    // Read when asked. The canvas moves far too often to follow it here.
+    const viewed = useUi.getState().navigation.dir
     const add: MenuItem[] = [
       ...(native ? [{ id: 'images', label: tr('添加图片'), enabled: !!cwd }] : []),
       ...(reference ? [{ id: 'reference', label: tr('引用') + ' ' + reference.name }] : []),
@@ -137,7 +140,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       ? { id: 'reveal', label: tr('定位工作目录') + ' · ' + folder, enabled: !!cwd }
       : { id: 'directory', label: tr('工作目录') + ' · ' + folder, submenu: [
         { id: 'dir:root', label: `工作区根目录：${root.name}` },
-        { id: 'dir:current', label: `当前浏览目录：${navigation.dir?.name ?? root.name}`, enabled: !!navigation.dir },
+        { id: 'dir:current', label: `当前浏览目录：${viewed?.name ?? root.name}`, enabled: !!viewed },
         ...(selected?.kind === 'dir' ? [{ id: 'dir:selected', label: `选中文件夹：${selected.name}` }] : []),
       ] }
     const id = await window.desktop.popupMenu([
@@ -148,7 +151,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     if (id === 'images') void pickImages()
     else if (id === 'reference' && reference) { referenceEntry(reference); textRef.current?.focus() }
     else if (id === 'reveal') revealDirectory()
-    else if (id?.startsWith('dir:') && root) state.setDirectory(id === 'dir:root' ? root.path : id === 'dir:current' ? navigation.dir?.path ?? root.path : selected!.path)
+    else if (id?.startsWith('dir:') && root) state.setDirectory(id === 'dir:root' ? root.path : id === 'dir:current' ? viewed?.path ?? root.path : selected!.path)
     else if (id?.startsWith('rec:')) void record?.run(id.slice(4))
   }
   /** A pasted screenshot or copied picture becomes a file in the working folder, attached above the text. */
@@ -172,13 +175,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       <header className="agent-panel-heading"><div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2></div><div className="agent-heading-actions">{state.view === 'conversation' && <><ProjectTasks/><button className="icon-btn" aria-label={tr('恢复三栏')} title={tr('恢复三栏')} onClick={() => state.setView('split')}><PanelsTopLeft /></button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}<button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button></div></header>
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
         {!session?.messages.length && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
-        {session && feed?.displayRows.map(row => {
-          if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} cwd={session.cwd} open={path => void previewAgentFile(path)} image={name => assetUrl('agent-image', session.id + '/' + name)} />
-          if (row.kind === 'workspace') return <WorkspaceStep key={row.id} sessionId={session.id} message={row.message}
-            cwd={session.cwd} assets={row.assets} active={linked?.messageId === row.id ? linked : undefined} />
-          if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
-          return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
-        })}
+        {session && feed && <Conversation key={session.id} session={session} rows={feed.displayRows} linked={linked} />}
         {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? (runningStepShown(session) ? tr('本轮进行中') : session.activity) : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
         {session?.error && !busy && <AgentFailure key={session.id} session={session} detecting={detecting} onRestore={() => {
@@ -288,6 +285,20 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
 
   </>
 }
+
+/** A long conversation holds thousands of elements. Draw it again only when the conversation itself
+ * changes, not while the person types, picks files or moves the canvas. */
+const Conversation = memo(function Conversation({ session, rows, linked }: { session: AgentSession; rows: TimelineRow[]; linked?: SequenceSelection }) {
+  const tr = useT()
+  const { start, more, earlier } = useEarlierRows(rows, linked ? rows.findIndex(row => row.id === linked.messageId) : -1)
+  return <>{start > 0 && <button ref={more} type="button" className="agent-earlier" onClick={earlier}>{tr('更早的消息')}</button>}{rows.slice(start).map(row => {
+    if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} cwd={session.cwd} open={path => void previewAgentFile(path)} image={name => assetUrl('agent-image', session.id + '/' + name)} />
+    if (row.kind === 'workspace') return <WorkspaceStep key={row.id} sessionId={session.id} message={row.message}
+      cwd={session.cwd} assets={row.assets} active={linked?.messageId === row.id ? linked : undefined} />
+    if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
+    return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
+  })}</>
+})
 
 const Message = memo(function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
   const tr = useT()

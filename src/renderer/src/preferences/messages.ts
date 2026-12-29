@@ -706,6 +706,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "调整网页尺寸": ["Resize page", "調整網頁尺寸"],
   "在网页运行脚本": ["Run script in page", "在網頁執行指令碼"],
   "操作网页": ["Use page", "操作網頁"],
+  "更早的消息": ["Earlier messages", "更早的訊息"],
   "已添加": ["Added", "已加入"],
   "关联": ["Linked", "關聯"],
   "复制提示词": ["Copy prompt", "複製提示詞"],
