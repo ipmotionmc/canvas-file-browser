@@ -9,21 +9,24 @@ import {
 } from 'lucide-react'
 import type { MenuItem } from '@core/types'
 import { fileMenuShortcut } from './fileMenu'
+import { popupMenu } from '../sources/cloud'
+import { isMobile } from '../mobile/nav'
+import { MenuSheet } from '../mobile/MenuSheet'
 import './canvasMenu.css'
 
 const icons: Record<string, LucideIcon> = {
   'move-up': CornerLeftUp, group: FolderPlus, 'clear-selection': X, 'align-left': AlignStartVertical, 'align-top': AlignStartHorizontal,
   'align-horizontal': AlignHorizontalSpaceBetween, 'align-vertical': AlignVerticalSpaceBetween,
-  upload: Upload, 'add:image': ImageIcon, 'add:video': Film, 'add:audio': AudioLines, 'new-file': FilePlus2, mkdir: FolderPlus, 'agent-session': MessageSquarePlus,
+  upload: Upload, folder: FolderPlus, 'add:image': ImageIcon, 'add:video': Film, 'add:audio': AudioLines, 'new-file': FilePlus2, mkdir: FolderPlus, 'agent-session': MessageSquarePlus,
   'agent-reference': AtSign, preview: Eye, enter: FolderOpen, open: ExternalLink, reveal: FolderSearch,
   'copy-files': Copy, cut: Scissors, paste: ClipboardPaste, 'copy-path': Link, rename: PenLine, trash: Trash2,
   layout: LayoutGrid, arrange: Group, gallery: GalleryHorizontal, compact: Minimize, dissolve: Ungroup,
   details: Info, refresh: RefreshCw, more: Ellipsis, 'new:storyboard': Table2, 'new:csv': Table2,
-  'new:javascript': CodeXml, 'new:json': CodeXml, 'new:python': CodeXml, 'new:empty': FilePlus2,
+  'new:javascript': CodeXml, 'new:json': CodeXml, 'new:python': CodeXml, 'new:empty': FilePlus2, 'new:text': FileText,
 }
 type Command = Exclude<MenuItem, { type: 'separator' }>
 type Point = { x: number; y: number }
-type Options = Point & { items: MenuItem[]; mac: boolean; desktop: boolean }
+type Options = Point & { /** What it is about. Only a sheet, which is away from it, has to say so. */ title?: string; items: MenuItem[]; mac: boolean; desktop: boolean }
 type Branch = { button: HTMLButtonElement; command: Command }
 
 function shortcut(value: string, mac: boolean) {
@@ -148,16 +151,24 @@ export function showCanvasMenu(options: Options) {
     const previous = document.activeElement
     const container = document.createElement('div')
     document.body.append(container)
-    const root = createRoot(container)
+    const root = createRoot(container), sheet = isMobile()
+    let done = false
     function close(id: string | null) {
-      if (!container.isConnected) return
+      if (!container.isConnected || done) return
+      done = true
       dismissPrevious = undefined
+      // The choice counts at once, while the sheet is still on its way out.
+      if (sheet) { setTimeout(() => { root.unmount(); container.remove() }, 200); return resolve(id) }
       root.unmount()
       container.remove()
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
       resolve(id)
     }
     dismissPrevious = () => close(null)
-    root.render(<CanvasMenu {...options} close={close} />)
+    root.render(sheet ? <MenuSheet about={options.title} items={options.items} icons={icons} close={close} /> : <CanvasMenu {...options} close={close} />)
   })
 }
+
+/** The menus of buttons. In a hand they are sheets like all others; a tablet shows them where the button is. */
+export const showPopup = (items: MenuItem[], x: number, y: number) =>
+  isMobile() ? showCanvasMenu({ items, x, y, mac: false, desktop: false }) : popupMenu(items, x, y)

@@ -17,4 +17,5 @@ let r;try{r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'appl
 if(!r.ok)return show('gone','again');const{id,number}=await r.json();show('wait','same',number)
 for(let miss=0;;){await new Promise(f=>setTimeout(f,900));let s;try{s=await(await fetch('/api/pair/'+id,{method:'POST'})).json();miss=0}catch{if(++miss>8)return show('lost','net');continue}
 if(s.state==='allowed')return location.replace('/');if(s.state!=='waiting')return show(s.state==='denied'?'denied':'gone','again')}}
+addEventListener('hashchange',()=>location.reload())
 go()</script></body></html>`

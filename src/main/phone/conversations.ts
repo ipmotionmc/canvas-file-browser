@@ -1,9 +1,15 @@
-import type { AgentEvent, AgentSession } from '@core/agent'
+import type { AgentEvent, AgentMessage, AgentSession } from '@core/agent'
 import type { PhoneSession, PhoneSessionEvent } from '@core/phone'
 import type { Tab } from '../httpHost'
 
 const everyMs = 250
-const head = (session: AgentSession): AgentSession => ({ ...session, messages: [], partial: true })
+/** The beginning of the last message, for the list of conversations. */
+const line = (session: AgentSession) => {
+  let last: AgentMessage | undefined
+  for (let i = session.messages.length; !last && i--;) if (['user', 'assistant'].includes(session.messages[i].role) && session.messages[i].text.trim()) last = session.messages[i]
+  return last && { preview: last.text.slice(0, 160).replace(/[#*`>|\s]+/g, ' ').trim().slice(0, 80) }
+}
+const head = (session: AgentSession): AgentSession => ({ ...session, messages: [], partial: true, ...line(session) })
 
 /** A conversation can hold megabytes, and the client's own window gets all of it several times a second. A phone
  * gets the list first, one conversation when it is opened, and from then on only the messages that changed. */
@@ -41,7 +47,7 @@ export function phoneConversations(tabs: () => Iterable<Tab>, find: (id: string)
         if (old && readers(id).length > 1) tell(now)
         else known.set(id, { rev: ++count, parts })
       }
-      return { session, rev: known.get(id)!.rev, ...(approvalMode && { approvalMode }) }
+      return { session: { ...session, ...line(session) }, rev: known.get(id)!.rev, ...(approvalMode && { approvalMode }) }
     },
     event(event: AgentEvent) {
       const { id } = event.session, before = waiting.get(id)

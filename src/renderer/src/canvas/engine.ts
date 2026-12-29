@@ -300,6 +300,8 @@ export class CanvasEngine {
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   private stackCovers = 0
   private stackedOverview = false
+  /** As wide as the part at the left of the screen where a swipe goes back instead of moving the canvas. */
+  edge = 0
   referenceRoot = (path: string) => path
   private panTool = false
   get handTool() { return this.panTool }
@@ -3524,6 +3526,8 @@ export class CanvasEngine {
     on(canvas, 'pointerdown', e => {
       release()
       if (!this.root || e.button !== 0 || this.layoutEditor.busy) return
+      // The edge of a phone belongs to the system's way back.
+      if (e.pointerType === 'touch' && e.clientX < this.edge) return
       this.folderMotion.clear()
       this.motion.cancel()
       this.wheelGesture.reset()

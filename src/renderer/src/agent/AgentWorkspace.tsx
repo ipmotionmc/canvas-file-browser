@@ -6,7 +6,7 @@ import { recordingMenu } from '../recording/RecordingControls'
 import type { RecordingController } from '../recording/controller'
 import type { MenuItem } from '@core/types'
 import { useT } from '../preferences/i18n'
-import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
+import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft, ChevronLeft, Shapes } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
 import { useEarlierRows } from './earlierRows'
@@ -31,6 +31,8 @@ import { assetUrl, host, native, phone } from '../sources/runtime'
 import { pickFiles, photoTypes } from '../sources/phone'
 import { openProjectPath } from '../ui/ops'
 import { ProjectTasks } from '../workbench/ProjectTasks'
+import { goBack, isMobile, useMobile } from '../mobile/nav'
+import { showCanvas } from '../mobile/pages'
 import { memo, useEffect, useRef, useState } from 'react'
 import { agentBusy, mentioned, mentionParts, AGENT_LABELS, type AgentAnswer, type AgentReference, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
@@ -55,6 +57,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const [unread, setUnread] = useState('')
   const read = (id: string) => { setUnread(''); readConversation(id)?.catch(error => setUnread(error instanceof Error ? error.message : String(error))) }
   useEffect(() => { if (phone && session?.id) read(session.id) }, [session?.id])
+  const mobile = useMobile()
   const foreign = phone && !!session && session.projectRoot !== root?.path
   const feed = session && sessionTimeline(session)
   const canvasVisible = useUi(s => s.mode === 'canvas' && !s.preview && s.browser !== 'visible' && !s.multiSelection.length)
@@ -101,7 +104,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const [stopping, setStopping] = useState(false)
   useEffect(() => {
     const input = textRef.current
-    if (input) { input.style.height = 'auto'; input.style.height = Math.min(140, Math.max(42, input.scrollHeight)) + 'px' }
+    if (input) { input.style.height = 'auto'; input.style.height = Math.min(140, Math.max(isMobile() ? 28 : 42, input.scrollHeight)) + 'px' }
   }, [draft.text, state.view, state.sidebarWidth])
   useEffect(() => { following.current = true }, [session?.id, state.view])
   useEffect(() => { if (following.current && messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight }, [session, state.view])
@@ -187,7 +190,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
 
   return <>
     <section className="agent-panel" aria-label={tr('Agent 对话')} hidden={state.view === 'workspace'}>
-      <header className="agent-panel-heading"><div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2></div><div className="agent-heading-actions">{state.view === 'conversation' && <>{!foreign && <ProjectTasks/>}<button className="icon-btn" aria-label={tr(phone ? '画布' : '恢复三栏')} title={tr(phone ? '画布' : '恢复三栏')} onClick={() => state.setView('split')}><PanelsTopLeft /></button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}{!phone && <button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button>}</div></header>
+      <header className="agent-panel-heading">{mobile && <button className="icon-btn phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button>}<div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2>{mobile && <small>{basename(session?.projectRoot ?? root?.path ?? '')}</small>}</div><div className="agent-heading-actions">{state.view === 'conversation' && <>{!foreign && <ProjectTasks/>}<button className="icon-btn" aria-label={tr(phone ? '画布' : '恢复三栏')} title={tr(phone ? '画布' : '恢复三栏')} onClick={() => mobile ? showCanvas() : state.setView('split')}>{mobile ? <Shapes /> : <PanelsTopLeft />}</button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}{!phone && <button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button>}</div></header>
       <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
         {session?.partial && <div className="agent-reading" role="status">{unread ? <>{unread}<button onClick={() => read(session.id)}>{tr('重试')}</button></> : <><span className="agent-spinner" />{tr('正在读取对话…')}</>}</div>}
         {!session?.messages.length && !session?.partial && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
@@ -270,7 +273,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
                 event.preventDefault()
                 if (!event.repeat) send()
               }
-            }} rows={2} />
+            }} rows={mobile ? 1 : 2} />
           </div>
         </form>
         <div className="agent-tools">

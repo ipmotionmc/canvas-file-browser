@@ -12,6 +12,7 @@ import './agent/conversation.css'
 import './workbench/tasks.css'
 import './workbench/workspaceHeader.css'
 import './preferences/phone.css'
+import './mobile/mobile.css'
 import { desktop, native } from './sources/runtime'
 import { CloudLogin } from './workbench/Cloud'
 

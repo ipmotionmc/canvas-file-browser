@@ -111,6 +111,8 @@ export interface AgentSession {
   messages: AgentMessage[]
   /** On a phone: known by name only, its messages have not been read. */
   partial?: boolean
+  /** On a phone: the beginning of the last message, for the list. */
+  preview?: string
   runId?: string
   canSteer?: boolean
   queue?: QueuedPrompt[]

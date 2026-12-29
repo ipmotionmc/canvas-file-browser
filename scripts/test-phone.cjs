@@ -128,7 +128,9 @@ async function test(win) {
   assert.ok(await run("!!document.querySelector('#agent-prompt')?.offsetParent"))
   assert.equal(await run("window.desktop.agent.snapshot().then(s=>s.sessions.filter(x=>x.messages.length).length)"), 1, 'only the opened conversation was read')
   // Another project's conversation can be read without touching the computer. Going on opens it there too.
-  await press("document.querySelector('.wb-reopen button')")
+  assert.ok(await run("!document.querySelector('.phone-tabs')"), 'a conversation is a page of its own')
+  await wait(400); await press("document.querySelector('.agent-panel-heading .phone-back')")
+  await until(() => run("!!document.querySelector('.phone-tabs') && document.querySelectorAll('.wb-session').length===2 && !document.documentElement.dataset.turn"), 'back at the list')
   await press("[...document.querySelectorAll('.wb-session')].find(b=>b.innerText.includes('灯塔短片的开头'))")
   await until(() => run("/亮起的那一刻/.test(document.querySelector('.agent-messages')?.innerText) && !!document.querySelector('.agent-foreign')"), 'conversation of another project')
   assert.equal((await desk('window.desktop.root()')).path, root)
@@ -183,7 +185,7 @@ async function test(win) {
   await until(() => run("!!document.querySelector('.canvas-dock')?.offsetParent"), 'canvas')
   await wait(1200); await shot('phone-5-canvas'); await fits('canvas')
   const layout = () => existsSync(join(root, '.canvas', 'layout.json')) ? readFileSync(join(root, '.canvas', 'layout.json'), 'utf8') : ''
-  const before = layout(), zoom = () => run("document.querySelector('.canvas-dock').innerText.match(/(\\d+)%/)[1]").then(Number)
+  const before = layout(), zoom = () => run("document.querySelector('.canvas-dock').textContent.match(/(\\d+)%/)[1]").then(Number)
   await touch('touchStart', [[195, 400]]); for (let i = 1; i <= 10; i++) { await touch('touchMove', [[195 + i * 6, 400 + i * 4]]); await wait(16) } await touch('touchEnd', []); await wait(700)
   assert.equal(layout(), before, 'panning moves the view, not the files')
   const start = await zoom()
@@ -191,7 +193,8 @@ async function test(win) {
   assert.ok(await zoom() > start, 'two fingers zoom')
   await press("document.querySelector('.canvas-dock button[aria-label=\"适应全部\"], .canvas-dock button[aria-label=\"总览\"]') ?? [...document.querySelectorAll('.canvas-dock button')].at(-1)"); await wait(800)
   await touch('touchStart', [[60, 700]]); await wait(700)
-  await until(() => run("!!document.querySelector('.canvas-menu')"), 'holding opens the menu'); await touch('touchEnd', [])
+  await until(() => run("!!document.querySelector('.canvas-menu')"), 'holding opens the menu'); await touch('touchEnd', []); await wait(300)
+  assert.ok(await run("!!document.querySelector('.menu-sheet [data-command=mkdir]')"), 'lifting the finger chooses nothing')
   await shot('phone-6-menu')
   await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))"); await wait(500)
   await tap(60, 700, 2)
@@ -219,20 +222,42 @@ async function test(win) {
 
   // A table opens in its plugin and is edited; a picture previews.
   await run(`(async()=>{const l=await window.desktop.list(${JSON.stringify(root)});window.__open=l.find(e=>e.name==='分镜.csv')})()`)
-  await press("document.querySelector('.view-choice')"); await press(button('列表'))
+  // The system's own way back: from the canvas to the conversation it was opened from, and on to the list.
+  await run('history.back()'); await until(() => run("!!document.querySelector('.agent-panel-heading .phone-back')?.offsetParent && !document.documentElement.dataset.turn"), 'back in the conversation')
+  await run('history.back()'); await until(() => run("!!document.querySelector('.phone-tabs') && !document.documentElement.dataset.turn"), 'back at the list again')
+  await press("document.querySelector('.phone-tabs [data-tab=more]')"); await until(() => run("!!document.querySelector('.phone-more')"), 'more'); await shot('phone-12-more'); await fits('more')
+  await press(button('技能中心')); await until(() => run("!!document.querySelector('.skill-page') && !document.querySelector('.phone-tabs')"), 'skills'); await wait(300); await shot('phone-15-skills'); await fits('skills')
+  await run('history.back()'); await until(() => run("!!document.querySelector('.phone-more') && !document.querySelector('.skill-page') && !document.documentElement.dataset.turn"), 'back at more')
+  await press(button('搜索项目')); await until(() => run("!!document.querySelector('.project-find input')"), 'search'); await wait(300); await shot('phone-16-search'); await fits('search')
+  await run('history.back()'); await until(() => run("!document.querySelector('.project-find') && !!document.querySelector('.phone-tabs')"), 'search closed'); await wait(300)
+  // Sheets are pulled down with a finger, and only the one on top.
+  await press("document.querySelector('.phone-tabs [data-tab=canvas]')"); await wait(400); await press("document.querySelector('.add-node')"); await until(() => run("!!document.querySelector('.menu-sheet')"), 'sheet'); await wait(450)
+  const grip = await run("(b=>[b.left+60,b.top+12])(document.querySelector('.sheet-handle').getBoundingClientRect())")
+  await touch('touchStart', [grip]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [[grip[0], grip[1] + i * 25]]); await wait(16) } await touch('touchEnd', [])
+  await until(() => run("!document.querySelector('.canvas-menu-layer') && !!document.querySelector('.phone-tabs')"), 'pulled away'); await wait(300)
+  await press("document.querySelector('.phone-tabs [data-tab=files]')"); await until(() => run("!!document.querySelector('.directory button.directory-entry')"), 'files'); await wait(700); await shot('phone-13-files'); await fits('files')
+  // Into a folder and back out of it, then a picture: swiping goes on to the next, the way back closes it.
+  await press("document.querySelector('.directory button.directory-entry[title=\"素材\"]')")
+  await until(() => run("!!document.querySelector('.directory button.directory-entry[title=\"海岸.png\"]') && !!document.querySelector('.wb-tab-row .phone-back')"), 'in a folder'); await wait(300)
+  await run('history.back()'); await until(() => run("!!document.querySelector('.directory button.directory-entry[title=\"灯塔.png\"]')"), 'out of the folder'); await wait(300)
+  await press("document.querySelector('.directory button.directory-entry[title=\"灯塔.png\"]')")
+  await until(() => run("document.querySelector('.phone-bar h2')?.textContent==='灯塔.png' && document.querySelector('.pv-body img')?.naturalWidth>0 && document.querySelector('.pv-body img').offsetHeight>300"), 'picture'); await wait(300); await shot('phone-14-picture'); await fits('picture')
+  await touch('touchStart', [[300, 420]]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [[300 - i * 22, 420]]); await wait(12) } await touch('touchEnd', [])
+  await until(() => run("document.querySelector('.phone-bar h2')?.textContent!=='灯塔.png'"), 'the next one')
+  await run('history.back()'); await until(() => run("!document.querySelector('.phone-bar') && !!document.querySelector('.directory')"), 'closed by going back'); await wait(300)
+  await press("document.querySelector('.view-choice')"); await press(button('列表')); await wait(400)
   await until(() => run("!!document.querySelector('.directory button.directory-entry[title=\"分镜.csv\"]')"), 'list'); await shot('phone-8-list')
   const held = await run("(b=>[b.left+60,b.top+b.height/2])(document.querySelector('.directory button.directory-entry[title=\"分镜.csv\"]').getBoundingClientRect())")
   await touch('touchStart', [held]); await until(() => run("!!document.querySelector('.canvas-menu [data-command=rename]')"), 'holding a file opens its menu'); await touch('touchEnd', []); await wait(200)
-  assert.ok(await run("!!document.querySelector('.canvas-menu') && !document.querySelector('.wb-tab')"), 'lifting the finger does not open the file')
+  assert.ok(await run("!!document.querySelector('.menu-sheet') && !document.querySelector('.phone-bar')"), 'lifting the finger does not open the file')
   await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))"); await wait(300)
   await press("document.querySelector('.directory button.directory-entry[title=\"分镜.csv\"]')")
   const frame = () => web.mainFrame.framesInSubtree.find(f => /\/plugin\//.test(f.url))
   await until(async () => frame() && await frame().executeJavaScript("/海边/.test(document.body.innerText)"), 'table')
   await wait(500); await shot('phone-9-table'); await fits('table')
 
-  assert.ok(await run("(b=>b.width>=30&&b.left>=0&&b.right<=innerWidth)(document.querySelector('.wb-tab:has([aria-selected=true]) button+button').getBoundingClientRect())"), 'the open file can be closed with a finger')
-  await press("document.querySelector('.wb-tab:has([aria-selected=true]) button+button')")
-  await until(() => run("!document.querySelector('.wb-tab') && !!document.querySelector('.directory')"), 'closed'); await fits('list again')
+  await press("document.querySelector('.phone-bar .phone-back')")
+  await until(() => run("!document.querySelector('.phone-bar') && !!document.querySelector('.directory')"), 'closed'); await fits('list again')
 
   // What stays on the computer stays there.
   const call = (channel, ...args) => run(`fetch('/api/call/'+encodeURIComponent(${JSON.stringify(channel)}),{method:'POST',headers:{'content-type':'application/json','x-client':'${randomUUID()}'},body:JSON.stringify(${JSON.stringify(args)})}).then(async r=>[r.status,await r.text()])`)
@@ -263,7 +288,7 @@ async function test(win) {
   const unexpected = [...new Set(refused)].filter(line => !/[45]\d\d (media|account|agent:autoApprove|runtime:install|plugins:enable|fs:(open|reveal|trash|setRoot|list)|phone|updates|browser)/.test(line) && !/ERR_CONNECTION|Failed to load resource|\[vite\]/.test(line))
   // The table asks for a settings file that need not be there. Nothing else may run into a wall.
   assert.deepEqual(unexpected.filter(line => !/plugins:call/.test(line)), [])
-  console.log('PASS pairing, refusals, conversations, other projects, two phones on one reply, unsaved prompt, touch, prompt, photo, table, going away and coming back')
+  console.log('PASS pairing, refusals, conversations, other projects, two phones on one reply, unsaved prompt, pages and ways back, sheets, touch, prompt, photo, table, going away and coming back')
 }
 const fail = async error => { console.error(step, error); if (process.env.BOHU_TEST_SHOT) for (const [name, w] of [['failed-desk', BrowserWindow.getAllWindows().find(w => w !== phone)], ['failed-phone', phone]]) if (w && !w.isDestroyed()) writeFileSync(join(process.env.BOHU_TEST_SHOT, name + '.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
 setTimeout(() => fail(Error('Test timed out')), 260000)

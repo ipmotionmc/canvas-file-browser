@@ -6,7 +6,7 @@ import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
+import { ChevronLeft, Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
 import { fileTypeOf, isTextual, type Entry } from '@core/types'
 import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
@@ -39,20 +39,20 @@ import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from 
 import { PaneLayout } from './PaneLayout'
 import { PhoneRequests } from '../preferences/PhoneAccess'
 import { PhoneConnection } from './PhoneConnection'
+import { goBack, useBack, useBackLevels, useMobile } from '../mobile/nav'
+import { closeFile, showTab, usePages } from '../mobile/pages'
+import { PhoneTabs, type PhoneTab } from '../mobile/PhoneTabs'
+import { PhoneMore } from '../mobile/PhoneMore'
+import { PhoneFileBar } from '../mobile/PhoneFileBar'
 import { LoginDialog } from '../account/LoginDialog'
 import { Icon } from '../ui/Icon'
 import { agentBusy } from '@core/agent'
 import { UsagePage } from '../usage/UsagePage'
 import { showUsage, UsageFeed, useUsage } from '../usage/store'
 
-/** iOS throws a page away while the phone is locked. Coming back goes on where it was, not at the list. */
-function firstLook() {
-  try { if (sessionStorage.getItem('bohu.phone')) return false; sessionStorage.setItem('bohu.phone', '1') } catch { /* No storage: start at the list. */ }
-  return true
-}
 const chatShortcut = host.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
 
-function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
+function Tabs({ root, onPick, onRoot, tools, onSearch, back }: { back?: () => void; onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
@@ -61,6 +61,7 @@ function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void;
   const label = tr('展开 Agent 对话') + (state === 'waiting' ? ' · ' + tr('等待你确认操作') : state ? ' · ' + tr('正在处理任务') : '')
   return (
     <div className="wb-tab-row">
+      {back && <button className="phone-back" aria-label={tr('返回 Agent 对话')} onClick={back}><ChevronLeft /></button>}
       {view === 'workspace' && <button className="wb-open-chat" data-state={state} aria-expanded={false} aria-label={label} title={label + ' · ' + chatShortcut}
         onClick={() => setView('split')}><Icon name="spark" size={17} /></button>}
       <TopBar onPick={onPick} onRoot={onRoot}>
@@ -134,11 +135,14 @@ export function Workbench({
     rememberPaths(paths)
     saveProjectOrder(desktop, paths)
   }, [hydrated, paths, previousPaths])
-  // A phone starts with the conversations that are already there.
-  const [narrowSide, setNarrowSide] = useState(() => phone && firstLook())
+  // On a phone the list is a page of its own, and the first one: the conversations that are already there.
+  const mobile = useMobile(), pages = usePages()
+  const [drawer, setDrawer] = useState(false)
+  const narrowSide = mobile ? pages.list && !pages.more : drawer
+  const setNarrowSide = (list: boolean) => mobile ? usePages.setState({ list }) : setDrawer(list)
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)
-  const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media'>(false)
+  const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media' | 'canvas'>(false)
   const [skillCenter,showSkills]=useState(false)
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
   // Each of these pages takes the place of the conversation and the workspace.
@@ -210,6 +214,16 @@ export function Workbench({
   useEffect(() => {
     if (engine) engine.directoryMode = mode !== 'canvas'
   }, [mode, root])
+  const chat = mobile && !pages.more && !side && view === 'conversation', file = mobile && !pages.more && !side && view !== 'conversation' && !!active
+  const tab: PhoneTab = pages.more ? 'more' : side || chat ? 'chats' : mode === 'canvas' ? 'canvas' : 'files'
+  const crumbs = useUi(s => s.crumbs), over = mobile && !side && !pages.more && view === 'split' && pages.over === 'canvas'
+  useBack(chat, () => usePages.setState({ list: true, reading: false }))
+  useBack(over, () => setView('conversation'))
+  useBackLevels(mobile && !pages.more && tab === 'files' ? Math.max(0, crumbs.length - 1) : 0, () => { const parent = useUi.getState().crumbs.at(-2); if (parent) engine?.flyToId(parent.id) })
+  useBack(file, closeFile)
+  useBack(mobile && !!skills, hidePages)
+  useBack(mobile && !!searchDir, () => setSearchDir(null))
+  const tabs = mobile && !chat && !file && !over && !skills && !searchDir
   const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation'
   useEffect(() => {
     if (engine) engine.suspended = !visible
@@ -217,7 +231,7 @@ export function Workbench({
   return (
     <PaneLayout view={view} side={side} skills={skills}
       canReference={desktop || cloud.available}
-      className={'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
+      className={(mobile ? 'phone-on-' + tab + ' ' : '') + (tabs ? 'with-tabs ' : '') + 'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
     >
       {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
       {desktop && <PluginHost />}
@@ -227,9 +241,11 @@ export function Workbench({
       {phone && <PhoneConnection />}
       {settings && <Settings start={settings} close={() => showSettings(false)} />}
       {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
+      {mobile && pages.more && !skills && <PhoneMore paths={paths} onRoot={onRoot} openSkills={openSkills} openSettings={showSettings}
+        openSearch={() => { showTab('canvas'); openSearch() }} />}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} recording={recording} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
-        {root && <Tabs onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
+        {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
@@ -253,20 +269,21 @@ export function Workbench({
                     useUi.getState().open(preview.files, i)
                     engine?.selectEntry(preview.files[i])
                   }}
-                  onClose={() => useUi.getState().set({ preview: null })}
+                  onClose={mobile ? goBack : () => useUi.getState().set({ preview: null })}
                 />
               )}
             </div>
           )}
           {root && searchDir && !browsing && view !== 'conversation' && !skills &&
             <ProjectSearch key={root.path} root={root} dir={searchDir} close={()=>setSearchDir(null)} />}
-          {view !== 'conversation' && <Toast onUndo={() => void undoLatest()} />}
+          {view !== 'conversation' && !mobile && <Toast onUndo={() => void undoLatest()} />}
         </div>
       </section>
-      {view === 'conversation' && <Toast onUndo={() => void undoLatest()} />}
+      {(view === 'conversation' || mobile) && <Toast onUndo={() => void undoLatest()} />}
+      {tabs && <PhoneTabs tab={tab} go={showTab} />}
       {desktop && <FileTask />}
       {/* Last on purpose. Areas that move the window are added up in document order, and a bar after these buttons would take their clicks. */}
-      {!side && (
+      {!side && !mobile && (
         <div className="wb-reopen">
           <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
             <PanelLeft />

@@ -10,6 +10,7 @@ import { CanvasEngine } from './canvas/engine'
 import { directorySource as source, desktop, native, host, initialProject, assetRoot, phone } from './sources/runtime'
 import { desktopRecording, observeWork } from './recording/desktop'
 import { RecordingControls } from './recording/RecordingControls'
+import { isMobile } from './mobile/nav'
 import { ProjectPicker } from './workbench/ProjectPicker'
 import { hoverConversation } from './workbench/agentReference'
 import { connectProjectMemory } from './workbench/projectMemory'
@@ -98,8 +99,9 @@ export function App() {
     applyPreferences(usePreferences.getState())
     const unsubscribe = usePreferences.subscribe(applyPreferences)
     e.referenceRoot = assetRoot
+    if (phone) e.edge = 20
     try {
-      memory.current = connectProjectMemory(e, desktop ? localStorage : sessionStorage, path => host.resolve(path))
+      memory.current = connectProjectMemory(e, desktop ? localStorage : sessionStorage, path => host.resolve(path), () => !isMobile())
     } catch { /* Storage may be unavailable in a private browser context. */ }
     let alive = true
     const originalRoot = useUi.getState().root

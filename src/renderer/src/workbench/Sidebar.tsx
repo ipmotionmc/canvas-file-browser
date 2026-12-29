@@ -24,6 +24,7 @@ import type { ConversationSummary } from '@core/cloud'
 import { desktop, native, host, phone } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
+import { turn, useMobile } from '../mobile/nav'
 import { showPlugins } from '../plugins/store'
 import type { Entry } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
@@ -78,6 +79,7 @@ function SessionLine({ session, active, choose }: {
 }) {
   const tr = useT()
   const { status = 'idle', title, activity } = session
+  const mobile = useMobile()
   const [editing, setEditing] = useState(false)
   const renameable = desktop && !!window.desktop.agent?.rename
   const running = status === 'running' || status === 'starting'
@@ -122,6 +124,7 @@ function SessionLine({ session, active, choose }: {
       <span className="thread-meta">
         {marker ?? <time dateTime={date.toISOString()}>{stamp}</time>}
       </span>
+      {mobile && !session.excerpt && <span className="thread-preview">{detail || session.preview || tr('还没有消息')}</span>}
       {session.excerpt && <span className="thread-match">{session.excerpt}</span>}
     </button>
   )
@@ -157,6 +160,7 @@ export function Sidebar({
 }) {
   const tr = useT()
   const local = useContext(LocalPreview)
+  const mobile = useMobile()
   const view = useAgent((s) => s.view)
   const setView = useAgent((s) => s.setView)
   const input = useRef<HTMLInputElement>(null)
@@ -200,15 +204,17 @@ export function Sidebar({
       switching.current = false
       if (!opened) return
     }
-    fold(path, false)
-    if (id !== undefined) threads.select(id, path)
-    search(null)
-    // Looking at another project is no reason to bring back a conversation that was put away.
-    if (id !== undefined) {
-      if (window.innerWidth <= 690) setView('conversation')
-      else if (view === 'workspace') setView('split')
-    }
-    if (window.innerWidth <= 850) hide()
+    turn('in', () => {
+      fold(path, false)
+      if (id !== undefined) threads.select(id, path)
+      search(null)
+      // Looking at another project is no reason to bring back a conversation that was put away.
+      if (id !== undefined) {
+        if (window.innerWidth <= 690) setView('conversation')
+        else if (view === 'workspace') setView('split')
+      }
+      if (window.innerWidth <= 850) hide()
+    })
     if (id === null) requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
   }
   return (
@@ -220,20 +226,21 @@ export function Sidebar({
             <PanelRight />
           </button>
         )}
-        <button title={tr('收起侧边栏')} onClick={hide}>
+        {mobile ? <button className="phone-new" title={tr('新建会话')} aria-label={tr('新建会话')} onClick={() => void choose(null)}><SquarePen /></button>
+          : <button title={tr('收起侧边栏')} onClick={hide}>
           <PanelLeft />
-        </button>
+        </button>}
       </div>
       {!phone && <button onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
         {desktop ? <FolderOpen /> : <FolderPlus />}
         {desktop ? tr('打开项目') : tr('新建项目')}</button>}
-      <button onClick={() => choose(null)}>
+      {!mobile && <><button onClick={() => choose(null)}>
         <SquarePen />
         {tr('新建会话')}</button>
-      <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>
+      <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button></>}
       {desktop && !phone && <button onClick={showPlugins}><Puzzle/>{tr('插件')}</button>}
       {query === null ? (
-        <button onClick={() => search('')}>
+        <button className="open-search" onClick={() => search('')}>
           <Search />
           {tr('搜索会话')}<small>⌘ K</small>
         </button>
@@ -255,7 +262,7 @@ export function Sidebar({
           </button>
         </div>
       )}
-      <div className="wb-label">{needle ? tr('搜索结果') : tr('项目')}</div>
+      {!mobile && <div className="wb-label">{needle ? tr('搜索结果') : tr('项目')}</div>}
       <nav className="wb-sessions" aria-label={tr('项目与会话')}>
         {groups.map(({ path, rows, name, parent }) => {
           const current = path === root?.path
@@ -284,7 +291,7 @@ export function Sidebar({
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
       </nav>
       {native && <UpdateEntry />}
-      <div className="wb-foot">
+      {!mobile && <div className="wb-foot">
         {/* The desktop client signs in to 唐伯虎 here: the account takes the row, settings keeps its icon. */}
         {desktop && native ? <>
           <AccountEntry open={() => onSettings('agent')} />
@@ -294,7 +301,7 @@ export function Sidebar({
           <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
           {desktop && !phone && <UsageEntry settings={onSettings} />}
         </>}
-      </div>
+      </div>}
       {!desktop && !local && (
         <button onClick={() => void request('logout').then(() => location.reload())}>
           <LogOut />

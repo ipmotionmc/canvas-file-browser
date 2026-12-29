@@ -52,5 +52,7 @@ function Poster({ entry, edge }: Required<Props>) {
       return <video muted preload="metadata" src={source.contentUrl(entry)} />
     return entry.fileType === 'video' ? <Film color="#9666dd" /> : <ImageIcon color="#378c87" />
   }
-  return <img ref={ref} src={poster} decoding="async" alt="" onError={() => setPoster(null)} />
+  return <img ref={ref} src={poster} decoding="async" alt=""
+    // Safari may call the placeholder itself broken. The picture has not even been asked for then.
+    onError={() => { if (poster !== blank) setPoster(null) }} />
 }

@@ -1,6 +1,6 @@
 import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
-import { FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Smartphone, Paintbrush, Scan, Sparkles, X, Clapperboard } from 'lucide-react'
+import { ChevronLeft, FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Smartphone, Paintbrush, Scan, Sparkles, X, Clapperboard } from 'lucide-react'
 import { type Preferences } from '@core/preferences'
 import { useAgent } from '../agent/store'
 import { desktop, native, host, phone } from '../sources/runtime'
@@ -14,6 +14,7 @@ import { MediaPanel } from './MediaSettings'
 import { FfmpegSettings } from './FfmpegSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { PhoneAccess } from './PhoneAccess'
+import { goBack, useBack, useMobile } from '../mobile/nav'
 import './settings.css'
 
 import { languages } from './languages'
@@ -36,6 +37,8 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
   const { settings, temporary } = usePreferences()
   const provider = useAgent((s) => s.provider)
   const t = useT()
+  const mobile = useMobile()
+  useBack(mobile, close)
   const mod = host.platform === 'darwin' ? '⌘' : 'Ctrl + '
   useEffect(() => {
     const el = dialog.current!
@@ -68,7 +71,8 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
     >
       <div className="pref-shell">
         <header>
-          <h2 id="pref-title">{t('设置')}</h2>
+          {mobile && <button className="phone-back" aria-label={t('返回')} onClick={goBack}><ChevronLeft /></button>}
+          <h2 id="pref-title">{t(mobile ? sections.find(([id]) => id === section)![2] : '设置')}</h2>
           <button aria-label={t('关闭设置')} onClick={close}>
             <X />
           </button>

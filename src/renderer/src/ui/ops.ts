@@ -424,7 +424,7 @@ export async function trash(entry: Entry) {
 export async function addAt(dir: Entry, point: { x: number; y: number }) {
   const state = useUi.getState(), active = engine
   if (!active || state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming) return
-  const id = await showCanvasMenu({ items: addMenu(creators(), phone), ...point, mac: host.platform === 'darwin', desktop: native })
+  const id = await showCanvasMenu({ items: addMenu(creators(), phone), title: dir.name, ...point, mac: host.platform === 'darwin', desktop: native })
   if (!id || engine !== active || useUi.getState().root !== state.root) return
   try {
     const template = FILE_TEMPLATES.find(t => 'new:' + t.id === id)
@@ -446,7 +446,7 @@ export async function contextMenu(ctx: FileMenuContext) {
     const mac = host.platform === 'darwin'
     const canMoveUp = state.mode === 'canvas' && ctx.target?.kind === 'dir' && !ctx.selection && !!active.folderExitFor(ctx.target)
     const items = fileMenu({ ...ctx, canMoveUp, creators: creators() }, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, mac, desktop, usePreferences.getState().locale, native)
-    const id = await showCanvasMenu({ items, x: ctx.x, y: ctx.y, mac, desktop: native })
+    const id = await showCanvasMenu({ items, title: ctx.selection ? '已选中' : nodeTitle((ctx.target ?? ctx.dir).name), x: ctx.x, y: ctx.y, mac, desktop: native })
     if (!id || engine !== active || useUi.getState().root !== state.root) return
     if (ctx.selection && useUi.getState().multiSelection !== state.multiSelection) return
     const t = ctx.target ?? ctx.dir

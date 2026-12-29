@@ -7,16 +7,18 @@ export function localTransport(): Transport {
   let connected = false
   const online = (on: boolean) => window.dispatchEvent(new CustomEvent('bohu:online', { detail: on }))
   const events = new EventSource('/api/events?client=' + client)
-  events.onopen = () => online(true)
-  /** The browser gives up for good when it was turned away. The page then says why: this phone was removed, or the link is old. */
-  const again = async () => {
-    if (await fetch('/api/session').catch(() => null)) location.reload()
-    else setTimeout(again, 3000)
+  // Browsers differ in when they give up on a stream, and Safari may do so without a word. So ask, until it is open again.
+  let asking: ReturnType<typeof setTimeout> | undefined, answered = 0
+  const ask = async () => {
+    const reply = await fetch('/api/session', { signal: AbortSignal.timeout(4000) }).catch(() => null)
+    if (events.readyState === EventSource.OPEN) return
+    // Turned away: the page that comes now says why. Let in, but the stream does not come back: start afresh.
+    if (reply && (!reply.ok || events.readyState === EventSource.CLOSED || ++answered > 2)) return location.reload()
+    asking = setTimeout(ask, 2500)
   }
-  events.onerror = () => {
-    online(false)
-    if (events.readyState === EventSource.CLOSED) setTimeout(again, 1000)
-  }
+  const lost = () => { online(false); clearTimeout(asking); asking = setTimeout(ask, 1000) }
+  events.onopen = () => { clearTimeout(asking); answered = 0; online(true) }
+  events.onerror = lost
   events.onmessage = ({ data }) => {
     const { channel, args } = JSON.parse(data)
     if (channel === 'host:reload') return location.reload()

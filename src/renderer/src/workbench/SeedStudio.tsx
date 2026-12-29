@@ -9,7 +9,7 @@ import { nodeToolsPosition } from '../canvas/selectionLayout'
 import { MediaActions, type HistoryView } from './MediaActions'
 import { useReferenceDrag } from './useReferenceDrag'
 import { ShotLinkButton } from '../table/ShotResults'
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowUp,
   RefreshCw,
@@ -70,6 +70,8 @@ import {
 } from './ReferencePreview'
 import { useAgent } from '../agent/store'
 import { dirOf, toast } from '../ui/ops'
+import { useBack, useMobile } from '../mobile/nav'
+import { useSheetDrag } from '../mobile/sheet'
 import { bindComposer, composeSeed, errorText, openNode, readSeed, retryable, retryNode, unwritten } from './mediaNode'
 import { useUi, type SeedDraft } from '../ui/store'
 import { FileIcon, useEntries } from './Directory'
@@ -699,12 +701,15 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
       return closed
     })
   }
+  const sheet = useMobile(), putAway = useCallback(() => { if (stuck.current === latest.current.written) close(); else void latest.current.settle() }, [])
+  useBack(sheet && visible && !picking, putAway)
+  useSheetDrag(panel, putAway, sheet && expanded)
   // A second click closes the box even when what was written could not be saved.
   const stuck = useRef<string>(undefined)
-  const latest = useRef(settle)
-  useLayoutEffect(() => { latest.current = settle })
+  const latest = useRef({ settle, written })
+  useLayoutEffect(() => { latest.current = { settle, written } })
   useEffect(() => bindComposer({
-    settle: () => latest.current(),
+    settle: () => latest.current.settle(),
     covers: ({ x, y }) => {
       const r = placeholder.current?.hidden === false ? placeholder.current.getBoundingClientRect() : undefined
       return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
@@ -717,7 +722,7 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
   useEffect(() => {
     if (!canvas || !editPath) return
     if (selected === editPath && renaming !== editPath) followed.current = true
-    else if (followed.current && !picking) void latest.current()
+    else if (followed.current && !picking) void latest.current.settle()
   }, [canvas, editPath, selected, renaming, picking])
   // A recording or picture the user made elsewhere can fill the node instead.
   const existing = editing && siblings?.find((e) => e.name === outputName)
@@ -769,9 +774,9 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
             if (ready) void save(true)
           }}
         >
-          <div className="seed-grip" title={tr('拖动输入框')} {...move}>
+          {sheet ? <div className="seed-grip sheet-handle" /> : <div className="seed-grip" title={tr('拖动输入框')} {...move}>
             <GripHorizontal />
-          </div>
+          </div>}
           <header className="gen-head">
           <b className="gen-kind"><Mark />{tr(kindLabel[kind])}</b>
           {kind === 'video' && <VideoTabs mode={mode} refs={refs} model={settings.model} choose={(next) => {

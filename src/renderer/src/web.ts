@@ -41,7 +41,9 @@ function followKeyboard() {
   }
   const soon = () => { fit(); setTimeout(fit, 350) }
   view.addEventListener('resize', fit); view.addEventListener('scroll', fit)
-  document.addEventListener('focusin', soon); document.addEventListener('focusout', soon)
+  document.addEventListener('focusin', soon)
+  // A button that takes the focus is pressed before anything moves, or the finger would miss it.
+  document.addEventListener('focusout', () => { setTimeout(fit, 120); setTimeout(fit, 400) })
 }
 
 // Install the same API as the client before any module looks for it.
@@ -52,14 +54,19 @@ async function start() {
     return
   }
   const { platform, phone } = await session.json()
-  if (phone) { document.documentElement.dataset.shell = 'phone'; followKeyboard() }
+  if (phone) { document.documentElement.dataset.shell = 'phone'; followKeyboard()
+    // The code was scanned again into this very page.
+    if (location.hash.startsWith('#pair=')) history.replaceState(history.state, '', '/')
+    window.addEventListener('hashchange', () => { if (location.hash.startsWith('#pair=')) location.reload() })
+  }
   const assets = '/api/asset/'
   const transport = localTransport()
   const api = createDesktopApi(transport, { platform, shell: phone ? 'phone' : 'browser', assets })
   window.desktop = {
     ...api,
     ...(phone && { agent: phoneAgent(api.agent, transport) }),
-    popupMenu,
+    // On a phone every menu comes from the bottom. Its module looks for this API, so it is loaded when first needed.
+    popupMenu: phone ? async (items, x, y) => (await import('./ui/CanvasMenu')).showPopup(items, x, y) : popupMenu,
     copyText,
     open: async path => {
       const link = document.createElement('a')

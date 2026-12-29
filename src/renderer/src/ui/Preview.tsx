@@ -1,7 +1,8 @@
 import { useT } from '../preferences/i18n'
 import { AudioLines } from 'lucide-react'
 import { host, desktop, native } from '../sources/runtime'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useMobile } from '../mobile/nav'
 import { browserPlayable, entryRevision, type Entry, type FileSource } from '@core/types'
 import { fmtSize } from '../canvas/engine'
 import { largeImageUrl } from '../canvas/media'
@@ -26,6 +27,7 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
   const tr = useT()
   const entry = files[index]
   const [info, setInfo] = useState('')
+  const mobile = useMobile(), swipe = useRef<{ x: number; y: number } | null>(null)
   const [actual, setActual] = useState(false)   // 图片：适应窗口 / 实际大小
 
   const revision = entryRevision(entry)
@@ -78,7 +80,24 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
         </div>
       </header>
 
-      <div className={'pv-body' + (actual ? ' actual' : '')} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className={'pv-body' + (actual ? ' actual' : '')} {...(mobile && ['image', 'video', 'audio'].includes(entry.fileType ?? '') && !actual && {
+        onTouchStart: (e: React.TouchEvent) => { swipe.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null },
+        onTouchEnd: (e: React.TouchEvent) => {
+          const from = swipe.current, to = e.changedTouches[0]
+          swipe.current = null
+          // The first 24 points belong to the system's own way back.
+          if (!from || from.x < 24 || visualViewport!.scale > 1.01) return
+          const x = to.clientX - from.x, y = to.clientY - from.y
+          if (Math.abs(x) > 50 && Math.abs(x) > Math.abs(y) * 1.5 ) {
+            // From picture to picture. A table or a text in between is not what a swipe looks for.
+            const step = x < 0 ? 1 : files.length - 1
+            let next = index
+            do next = (next + step) % files.length; while (next !== index && !['image', 'video', 'audio'].includes(files[next].fileType ?? ''))
+            if (next !== index) onIndex(next)
+          }
+          else if (y > 90 && y > Math.abs(x) * 1.5) onClose()
+        },
+      })} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
         <Body autoPlay={autoPlay} key={revision} entry={entry} url={url} playable={playable} actual={actual} setInfo={setInfo} source={source} />
       </div>
 
