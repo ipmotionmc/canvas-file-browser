@@ -297,7 +297,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
             className="table-mode"
             disabled={cellEditing}
             aria-pressed={records}
-            title={tr('按需显示关联的种子与成品')}
+            title={tr('按需显示关联的节点与成品')}
             onClick={() => showRecords(!records)}
           >
             <Layers size={14} />

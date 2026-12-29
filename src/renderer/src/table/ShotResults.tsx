@@ -158,7 +158,7 @@ export function ShotResult({ list, disabled, focus }: { list?: ShotVersion[]; di
     card = seed.seed!,
     target = result ?? seed
   const Icon = card.kind === 'video' ? Film : card.kind === 'audio' ? Music : ImageIcon
-  const kind = card.kind ? kindLabel[card.kind] : '种子'
+  const kind = card.kind ? kindLabel[card.kind] : '节点'
   const status = seedStatusLabel(card)
   return (
     <td className="shot-cell">

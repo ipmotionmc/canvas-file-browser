@@ -75,6 +75,33 @@ test('seed art shows status without prompt or parameters and drops labels at ove
   assert.equal(draw(40, 'running'), '')
 })
 
+test('a click reports what it hit, and a double-click on blank canvas adds a node there', async t => {
+  const original = globalThis.requestAnimationFrame
+  let render: FrameRequestCallback = () => {}
+  globalThis.requestAnimationFrame = cb => { render = cb; return 1 }
+  const taps: (string | null)[] = [], added: { dir: string; x: number; y: number }[] = []
+  const f = fixture(() => {}, {
+    onTap: entry => { taps.push(entry?.path ?? null) },
+    onAdd: (dir, point) => { added.push({ dir: dir.path, ...point }) },
+  })
+  t.after(() => { f.engine.dispose(); globalThis.requestAnimationFrame = original })
+  f.engine.workbench = true
+  f.engine.setRoot(root)
+  await f.engine.refreshLoaded()
+  render(performance.now())
+  const click = (x: number, y: number) => {
+    for (const type of ['pointerdown', 'pointerup'])
+      f.canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }))
+  }
+  const r = f.engine.rectOf(file.path)!
+  click(r.x + r.w / 2, r.y + r.h / 2)
+  assert.deepEqual(taps, [file.path])
+  const x = r.x + r.w + 60, y = r.y + r.h + 60
+  click(x, y); click(x, y)
+  assert.deepEqual(taps, [file.path, null])
+  assert.deepEqual(added, [{ dir: root.path, x, y }])
+})
+
 test('a canvas seed opens in place and selection follows the output through directory refresh', async t => {
   const original = globalThis.requestAnimationFrame
   let render: FrameRequestCallback = () => {}, selected: Entry | null = null, opened = ''

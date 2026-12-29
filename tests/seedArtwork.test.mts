@@ -31,7 +31,7 @@ test('seed artwork is stable across job transitions and distinguishes different 
 
 test('compact seed cards favour a prompt excerpt, hover expands it, overview textures omit text', () => {
   const small = paint(draft, 120, 68)
-  assert.equal(small.labels[0], '草稿')
+  assert.equal(small.labels[0], '待生成')
   assert.match(small.labels[1], /^晨雾.*…$/)
   const hover = paint(draft, 196, 110, { preview: true })
   assert.equal(hover.labels.slice(1).join(''), draft.promptPreview)

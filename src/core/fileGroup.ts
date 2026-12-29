@@ -87,7 +87,7 @@ export async function selectedMembers(host: GroupHost, selected: Entry[], parent
   for (const e of selected) {
     const item = current.get(e.path)!
     if (['preparing', 'running', 'submitted', 'interrupted'].includes(item.seed?.state ?? ''))
-      throw Error('请等待生成任务结束后再移动种子')
+      throw Error('请等待生成任务结束后再移动节点')
     if (item.seedSlot?.id !== e.seedSlot?.id) throw Error('生成记录已变化，请重新选择')
     members.set(item.path, item)
     if (item.seedSlot) members.set(item.seedSlot.path, item.seedSlot)

@@ -1,6 +1,6 @@
 import { useT } from '../preferences/i18n'
 import { useRef, useState, type ReactNode } from 'react'
-import { AudioLines, ChevronDown, FileSpreadsheet, FileText, Film, Image, Play, Scan, Sprout } from 'lucide-react'
+import { AudioLines, ChevronDown, FileSpreadsheet, FileText, Film, Image, Play, Scan, TextQuote } from 'lucide-react'
 import type { AgentSession } from '@core/agent'
 import { fileTypeOf } from '@core/types'
 import { useThumbnail } from './thumbnail'
@@ -18,7 +18,7 @@ export function FileMark({ path, name }: { path?: string; name: string }) {
         : type === 'audio'
           ? AudioLines
           : /\.seed\.json$/i.test(name)
-            ? Sprout
+            ? TextQuote
             : /\.(csv|tsv|xlsx?)$/i.test(name)
               ? FileSpreadsheet
               : FileText

@@ -109,8 +109,10 @@ async function test(win) {
   const memory = () => Math.round(app.getAppMetrics().find(p => p.pid === pid).memory.workingSetSize / 1024)
   const base = memory(), started = Date.now()
   await open('long')
-  await until("document.querySelectorAll('.generation-batch').length===20")
+  await until("document.querySelectorAll('.generation-batch').length>0 && document.querySelector('.agent-earlier')")
   const ready = Date.now() - started
+  // The conversation opens on its latest part. Bring in the rest to measure the whole of it.
+  await until("(document.querySelector('.agent-earlier')?.click(),document.querySelectorAll('.generation-batch').length===20)", 'earlier messages')
   await wait(1200)
   const count = () => run("({pictures:[...document.querySelectorAll('.shot img')].filter(i=>i.src.startsWith('blob:')).length,covers:document.querySelectorAll('.made-video img').length,audio:[...document.querySelectorAll('.made-audio audio')].filter(a=>a.getAttribute('src')).length,players:document.querySelectorAll('.made video').length})")
   const first = await count(), opened = memory()

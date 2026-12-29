@@ -139,8 +139,8 @@ export function GroupBar() {
         void createFileGroup(name)
       }}
     >
-      <span className="selection-count" title={paired ? tr('打组会一并移动配对的种子文件') : undefined}>
-        {tr('已选')}{entries.length} {' ' + tr('项')}{paired && ' · 含种子'}
+      <span className="selection-count" title={paired ? tr('打组会一并移动生成记录') : undefined}>
+        {tr('已选')}{entries.length} {' ' + tr('项')}
       </span>
       {(desktop || pair || image || video) && (
         <div className="selection-create" role="group" aria-label={tr('选区创作')}>
@@ -219,7 +219,7 @@ export function GroupBar() {
           )}
           <div className="group-primary">
             <button type="submit" disabled={busy} aria-label={tr('打组')}
-              title={tr('移入新文件夹') + (paired ? '，包含配对的种子文件' : '') + ' · ' + shortcut}>
+              title={tr('移入新文件夹') + ' · ' + shortcut}>
               <FolderPlus size={15} /> {' ' + tr('打组') + ' '}<kbd>{shortcut}</kbd>
             </button>
             <button type="button" disabled={busy} aria-expanded={naming}

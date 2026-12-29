@@ -39,7 +39,7 @@ async function readSeedFile(root: string, path: string) {
   await checked(root, path)
   const stat = await fs.stat(path, { bigint: true })
   if (!stat.isFile() || !path.toLowerCase().endsWith('.seed.json') || stat.size > seedLimit)
-    throw new MediaError('种子文件无效或过大')
+    throw new MediaError('提示词记录无效或过大')
   const seed = parseSeed(await fs.readFile(path, 'utf8'))
   // Birth time distinguishes new files that reuse a deleted inode.
   return { seed, fileKey: [stat.dev, stat.ino, stat.birthtimeNs].join(':') }
@@ -142,8 +142,21 @@ export class SeedArchive {
     await checked(root, path)
     const before = await fs.stat(path, { bigint: true })
     const { seed: current, fileKey } = await readSeedFile(root, path)
-    if (this.used(root, current.seedId, fileKey)) throw new MediaError('种子已使用或已关联成品，请另存新版本')
-    const content = draftContent(current, expected, next)
+    if (this.used(root, current.seedId, fileKey)) throw new MediaError('这个节点已经生成过，请用「重新生成」')
+    return this.replaceFile(root, path, before, draftContent(current, expected, next, basename(path)))
+  }
+  /** A failed attempt keeps its place and name but takes a new identity, so it can be submitted again.
+   * The rename also gives it a new file key. The caller has checked that the attempt failed. */
+  async renew(root: string, path: string, expected: Seed, next: Seed) {
+    await checked(root, path)
+    const before = await fs.stat(path, { bigint: true })
+    const { seed: current } = await readSeedFile(root, path)
+    if (next.seedId === current.seedId || this.used(root, next.seedId, ''))
+      throw new MediaError('这个节点已经生成过，请用「重新生成」')
+    draftContent(current, expected, { ...next, seedId: current.seedId }, basename(path))
+    return this.replaceFile(root, path, before, encodeSeed(next))
+  }
+  private async replaceFile(root: string, path: string, before: { mode: bigint; ino: bigint; dev: bigint; ctimeNs: bigint }, content: string) {
     const tmp = join(dirname(path), '.seed-' + randomUUID() + '.tmp')
     const handle = await fs.open(tmp, 'wx', Number(before.mode & 0o777n))
     try {
@@ -155,7 +168,7 @@ export class SeedArchive {
       await checked(root, path)
       const latest = await fs.stat(path, { bigint: true })
       if (latest.ino !== before.ino || latest.dev !== before.dev || latest.ctimeNs !== before.ctimeNs)
-        throw new MediaError('草稿已被修改，请重新打开或另存新版本')
+        throw new MediaError('提示词已在别处修改，请重新打开')
       await fs.rename(tmp, path)
       return path
     } finally {
@@ -168,8 +181,8 @@ export class SeedArchive {
   }
   async checkDraft(root: string, path: string, expected: Seed) {
     const { seed, fileKey } = await readSeedFile(root, path)
-    if (encodeSeed(seed) !== encodeSeed(expected)) throw new MediaError('种子已修改，请重新打开')
-    if (this.used(root, seed.seedId, fileKey)) throw new MediaError('种子已使用，请新建种子')
+    if (encodeSeed(seed) !== encodeSeed(expected)) throw new MediaError('提示词已修改，请重新打开')
+    if (this.used(root, seed.seedId, fileKey)) throw new MediaError('这个节点已经生成过，请用「重新生成」')
     return { seed, fileKey }
   }
   async claim(root: string, path: string, seed: Seed, id: string) {
@@ -314,7 +327,7 @@ export class SeedArchive {
   }
   private async attachResult(root: string, path: string, expected: Seed) {
     const seed = await readSeed(root, path)
-    if (encodeSeed(seed) !== encodeSeed(expected)) throw new MediaError('种子内容已变化，请重新打开')
+    if (encodeSeed(seed) !== encodeSeed(expected)) throw new MediaError('提示词已修改，请重新打开')
     const output = await checked(root, join(dirname(path), seed.outputName))
     const stat = await fs.stat(output)
     if (!stat.isFile() || !stat.size) throw new MediaError('未找到完整成品')
@@ -421,7 +434,7 @@ export class SeedArchive {
         const base = owns && job ? relative(root, job.cwd).replaceAll('\\', '/') : ''
         metadata?.set(file.path,[seed])
         file.seed = seedCard(seed, base)
-        if (this.used(root, seed.seedId, fileKey)) Object.assign(file.seed, { state: 'used', phase: '已使用' })
+        if (this.used(root, seed.seedId, fileKey)) Object.assign(file.seed, { state: 'used', phase: '已生成过' })
         if (!owns) continue
         if (job)
           Object.assign(file.seed, {

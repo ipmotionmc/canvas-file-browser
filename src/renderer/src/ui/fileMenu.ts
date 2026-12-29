@@ -4,6 +4,8 @@ import type { Entry, FileClipboardState, MenuItem } from '@core/types'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { parentPath } from '@core/fileGroup'
 
+/** The three things a canvas is made of. Ids carry the kind after the colon. */
+export const nodeItems = [{ id: 'add:image', label: '图片' }, { id: 'add:video', label: '视频' }, { id: 'add:audio', label: '音频' }]
 export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[]; canMoveUp?: boolean; /** New items that plugins offer. */ creators?: { id: string; label: string }[] }
 
 type Action = Exclude<MenuItem, { type: 'separator' }>
@@ -30,6 +32,14 @@ export function fileMenuShortcut(items: MenuItem[], key: Pick<KeyboardEvent, 'co
     if (parts.at(-1) === key.code.replace(/^Key/, '') && parts.includes('Cmd') === key.metaKey &&
       parts.includes('Ctrl') === key.ctrlKey && parts.includes('Alt') === key.altKey && parts.includes('Shift') === key.shiftKey) return item.id
   }
+}
+
+/** Double-clicking the canvas offers only what can be added there. */
+export function addMenu(creators: { id: string; label: string }[] = []): MenuItem[] {
+  return groups(nodeItems, [
+    { id: 'mkdir', label: '文件夹', accelerator: 'Shift+CmdOrCtrl+N' },
+    { id: 'new-file', label: '文件', submenu: [...FILE_TEMPLATES.map(t => ({ id: 'new:' + t.id, label: t.label })), ...creators] },
+  ])
 }
 
 /** Keep destination-specific commands together, including inside virtual groups. */
@@ -76,7 +86,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
   return groups(
     file ? [{ id: 'preview', label: target?.plugin ? '打开' : '预览', accelerator: 'Space' }, ...(target?.plugin?.folder ? [{ id: 'plugin-plain', label: '作为普通文件夹浏览' }] : []), ...(!native ? [{ id: 'open', label: '下载文件' }] : [])] :
       [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }, ...(target.plainFolder ? [{ id: 'plugin-show', label: '用插件显示' }] : [])] : []),
-        { id: 'new-seed', label: '新建种子' }, { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
+        ...nodeItems.map(item => ({ ...item, label: '添加' + item.label })), { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
     [...primary, ...agent],
     [...(editable ? [
       ...(!file && ctx.canMoveUp ? [{ id: 'move-up', label: '移出到上一级' }] : []),

@@ -361,9 +361,9 @@ export class Storage implements CloudApi {
     return this.seedOf(this.get(path, 'file'))
   }
   private seedOf(item: Entry) {
-    if (!isSeed(item) || item.size > seedLimit) throw Error('请选择有效的种子文件')
+    if (!isSeed(item) || item.size > seedLimit) throw Error('请选择有效的节点')
     const row = this.query('SELECT content FROM entries WHERE tenant=? AND id=?').get(this.tenant, item.id)
-    if (!row?.content) throw Error('种子不存在')
+    if (!row?.content) throw Error('节点不存在')
     return parseSeed(Buffer.from(row.content as Uint8Array).toString('utf8'))
   }
   saveSeed(dir: string, raw: Seed) {
@@ -423,7 +423,7 @@ export class Storage implements CloudApi {
     const ready = new Map<string, Uint8Array>()
     if (!seed.references.length || !this.objects) return ready
     const item = this.get(path, 'file')
-    if (encodeSeed(this.seedOf(item)) !== encodeSeed(seed)) throw Error('种子内容已变化，请重新打开')
+    if (encodeSeed(this.seedOf(item)) !== encodeSeed(seed)) throw Error('提示词已修改，请重新打开')
     if (this.generations.find(item.id, seed.seedId) || this.priorSeed(item.id, seed.seedId)) return ready
     let total = 0
     for (const ref of seed.references) {
@@ -447,12 +447,12 @@ export class Storage implements CloudApi {
   reserveGeneration(path: string, expected: Seed, ready = new Map<string, Uint8Array>()) {
     return this.transaction(() => {
       const seed = this.seed(path)
-      if (encodeSeed(seed) !== encodeSeed(expected)) throw Error('种子内容已变化，请重新打开')
+      if (encodeSeed(seed) !== encodeSeed(expected)) throw Error('提示词已修改，请重新打开')
       if (seed.kind === 'audio') throw Error('暂不支持独立音频生成')
       const entry = this.get(path, 'file')
       const prior = this.generations.find(entry.id, seed.seedId)
       if (prior?.seedEntry === entry.id && prior.seedText === encodeSeed(seed)) return null
-      if (prior || this.priorSeed(entry.id, seed.seedId)) throw Error('该种子已使用，请新建种子')
+      if (prior || this.priorSeed(entry.id, seed.seedId)) throw Error('这个节点已经生成过，请用「重新生成」')
       this.free(posix.dirname(path), seed.outputName, true)
       const id = this.generations.reserve(entry.id, seed)
       let size = 0
@@ -502,7 +502,7 @@ export class Storage implements CloudApi {
       const job = this.generations.get(id)
       if (job.state === 'succeeded') return
       const row = this.db.prepare(byId).get(this.tenant, job.seedEntry)
-      if (!row?.path) throw Error('找不到原种子文件')
+      if (!row?.path) throw Error('找不到原节点')
       const source = entry(row)
       const dir = posix.dirname(source.path)
       const path = this.free(dir, name)
@@ -511,7 +511,7 @@ export class Storage implements CloudApi {
         archived.kind !== fileTypeOf(path) ||
         archived.seedId !== JSON.parse(job.seedText).seedId
       )
-        throw Error('成品与种子不匹配')
+        throw Error('成品与节点不匹配')
       for (const [i, ref] of archived.references.entries()) {
         const data = refs[i]
         if (!data || this.hash(data) !== ref.expectedHash) throw Error('参考快照校验失败')
@@ -540,8 +540,8 @@ export class Storage implements CloudApi {
     return this.transaction(() => {
       const entry = this.get(path, 'file')
       if (this.generations.find(entry.id, expected.seedId) || this.priorSeed(entry.id, expected.seedId))
-        throw Error('种子已关联成品，请另存新版本')
-      const content = Buffer.from(draftContent(this.seed(path), expected, next))
+        throw Error('这个节点已经生成过，请用「重新生成」')
+      const content = Buffer.from(draftContent(this.seed(path), expected, next, posix.basename(path)))
       this.db
         .prepare('UPDATE entries SET content=?,mtime=? WHERE tenant=? AND id=?')
         .run(content, Math.max(Date.now(), entry.mtime + 1), this.tenant, entry.id)
@@ -554,15 +554,15 @@ export class Storage implements CloudApi {
     this.transaction(() => {
       const seed = this.seed(path),
         seedText = encodeSeed(seed)
-      if (seedText !== encodeSeed(expected)) throw Error('种子内容已变化，请重新打开')
+      if (seedText !== encodeSeed(expected)) throw Error('提示词已修改，请重新打开')
       const output = this.get(posix.join(posix.dirname(path), seed.outputName), 'file')
       if (!output.size || output.fileType !== seed.kind) throw Error('成品类型或大小无效')
       const hash = this.externalHash(output.id) ?? this.hash(this.content(output.path)),
         seedEntry = this.get(path).id
-      if (this.generations.find(seedEntry, seed.seedId)) throw Error('该种子已提交，请新建种子')
+      if (this.generations.find(seedEntry, seed.seedId)) throw Error('这个节点已经生成过，请用「重新生成」')
       const prior = this.priorSeed(seedEntry, seed.seedId)
       if (prior?.seedEntry === seedEntry && prior.hash === hash && prior.seedText === seedText) return
-      if (prior) throw Error('种子已使用，请新建种子')
+      if (prior) throw Error('这个节点已经生成过，请用「重新生成」')
       let total = 0
       for (const ref of seed.references) {
         const source = this.get(CLOUD_ROOT + '/' + ref.path, 'file')

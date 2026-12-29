@@ -8,7 +8,6 @@ import { AudioLines,
   ListChecks,
   LoaderCircle,
   RefreshCw,
-  Sprout,
   X,
 } from 'lucide-react'
 import { jobActive, taskLimit, type ProjectJob } from '@core/media'
@@ -101,7 +100,7 @@ function TaskRow({ job, close, refresh }: { job: ProjectJob; close: () => void; 
       await seedHost.resume(job.id)
       refresh()
     } catch {
-      toast(tr('暂时无法恢复查询，请检查原种子'), { kind: 'bad' })
+      toast(tr('暂时无法恢复查询，请检查原任务'), { kind: 'bad' })
     } finally {
       setResuming(false)
     }
@@ -111,7 +110,7 @@ function TaskRow({ job, close, refresh }: { job: ProjectJob; close: () => void; 
       <button
         className="job-main"
         disabled={!job.outputPath && !job.seedPath}
-        title={job.outputPath ? tr('在画布定位成品') : tr('在画布定位种子')}
+        title={job.outputPath ? tr('在画布定位成品') : tr('在画布定位节点')}
         onClick={() => void reveal(job.outputPath ?? job.seedPath)}
       >
         <span className="job-kind">
@@ -126,19 +125,12 @@ function TaskRow({ job, close, refresh }: { job: ProjectJob; close: () => void; 
         </span>
         <time>{(date.toDateString() === new Date().toDateString() ? time : day).format(date)}</time>
       </button>
-      {(job.resume || (!!job.seedPath && done)) && (
+      {job.resume && (
         <div className="job-shortcuts">
-          {job.resume && (
-            <button disabled={resuming} onClick={() => void resume()}>
-              <RefreshCw />
-              {resuming ? tr('正在恢复') : tr('恢复查询')}
-            </button>
-          )}
-          {job.seedPath && (
-            <button title={tr('定位种子') + ' ' + job.name} onClick={() => void reveal(job.seedPath)}>
-              <Sprout />
-              {tr('定位种子')}</button>
-          )}
+          <button disabled={resuming} onClick={() => void resume()}>
+            <RefreshCw />
+            {resuming ? tr('正在恢复') : tr('恢复查询')}
+          </button>
         </div>
       )}
     </li>

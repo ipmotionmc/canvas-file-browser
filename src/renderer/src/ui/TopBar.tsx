@@ -4,14 +4,16 @@ import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
-import { newFolder, newFile, newPluginItem, toast, importFiles, composeSeed } from './ops'
+import { newFolder, newFile, newPluginItem, toast, importFiles } from './ops'
+import { nodeItems } from './fileMenu'
+import { addNode, type NodeKind } from '../workbench/mediaNode'
 import { creators } from '../plugins/store'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { taskFinished } from '@core/fileTask'
 import { Icon } from './Icon'
-import { NewSeed, OriginButton } from '../workbench/SeedStudio'
+import { OriginButton } from '../workbench/SeedStudio'
 import { LocationTrail } from './LocationTrail'
-import { CornerUpLeft, LayoutGrid, List, Images, Scan, ChevronDown, Upload } from 'lucide-react'
+import { CornerUpLeft, LayoutGrid, List, Images, Scan, ChevronDown, Plus, Upload } from 'lucide-react'
 import { desktop, native, host } from '../sources/runtime'
 
 const modes = [['canvas', '画布', Scan], ['grid', '网格', LayoutGrid], ['list', '列表', List], ['gallery', '图片墙', Images]] as const
@@ -94,9 +96,10 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
     const rect = event.currentTarget.getBoundingClientRect(), active = engine, originalRoot = root
     try {
       const id = await host.popupMenu([
-        { id: 'destination', label: tr('新建到') + ' · ' + dir.name, enabled: false },
+        { id: 'destination', label: tr('添加到') + ' · ' + dir.name, enabled: false },
         { type: 'separator' },
-        { id: 'seed', label: tr('新建创作种子') },
+        ...nodeItems.map(item => ({ ...item, label: tr(item.label) })),
+        { type: 'separator' },
         { id: 'folder', label: tr('文件夹'), accelerator: 'Shift+CmdOrCtrl+N' },
         { type: 'separator' },
         ...FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label),
@@ -105,14 +108,14 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
       ], Math.round(rect.left), Math.round(rect.bottom + 5))
       if (engine !== active || useUi.getState().root !== originalRoot) return
       if (id && (preview || browsing)) set({ preview: null })
-      if (id === 'seed') composeSeed({ dir: dir.path })
+      if (id?.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path)
       else if (id === 'folder') await newFolder(dir)
       else if (id?.startsWith('plugin:')) await newPluginItem(dir, id)
       else {
         const template = FILE_TEMPLATES.find(template => template.id === id)
         if (template) await newFile(dir, template.id)
       }
-    } catch { toast(tr('无法打开新建菜单，请重试'), { kind: 'bad' }) }
+    } catch { toast(tr('无法打开添加菜单，请重试'), { kind: 'bad' }) }
   }
 
   const [, sourceLabel, ViewIcon] = modes.find(([key]) => key === view)!
@@ -176,9 +179,9 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
     {!desktop && <label className="upload" title={tr('上传文件')}><Upload/><input id="workspace-upload" hidden type="file" multiple aria-label={tr('上传文件')}
           disabled={operationLocked} onChange={e => { if (dir) void importFiles(dir, Array.from(e.target.files ?? [])); e.target.value = '' }}/></label>}
     <div className="create-actions">
-      {media ? <OriginButton key={active.path} entry={active} /> : <NewSeed dir={dir.path} />}
-      <button title={tr('新建文件或文件夹')} aria-label={tr('新建文件或文件夹')} aria-haspopup="menu" disabled={operationLocked} onClick={create}>
-        <ChevronDown />
+      {media && <OriginButton key={active.path} entry={active} />}
+      <button className="add-node" title={tr('添加图片、视频、音频或文件')} aria-label={tr('添加')} aria-haspopup="menu" disabled={operationLocked} onClick={create}>
+        <Plus />{!media && <span>{tr('添加')}</span>}<ChevronDown />
       </button>
     </div>
   </>

@@ -2,9 +2,9 @@ import { useT } from '../preferences/i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowDownToLine, CornerLeftUp, AtSign, ChevronRight, ClipboardPaste, CodeXml, Copy, Ellipsis, ExternalLink, FilePlus2,
+  ArrowDownToLine, AudioLines, Film, ImageIcon, CornerLeftUp, AtSign, ChevronRight, ClipboardPaste, CodeXml, Copy, Ellipsis, ExternalLink, FilePlus2,
   FileText, FolderOpen, FolderPlus, FolderSearch, GalleryHorizontal, Group, Info, LayoutGrid, Link,
-  MessageSquarePlus, Minimize, PenLine, RefreshCw, Scissors, Sprout, Eye, Table2, Trash2, Ungroup,
+  MessageSquarePlus, Minimize, PenLine, RefreshCw, Scissors, Eye, Table2, Trash2, Ungroup,
   AlignStartVertical, AlignStartHorizontal, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, X, type LucideIcon,
 } from 'lucide-react'
 import type { MenuItem } from '@core/types'
@@ -14,7 +14,7 @@ import './canvasMenu.css'
 const icons: Record<string, LucideIcon> = {
   'move-up': CornerLeftUp, group: FolderPlus, 'clear-selection': X, 'align-left': AlignStartVertical, 'align-top': AlignStartHorizontal,
   'align-horizontal': AlignHorizontalSpaceBetween, 'align-vertical': AlignVerticalSpaceBetween,
-  'new-seed': Sprout, 'new-file': FilePlus2, mkdir: FolderPlus, 'agent-session': MessageSquarePlus,
+  'add:image': ImageIcon, 'add:video': Film, 'add:audio': AudioLines, 'new-file': FilePlus2, mkdir: FolderPlus, 'agent-session': MessageSquarePlus,
   'agent-reference': AtSign, preview: Eye, enter: FolderOpen, open: ExternalLink, reveal: FolderSearch,
   'copy-files': Copy, cut: Scissors, paste: ClipboardPaste, 'copy-path': Link, rename: PenLine, trash: Trash2,
   layout: LayoutGrid, arrange: Group, gallery: GalleryHorizontal, compact: Minimize, dissolve: Ungroup,

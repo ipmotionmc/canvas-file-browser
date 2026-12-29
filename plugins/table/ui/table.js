@@ -963,7 +963,7 @@ function dock() {
   if (!n) return side.replaceChildren()
   put(side, [iconOnly('close', '取消选择', () => { checked.clear(); picks = []; marks(); back() }), el('strong', { textContent: `${t(picks.length ? '已取' : '已选')} ${n} ${t('项')}` }),
     !picks.length && pick([['all', t('整行取材')], ...presetsHere().map((p) => [p.id, p.id.startsWith('builtin:table:') ? t(p.value.name) : p.value.name])], presetNow()?.id ?? 'all', (v) => { book.preset = v; remembered() }, t('取材方式')),
-    el('label', { title: t('草稿会记住来自哪一行，不修改表格') }, el('input', { type: 'checkbox', checked: remember, onchange: (e) => { remember = e.target.checked } }), t('关联原表')),
+    el('label', { title: t('节点会记住来自哪一行，不修改表格') }, el('input', { type: 'checkbox', checked: remember, onchange: (e) => { remember = e.target.checked } }), t('关联原表')),
     button('image', '生图', () => void compose('image'), { className: 'main' }), button('film', '生视频', () => void compose('video'), { className: 'main' }), button('chat', '引用到对话', () => refer(picked())),
     iconOnly('more', '更多', (e) => pop(e.currentTarget, [item('copy', '复制', () => void bohu.ui.copy(copied()).then(() => say('已复制所选内容', 'ok'), say)),
       ...(picks.length || locked() ? [] : [item('plus', '创建副本', () => copyRecords(picked())), item('trash', '删除', () => removeRows([...checked]), { data: { bad: true } })])], { width: 170 }))])
@@ -979,7 +979,7 @@ async function compose(kind) {
   try {
     finish(true)
     const chosen = picked(), free = picks.length > 0
-    if (chosen.length > 20) throw Error('每次最多新建 20 份草稿，请减少选择')
+    if (chosen.length > 20) throw Error('每次最多添加 20 个节点，请减少选择')
     const drafts = free ? [Csv.materialDraft(kind, material())] : chosen.map((row) => {
       try { return Csv.shotDraft(kind, columns, { index: row, cells: columns.map((c) => c.back ? '' : plainText(rows[row], c)) }, presetNow()?.value ?? false) } catch (error) { throw Error(`第 ${row + 1} 条记录：${error.message}`) }
     })

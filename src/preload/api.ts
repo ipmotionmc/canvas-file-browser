@@ -48,6 +48,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     jobs:(_root:string):Promise<import('@core/media').ProjectJob[]>=>ipc.invoke('seeds:jobs'),
     save:(dir:string,seed:Seed):Promise<string>=>ipc.invoke('seeds:save',dir,seed),
     update:(path:string,expected:Seed,next:Seed):Promise<string>=>ipc.invoke('seeds:update',path,expected,next),
+    renew:(path:string,expected:Seed,next:Seed):Promise<string>=>ipc.invoke('seeds:renew',path,expected,next),
     history:(path:string):Promise<SeedHistory>=>ipc.invoke('seeds:history',path),
     attach:(path:string,seed:Seed):Promise<void>=>ipc.invoke('seeds:attach',path,seed),
     snapshot:(id:string,index:number):Promise<Uint8Array>=>ipc.invoke('seeds:snapshot',id,index),

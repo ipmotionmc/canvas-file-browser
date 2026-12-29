@@ -11,10 +11,14 @@ export interface Crumb { id: number; name: string; path?: string }   // 自动�
 export type DirectoryView = 'canvas' | 'grid' | 'list' | 'gallery'
 export interface SeedDraft {
   dir: string
-  kind?: 'image' | 'video'
+  kind?: Seed['kind']
   anchor?: ReturnType<CanvasEngine['seedAnchor']>
   initial?: Seed
   editPath?: string
+  /** The node being edited failed. Saving it starts a fresh attempt in the same place. */
+  retry?: boolean
+  /** False when it opens from a click on the canvas, so canvas shortcuts keep working. */
+  focus?: boolean
   tablePath?: string
   inputs?: SeedInput[]
 }

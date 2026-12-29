@@ -15,7 +15,7 @@ import {
   LoaderCircle,
   Music2,
   Search,
-  Sprout,
+  TextQuote,
   Table2,
   X,
 } from 'lucide-react'
@@ -29,7 +29,7 @@ import {
 } from '@core/projectSearch'
 import { isCsv } from '@core/csvTable'
 import { isTextual, type Entry } from '@core/types'
-import { seedStatusLabel } from '@core/seed'
+import { nodeTitle, seedStatusLabel } from '@core/seed'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { host } from '../sources/runtime'
@@ -49,15 +49,15 @@ const names = {
     audio: '音频',
     table: '表格',
     text: '文本与代码',
-    seed: '种子文件',
+    seed: '未完成的节点',
   },
-  state: { all: '生成状态', draft: '草稿', running: '生成中', failed: '异常或中断', completed: '已完成' },
+  state: { all: '生成状态', draft: '待生成', running: '生成中', failed: '异常或中断', completed: '已完成' },
 }
 const empty: SearchPage = { hits: [], scanned: 0, truncated: 0, unreadable: 0 }
 function ResultIcon({ hit }: { hit: SearchHit }) {
   const { item, seed } = hit
   const Icon = seed
-    ? Sprout
+    ? TextQuote
     : item.kind === 'dir'
       ? Folder
       : isCsv(item.name)
@@ -367,7 +367,7 @@ export function ProjectSearch({ root, dir, close }: { root: Entry; dir: Entry; c
                 input.current?.focus()
               }}
             >
-              <Sprout />
+              <TextQuote />
               {t('按提示词找作品')}
             </button>
             <button
@@ -407,7 +407,7 @@ export function ProjectSearch({ root, dir, close }: { root: Entry; dir: Entry; c
                 <ResultIcon hit={hit} />
                 <span className="ps-copy">
                   <b>
-                    <Match text={item.name} query={term} />
+                    <Match text={nodeTitle(item.name)} query={term} />
                   </b>
                   {snippet && (
                     <span>
