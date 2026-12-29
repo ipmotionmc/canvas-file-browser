@@ -8,6 +8,7 @@ import {
   ImageIcon,
   Film,
   X,
+  Heading,
   AlignStartVertical,
   AlignStartHorizontal,
   AlignHorizontalSpaceBetween,
@@ -202,6 +203,10 @@ export function GroupBar() {
                   <Icon size={15} />
                 </button>
               ))}
+              <button type="button" disabled={busy} className="group-title" title={tr('画出分区并写标题，不移动文件')} aria-label={tr('加标题')}
+                onClick={() => engine?.addSection()}>
+                <Heading size={15} /><span>{tr('加标题')}</span>
+              </button>
             </div>
           )}
           {naming && (

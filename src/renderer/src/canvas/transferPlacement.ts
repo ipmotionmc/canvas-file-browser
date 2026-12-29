@@ -1,5 +1,6 @@
 import type { MediaRect } from './mediaGeometry'
 import type { DirectoryView } from '@core/canvasGroups'
+import { mapNotes, takeNotes } from '@core/canvasGroups'
 import type { Entry } from '@core/types'
 import { HEAD, PAD, W0 } from './layout'
 import { selectionBounds } from './dragAlignment'
@@ -43,6 +44,11 @@ export function placeTransfer(source: DirectoryView, destination: DirectoryView,
     y: r.y + (r.item.originY ?? 0) * r.scale, w: r.w, h: r.h })))
   const { dx, dy, topZ } = transferOffset(target, box, center, lift)
   let z = topZ
+  const [stay, go] = takeNotes(source.view, entries.map(e => e.name))
+  if (go) {
+    if (stay) source.view.notes = stay; else delete source.view.notes
+    destination.view.notes = { ...destination.view.notes, ...mapNotes(go, factor, dx, dy) }
+  }
   for (const { e, item, x, y, scale, w, h } of rows) {
     delete source.view.items[e.name]
     if (/\.(csv|tsv)$/i.test(e.name)) delete source.view.items[e.name + '.schema.json']

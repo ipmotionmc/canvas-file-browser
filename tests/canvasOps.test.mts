@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { arrangeFolder, clustersOf, overlapping, placeItems, withLayout, type CanvasFolder } from '../src/core/canvasArrange.ts'
+import { arrangeFolder, blocksOf, overlapping, placeItems, withLayout, type CanvasFolder } from '../src/core/canvasArrange.ts'
+import { fitNote } from '../src/core/canvasNotes.ts'
 import { emptyLayout, type DirectoryLayout } from '../src/core/directoryLayout.ts'
 import { applyPatch, diffLayout, invertPatch } from '../src/core/layoutPatch.ts'
 import type { CanvasActivity } from '../src/core/canvasOps.ts'
@@ -69,7 +70,7 @@ const shown = (f: CanvasFolder, next: DirectoryLayout) => f.items.map(i => {
 })
 test('arranging leaves nothing overlapping, keeps proportions and uses the frame', () => {
   for (const count of [1, 2, 5, 24, 140]) for (const columns of [undefined, 3]) for (const root of [false, true]) {
-    const f = folder(count, { root }), next = arrangeFolder(f, clustersOf(f, []), columns), now = shown(f, next)
+    const f = folder(count, { root }), next = arrangeFolder(f, blocksOf(f, []), columns), now = shown(f, next)
     assert.deepEqual(overlapping(now), [], `${count} items`)
     const left = root ? 0 : -50, top = root ? 0 : 20
     assert.deepEqual(withLayout(f, next).map(i => Math.round(i.x)), now.map(i => Math.round(i.x)))
@@ -86,14 +87,14 @@ test('arranging leaves nothing overlapping, keeps proportions and uses the frame
 import { parseDirectoryLayout } from '../src/core/directoryLayout.ts'
 const parse = (d: DirectoryLayout) => parseDirectoryLayout(JSON.parse(JSON.stringify(d)))
 test('clusters start rows of their own and unnamed items follow', () => {
-  const f = folder(8), clusters = clustersOf(f, [['图 7.png', '图 2.png'], ['图 5.png']])
-  assert.deepEqual(clusters.map(c => c.length), [2, 1, 1, 4])
+  const f = folder(8), clusters = blocksOf(f, [{ items: ['图 7.png', '图 2.png'] }, { items: ['图 5.png'] }])
+  assert.deepEqual(clusters.map(c => c.items.length), [2, 1, 1, 4])
   const now = new Map(shown(f, arrangeFolder(f, clusters)).map(i => [i.name, i]))
   assert.ok(now.get('图 7.png')!.x < now.get('图 2.png')!.x)
   assert.ok(now.get('图 5.png')!.y > now.get('图 7.png')!.y + now.get('图 7.png')!.h)
-  assert.throws(() => clustersOf(f, [['没有.png']]), /不在这个文件夹里/)
-  assert.throws(() => clustersOf(f, [['图 1.png'], ['图 1.png']]), /重复/)
-  assert.deepEqual(clustersOf(f, [], 'time')[1].map(i => i.name)[0], '图 7.png')
+  assert.throws(() => blocksOf(f, [{ items: ['没有.png'] }]), /不在这个文件夹里/)
+  assert.throws(() => blocksOf(f, [{ items: ['图 1.png'] }, { items: ['图 1.png'] }]), /重复/)
+  assert.deepEqual(blocksOf(f, [], 'time')[1].items.map(i => i.name)[0], '图 7.png')
 })
 test('placing moves items together, next to another one or to a point', () => {
   const f = folder(5), before = new Map(f.items.map(i => [i.name, i]))
@@ -239,6 +240,43 @@ test('grouping, moving and renaming change files, keep places and are taken back
   const after = await items()
   for (const name of Object.keys(before)) assert.deepEqual([after[name]?.x, after[name]?.y], [before[name].x, before[name].y], name)
   await assert.rejects(canvas.undo(batch, { kind: 'user', id: 'user', name: '用户' }), /已经撤销/)
+})
+
+test('agents write titles and remarks, hear about the user\'s, and take back only their own', async t => {
+  const { root, canvas, agent, items, names, events } = await project(t)
+  const [one, two] = [await agent(0), await agent(1)], notes = async () => Object.entries((await readProjectLayout(root)).document?.notes ?? {})
+  const sorted = await one.edit({ steps: [{ action: 'arrange', path: '.', clusters: [['a.png', 'b.png'], ['c.png']], titles: ['人物', '场景'] }] })
+  assert.ok(sorted.success, JSON.stringify(sorted))
+  assert.deepEqual((await notes()).map(([, n]) => n.text), ['人物', '场景'])
+  assert.deepEqual(await names(), ['a.png', 'b.png', 'c.png', '说明.md'], 'no file moves')
+  const seen = await one.look({ path: '.' })
+  assert.deepEqual(seen.notes.map((n: any) => [n.kind, n.text, n.inside]), [['section', '人物', ['a.png', 'b.png']], ['section', '场景', ['c.png']]])
+
+  const said = await one.edit({ steps: [{ action: 'text', text: '灯塔太亮', beside: 'c.png', side: 'below', color: 'yellow' }, { action: 'section', items: ['说明.md'], text: '资料' }] })
+  assert.ok(said.success, JSON.stringify(said))
+  assert.match(said.done[0], /添加了文字「灯塔太亮」/)
+  assert.equal(events.at(-1)!.files, undefined)
+
+  // The user writes something. An agent that has not seen it does not lay the folder out over it.
+  const before = (await readProjectLayout(root)), mine = { ...before.document!, notes: { ...before.document!.notes, mine: fitNote({ kind: 'text', text: '先别动这几张', x: 9, y: 900, width: 1, height: 1, size: 16, auto: true }) } }
+  assert.ok((await canvas.save([{ path: root, expectedRevision: before.revision, document: mine, patch: diffLayout(before.document, mine) }])).ok)
+  const late = await one.edit({ steps: [{ action: 'arrange', path: '.' }] })
+  assert.match(late.error, /用户.*写了「先别动这几张」/)
+  assert.ok((await one.look({ path: '.' })).notes.some((n: any) => n.text === '先别动这几张'))
+
+  const people = '#' + (await notes()).find(([, n]) => n.text === '人物')![0], place = (await items())['a.png'].x
+  assert.ok((await one.edit({ steps: [{ action: 'place', notes: [people], x: 2000 }] })).success)
+  assert.match((await two.edit({ steps: [{ action: 'section', note: people, color: 'red' }] })).error, /one.*同一处/)
+  assert.ok((await items())['a.png'].x > place + 1000, 'the pictures come along')
+  assert.ok((await one.edit({ steps: [{ action: 'undo' }] })).success)
+  assert.equal((await items())['a.png'].x, place)
+  assert.ok((await one.edit({ steps: [{ action: 'undo' }] })).success)
+  assert.deepEqual((await notes()).map(([, n]) => n.text), ['人物', '场景', '先别动这几张'])
+
+  for (const [step, message] of [[{ action: 'erase', notes: ['mine'] }, /不是标注的 id/], [{ action: 'erase', notes: ['#gone'] }, /没有标注/], [{ action: 'text', path: '..', text: 'x' }, /不在当前工作目录/],
+    [{ action: 'arrange', path: '.', clusters: [['a.png']], titles: ['一', '二'] }, /一一对应/], [{ action: 'place', x: 1 }, /items 或 notes/]] as const)
+    assert.match((await one.edit({ steps: [step] })).error, message)
+  assert.ok((await one.edit({ steps: [{ action: 'erase', notes: ['#mine'] }] })).success)
 })
 
 test('in a large folder a late plan is refused for every file, and the canvas hears when files are settled', async t => {
