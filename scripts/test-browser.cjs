@@ -58,7 +58,8 @@ const send = data => console.log(JSON.stringify(data))
 let tools = [], next = 100
 const waiting = new Map()
 const call = args => new Promise(ok => { const id = next++; waiting.set(id, ok); send({ id, method: 'item/tool/call', params: { threadId: 't1', turnId: 'u1', callId: 'c' + id, tool: 'workspace_browser', arguments: args } }) })
-require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+// The wait for the next step would keep this process alive after the client has gone.
+require('node:readline').createInterface({ input: process.stdin }).on('close', () => process.exit()).on('line', async line => {
  const m = JSON.parse(line)
  if (m.method === undefined) { waiting.get(m.id)?.(m.result); return }
  if (m.id === undefined) return
