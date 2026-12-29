@@ -77,7 +77,7 @@ class Unavailable extends Error {}
 export interface DownloadOptions {
   /** Base URLs tried in order; the file name is appended. */
   sources: string[]
-  onProgress?: (percent: number) => void
+  onProgress?: (received: number, total: number) => void
   /** Retries on one source after a dropped connection, counted again whenever bytes arrive. */
   retries?: number
   /** A connection that sends nothing for this long is dropped and resumed. */
@@ -91,7 +91,7 @@ async function fetchInto(url: URL, part: string, size: number, o: DownloadOption
   let have = await length(part)
   if (have > size) { await fs.promises.rm(part, { force: true }); have = 0 }
   if (have === size) return
-  o.onProgress?.(Math.floor(100 * have / size))
+  o.onProgress?.(have, size)
   const controller = new AbortController()
   let timer: NodeJS.Timeout | undefined
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), o.stallMs ?? 30_000) }
@@ -130,7 +130,7 @@ async function fetchInto(url: URL, part: string, size: number, o: DownloadOption
         if (received + value.byteLength > size) { await reader.cancel(); throw new Unavailable('Too large') }
         await handle.write(value)
         received += value.byteLength
-        o.onProgress?.(Math.floor(100 * received / size))
+        o.onProgress?.(received, size)
       }
       if (received !== size) throw Error('Download interrupted')
     } finally { await handle.close() }
@@ -146,7 +146,7 @@ export async function downloadFile(file: string, size: number, sha256: string, o
   const name = file.split(/[\\/]/).pop()!
   const wait = o.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)))
   const retries = o.retries ?? 5
-  if (await length(file) === size && await hashFile(file) === sha256) { o.onProgress?.(100); return }
+  if (await length(file) === size && await hashFile(file) === sha256) { o.onProgress?.(size, size); return }
   let failure: unknown = Error('No update source')
   for (const base of o.sources) {
     let complete = false
@@ -172,7 +172,8 @@ export async function downloadFile(file: string, size: number, sha256: string, o
   throw failure
 }
 
-/** electron-builder's NSIS installer: silent, as an update of the installed app, and started again when asked. */
+/** electron-builder's NSIS installer: as an update of the installed app, and started again when asked. It is run
+ * silently, but one that starts the app again shows its own progress window: see scripts/release/installer.nsh. */
 export const installArgs = (relaunch: boolean) => ['--updated', '/S', ...(relaunch ? ['--force-run'] : [])]
 export function runInstaller(file: string, relaunch: boolean, run: typeof spawn = spawn) {
   const child = run(file, installArgs(relaunch), { detached: true, stdio: 'ignore' })

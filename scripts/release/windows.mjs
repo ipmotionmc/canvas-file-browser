@@ -38,7 +38,7 @@ try {
         artifactName: 'Bohu-win-' + version + '-x64.exe',
         signAndEditExecutable: process.platform === 'win32',
       },
-      nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true },
+      nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, include: join(root, 'scripts/release/installer.nsh') },
     },
   })
 } finally {

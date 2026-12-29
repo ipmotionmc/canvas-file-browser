@@ -1,16 +1,27 @@
 import { newer, validVersion } from './macRelease'
 export const CHECK_INTERVAL_MINUTES = 30
-export interface UpdateState {
-  phase: 'development' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'full' | 'failed' | 'rollback'
+/** A download in bytes, and bytes per second over the last few seconds. */
+export interface Download { progress: number; received: number; total: number; speed: number }
+export interface UpdateState extends Partial<Download> {
+  /** installing: the app is about to quit for the update it downloaded. */
+  phase: 'development' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'installing' | 'full' | 'failed' | 'rollback'
   version: string
   next?: string
   /** What changed in `next`, from docs/releases/<version>.md. */
   notes?: string
   /** Every version after the installed one up to `next`, newest first, when the changelog could be read. */
   changelog?: ChangelogEntry[]
-  progress?: number
   checkedAt?: number
   automatic: boolean
+}
+const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 100 * 1024 * 1024 ? 1 : 0)
+/** "52.3 / 121 MB", and "12.4 MB/s" once there is a speed to tell. */
+export function downloadAmounts({ received = 0, total = 0, speed = 0 }: Partial<Download>) {
+  return {
+    size: total ? mb(received) + ' / ' + mb(total) + ' MB' : '',
+    speed: !speed ? '' : speed < 1024 * 1024 ? Math.max(1, Math.round(speed / 1024)) + ' KB/s' : mb(speed) + ' MB/s',
+    seconds: speed && total > received ? Math.ceil((total - received) / speed) : undefined,
+  }
 }
 /** `relaunch` restarts into a downloaded update without asking again: the update window already asked. */
 export type UpdateAction = 'check' | 'restart' | 'relaunch' | 'installer' | 'enable' | 'disable'
