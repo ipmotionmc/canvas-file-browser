@@ -66,6 +66,8 @@ export async function registerAgentIpc({ handle }: Registry, service: AgentServi
   handle('agent:send', (_, input: AgentSendInput | AgentRetry) => { return service.send(input) })
   handle('agent:followUp', (_, request: FollowUp) => { return service.followUp(request) })
   handle('agent:stopSequence', (_, sessionId: string, id: string) => { return service.stopSequence(sessionId,id) })
+  handle('agent:compact', (_, sessionId: string) => service.compact(sessionId))
+  handle('agent:context', (_, sessionId: string) => service.context(sessionId))
   handle('agent:stop', (_, sessionId: string) => { service.stop(sessionId) })
   handle('agent:autoApprove', (_, on: boolean) => service.setAutoApprove(on))
   handle('agent:approvalMode', (_, sessionId: string, mode: ApprovalMode) => {

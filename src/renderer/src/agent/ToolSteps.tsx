@@ -5,6 +5,8 @@ import { sequenceLookupMiss } from '@core/media'
 import type { AgentMessage, ToolStep } from '@core/agent'
 import { stepCounts, stepRows, shortPath, baseName, type StepRow } from '@core/toolStep'
 import { ImageGallery } from './ImageGallery'
+import { tokenText } from '@core/usage'
+import { usePreferences } from '../preferences/store'
 
 type Tr = (text: string) => string
 const count = (tr: Tr, template: string, n: number) => tr(template).replace('{n}', String(n))
@@ -98,7 +100,7 @@ function Detail({ row, cwd, open }: { row: StepRow; cwd: string; open: Open }) {
   if (step?.kind === 'command' && step.command) {
     const output = step.outputAt !== undefined ? message.text.slice(step.outputAt).trim() : ''
     const took = message.endedAt && message.endedAt - message.at >= 1000 ? duration(message.endedAt - message.at, tr) : undefined
-    const meta = [step.exitCode !== undefined && `${tr('退出码')} ${step.exitCode}`, took && `${tr('用时')} ${took}`].filter(Boolean).join(' · ')
+    const meta = [step.exitCode !== undefined && `${tr('退出码')} ${step.exitCode}`, took && `${tr('用时')} ${took}`, message.tokens && `${message.tokens.toLocaleString('en-US')} Token`].filter(Boolean).join(' · ')
     return <div className="step-command" data-failed={message.state === 'failed'}>
       <pre><span aria-hidden className="step-prompt">$ </span>{step.command}</pre>
       {output && <pre className="step-output">{output}</pre>}
@@ -116,7 +118,8 @@ function StepLine({ row, cwd, openFile }: { row: StepRow; cwd: string; openFile:
   const [open, toggle] = useState(false)
   const message = row.messages.at(-1)!
   const running = message.state === 'running', failed = failedRow(row)
-  const { verb, target } = label(row, tr, cwd)
+  const { verb, target } = label(row, tr, cwd), locale = usePreferences(s => s.locale)
+  const cost = row.messages.reduce((n, m) => n + (m.tokens ?? 0), 0)
   const Icon = sequenceLookupMiss(message) ? Search : row.step ? ICONS[row.step.kind] : Wrench
   return <div className="tool-detail" data-state={running ? 'running' : failed ? 'failed' : undefined}>
     <button aria-expanded={open} onClick={() => toggle(!open)}>
@@ -125,6 +128,7 @@ function StepLine({ row, cwd, openFile }: { row: StepRow; cwd: string; openFile:
       {target && <span className="step-target" data-mono={row.step?.kind === 'command'} title={target}>{target}</span>}
       {running && <small className="step-time"><Elapsed since={message.at} /></small>}
       {failed && <small className="step-error">{row.step?.exitCode ? `${tr('退出码')} ${row.step.exitCode}` : tr('未完成')}</small>}
+      {cost >= 1000 && <small className="step-cost" title={tr('结果在上下文里占用的 Token')}>{tokenText(cost, locale)}</small>}
       <ChevronRight aria-hidden className="step-chevron" />
     </button>
     {open && <Detail row={row} cwd={cwd} open={openFile} />}

@@ -106,5 +106,39 @@
 .usage-table td b { display:block; height:100%; border-radius:3px; background:color-mix(in srgb,var(--ui-muted) 80%,transparent) }
 .usage-page .usage-table p { padding:16px 10px }
 .usage-page .usage-note { margin:0; font-size:12px }
-.session-usage { display:flex; flex-wrap:wrap; gap:3px 14px; padding:7px 14px 0; font-size:12px; color:var(--ui-muted); font-variant-numeric:tabular-nums }
-.session-usage [data-low] { color:var(--ui-warm) }
+.low-account { display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 14px 0; font-size:12px; color:var(--ui-warm); font-variant-numeric:tabular-nums }
+.low-account svg { width:13px; height:13px }
+
+/* How full the context is: a ring in the composer, and what fills it. One hue, so it goes with every theme. */
+.wb .agent-tools button.context-meter { gap:5px; padding:0 6px; font-weight:400; font-variant-numeric:tabular-nums }
+.context-meter svg { width:15px; height:15px }
+.context-meter circle { fill:none; stroke:color-mix(in srgb,var(--ui-ink) 18%,transparent); stroke-width:2.6 }
+.context-meter circle+circle { stroke:var(--ui-accent); stroke-linecap:round; transition:stroke-dasharray .4s ease-out }
+.wb .agent-tools button.context-meter[data-near] { color:var(--ui-warm) }
+.context-meter[data-near] circle+circle { stroke:var(--ui-warm) }
+div.ui-popover.context-card { width:296px; padding:16px 16px 14px }
+.context-card header:not(.sheet-handle) { display:flex; align-items:baseline; justify-content:space-between }
+.context-card h3 { margin:0; font-size:14px; font-weight:600 }
+.context-card header:not(.sheet-handle) strong { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums }
+.context-card strong[data-near] { color:var(--ui-warm) }
+.context-bar { position:relative; height:6px; margin:10px 0 8px; border-radius:3px; background:var(--ui-inset) }
+.context-bar i { display:block; height:100%; border-radius:3px; background:var(--ui-accent); transition:width .4s ease-out }
+.context-bar[data-near] i { background:var(--ui-warm) }
+.context-bar u { position:absolute; top:-2px; width:2px; height:10px; margin-left:-1px; border-radius:1px; background:var(--ui-muted) }
+.context-card p { margin:0; color:var(--ui-muted); font-size:12px; font-variant-numeric:tabular-nums }
+.context-card ul { display:grid; gap:9px; margin:14px 0 0; padding:13px 0 0; border-top:1px solid var(--ui-line); list-style:none }
+.context-card li { display:grid; grid-template-columns:minmax(0,1fr) 72px 58px; align-items:center; gap:2px 10px; font-size:13px }
+.context-card li i { height:4px; border-radius:2px; background:var(--ui-inset); overflow:hidden }
+.context-card li b { display:block; height:100%; min-width:2px; border-radius:2px; background:color-mix(in srgb,var(--ui-accent) 70%,transparent) }
+.context-card li em { font-style:normal; text-align:right; white-space:nowrap; color:var(--ui-muted); font-variant-numeric:tabular-nums }
+.context-card li small { grid-column:1/-1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; color:var(--ui-muted) }
+.wb .agent-tools .context-card button.context-compact.context-compact { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:34px; margin:15px 0 8px; border:1px solid var(--ui-line); border-radius:9px; background:var(--ui-panel); color:var(--ui-ink); font:500 13px var(--font-ui); cursor:pointer }
+.wb .agent-tools .context-card button.context-compact.context-compact:hover:enabled { background:var(--ui-hover) }
+.wb .agent-tools .context-card button.context-compact.context-compact:disabled { opacity:.5; cursor:default }
+.context-compact svg { width:15px; height:15px }
+.context-card p.context-note { font-size:11.5px; line-height:1.55 }
+.context-card footer { margin:12px -16px 0; padding:11px 16px 0; border-top:1px solid var(--ui-line); font-size:12px; color:var(--ui-muted); font-variant-numeric:tabular-nums }
+.compact-notice { display:flex; align-items:center; gap:12px; margin:22px 0; color:var(--ui-muted); font-size:12px; font-variant-numeric:tabular-nums }
+.compact-notice::before,.compact-notice::after { content:''; flex:1; height:1px; background:var(--ui-line) }
+.wb .tool-steps small.step-cost+.step-chevron { margin-left:6px }
+.wb .tool-steps small.step-cost { margin-left:auto; padding-left:8px; flex:none; color:var(--ui-muted); font-size:11px; font-variant-numeric:tabular-nums }

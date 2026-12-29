@@ -4,7 +4,43 @@ import type { MediaKind } from './mediaModels'
 /** Tokens as the providers bill them. Input includes what came from the cache. */
 export interface TokenCount { input: number; cached: number; output: number }
 export type ModelTokens = Record<string, TokenCount>
-export interface ContextUse { used: number; window: number }
+export interface ContextUse {
+  used: number
+  window: number
+  /** The model whose limit it is, when the CLI tells. */
+  model?: string
+  /** Where the CLI compacts by itself. */
+  compactAt?: number
+  /** What fills it, when the CLI tells. Together they are about `used`. */
+  parts?: Partial<Record<ContextPart, number>>
+  /** The tools whose calls and results take most of it. */
+  tools?: { name: string; tokens: number }[]
+}
+export const contextParts = ['results', 'talk', 'rest', 'system', 'skills', 'memory'] as const
+type Measured = { role: string; title?: string; tokens?: number; compact?: { failed?: string } }
+/** What fills the context. A CLI guesses what each result takes from its text, often far too little. What the steps
+ * really added was measured, so it counts wherever it is known, and is all there is for a CLI that tells only the total. */
+export function contextDetail(use: ContextUse, messages: readonly Measured[]) {
+  let from = messages.length
+  while (from && (!messages[from - 1].compact || messages[from - 1].compact!.failed)) from--
+  const steps = messages.slice(from).filter((m) => m.role === 'tool' && m.tokens)
+  const measured = Math.min(use.used, steps.reduce((n, m) => n + m.tokens!, 0)), parts = { ...use.parts }, told = parts.results ?? 0
+  if (measured <= told || !measured) return { parts, tools: use.tools ?? [] }
+  parts.results = use.parts ? Math.min(measured, told + (parts.talk ?? 0)) : measured
+  if (use.parts) parts.talk = (parts.talk ?? 0) - (parts.results - told)
+  else parts.rest = use.used - measured
+  const tools = new Map<string, number>()
+  for (const m of steps) tools.set(m.title ?? '', (tools.get(m.title ?? '') ?? 0) + m.tokens!)
+  return { parts, tools: [...tools].map(([name, n]) => ({ name, tokens: n })).sort((a, b) => b.tokens - a.tokens) }
+}
+export type ContextPart = typeof contextParts[number]
+/** A picture has no text to go by. This is about what one takes. */
+export const pictureSize = 6000
+/** Splits what several results added together, by how long each of them is. */
+export function shareTokens(total: number, sizes: number[]) {
+  const all = sizes.reduce((a, b) => a + b, 0)
+  return sizes.map((n) => Math.round(total * (all ? n / all : 1 / sizes.length)))
+}
 
 /** What a runner knows so far about the turn it is running. */
 export type UsageUpdate = { context?: ContextUse } & (

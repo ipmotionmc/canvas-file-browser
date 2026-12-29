@@ -131,6 +131,10 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     followUp: (request: FollowUp): Promise<void> => ipc.invoke('agent:followUp', request),
     stopSequence: (sessionId: string, id: string): Promise<void> => ipc.invoke('agent:stopSequence', sessionId, id),
     stop: (sessionId: string): Promise<void> => ipc.invoke('agent:stop', sessionId),
+    /** Resolves when the conversation is summarized. */
+    compact: (sessionId: string): Promise<void> => ipc.invoke('agent:compact', sessionId),
+    /** Looks up what fills the context, when that is not known yet. The answer comes with the usage. */
+    context: (sessionId: string): Promise<void> => ipc.invoke('agent:context', sessionId),
     setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipc.invoke('agent:approvalMode', sessionId, mode),
     setAutoApprove: (on: boolean): Promise<void> => ipc.invoke('agent:autoApprove', on),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipc.invoke('agent:answer', sessionId, requestId, answer),

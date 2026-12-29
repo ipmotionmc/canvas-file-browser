@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { RefreshCw } from 'lucide-react'
-import { lowQuota, noTokens, summarizeUsage, tightest, tokenText, tokens, type AccountUsage, type UsageReport } from '@core/usage'
+import { CircleAlert, RefreshCw } from 'lucide-react'
+import { lowQuota, summarizeUsage, tightest, tokenText, tokens, type AccountUsage, type UsageReport } from '@core/usage'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { native } from '../sources/runtime'
@@ -88,19 +88,10 @@ export function Accounts({ accounts, now }: { accounts: AccountUsage[]; now: num
   </section>)}</>
 }
 
-/** Under the composer: this conversation, and its account once that runs low. */
-export function SessionUsage({ id, provider }: { id?: string; provider: 'codex' | 'claude' }) {
-  const tr = useT(), locale = usePreferences((s) => s.locale), now = useNow()
-  const report = useUsage((s) => s.report), accounts = useUsage((s) => s.accounts)
-  const rows = report?.rows.filter((r) => r.session === id) ?? [], made = report?.made.filter((r) => r.session === id).reduce((n, r) => n + r.count, 0) ?? 0
-  const used = tokens(rows.reduce((a, r) => ({ input: a.input + r.input, cached: 0, output: a.output + r.output }), noTokens())), context = id ? report?.context[id] : undefined
-  const low = tightest(accounts.filter((a) => a.provider === provider), now), warn = low && low.left < lowQuota
-  if (!used && !made && !warn) return null
-  const full = context && Math.min(100, Math.round(context.used / context.window * 100))
-  return <div className="session-usage" role="status">
-    {warn && <span data-low>{sourceNames[provider]} {windowName(low, locale)}{low.left ? ' ' + tr('剩') + ' ' + low.left + '%' : ' ' + tr('已用完')}{low.resetsAt ? '，' + resetText(low.resetsAt, now, locale) : ''}</span>}
-    {full !== undefined && <span title={tr('当前对话占用的上下文，接近 100% 时会自动压缩')}>{tr('上下文')} {full}%</span>}
-    {!!used && <span>{tr('本会话')} {tokenText(used, locale)} Token</span>}
-    {!!made && <span>{made} {tr('次生成')}</span>}
-  </div>
+/** Under the composer, only when it matters: this conversation's account is running low. */
+export function LowAccount({ provider }: { provider: 'codex' | 'claude' }) {
+  const tr = useT(), locale = usePreferences((s) => s.locale), now = useNow(), accounts = useUsage((s) => s.accounts)
+  const low = tightest(accounts.filter((a) => a.provider === provider), now)
+  if (!low || low.left >= lowQuota) return null
+  return <div className="low-account" role="status"><CircleAlert aria-hidden />{sourceNames[provider]} {windowName(low, locale)} {low.left ? tr('剩') + ' ' + low.left + '%' : tr('已用完')}{low.resetsAt ? ' · ' + resetText(low.resetsAt, now, locale) : ''}</div>
 }

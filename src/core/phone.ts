@@ -30,7 +30,7 @@ export const phoneChannels: ReadonlySet<string> = new Set([
   'layout:read', 'layout:save', 'csv:read', 'csv:edit', 'csv:schema', 'csv:attachments',
   'seeds:jobs', 'seeds:save', 'seeds:update', 'seeds:renew', 'seeds:history', 'seeds:attach', 'seeds:snapshot', 'seeds:capabilities', 'seeds:submit', 'seeds:resume',
   'agent:snapshot', 'agent:detect', 'agent:create', 'agent:models', 'agent:setModel', 'agent:setEffort', 'agent:rename', 'agent:send', 'agent:followUp',
-  'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:referenceFiles', 'agent:pasteImages',
+  'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
   'plugins:list', 'plugins:look', 'plugins:open', 'plugins:close', 'plugins:call', 'plugins:resolve', 'plugins:picture', 'plugins:keepPicture', 'plugins:plain', 'plugins:create',
   'usage:read', 'runtime:status',
 ])

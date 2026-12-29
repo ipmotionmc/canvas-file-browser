@@ -248,7 +248,7 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
     if (hydrating) buffered.set(event.session.id, event.session)
     const previous = useAgent.getState().sessions.find(session => session.id === event.session.id)
     useAgent.getState().upsert(event.session)
-    if (previous && agentBusy(previous.status) && !agentBusy(event.session.status)) onCompleted(event.session)
+    if (previous && agentBusy(previous.status) && !agentBusy(event.session.status) && !previous.compacting) onCompleted(event.session)
   })
   void window.desktop.agent.snapshot().then(snapshot => {
     if (!alive) return
