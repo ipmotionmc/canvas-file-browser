@@ -53,7 +53,7 @@ try {
 
 // The update as the installed app starts it. The person sees the installer's own progress until the app is back.
 const installer = join('dist', 'installers', 'Bohu-win-' + version + '-x64.exe')
-const powershell = code => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', code], { encoding: 'utf8' }).trim()
+const powershell = code => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', code + '; exit 0'], { encoding: 'utf8' }).trim()
 const running = () => powershell('@(Get-Process Bohu -ErrorAction SilentlyContinue).Count') !== '0'
 for (let n = 0; n < 30 && running(); n++) await delay(500)
 if (running()) throw Error('The application is still open')
