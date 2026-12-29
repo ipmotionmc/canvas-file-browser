@@ -38,9 +38,7 @@
 [data-theme] .wb .agent-tools .agent-send:not(:disabled):not(.stop),
 [data-theme] .wb .group-bar :is(.group-primary,.group-name) button,
 [data-theme] .wb :is(.ipvise-bar .ipvise-primary,.skill-page button.primary,.empty .primary),
-[data-theme] .wb .seed-composer .seed-primary,
-[data-theme] .wb .seed-node-panel .seed-recipe .reuse-recipe,
-[data-theme] .wb .seed-recipe .seed-mention[aria-pressed=true],
+[data-theme] .wb :is(.seed-composer,.seed-recipe) footer .seed-primary,
 [data-theme] .cloud-login button {background:var(--ui-solid);color:white}
 [data-theme] .wb .agent-tools .agent-send:hover:not(:disabled) {filter:brightness(1.1)}
 .wb :is(.agent-message.user,.agent-message .agent-message-text,.notes-log,.desktop-dock #agent-prompt,.cloud-conversation textarea) {font-size:var(--chat-size,14px);line-height:1.65}

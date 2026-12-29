@@ -122,7 +122,7 @@ import { GenerationLinks } from './generationLinks'
 import { seedPlacement, type SeedPoint } from './seedPlacement'
 import {projectSeeds} from '@core/seed'
 import { canPlay, overPlay, paintPlay, playButton, type PlayButton } from './playback'
-import { paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
+import { linkPulse, paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
 let nextId = 1
 export class Node {
   canvasIndex?: CanvasIndex
@@ -319,9 +319,10 @@ export class CanvasEngine {
   set pickReference(value: ((file: Entry) => void) | undefined) {
     if (this.picker !== value) { this.picker = value; this.frames.request() }
   }
-  private references?: Map<string, string>
+  /** What the open editor refers to: a label per file, and where its own card sits on screen. */
+  private references?: { labels: Map<string, string>; target?: () => MediaRect | null | undefined }
   get draftReferences() { return this.references }
-  set draftReferences(value: Map<string, string> | undefined) {
+  set draftReferences(value: { labels: Map<string, string>; target?: () => MediaRect | null | undefined } | undefined) {
     if (this.references !== value) { this.references = value; this.frames.request() }
   }
   private referenceDrag?: (file: Entry, event: PointerEvent) => boolean
@@ -1824,6 +1825,18 @@ export class CanvasEngine {
   }
 
   // Index only already loaded entries, on the first visible reference after a directory change.
+  private links = { key: '', since: 0 }
+  /** Light runs along the lines twice when they appear or change, then the canvas can rest. */
+  private drawLinks(from: Hit[], to: Omit<Hit, 'node'> & { node?: Node }, t: number) {
+    const sources = from.filter(f => f.node !== to.node)
+    const key = sources.map(f => f.node.entry?.path).sort().join('\n')
+    if (key !== this.links.key) this.links = { key, since: t }
+    const age = t - this.links.since
+    const pulse = !this.motionReduced && age < linkPulse * 2 ? age % linkPulse / linkPulse : undefined
+    for (const file of sources) paintSeedLink(this.ctx, file, to, this.drawnFiles, this.colors.focus, pulse)
+    if (pulse !== undefined && sources.length) this.frames.request()
+  }
+
   private seedCover = (path: string) => {
     if (!this.loadedImages) {
       this.loadedImages = new Map()
@@ -2931,7 +2944,21 @@ export class CanvasEngine {
     })
   }
 
-  private createSeedAnchor(node: Node, point: SeedPoint) {
+  /** The saved card itself, so its editor opens under it and follows it. */
+  seedNode(path: string) {
+    const file = this.findLoaded(path), node = file?.parent
+    if (!file || !node || this.suspended) return
+    const slot = { ...frameBox(file), scale: file.s }
+    return { ...this.createSeedAnchor(node, { x: slot.x, y: slot.y, width: slot.width }, true),
+      preview: () => slot,
+      screen: () => {
+        const card = this.findLoaded(path)
+        return card && !this.suspended ? this.visibleRect(card, this.screenRect(card)) : null
+      },
+    }
+  }
+
+  private createSeedAnchor(node: Node, point: SeedPoint, saved = false) {
     const prior = node.layoutSnapshot.document ? undefined : new Map(node.children?.map(n => [n, geometry(n)]))
     const siblings = node.children?.map(frameBox) ?? []
     return { ...point, prior,
@@ -2946,9 +2973,15 @@ export class CanvasEngine {
           w: rect.w * c.z, h: rect.h * c.z,
         }
         // Preserve manual right-click placement when it already fits above or below the editor.
+        // A saved card always makes room below, so its editor does not cover the references around it.
         if (!point.beside && screen.x >= 10 && screen.x + screen.w < this.VW - 10 &&
           screen.y >= 10 && screen.y + screen.h < this.VH - 70 &&
-          (screen.y >= panelHeight + 24 || screen.y + screen.h <= this.VH - panelHeight - 84)) return
+          ((!saved && screen.y >= panelHeight + 24) || screen.y + screen.h <= this.VH - panelHeight - 84)) return
+        const hidden = screen.y + screen.h - (this.VH - panelHeight - 84)
+        if (saved && hidden > 0 && screen.y - hidden >= 10 && screen.x >= 10 && screen.x + screen.w < this.VW - 10) {
+          this.flyTo(node, { ox: c.ox, oy: c.oy + hidden / c.z, z: c.z })
+          return
+        }
         const frames = [rect]
         if (point.beside) {
           const { source } = point.beside
@@ -4361,7 +4394,7 @@ export class CanvasEngine {
       for (const listener of this.zoomListeners) listener()
     }
     // A world-aligned dot field makes panning and zooming legible outside the groups.
-    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - paint.ox * paint.z, VH / 2 - paint.oy * paint.z, paint.z, zr, this.colors)
+    if (this.workbench && this.grid) paintDotGrid(ctx, VW, VH, VW / 2 - paint.ox * paint.z, VH / 2 - paint.oy * paint.z, paint.z, zr, this.colors, dpr)
     else {
       const spacing = 36 * Math.pow(2, Math.log2(c.z / this.fitZ()) % 1)
       const dx = ((VW / 2 - c.ox * c.z) % spacing + spacing) % spacing
@@ -4420,7 +4453,10 @@ export class CanvasEngine {
       }
       if (hv && this.mouse && !this.resizeHandleAt(this.mouse.x, this.mouse.y)) this.drawFileHover(hv)
       if (this.draftReferences) {
-        const labels = this.draftReferences
+        const { labels, target } = this.draftReferences
+        const card = target?.()
+        if (card) this.drawLinks(this.drawnFiles.filter(f => f.node.entry && labels.has(f.node.entry.path.replaceAll('\\', '/'))),
+          { sx: card.x, sy: card.y, sw: card.w, sh: card.h }, t)
         for (const file of this.drawnFiles) {
           const path = file.node.entry?.path
           const label = path && labels.get(path.replaceAll('\\', '/'))
@@ -4430,13 +4466,13 @@ export class CanvasEngine {
       }
       const entry = this.selected?.entry
       if (!this.draftReferences && !this.beginReferenceDrag && !this.pickReference &&
-          (entry?.seed?.coverPath || entry?.generationRefs) && this.root.entry) {
+          (entry?.seed?.referencePaths || entry?.generationRefs) && this.root.entry) {
         const to = this.drawnFiles.findLast(f => f.node === this.selected)
         if (to && Math.max(to.sw, to.sh) >= 145 && Math.min(to.sw, to.sh) >= 72) {
-          const cover = entry.seed?.coverPath && this.seedCover(entry.seed.coverPath)
-          const from = cover ? this.drawnFiles.findLast(f => f.node.entry === cover)
-            : this.generationLinks.find(entry, this.drawnFiles, this.referenceRoot(this.root.entry.path), this.source)
-          if (from && from !== to) paintSeedLink(this.ctx, from, to, this.drawnFiles)
+          const root = this.referenceRoot(this.root.entry.path)
+          const paths = entry.seed && new Set(entry.seed.referencePaths?.map(path => root.replaceAll('\\', '/').replace(/\/$/, '') + '/' + path))
+          this.drawLinks(paths ? this.drawnFiles.filter(f => f.node.entry && paths.has(f.node.entry.path.replaceAll('\\', '/')))
+            : this.generationLinks.find(entry, this.drawnFiles, root, this.source), to, t)
         }
       }
     }

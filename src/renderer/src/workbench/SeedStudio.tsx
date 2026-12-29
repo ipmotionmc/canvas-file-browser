@@ -15,16 +15,16 @@ import {
   RefreshCw,
   GripHorizontal,
   Minus,
-  Pencil,
   AudioLines,
   Check,
   Columns2,
   ChevronDown,
   ChevronRight,
-  Copy,
   Film,
   Folder,
   ImageIcon,
+  LoaderCircle,
+  Sparkle,
   ArrowLeftRight,
   MousePointerClick,
   Plus,
@@ -53,7 +53,7 @@ import { engine, source } from '../App'
 import type { PromptHandle } from './PromptEditor'
 import { canReference, pathFrom, inputMentions } from '@core/seedSelection'
 import { SnapshotCompare } from './MediaCompare'
-import { useSnapshotUrl } from './useSnapshotUrl'
+import { useSnapshotPictures, useSnapshotUrl } from './useSnapshotUrl'
 import { SeedPrompt } from './SeedPrompt'
 import {
   referenceKey,
@@ -61,6 +61,7 @@ import {
   ReferenceGallery,
   ReferencePreview,
   ReferenceThumb,
+  useReferencePeek,
   VideoReferenceHint,
 } from './ReferencePreview'
 import { useAgent } from '../agent/store'
@@ -78,6 +79,13 @@ const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message.replace(/^Error invoking remote method .*?: (?:Error: )?/, '')
     : '操作失败，请重试'
+async function readSeed(file: Entry) {
+  if (file.size > seedLimit) throw Error('种子不能超过 128 KiB')
+  const res = await fetch(source.contentUrl(file))
+  if (!res.ok) throw Error('无法读取种子')
+  return parseSeed(await res.text())
+}
+const editableDraft = (card?: Entry['seed']) => card?.state === 'draft' && !card.jobId && !card.result
 async function refresh() {
   useUi.getState().set({ refresh: useUi.getState().refresh + 1 })
   await engine?.refreshLoaded()
@@ -208,6 +216,7 @@ function PickRefs({
   const [path, setPath] = useState<string>()
   const dragged = useRef<number | null>(null)
   const add = useRef<HTMLButtonElement>(null)
+  const { peek, unpeek, panel: peeking } = useReferencePeek(refs, images)
   const frames = mode === 'frames'
   const accept = frames ? 'image' : kindOf(mode)
   const reorder = (from: number, to: number) => {
@@ -231,7 +240,7 @@ function PickRefs({
         const next = [...refs, { path: key, kind: file.fileType as Seed['kind'] }]
         const issue = referenceIssue(mode, next, model)
         if (issue) return toast(tr(issue))
-        if (file.fileType === 'image') setImages((old) => new Map(old).set(key, file))
+        setImages((old) => new Map(old).set(key, file))
         change(next)
       }
       setPicking(false)
@@ -253,18 +262,18 @@ function PickRefs({
   const names = [tr('首帧'), tr('尾帧')]
   return (
     <>
-      <div className="gen-refs" data-frames={frames}>
+      <div className="gen-refs" data-frames={frames} onScroll={unpeek}>
         {refs.map((r, i) => (
           <Fragment key={r.path}>
             {frames && i === 1 && <button type="button" className="gen-swap" title={tr('交换首尾帧')} aria-label={tr('交换首尾帧')} onClick={() => reorder(1, 0)}><ArrowLeftRight /></button>}
             <div
               className="seed-ref"
               data-label={frames ? names[i] : undefined}
-              title={r.path + ' ' + tr('· 拖动排序')}
               draggable
               tabIndex={0}
               onDragStart={(e) => {
                 dragged.current = i
+                unpeek()
                 e.dataTransfer.effectAllowed = 'move'
                 e.dataTransfer.setData('text/plain', r.path)
               }}
@@ -302,7 +311,9 @@ function PickRefs({
                   if (refs.length > 1) preview(refs[next].path)
                 }}
                 aria-label={tr('预览') + ' ' + r.path}
-                onClick={() => preview(r.path)}
+                onMouseEnter={(e) => peek(r.path, e.currentTarget)}
+                onMouseLeave={unpeek}
+                onClick={() => { unpeek(); preview(r.path) }}
               >
                 <ReferenceThumb
                   item={r}
@@ -317,8 +328,10 @@ function PickRefs({
           </Fragment>
         ))}
         {frames ? refs.length < 2 && addButton(refs.length ? '尾帧' : '首帧') : addButton('添加参考素材')}
+        {frames && !refs.length && <span className="gen-slot">{tr('尾帧')}</span>}
         {!refs.length && <small>{tr({ image: '可添加参考图，也可以只写描述', video: '可添加图片、视频或音频作参考', frames: '画面从首帧开始，尾帧可选', audio: '可参考人声、视频或一张图片' }[mode])}</small>}
       </div>
+      {peeking}
       {adding && canvas && <Popover anchor={add} close={() => setAdding(false)} className="gen-menu gen-sources" label={tr('添加参考素材')} role="menu">
         <button type="button" role="menuitem" onClick={() => { setAdding(false); setPath(undefined); setPicking(true) }}><MousePointerClick />{tr('从画布点选')}</button>
         <button type="button" role="menuitem" onClick={browse}><Folder />{tr('从项目目录选')}</button>
@@ -336,7 +349,7 @@ function PickRefs({
             const next = selected ? refs.filter((r) => r.path !== key) : [...refs, { path: key, kind: e.fileType as Seed['kind'] }]
             const issue = selected ? undefined : referenceIssue(mode, next, model)
             if (issue) return toast(tr(issue))
-            if (e.fileType === 'image' && !selected) setImages((old) => new Map(old).set(key, e))
+            if (!selected) setImages((old) => new Map(old).set(key, e))
             change(next)
             if (next.length >= limit) setPath(undefined)
           }}
@@ -358,6 +371,8 @@ function canSubmit(caps: ReturnType<typeof useCapabilities>, kind: Seed['kind'],
   if (!mediaModel(model) || (caps?.models && !caps.models.includes(model))) return false
   return caps?.[kind] && (kind !== 'video' || !refs.length || caps.references)
 }
+/** The tallest the writing area grows before it scrolls. Same value as in seeds.css. */
+const promptHeight = 200
 function useComposerPosition(
   panel: React.RefObject<HTMLElement | null>,
   active: boolean,
@@ -374,7 +389,9 @@ function useComposerPosition(
       surface = el.parentElement!
     const slot = anchor?.preview(kind, ratio)
     const ghost = placeholder.current
-    if (anchor && slot && !pinned.current) anchor.reveal(slot, el.offsetHeight)
+    // Choose the side for a full prompt, so the editor never jumps across its card while someone types.
+    const fullHeight = () => el.offsetHeight + promptHeight - Math.min(promptHeight, el.querySelector<HTMLElement>('.cm-scroller')?.offsetHeight ?? promptHeight)
+    if (anchor && slot && !pinned.current) anchor.reveal(slot, fullHeight())
     const follow = () => {
       const point = anchor?.screen(slot)
       if (ghost) {
@@ -399,6 +416,8 @@ function useComposerPosition(
         const right = point.x + point.w + 14,
           before = point.x - el.offsetWidth - 14
         if (anchor?.beside) top = surface.clientHeight - el.offsetHeight - 76
+        else if (below + fullHeight() <= surface.clientHeight - 60) top = below
+        else if (point.y - fullHeight() - 14 >= 10) top = above
         else if (below + el.offsetHeight <= surface.clientHeight - 60) top = below
         else if (above >= 10) top = above
         else if (before >= 10 || right + el.offsetWidth <= surface.clientWidth - 10)
@@ -498,7 +517,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
   const togglePreview = (path: string) => showPreview((old) => (old === path ? undefined : path))
   const [images, setImages] = useState(
     () =>
-      new Map<string, Entry>(inputs.filter((i) => i.ref.kind === 'image').map((i) => [i.ref.path, i.entry]))
+      new Map<string, Entry>(inputs.map((i) => [i.ref.path, i.entry]))
   )
   const capabilities = useCapabilities()
   const ready = !legacy && canSubmit(capabilities, kind, refs, settings.model)
@@ -511,11 +530,12 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
   const freeLayout = useUi((s) => s.layoutEdit.active)
   const placeholder = useRef<HTMLDivElement>(null)
   const expanded = visible && !collapsed && !picking
-  const placement = canvas && freeLayout && !editing ? anchor : undefined
+  const card = useMemo(() => (canvas && editPath ? engine?.seedNode(editPath) : undefined), [canvas, editPath])
+  const placement = editing ? card : canvas && freeLayout ? anchor : undefined
   const move = useComposerPosition(panel, expanded, placement, placeholder, kind, ratio)
   const attach = (ref: SeedRef, file: Entry) => {
     setRefs((old) => [...old, ref])
-    if (ref.kind === 'image') setImages((old) => new Map(old).set(ref.path, file))
+    setImages((old) => new Map(old).set(ref.path, file))
   }
   useReferenceDrag(canvas && expanded && !busy && !replaceDir && !removing ? engine : null, panel, (file) => {
     if (!canReference(accept, file))
@@ -542,11 +562,12 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
     refs.forEach((r, i) => {
       if (!r.expectedHash) labels.set(prefix + r.path, '@' + referenceName(refs, i))
     })
-    active.draftReferences = labels
+    const slot = placement?.preview(kind, ratio)
+    active.draftReferences = { labels, target: placement && (() => placement.screen(slot)) }
     return () => {
       active.draftReferences = undefined
     }
-  }, [expanded, canvas, root.path, refs])
+  }, [expanded, canvas, root.path, refs, placement, kind, ratio])
   useEffect(() => {
     if (!visible || collapsed || picking) return
     const target = error
@@ -671,7 +692,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
   }
   return (
     <>
-      {expanded && placement && (
+      {expanded && placement && !editing && (
         <div ref={placeholder} className="seed-placement" data-kind={kind} aria-hidden="true" hidden>
           <span>
             <Mark />
@@ -710,6 +731,21 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
           <div className="seed-grip" title={tr('拖动编辑器，不改变种子位置')} {...move}>
             <GripHorizontal />
           </div>
+          <header className="gen-head">
+          <ModeTabs mode={mode} refs={refs} locked={!!editing} modelOf={(item) => allSettings[kindOf(item)].model} choose={(next) => {
+            setMode(next)
+            showOptions(false)
+            showModels(false)
+            report('')
+            requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('.seed-editor .cm-content')?.focus())
+          }} />
+          <label className="gen-name" title={dir}>
+            <span>{dir.split(/[/\\]/).at(-1) || root.name} /</span>
+            {editPath ? <span>{editPath.split(/[/\\]/).at(-1)!.replace(/\.seed\.json$/i, '')}</span> : <>
+              <input name="seed-file-name" aria-label={tr('文件名')} placeholder={suggested || tr('未命名')} value={name}
+                spellCheck={false} onChange={(e) => setName(e.target.value)} />{extension}
+            </>}
+          </label>
           <button
             type="button"
             className="seed-fold"
@@ -729,13 +765,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
           >
             <X />
           </button>
-          <ModeTabs mode={mode} refs={refs} locked={!!editing} modelOf={(item) => allSettings[kindOf(item)].model} choose={(next) => {
-            setMode(next)
-            showOptions(false)
-            showModels(false)
-            report('')
-            requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('.seed-editor .cm-content')?.focus())
-          }} />
+          </header>
           <div className="seed-fields">
             {replaceDir && preview ? (
               <>
@@ -759,7 +789,7 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
                       remove(undefined)
                       setPrompt(result.prompt)
                       setRefs(result.references)
-                      if (file.fileType === 'image') setImages((old) => new Map(old).set(key, file))
+                      setImages((old) => new Map(old).set(key, file))
                       showPreview(key)
                       report('')
                       browse(undefined)
@@ -885,37 +915,8 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
               <SettingsButton mode={mode} locked={!!editing} settings={settings} open={options} change={changeSettings}
                 toggle={(open) => { showOptions(open); if (open) showModels(false) }} />
             </>}
-            <button
-              className={ready ? 'seed-save' : 'seed-primary'}
-              disabled={busy}
-              title={tr('保存草稿（⌘ / Ctrl + Enter）')}
-            >
-              {busy && !submitting ? tr('保存中…') : editing ? tr('保存修改') : ready ? tr('草稿') : tr('保存草稿')}
-              {!ready && <ArrowUp />}
-            </button>
-            {ready && (
-              <button
-                type="button"
-                className="seed-primary"
-                aria-label={tr('保存并生成')}
-                title={tr('保存种子并立即生成')}
-                disabled={busy}
-                onClick={() => void save(true)}
-              >
-                {submitting ? tr('提交中…') : tr('生成')}
-                {!submitting && <ArrowUp />}
-              </button>
-            )}
-          </footer>
-          <div className="seed-destination">
-            <label className="gen-name" title={dir}>
-              <Folder /><span>{dir.split(/[/\\]/).at(-1) || root.name} /</span>
-              {editPath ? <span>{editPath.split(/[/\\]/).at(-1)}</span> : <>
-                <input name="seed-file-name" aria-label={tr('文件名')} placeholder={suggested || tr('未命名')} value={name}
-                  spellCheck={false} onChange={(e) => setName(e.target.value)} />{extension}
-              </>}
-            </label>
-            {editing ? (
+            {!ready && <small>{kind === 'audio' ? tr('音频需要接入生成服务') : tr('未配置生成服务')}</small>}
+            {editing && (
               <button
                 type="button"
                 className="seed-fork"
@@ -926,12 +927,28 @@ export function SeedComposer({ draft, visible }: { draft: SeedDraft; visible: bo
                 }}
               >
                 {tr('另存新版本')}</button>
-            ) : (
-              <small>
-                {ready ? tr('每份种子生成一次') : kind === 'audio' ? tr('音频需要接入生成服务') : tr('未配置生成服务')}
-              </small>
             )}
-          </div>
+            <button
+              className={ready ? 'seed-save' : 'seed-primary'}
+              disabled={busy}
+              title={tr('保存草稿（⌘ / Ctrl + Enter）')}
+            >
+              {busy && !submitting ? tr('保存中…') : editing ? tr('保存修改') : ready ? tr('草稿') : tr('保存草稿')}
+            </button>
+            {ready && (
+              <button
+                type="button"
+                className="seed-primary seed-send"
+                aria-label={tr('保存并生成')}
+                aria-busy={submitting}
+                title={tr('保存种子并立即生成') + ' · ' + tr('每份种子生成一次')}
+                disabled={busy}
+                onClick={() => void save(true)}
+              >
+                {submitting ? <LoaderCircle className="spin" /> : <ArrowUp />}
+              </button>
+            )}
+          </footer>
         </form>
       </aside>
     </>
@@ -987,8 +1004,10 @@ function Recipe({
   sourcePath,
   base = record?.base,
   used = !!record,
+  actions,
 }: {
   used?: boolean
+  actions?: ReactNode
   output?: Entry
   view?: HistoryView
   sourcePath: string
@@ -1008,9 +1027,24 @@ function Recipe({
     if (view) returnFocus.current?.focus({ preventScroll: true })
   }
   const [comparison, compare] = useState<number>()
-  const p = seed.parameters
   const mentions = promptReferences(seed.prompt, seed.references)
   const active = ref === undefined ? undefined : seed.references[ref]
+  const pictures = useSnapshotPictures(record)
+  const { peek, unpeek, panel: peeking } = useReferencePeek(seed.references, undefined,
+    record ? { snapshots: (path) => pictures?.get(path) } : { base })
+  const thumb = (r: SeedRef) => {
+    const Icon = marks[r.kind]
+    if (!record) return <ReferenceThumb item={r} base={base} />
+    return pictures?.has(r.path) ? <img src={pictures.get(r.path)} alt={r.path} draggable={false} /> : <Icon />
+  }
+  const button = (i: number) => ({
+    type: 'button' as const, 'aria-pressed': i === ref,
+    'aria-label': tr(record ? '查看快照' : '预览') + ' ' + referenceName(seed.references, i),
+    onMouseEnter: (e: React.MouseEvent) => peek(seed.references[i].path, e.currentTarget),
+    onMouseLeave: unpeek,
+    onClick: () => { unpeek(); setRef(i === ref ? undefined : i) },
+  })
+  // The same rows as the editor, so a finished prompt reads the way it was written.
   return (
     <div className="seed-recipe" onKeyDown={(event) => {
       if (event.key === 'Escape' && ref !== undefined && comparison === undefined) {
@@ -1019,103 +1053,43 @@ function Recipe({
         closeReference()
       }
     }}>
-      <ShotLinkButton dir={dir} link={seed.tableSource} seedId={seed.seedId} />
-      <div className={(view ? 'origin-meta ' : 'seed-banner ') + seed.kind}>
-        <span>{modelLabel(seed)}</span>
-        <strong title={record?.outputName ?? seed.outputName}>{record?.outputName ?? seed.outputName}</strong>
-        <span>
-          {seedSpec(seed).map((part) => tr(part)).join(' · ')}
-        </span>
-      </div>
-      <div className="seed-row prompt-heading">
-        <b>{tr('提示词')}</b>
-        <button
-          ref={returnFocus}
-          onClick={() =>
-            void host
-              .copyText(seed.prompt)
-              .then(() => setCopied(true))
-              .catch(() => toast(tr('复制失败')))
-          }
-        >
-          <Copy />
-          {copied ? tr('已复制') : tr('复制')}
-        </button>
-      </div>
-      <p>
-        {mentions.map((m, i) => (
-          <span key={m.start}>
-            {seed.prompt.slice(mentions[i - 1]?.end ?? 0, m.start)}
-            <button
-              type="button"
-              className="seed-mention"
-              title={seed.references[m.index].path}
-              aria-pressed={ref === m.index}
-              onClick={() => setRef(ref === m.index ? undefined : m.index)}
-            >
-              @{referenceName(seed.references, m.index)}
-            </button>
-          </span>
-        ))}
-        {seed.prompt.slice(mentions.at(-1)?.end ?? 0)}
-      </p>
-      {active && ref !== undefined && (
-        <ReferenceGallery items={seed.references} index={ref} select={setRef}
-          focusOnOpen={!!view} close={closeReference}
-          actions={view && record && output && output.fileType !== 'audio' && active.kind !== 'audio' && (
-            <button type="button" className="compare-output" title={tr('对比成品与当前快照')}
-              aria-label={'对比成品与快照 ' + referenceName(seed.references, ref)} onClick={() => compare(ref)}>
-              <Columns2 />{tr('对比')}</button>
-          )}>
-          {record ? (
-            <Snapshot key={ref} record={record} index={ref} />
-          ) : (
-            <ReferencePreview key={active.path} item={active} base={base} />
-          )}
-        </ReferenceGallery>
-      )}
-      {view && active ? (
-        seed.references.length > 1 && (
-          <div className="origin-picks" aria-label={tr('参考素材')} role="group">
-            {seed.references.map((r, i) => {
-              const Icon = marks[r.kind]
-              return (
-                <button key={r.path} type="button" aria-pressed={i === ref} title={r.path} onClick={() => setRef(i)}>
-                  <Icon /><span>{referenceName(seed.references, i)}</span>
-                </button>
-              )
-            })}
-          </div>
-        )
-      ) : (
-        <>
-          {!!seed.references.length && <b>参考素材 · {seed.references.length}</b>}
-          {seed.references.map((r, i) => (
-            <div className="seed-ref" key={r.path} data-active={i === ref}>
-              <span>
-                <strong title={r.path}>{referenceName(seed.references, i)}</strong>
-                {r.purpose ? ' · ' + r.purpose : ''}
-              </span>
-              {record &&
-                output &&
-                (output.fileType === 'image' || output.fileType === 'video') &&
-                r.kind !== 'audio' && (
-                  <button
-                    type="button"
-                    className="compare-output"
-                    aria-label={'对比成品与快照 ' + referenceName(seed.references, i)}
-                    title={'对比成品与快照 ' + r.path}
-                    onClick={() => compare(i)}
-                  >
-                    {tr('对比成品')}</button>
-                )}
-              <button onClick={() => setRef(i === ref ? undefined : i)}>
-                {ref === i ? tr('收起') : record ? tr('查看快照') : tr('预览')}
+      <div className="seed-fields">
+        <ShotLinkButton dir={dir} link={seed.tableSource} seedId={seed.seedId} />
+        {!!seed.references.length && <div className="gen-refs" role="group" aria-label={tr('参考素材')} onScroll={unpeek}
+          data-frames={seed.kind === 'video' && seed.parameters.mode === 'frames'}>
+          {seed.references.map((r, i) => <div className="seed-ref" key={r.path} data-label={[tr('首帧'), tr('尾帧')][i]}>
+            <button className="seed-thumb" {...button(i)}>{thumb(r)}</button>
+            <span className="gen-index">{i + 1}</span>
+          </div>)}
+        </div>}
+        {peeking}
+        {active && ref !== undefined && (
+          <ReferenceGallery items={seed.references} index={ref} select={setRef}
+            focusOnOpen={!!view} close={closeReference}
+            actions={record && (output?.fileType === 'image' || output?.fileType === 'video') && active.kind !== 'audio' && (
+              <button type="button" className="compare-output" title={tr('对比成品与当前快照')}
+                aria-label={'对比成品与快照 ' + referenceName(seed.references, ref)} onClick={() => compare(ref)}>
+                <Columns2 />{tr('对比')}</button>
+            )}>
+            {record ? (
+              <Snapshot key={ref} record={record} index={ref} />
+            ) : (
+              <ReferencePreview key={active.path} item={active} base={base} />
+            )}
+          </ReferenceGallery>
+        )}
+        <p className="seed-text">
+          {mentions.map((m, i) => (
+            <span key={m.start}>
+              {seed.prompt.slice(mentions[i - 1]?.end ?? 0, m.start)}
+              <button className="seed-token" {...button(m.index)}>
+                <i>{thumb(seed.references[m.index])}</i><span>{referenceName(seed.references, m.index)}</span>
               </button>
-            </div>
+            </span>
           ))}
-        </>
-      )}
+          {seed.prompt.slice(mentions.at(-1)?.end ?? 0)}
+        </p>
+      </div>
       {comparison !== undefined && record && output && (
         <SnapshotCompare
           record={record}
@@ -1124,7 +1098,20 @@ function Recipe({
           close={() => compare(undefined)}
         />
       )}
-      <button className="reuse-recipe"
+      <footer>
+        <span className="gen-model"><Sparkle /><span>{modelLabel(seed)}</span></span>
+        <span className="gen-summary"><span>{seedSpec(seed).map((part) => tr(part)).join(' · ')}</span></span>
+        <button ref={returnFocus} type="button" className="seed-save"
+          onClick={() =>
+            void host
+              .copyText(seed.prompt)
+              .then(() => setCopied(true))
+              .catch(() => toast(tr('复制失败')))
+          }
+        >
+          {copied ? tr('已复制') : tr('复制提示词')}
+        </button>
+        <button type="button" className={used ? 'seed-primary' : 'seed-save'}
         onClick={() =>
           composeSeed({
             dir,
@@ -1140,15 +1127,27 @@ function Recipe({
               : seed,
           })
         }
-      >
-        <Plus />
-        {used && seed.kind !== 'audio' ? tr('再生成 · 新建种子') : tr('用此配方新建种子')}
-      </button>
+        >
+          {used && seed.kind !== 'audio' ? tr('再生成') : tr('用此配方新建')}
+        </button>
+        {actions}
+      </footer>
     </div>
   )
 }
 
-export function History({ entry, view }: { entry: Entry; view?: HistoryView }) {
+/** The strip above a saved prompt: what it is and when on the left, its file on the right. */
+function RecipeHead({ kind, name, children, close, label }: { kind?: Seed['kind']; name?: string; children?: ReactNode; close?: () => void; label: string }) {
+  const tr = useT()
+  return <header className="gen-head">
+    <b className="gen-kind">{tr(kind ? kindLabel[kind] : '生成来源')}</b>
+    {children}
+    <span className="gen-name" title={name}><span>{name}</span></span>
+    {close && <button type="button" className="seed-cancel origin-close" aria-label={label} onClick={close}><X /></button>}
+  </header>
+}
+
+export function History({ entry, view, close }: { entry: Entry; view?: HistoryView; close?: () => void }) {
   const tr = useT()
   const [data, setData] = useState<SeedHistory>(),
     [error, report] = useState(''),
@@ -1170,50 +1169,45 @@ export function History({ entry, view }: { entry: Entry; view?: HistoryView }) {
   }, [entry.path])
   const index = chosen ?? (data ? sourceRecordIndex(data.records, entry.seedSlot?.seedId) : 0)
   const record = data?.records[index]
+  const recordLabel = (r: Provenance) => tr(r.manual ? '关联' : '生成') + ' · ' + compactTime.format(r.at)
   return (
     <>
-      {error ||
-        (!data ? (
-          '正在计算内容指纹…'
-        ) : (
-          <>
-            {data.records.length > 1 && (
-              <Select className="origin-records" label={tr('来源记录')} value={index}
-                title={record && record.outputName + ' · ' + recordTime.format(record.at)} onChange={select}
-                options={data.records.map((r,i)=>({value:i,label:r.outputName+' · '+(view?(r.manual?'关联 · ':'生成 · '):'')+(view?compactTime:recordTime).format(r.at)}))}/>
+      <RecipeHead kind={record?.seed.kind} name={record?.outputName ?? entry.name} close={close} label={tr('关闭面板')}>
+        {data && data.records.length > 1 ? (
+          <Select className="origin-records" label={tr('来源记录')} value={index}
+            title={record && record.outputName + ' · ' + recordTime.format(record.at)} onChange={select}
+            options={data.records.map((r,i)=>({value:i,label:recordLabel(r)}))}/>
+        ) : record && <small title={recordTime.format(record.at)}>{recordLabel(record)}</small>}
+      </RecipeHead>
+      {error ? <p className="seed-note" role="alert">{error}</p> : !data ? <p className="seed-note">{tr('正在计算内容指纹…')}</p> : (
+        <>
+          {record ? (
+            <Recipe
+              output={entry}
+              view={view}
+              sourcePath={entry.path}
+              key={record.id}
+              record={record}
+              seed={record.seed}
+              dir={dirOf(entry.path)}
+            />
+          ) : (
+            <p className="seed-note">{tr('当前工作区没有这份内容的生成记录。')}</p>
+          )}
+          <details className="seed-hashes">
+            <summary>{tr('核对文件指纹')}</summary>
+            <small>成品 · {data.hash}</small>
+            {record?.seed.references.map(
+              (r, i) =>
+                r.expectedHash && (
+                  <small key={r.path}>
+                    {tr('参考')}{i + 1} · {r.expectedHash}
+                  </small>
+                )
             )}
-            {record ? (
-              <>
-                {(!view || data.records.length === 1) && <small>
-                  {record.manual ? tr('手动关联') : tr('生成记录')} · {recordTime.format(record.at)}
-                </small>}
-                <Recipe
-                  output={entry}
-                  view={view}
-                  sourcePath={entry.path}
-                  key={record.id}
-                  record={record}
-                  seed={record.seed}
-                  dir={dirOf(entry.path)}
-                />
-              </>
-            ) : (
-              <p>{tr('当前工作区没有这份内容的生成记录。')}</p>
-            )}
-            <details className="seed-hashes">
-              <summary>{tr('核对文件指纹')}</summary>
-              <small>成品 · {data.hash}</small>
-              {record?.seed.references.map(
-                (r, i) =>
-                  r.expectedHash && (
-                    <small key={r.path}>
-                      {tr('参考')}{i + 1} · {r.expectedHash}
-                    </small>
-                  )
-              )}
-            </details>
-          </>
-        ))}
+          </details>
+        </>
+      )}
     </>
   )
 }
@@ -1252,6 +1246,12 @@ function SeedSummary({ entry, open }: { entry: Entry; open: () => void }) {
       setResuming(false)
     }
   }
+  // A draft opens straight into its prompt. The recipe keeps the record of a finished one.
+  const draft = editableDraft(card)
+  const edit = () => void readSeed(entry).then(
+    (initial) => composeSeed({ dir: dirOf(entry.path), initial, editPath: entry.path }),
+    (e) => toast(errorText(e), { kind: 'bad' }),
+  )
   const Mark = card.kind ? marks[card.kind] : Sprout
   const active = ['running', 'submitted', 'preparing'].includes(card.state)
   const fault = ['invalid', 'interrupted', 'failed'].includes(card.state)
@@ -1265,18 +1265,18 @@ function SeedSummary({ entry, open }: { entry: Entry; open: () => void }) {
     .join(' · ')
   return (
     <>
-      <button className="seed-summary-body" onClick={open}>
+      <button className="seed-summary-body" onClick={draft ? edit : open} title={draft ? tr('编辑草稿') : undefined}>
         <span className="seed-summary-prompt">{card.promptPreview || card.phase}</span>
-        <span className="seed-summary-meta">
-          <Mark />
-          <span className={fault ? 'seed-summary-issue' : undefined} title={params}>
-            {active || fault ? card.phase : params || '检查种子文件'}
-          </span>
-          <b>
-            {active ? '进度' : fault ? '详情' : '配方'}
-            <ChevronRight />
-          </b>
+      </button>
+      <button className="seed-summary-meta" onClick={open}>
+        <Mark />
+        <span className={fault ? 'seed-summary-issue' : undefined} title={params}>
+          {active || fault ? card.phase : params || '检查种子文件'}
         </span>
+        <b>
+          {active ? '进度' : fault ? '详情' : '配方'}
+          <ChevronRight />
+        </b>
       </button>
       {card.resume && card.jobId && (
         <button disabled={resuming} className="seed-summary-resume" onClick={() => void resume()}>
@@ -1312,7 +1312,14 @@ export function CanvasNodeTools({
     // renderer’s frame, including title bounds and the drag visibility state.
     const measure = () => ({ w: el.offsetWidth, h: el.offsetHeight })
     let size = measure()
-    const observer = new ResizeObserver(() => { size = measure() })
+    // Opening a prompt moves the canvas only as far as the panel needs to fit under the card.
+    const card = mode === 'detail' ? engine.seedNode(entry.path) : undefined
+    const observer = new ResizeObserver(() => {
+      const grew = measure().h > size.h
+      size = measure()
+      if (grew) card?.reveal(card.preview(), size.h + 18)
+    })
+    card?.reveal(card.preview(), size.h + 18)
     observer.observe(el)
     const unsubscribe = engine.subscribeSelectionFrame((rect, width, height, titles) => {
       if (!rect) {
@@ -1325,7 +1332,7 @@ export function CanvasNodeTools({
       if (el.style.visibility !== 'visible') el.style.visibility = 'visible'
     })
     return () => { observer.disconnect(); unsubscribe() }
-  }, [mode])
+  }, [mode, entry.path])
   useLayoutEffect(() => {
     if (history) {
       returnTo.current = history
@@ -1358,15 +1365,7 @@ export function CanvasNodeTools({
         <MediaActions entry={entry} onHistory={showHistory} />
       ) : history ? (
         <div className="seed-inner">
-          <div className="seed-row">
-            <b>
-              <Sprout />
-              {tr('生成来源')}</b>
-            <button className="origin-close" aria-label={tr('关闭面板')} onClick={() => showHistory(undefined)}>
-              <X />
-            </button>
-          </div>
-          <History key={entryRevision(entry)} entry={entry} view={history} />
+          <History key={entryRevision(entry)} entry={entry} view={history} close={() => showHistory(undefined)} />
         </div>
       ) : (
         <SeedDetail entry={entry} close={close} />
@@ -1403,11 +1402,7 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
   useEffect(() => {
     let live = true
     async function read() {
-      const file = current ?? entry
-      if (file.size > seedLimit) throw Error('种子不能超过 128 KiB')
-      const res = await fetch(source.contentUrl(file))
-      if (!res.ok) throw Error('无法读取种子')
-      const s = parseSeed(await res.text())
+      const s = await readSeed(current ?? entry)
       if (!live) return
       setSeed(s)
       report('')
@@ -1442,38 +1437,10 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
   return (
     <section className="seed-page">
       <div className="seed-inner">
-        <div className="seed-row">
-          <b>
-            <Sprout />
-            创作种子
-          </b>
-          {seed && card?.state === 'draft' && !card.jobId && !card.result && (
-            <button
-              className="seed-edit"
-              disabled={busy}
-              onClick={() => composeSeed({ dir, initial: seed, editPath: entry.path })}
-            >
-              <Pencil />
-              {tr('编辑草稿')}</button>
-          )}
-          {direct && (
-            <button
-              className="seed-primary seed-submit-now"
-              disabled={busy}
-              aria-label={tr('开始生成')}
-              onClick={() => run(() => seedHost.submit(entry.path, seed, useAgent.getState().activeId))}
-            >
-              {busy ? tr('提交中…') : tr('生成')} <ArrowUp />
-            </button>
-          )}
-          {close ? (
-            <button onClick={close} aria-label={tr('收起配方')}>
-              <X />
-            </button>
-          ) : (
-            <button onClick={() => useUi.getState().set({ preview: null })}>{tr('返回目录')}</button>
-          )}
-        </div>
+        <RecipeHead kind={seed?.kind} name={seed ? seed.outputName : entry.name} close={close ?? (() => useUi.getState().set({ preview: null }))}
+          label={close ? tr('收起配方') : tr('返回目录')}>
+          <small>{card?.phase}</small>
+        </RecipeHead>
         {seed && (
           <>
             <Recipe
@@ -1482,12 +1449,33 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
               dir={dir}
               base={card?.referenceBase}
               used={card?.state !== 'draft'}
+              actions={<>
+                {editableDraft(card) && (
+                  <button
+                    type="button"
+                    className={direct ? 'seed-save' : 'seed-primary'}
+                    disabled={busy}
+                    onClick={() => composeSeed({ dir, initial: seed, editPath: entry.path })}
+                  >
+                    {tr('编辑草稿')}</button>
+                )}
+                {direct && (
+                  <button
+                    type="button"
+                    className="seed-primary seed-send"
+                    disabled={busy}
+                    aria-label={tr('开始生成')}
+                    title={tr('开始生成') + ' · ' + tr('每份种子生成一次')}
+                    aria-busy={busy}
+                    onClick={() => run(() => seedHost.submit(entry.path, seed, useAgent.getState().activeId))}
+                  >
+                    {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
+                  </button>
+                )}
+              </>}
             />
-            <button onClick={() => void host.open(entry.path)}>
-              {native ? '用默认应用打开种子' : '下载种子文件'}
-            </button>
             <div className="seed-status">
-              <b>{card?.phase ?? (siblings ? '无法确认种子状态' : '正在读取种子状态…')}</b>
+              {!card && <b>{siblings ? '无法确认种子状态' : '正在读取种子状态…'}</b>}
               {!card ? null : progress ? (
                 <small>
                   {desktop
@@ -1526,11 +1514,14 @@ export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void 
                   {seed.outputName} 放在同一目录即可关联。
                 </small>
               )}
+              <button type="button" onClick={() => void host.open(entry.path)}>
+                {native ? '用默认应用打开种子' : '下载种子文件'}
+              </button>
             </div>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
-        {!seed && !error && '正在读取种子…'}
+        {error && <p className="seed-note" role="alert">{error}</p>}
+        {!seed && !error && <p className="seed-note">{tr('正在读取种子…')}</p>}
       </div>
     </section>
   )

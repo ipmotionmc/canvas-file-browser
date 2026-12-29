@@ -247,12 +247,17 @@ export function paintReferenceBadge(ctx: Context, frame: Frame, label: string) {
   ctx.restore()
 }
 
-// A temporary connection to the visible reference. Offset vertical links away from the file caption.
-export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: readonly Frame[] = []) {
+/** One pass of the pulse, in milliseconds. */
+export const linkPulse = 1250
+
+/** Join a reference to the card that uses it with one smooth curve between their edges.
+ * `pulse` runs 0–1 while a point of light travels towards the card, and is absent at rest. */
+export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: readonly Frame[], color: string, pulse?: number) {
   const right = from.sx + from.sw < to.sx
   const down = from.sy + from.sh < to.sy
   const horizontal = right || to.sx + to.sw < from.sx
   if (!horizontal && !down && to.sy + to.sh >= from.sy) return
+  // Offset vertical links away from the file caption.
   const ax = from.sx + from.sw * (horizontal ? (right ? 1 : 0) : 0.2)
   const ay = from.sy + from.sh * (horizontal ? 0.5 : down ? 1 : 0)
   const bx = to.sx + to.sw * (horizontal ? (right ? 0 : 1) : 0.29)
@@ -271,21 +276,27 @@ export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: r
     ctx.rect(other.sx, other.sy, other.sw, other.sh)
     ctx.clip('evenodd')
   }
-  ctx.globalAlpha = 1
-  ctx.strokeStyle = '#27867e'
-  ctx.lineWidth = 1.8
+  ctx.lineCap = 'round'
   ctx.beginPath()
   ctx.moveTo(ax, ay)
   ctx.bezierCurveTo(ax + dx, ay + dy, bx - dx, by - dy, bx, by)
-  ctx.setLineDash([4, 3])
+  ctx.globalAlpha = 1
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
   ctx.stroke()
-  ctx.setLineDash([])
-  for (const [x, y] of [
-    [ax, ay],
-    [bx, by],
-  ]) {
-    box(ctx, x - 4, y - 4, 8, 8, 4, 'white')
-    ctx.stroke()
+  if (pulse !== undefined) {
+    // The chord and the control polygon bracket the length closely enough to place a dash.
+    const length = (Math.hypot(bx - ax, by - ay) + 2 * Math.hypot(dx, dy) + Math.hypot(bx - ax - 2 * dx, by - ay - 2 * dy)) / 2
+    const head = pulse * length * 1.25
+    ctx.strokeStyle = 'white'
+    for (const [share, line, alpha] of [[0.24, 0.9, 0.3], [0.16, 1.4, 0.4], [0.08, 2, 0.6], [0.015, 2.4, 1]]) {
+      const dash = Math.max(1, length * share)
+      ctx.globalAlpha = alpha
+      ctx.lineWidth = line
+      ctx.setLineDash([dash, length * 3])
+      ctx.lineDashOffset = dash - head
+      ctx.stroke()
+    }
   }
   ctx.restore()
 }

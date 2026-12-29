@@ -224,6 +224,8 @@ export interface SeedCard {
   referenceBase?: string
   /** Workspace-relative live preview. Never substitute live bytes for a pinned snapshot. */
   coverPath?: string
+  /** Every live reference, for the lines that join them to the card. */
+  referencePaths?: string[]
   state: MediaJobView['state'] | 'draft' | 'invalid' | 'linked' | 'used'
   phase: string
   result?: string
@@ -256,6 +258,7 @@ export function seedStatusLabel(card: Pick<SeedCard, 'state' | 'phase'>) {
 }
 
 export function seedCard(s: Seed, base = ''): SeedCard {
+  const live = s.references.filter((ref) => !ref.expectedHash).map((ref) => (base ? base + '/' : '') + ref.path)
   const cover = s.references.find((ref) => ref.kind === 'image' && !ref.expectedHash)
   return {
     kind: s.kind,
@@ -273,6 +276,7 @@ export function seedCard(s: Seed, base = ''): SeedCard {
     referenceCount: s.references.length,
     referenceBase: base || undefined,
     coverPath: cover && (base ? base + '/' : '') + cover.path,
+    referencePaths: live.length ? live : undefined,
     state: 'draft',
     phase: '草稿',
     spec: s.kind === 'image' ? s.parameters.imageSize : s.kind === 'video' ? durationLabel(s.parameters.durationSeconds)

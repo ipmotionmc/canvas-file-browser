@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react'
-import { AudioLines, Check, ChevronDown, Film, Frame, ImageIcon, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, SlidersHorizontal, Sparkle } from 'lucide-react'
 import { AUTO_DURATION, durationLabel, mediaModel, type MediaModel } from '@core/mediaModels'
 import type { SeedRef } from '@core/seed'
 import { useT } from '../preferences/i18n'
@@ -7,17 +7,16 @@ import { Popover } from '../ui/Popover'
 import { kindOf, modes, ratioLabel, ratioOf, sizeLabel, ratiosOf, referenceIssue, type Mode, type Settings } from './generation'
 import './generation.css'
 
-const tabs = { image: [ImageIcon, '图片'], video: [Film, '视频'], frames: [Frame, '首尾帧'], audio: [AudioLines, '音频'] } as const
+const tabs = { image: '图片', video: '视频', frames: '首尾帧', audio: '音频' } as const
 const seconds = (tr: (text: string) => string, value: number) => value === AUTO_DURATION ? tr(durationLabel(value)) : value + ' ' + tr('秒')
 
 export function ModeTabs({ mode, refs, locked, modelOf, choose }: { mode: Mode; refs: SeedRef[]; locked: boolean; modelOf: (mode: Mode) => string; choose: (mode: Mode) => void }) {
   const tr = useT()
   return <div className="gen-tabs" role="tablist" aria-label={tr('创作方式')}>
     {modes.map(item => {
-      const [Icon, label] = tabs[item]
       const issue = item === mode ? undefined : locked && kindOf(item) !== kindOf(mode) ? '修改类型需要另存新版本' : referenceIssue(item, refs, modelOf(item))
       return <button key={item} type="button" role="tab" aria-selected={item === mode} disabled={!!issue} title={issue && tr(issue)} onClick={() => choose(item)}>
-        <Icon />{tr(label)}
+        {tr(tabs[item])}
       </button>
     })}
   </div>
@@ -118,10 +117,10 @@ export function ModelButton({ models, value, open, issue, toggle, choose }: { mo
   const tr = useT()
   const button = useRef<HTMLButtonElement>(null)
   const label = mediaModel(value)?.label ?? value
-  if (models.length < 2) return <span className="gen-model">{label}</span>
+  if (models.length < 2) return <span className="gen-model"><Sparkle />{label}</span>
   return <>
     <button ref={button} type="button" className="gen-model" aria-label={tr('模型') + ' · ' + label} aria-haspopup="menu" aria-expanded={open} onClick={() => toggle(!open)}>
-      {label}<ChevronDown />
+      <Sparkle /><span>{label}</span><ChevronDown />
     </button>
     {open && <Popover anchor={button} close={() => toggle(false)} className="gen-menu" label={tr('模型')} role="menu">
       {models.map(model => <button key={model.id} type="button" role="menuitemradio" aria-checked={model.id === value} disabled={model.id !== value && !!issue(model.id)} onClick={() => { choose(model.id); toggle(false) }}>

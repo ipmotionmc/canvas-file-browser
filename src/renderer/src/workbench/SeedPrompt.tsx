@@ -1,7 +1,8 @@
 import { canReference, pathFrom } from '@core/seedSelection'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useT } from '../preferences/i18n'
 import type { Seed, SeedRef } from '@core/seed'
-import { referenceLabel, referenceName } from '@core/seed'
+import { kindLabel, referenceLabel, referenceName } from '@core/seed'
 import { PromptEditor, type PromptHandle } from './PromptEditor'
 import { ReferenceThumb } from './ReferencePreview'
 import type { Entry } from '@core/types'
@@ -38,6 +39,7 @@ export function SeedPrompt({
   value: string
   change: (text: string) => void
 }) {
+  const tr = useT()
   const accept = mode === 'frames' ? 'image' : kindOf(mode)
   const limit = referenceLimit(mode, model)
   const menu = useRef<HTMLDivElement>(null)
@@ -69,11 +71,17 @@ export function SeedPrompt({
   const choices = matches.map(m => m.ref)
   const current = Math.min(index, matches.length - 1)
   useEffect(() => {
-    if (current === 0) {
-      if (menu.current) menu.current.scrollTop = 0
-      menu.current?.scrollIntoView({ block: 'nearest' })
-    } else menu.current?.querySelectorAll('button')[current]?.scrollIntoView({ block: 'nearest' })
+    menu.current?.querySelectorAll('button')[current]?.scrollIntoView({ block: 'nearest' })
   }, [current, matches.length, query?.[1]])
+  // The menu follows the @ in the top layer, so opening it never moves the text or the editor.
+  useLayoutEffect(() => {
+    const el = menu.current, caret = query && editor.current?.caret(query.index)
+    if (!el || !caret) return
+    if (!el.matches(':popover-open')) el.showPopover?.()
+    const gap = 6, edge = 8, up = innerHeight - caret.bottom < el.offsetHeight + gap + edge && caret.top > innerHeight - caret.bottom
+    el.style.left = Math.round(Math.max(edge, Math.min(caret.left, innerWidth - el.offsetWidth - edge))) + 'px'
+    el.style.top = Math.round(up ? caret.top - gap - el.offsetHeight : caret.bottom + gap) + 'px'
+  })
   const insert = ({ ref, file }: (typeof matches)[number]) => {
     if (!query) return
     if (!editor.current?.insert(ref, query.index)) return
@@ -109,18 +117,19 @@ export function SeedPrompt({
         }}
       />
       {!!matches.length && (
-        <div ref={menu} className="seed-mentions" aria-label="引用素材">
+        <div ref={menu} popover="manual" className="seed-mentions" role="group" aria-label={tr('引用素材')}>
           {matches.map(({ ref: r, file }, i) => (
             <button
               type="button"
               key={r.path}
               aria-pressed={current === i}
               onMouseDown={(e) => e.preventDefault()}
+              onMouseMove={() => { if (current !== i) select(i) }}
               onClick={() => insert(matches[i])}
             >
-              <ReferenceThumb item={r} known={file ?? images.get(r.path)} />
-              <span title={r.path}>@{referenceName(choices, i)}</span>
-              {file ? '＋' : '✓'}
+              <i><ReferenceThumb item={r} known={file ?? images.get(r.path)} /></i>
+              <span title={r.path}>{referenceName(choices, i)}</span>
+              <small>{file ? tr(kindLabel[r.kind]) : tr('已添加')}</small>
             </button>
           ))}
         </div>
