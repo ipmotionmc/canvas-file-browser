@@ -1,4 +1,5 @@
 import { UsageEntry, type OpenSettings } from '../usage/UsageEntry'
+import { UpdateEntry } from '../preferences/UpdateProgress'
 import { AccountEntry } from '../account/AccountEntry'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
@@ -278,6 +279,7 @@ export function Sidebar({
         })}
         {!groups.length && <p>{!threads.loaded ? tr('正在读取会话…') : needle ? tr('没有匹配的会话') : tr('请选择项目文件夹')}</p>}
       </nav>
+      {native && <UpdateEntry />}
       <div className="wb-foot">
         {/* The desktop client signs in to 唐伯虎 here: the account takes the row, settings keeps its icon. */}
         {desktop && native ? <>

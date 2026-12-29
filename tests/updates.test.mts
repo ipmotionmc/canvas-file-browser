@@ -4,13 +4,14 @@ import * as fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { generateKeyPairSync, sign } from 'node:crypto'
+import { downloadMeter } from '../src/main/updates/meter.ts'
 import { startChecks } from '../src/main/updates/schedule.ts'
 import { updateStore } from '../src/main/updates/store.ts'
 import {
   channel, installerName, newer, platform, productId, runtime, sha256, verified, zipName,
   type Manifest,
 } from '../src/main/updates/protocol.ts'
-import { changelogIndex, changelogRange, cleanNotes, justUpdated, noteItems, notesBody, NOTES_LIMIT } from '../src/core/updates.ts'
+import { changelogIndex, changelogRange, cleanNotes, downloadAmounts, justUpdated, noteItems, notesBody, NOTES_LIMIT } from '../src/core/updates.ts'
 import { remoteChangelog } from '../src/main/updates/changelog.ts'
 import { createServer } from 'node:http'
 import { latest, windowsPreferences } from '../src/main/updates/windows.ts'
@@ -161,4 +162,30 @@ test('the changelog lists every version someone skips, newest first, and fetchin
   assert.equal(await remoteChangelog('0.1.4', '0.1.6', undefined, 'http://127.0.0.1:1/'), undefined)
   delete files['index.json']
   assert.equal(await remoteChangelog('0.1.4', '0.1.6', '- x', base), undefined)
+})
+
+test('a download reports how far, how much and how fast, and a stall brings the speed to zero', async t => {
+  let clock = 0
+  const seen: import('../src/core/updates.ts').Download[] = []
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const meter = downloadMeter(state => seen.push(state), () => clock)
+  const mb = 1024 * 1024, total = 120 * mb
+  // 20 MB were already there from an earlier try, so they are progress but not speed.
+  meter.add(20 * mb, total)
+  assert.deepEqual(seen.at(-1), { progress: 16, received: 20 * mb, total, speed: 0 })
+  for (let i = 1; i <= 42; i++) { clock += 100; meter.add((20 + i) * mb, total) }
+  assert.equal(seen.at(-1)!.speed, 10 * mb)
+  assert.ok(seen.length < 20, 'a few updates a second are enough')
+  assert.deepEqual(downloadAmounts(seen.at(-1)!), { size: '62.0 / 120 MB', speed: '10.0 MB/s', seconds: 6 })
+  clock += 4000; t.mock.timers.tick(1000)
+  assert.equal(seen.at(-1)!.speed, 0)
+  assert.equal(downloadAmounts(seen.at(-1)!).seconds, undefined)
+  // Starting over from another source never shows a negative speed.
+  meter.add(0, total); clock += 1000; meter.add(512 * 1024, total)
+  assert.equal(downloadAmounts(seen.at(-1)!).speed, '512 KB/s')
+  meter.add(total, total)
+  assert.equal(seen.at(-1)!.progress, 100)
+  const count = seen.length
+  meter.stop(); t.mock.timers.tick(5000)
+  assert.equal(seen.length, count)
 })

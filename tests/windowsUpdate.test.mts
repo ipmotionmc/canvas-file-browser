@@ -89,7 +89,7 @@ test('the installer downloads with progress and resumes after dropped connection
   const { base, requests } = await serve(t, ranged(installer, n => n < 3 ? 70_000 : undefined))
   const progress: number[] = []
   const file = join(dir, windowsInstallerName('0.1.8'))
-  await downloadFile(file, installer.length, sha256(installer), { ...fast, sources: [base], onProgress: p => progress.push(p) })
+  await downloadFile(file, installer.length, sha256(installer), { ...fast, sources: [base], onProgress: (received, total) => progress.push(Math.floor(100 * received / total)) })
   assert.ok(fs.readFileSync(file).equals(installer))
   assert.equal(fs.existsSync(file + '.part'), false)
   assert.deepEqual(requests.map(r => r.range), [undefined, 'bytes=70000-', 'bytes=140000-', 'bytes=210000-'])

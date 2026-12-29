@@ -11,9 +11,12 @@ import { remoteChangelog } from './changelog'
 import { releasePublicKey } from './releaseKey'
 import { runInstaller, verifyWindowsRelease, windowsMirror, windowsOrigin, windowsUpdater, type WindowsUpdater } from './windowsInstaller'
 
+import { downloadMeter } from './meter'
 import { startChecks } from './schedule'
 
-async function download(url: URL, limit: number, progress?: (percent: number) => void) {
+const cleared = { progress: undefined, received: undefined, total: undefined, speed: undefined }
+
+async function download(url: URL, limit: number, progress?: (received: number, total: number) => void) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(progress ? 120_000 : 15_000),
     redirect: 'error', cache: 'no-store', credentials: 'omit',
@@ -28,7 +31,7 @@ async function download(url: URL, limit: number, progress?: (percent: number) =>
     size += value.byteLength
     if (size > limit) { await reader.cancel(); throw Error('Update too large') }
     chunks.push(Buffer.from(value))
-    progress?.(Math.floor(100 * size / limit))
+    progress?.(size, limit)
   }
   return Buffer.concat(chunks)
 }
@@ -72,7 +75,7 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
   // A downloaded Windows update installs when the app quits, and starts the app again when that was asked for.
   let relaunch = false
   if (self) app.on('quit', () => {
-    if (state.phase !== 'ready') return
+    if (state.phase !== 'ready' && state.phase !== 'installing') return
     try {
       const file = self.take(relaunch)
       if (file) runInstaller(file, relaunch)
@@ -85,7 +88,8 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
     state = { ...state, ...patch }
     for (const w of windows) if (!w.isDestroyed()) w.send('updates:change', state)
     if (menuItem) menuItem.label = state.phase === 'ready' ? '重启更新至 ' + state.next + '…'
-      : state.phase === 'downloading' ? '正在下载更新 ' + state.progress + '%'
+      : state.phase === 'downloading' ? '正在下载更新 ' + state.progress + '%…'
+      : state.phase === 'installing' ? '正在重启更新…'
       : state.phase === 'checking' ? '正在检查更新…' : '检查更新…'
   }
   /** Opens the update window with its notes. False when no window can show it. */
@@ -100,7 +104,7 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
     if (busy()) { await dialog.showMessageBox({ message: '稍后安装更新', detail }); return }
     if (ask) {
       const choice = await dialog.showMessageBox({
-        message: '重启唐伯虎并更新至 ' + state.next + '？', detail: '请先保存正在编辑的文件。',
+        message: '重启唐伯虎并更新至 ' + state.next + '？', detail: self ? '请先保存正在编辑的文件。安装时会显示进度，装好后自动重新打开。' : '请先保存正在编辑的文件。',
         buttons: ['重启更新', '稍后'], cancelId: 1, defaultId: 1,
       })
       if (choice.response !== 0) return
@@ -109,7 +113,16 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
     // On Windows the installer runs once the app has quit and starts it again.
     if (self) relaunch = true
     else app.relaunch()
-    app.quit()
+    // Say what is about to happen before the window goes away.
+    send({ phase: 'installing' })
+    setTimeout(() => app.quit(), self ? 1500 : 400)
+    // Still here: something kept the app open, so offer the update again.
+    setTimeout(() => { if (state.phase === 'installing') { relaunch = false; send({ phase: 'ready' }) } }, 20_000).unref()
+  }
+  /** Reports a download as it runs, and always stops reporting when it ends. */
+  async function metered<T>(work: (progress: (received: number, total: number) => void) => Promise<T>) {
+    const meter = downloadMeter(send)
+    try { return await work(meter.add) } finally { meter.stop() }
   }
   /** Fills in every skipped version's notes in the background; the update never waits on it. */
   const describe = (next: string, notes?: string) => {
@@ -117,10 +130,10 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
       if (changelog?.length && state.next === next) send({ changelog })
     })
   }
-  async function check(manual: boolean) {
-    if (!preferences || ['checking', 'downloading', 'ready'].includes(state.phase)) return
+  async function check(manual: boolean, began?: () => void) {
+    if (!preferences || ['checking', 'downloading', 'ready', 'installing'].includes(state.phase)) return
     if (!manual && !state.automatic) return
-    send({ phase: 'checking', checkedAt: Date.now(), next: undefined, notes: undefined, changelog: undefined, progress: undefined })
+    send({ phase: 'checking', checkedAt: Date.now(), next: undefined, notes: undefined, changelog: undefined, ...cleared })
     const minute = Math.floor(Date.now() / 60_000)
     try {
       if (!store) {
@@ -132,11 +145,9 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
         // A release published before releases were signed still sends people to the download page.
         if (!self || !('signature' in value)) return send({ phase: 'full', next: found.version, notes: found.notes })
         const release = verifyWindowsRelease(value, releasePublicKey)
-        send({ phase: 'downloading', next: release.version, notes: release.notes, progress: 0 })
-        await self.download(release, {
-          sources: [windowsOrigin, windowsMirror],
-          onProgress: progress => { if (state.progress !== progress) send({ progress }) },
-        })
+        send({ phase: 'downloading', next: release.version, notes: release.notes, ...cleared, progress: 0, total: release.size })
+        began?.()
+        await metered(onProgress => self.download(release, { sources: [windowsOrigin, windowsMirror], onProgress }))
         return send({ phase: 'ready', progress: 100 })
       }
       const bytes = await download(new URL(indexName + '?t=' + minute, origin), 32 * 1024)
@@ -144,11 +155,10 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
       if (!newer(m.version, state.version)) return send({ phase: 'current' })
       if (m.version === store.rejected) return send({ phase: 'rollback', next: m.version })
       if (m.force || m.runtime !== store.runtime) { send({ phase: 'full', next: m.version, notes: m.notes }); return describe(m.version, m.notes) }
-      send({ phase: 'downloading', next: m.version, notes: m.notes, progress: 0 })
+      send({ phase: 'downloading', next: m.version, notes: m.notes, ...cleared, progress: 0, total: m.size })
+      began?.()
       describe(m.version, m.notes)
-      const zip = await download(new URL(m.file, origin), m.size, progress => {
-        if (state.progress !== progress) send({ progress })
-      })
+      const zip = await metered(progress => download(new URL(m.file, origin), m.size, progress))
       if (zip.length !== m.size || sha256(zip) !== m.sha256) throw Error('Update checksum mismatch')
       const dir = await fs.mkdtemp(join(app.getPath('temp'), 'bohu-update-'))
       try {
@@ -163,7 +173,7 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
       send({ phase: 'ready', progress: 100 })
     } catch (error) {
       console.warn('[update]', error instanceof Error ? error.message : 'check failed')
-      send({ phase: 'failed', progress: undefined })
+      send({ phase: 'failed', ...cleared })
     }
   }
   const installer = () => {
@@ -173,9 +183,13 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
   async function fromMenu() {
     if (state.phase === 'ready' && show()) return
     if (state.phase === 'ready') return restart()
-    if (state.phase === 'downloading' || state.phase === 'checking') return
-    await check(true)
+    if (state.phase === 'downloading') return void show()
+    if (state.phase === 'checking' || state.phase === 'installing') return
+    // The download shows its own progress, and the same window carries on from there.
+    let shown = false
+    await check(true, () => { shown = show() })
     const result: UpdateState = { ...state }
+    if (shown) return
     if ((result.phase === 'ready' || result.phase === 'full') && show()) return
     if (result.phase === 'ready') return restart()
     const full = result.phase === 'full' || result.phase === 'rollback'
