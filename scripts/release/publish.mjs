@@ -54,13 +54,19 @@ function upload(name, type, overwrite = false) {
     if (refresh.status !== 0) console.warn('CDN purge failed, checking the public URL directly')
   }
   console.log('Verifying', origin + name)
-  check(fetchRelease(name), name)
+  // A replaced file can still be served from the CDN's old copy for a while after the purge.
+  for (let left = overwrite ? 12 : 0; ; left--) {
+    try { return check(fetchRelease(name), name) }
+    catch (error) { if (!left) throw error }
+    execFileSync('sleep', ['10'])
+  }
 }
 for (const file of [m.fullFile.fileName, m.file]) check(readFileSync(join(dir, file)), file)
 const previous = stat(indexName)
 if (previous) {
-  const old = verified(JSON.parse(fetchRelease(indexName)), pub)
-  if (!newer(version, old.version)) throw Error('Version must increase')
+  const live = fetchRelease(indexName), old = verified(JSON.parse(live), pub)
+  // The very same feed is a run that stopped after this point. Going on lets the later steps finish.
+  if (!live.equals(index) && !newer(version, old.version)) throw Error('Version must increase')
 }
 upload(m.fullFile.fileName, 'application/octet-stream')
 upload(m.file, 'application/zip')
