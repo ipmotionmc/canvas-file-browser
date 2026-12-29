@@ -205,7 +205,9 @@ async function test(win) {
   await wait(900); grouping = false; await watch
   assert.ok(jumps.length > 20 && Math.max(...jumps) < 40, 'pictures never blink while they are grouped: ' + Math.max(...jumps) + ' of ' + jumps.length)
   await shot('grouped')
+  await until("document.querySelector('.toast')?.innerText.includes('人物')", 'notice of the group')
   assert.ok((await use('a', 'canvas_edit', { steps: [{ action: 'undo' }] })).ok)
+  await until("!document.querySelector('.toast')?.innerText.includes('人物')", 'no offer to undo what is undone')
   await wait(1500)
   const sorted = await use('a', 'canvas_edit', { steps: [
     { action: 'group', items: ['素材/人物-阿宁.png', '素材/人物-船长.png', '素材/人物-老猫.png'], name: '人物' },

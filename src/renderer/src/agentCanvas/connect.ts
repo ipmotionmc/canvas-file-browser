@@ -118,6 +118,14 @@ function report() {
   toast(text, { kind: work.some(w => w.state !== 'done') ? 'bad' : 'ok', batches: work.map(w => w.batch), folders: parents,
     goto: paths.length === 1 ? paths[0] : parents.length === 1 && parents[0] !== useUi.getState().root?.path ? parents[0] : undefined })
 }
+/** A notice must not offer to take back what is already gone. */
+function forget(batch: string) {
+  finishedWork = finishedWork.filter(w => w.batch !== batch)
+  const { toast, set } = useUi.getState()
+  if (!toast?.batches?.includes(batch)) return
+  const batches = toast.batches.filter(b => b !== batch)
+  set({ toast: batches.length ? { ...toast, batches } : null })
+}
 function finished({ actor, state, paths, text, batch, show: wanted }: CanvasActivity) {
   if (state === 'working' || !engine) return
   const after = paths.length && batch ? engine.afterAgent(paths) : Promise.resolve()
@@ -144,6 +152,7 @@ export function connectCanvas() {
     if (activity.root !== useUi.getState().root?.path) { finishedWork = []; return }
     // The change itself arrives shortly after. Once it is done, what happens there is somebody else's again.
     engine?.expectAgent(activity.actor.id, activity.paths.flatMap(p => [p, parentPath(p)]), activity.state === 'working' ? 15_000 : 1000)
+    if (activity.undone) forget(activity.undone)
     if (activity.files && activity.state === 'working') engine?.holdFiles()
     if (activity.actor.kind === 'agent') showActivity(activity)
     finished(activity)

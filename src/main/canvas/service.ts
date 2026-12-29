@@ -414,6 +414,7 @@ export class CanvasService {
     } finally { if (folders.size) await this.reread(root, [...folders]) }
     const text = `撤销了「${batch.actor.name}」的整理`
     await this.record(root, { type: 'undo', paths: batch.paths, text, batch: id, actor })
+    this.announce({ actor, state: 'done', paths: [], text: '撤销', undone: id })
     return { text, skipped, paths: batch.paths }
   }
 

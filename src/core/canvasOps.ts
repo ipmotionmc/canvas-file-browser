@@ -24,6 +24,8 @@ export interface CanvasActivity {
   files?: true
   /** Set when there is something to undo. */
   batch?: string
+  /** This was taken back, here or somewhere else. */
+  undone?: string
   /** The agent wants these to be seen, because the user asked to be shown something. */
   show?: string[]
 }

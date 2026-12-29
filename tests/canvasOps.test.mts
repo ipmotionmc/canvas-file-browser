@@ -234,6 +234,7 @@ test('grouping, moving and renaming change files, keep places and are taken back
   // The window offers the same undo.
   const batch = events.filter(e => e.batch).at(-1)!.batch!
   await canvas.undo(batch, { kind: 'user', id: 'user', name: '用户' })
+  assert.equal(events.at(-1)!.undone, batch)
   assert.deepEqual(await names(), ['a.png', 'b.png', 'c.png', '说明.md'])
   const after = await items()
   for (const name of Object.keys(before)) assert.deepEqual([after[name]?.x, after[name]?.y], [before[name].x, before[name].y], name)
