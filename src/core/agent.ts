@@ -60,7 +60,7 @@ export interface AgentMessage {
   /** What its result added to the context. */
   tokens?: number
   /** A notice that the conversation was summarized, and how full it was before and after. */
-  compact?: { automatic?: boolean; from?: number; to?: number }
+  compact?: { automatic?: boolean; from?: number; to?: number; /** It was not, and why. */ failed?: string }
 }
 /** A tool step in terms a person reads: which files, folder, search or command. */
 export interface ToolStep {
@@ -118,6 +118,8 @@ export interface AgentSession {
   /** On a phone: the beginning of the last message, for the list. */
   preview?: string
   runId?: string
+  /** The run summarizes the conversation instead of working on a task. */
+  compacting?: boolean
   canSteer?: boolean
   queue?: QueuedPrompt[]
   requests: AgentRequest[]
@@ -175,8 +177,8 @@ export interface AgentSink {
   tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[], step?: ToolStep): void
   activity(text: string, kind?: AgentSession['activityKind']): void
   usage?(update: import('./usage').UsageUpdate): void
-  /** How full the context is right now. Told after every step. `settled` once a whole turn has run: a CLI may start
-   * out with a larger limit than the one it then works with. */
+  /** How full the context is right now. Told after every step. A CLI may start out with a larger limit
+   * than the one it works with some seconds later, so only a `settled` report can raise it. */
   context?(use: import('./usage').ContextUse, settled?: boolean): void
   /** What tool results added to the context, by the ids given to `tool`. */
   cost?(tokens: Record<string, number>): void

@@ -65,7 +65,7 @@ const titles: Record<WebRequest['action'], string> = {
 const READS = new Set<WebRequest['action']>(['open', 'read', 'scroll', 'wait', 'show'])
 
 export function webBridge(task: WebTask, cwd: string, signal: AbortSignal, session: object, report: Report) {
-  return async (input: unknown): Promise<{ success: boolean; text: string; image?: string }> => {
+  return async (input: unknown): Promise<{ success: boolean; text: string; image?: string; /** The step this shows as. */ step?: string }> => {
     const id = 'web-' + randomUUID()
     let title = '操作网页', step: ToolStep | undefined
     const update = (state: AgentMessage['state'], text: string, extra: Partial<WebStep> = {}) => {
@@ -85,12 +85,12 @@ export function webBridge(task: WebTask, cwd: string, signal: AbortSignal, sessi
       const data64 = image?.toString('base64')
       update('completed', host, { image: data64, file })
       const shown = 'savedTo' in data ? { ...data, savedTo: relative(cwd, String(data.savedTo)) } : data
-      return { success: true, text: JSON.stringify(shown), image: data64 }
+      return { success: true, text: JSON.stringify(shown), image: data64, step: id }
     } catch (error) {
       const text = error instanceof z.ZodError ? '网页操作参数无效：' + error.issues.slice(0, 3).map(i => i.path.join('.') + ' ' + i.message).join('；')
         : signal.aborted ? '任务已停止' : error instanceof Error ? error.message : '无法操作网页'
       update('failed', text)
-      return { success: false, text }
+      return { success: false, text, step: id }
     }
   }
 }

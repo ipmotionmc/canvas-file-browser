@@ -2,7 +2,7 @@ import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk'
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
 import { claudeStep, stepActivity } from '@core/toolStep'
-import { addTokens, noTokens, shareTokens, type ContextUse, type ModelTokens } from '@core/usage'
+import { addTokens, noTokens, pictureSize, shareTokens, type ContextUse, type ModelTokens } from '@core/usage'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
@@ -17,6 +17,8 @@ import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from 
 const count = (u: any) => ({ input: (Number(u?.input_tokens) || 0) + (Number(u?.cache_read_input_tokens) || 0) + (Number(u?.cache_creation_input_tokens) || 0), cached: Number(u?.cache_read_input_tokens) || 0, output: Number(u?.output_tokens) || 0 })
 
 const PARTS: Record<string, keyof NonNullable<ContextUse['parts']>> = { system_prompt: 'system', system_tools: 'system', mcp_tools: 'system', mcp_instructions: 'system', custom_agents: 'system', skills: 'skills', memory_files: 'memory', messages: 'talk' }
+/** The CLI fetches the limit it works with after it started. Until then it tells the largest one the model has. */
+const settling = 10_000
 /** The CLI's own account of its context, in the few parts a person can do something about. */
 export function claudeContext(u: any): ContextUse | undefined {
   if (!(u?.totalTokens > 0) || !(u.maxTokens > 0)) return
@@ -26,7 +28,7 @@ export function claudeContext(u: any): ContextUse | undefined {
   if (results) { parts.results = results; parts.talk = parts.talk! - results }
   const tools = (m?.toolCallsByType ?? []).map((t: any) => ({ name: String(t.name).replace(/^mcp__(.+?)__/, ''), tokens: (t.callTokens ?? 0) + (t.resultTokens ?? 0) }))
     .filter((t: { tokens: number }) => t.tokens > 0).sort((a: { tokens: number }, b: { tokens: number }) => b.tokens - a.tokens).slice(0, 5)
-  return { used: u.totalTokens, window: u.maxTokens, ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools }) }
+  return { used: u.totalTokens, window: u.maxTokens, ...(typeof u.model === 'string' && u.model && { model: u.model }), ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools }) }
 }
 
 /** The same for a conversation at rest. The CLI opens it, tells, and closes again: no model, no hooks, nothing written. */
@@ -43,7 +45,7 @@ export async function restingContext(executable: string, session: AgentSession) 
 }
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv): Promise<void> {
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false }: { compact?: boolean } = {}): Promise<void> {
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
@@ -59,6 +61,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
   // What the last call held, answer included. What the next one holds more is what the tools gave back in between.
   let held = 0
   const results = new Map<string, number>()
+  // The browser shows its own steps. Their ids, in the order the tools answered.
+  const steps: string[] = []
   await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
   const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
   const webTools = browserTools(browser)
@@ -68,7 +72,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
     tools: webTools.map(({ spec, shape, call }) => ({
       name: spec.name, description: spec.description, inputSchema: shape,
       handler: async (args: unknown) => {
-        const result: { success: boolean; text: string; image?: string } = await call(args)
+        const result: { success: boolean; text: string; image?: string; step?: string } = await call(args)
+        if (result.step) steps.push(result.step)
         return { content: [{ type: 'text' as const, text: result.text }, ...(result.image ? [{ type: 'image' as const, data: result.image, mimeType: 'image/jpeg' }] : [])], isError: !result.success }
       },
     })),
@@ -109,14 +114,13 @@ export async function runClaude(executable: string, session: AgentSession, promp
     },
   } })
   // Counted by the CLI from what it has. It asks no model and takes a few milliseconds.
-  let looking = false, looked = false
-  const look = async (settled = false) => {
-    if (!sink.context || looking) return
-    looking = true
-    try { const use = claudeContext(await run.getContextUsage({ detail: 'summary' })); if (use && !signal.aborted) { looked = true; sink.context(use, settled) } }
-    catch { /* An older CLI does not tell. The total still comes with the result. */ }
-    finally { looking = false }
-  }
+  let looking: Promise<void> | undefined, looked = false
+  const started = Date.now()
+  const look = (settled = false) => looking = Promise.race([
+    run.getContextUsage({ detail: 'summary' }).then(u => { const use = claudeContext(u); if (use && !signal.aborted) { looked = true; sink.context?.(use, settled) } }),
+    // Nobody waits for long, least of all a turn that is over.
+    new Promise<void>(done => setTimeout(done, 3000).unref()),
+  ]).catch(() => { /* An older CLI does not tell. The total still comes with the result. */ }).finally(() => { looking = undefined })
   try {
     sink.onSteer?.((text, refs, id) => inbox.push(session.providerSessionId ?? '', text, refs, id))
     for await (const event of run) {
@@ -129,7 +133,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
       }
       if (data.type === 'system' && data.subtype === 'status') {
         if (data.status === 'compacting') sink.activity('正在压缩会话，腾出上下文')
-        if (data.compact_result === 'failed') throw new Error(data.compact_error || '没有压缩成功')
+        // On its own, the CLI knows how to go on without. Only somebody who asked for it has to hear.
+        if (compact && data.compact_result === 'failed') throw new Error(data.compact_error || '没有压缩成功')
       }
       if (data.type === 'system' && data.subtype === 'compact_boundary') { held = 0; results.clear(); sink.compacted?.(data.compact_metadata?.trigger === 'auto') }
       if (data.type === 'stream_event' && !data.parent_tool_use_id) {
@@ -174,13 +179,13 @@ export async function runClaude(executable: string, session: AgentSession, promp
       if (data.type === 'user') for (const block of data.message?.content ?? []) {
         if (block.type !== 'tool_result') continue
         const tool = tools.get(block.tool_use_id)
+        const output = claudeToolOutput(block.content), pictures = toolImages(block.content)
+        if (!data.parent_tool_use_id) results.set(isBrowserTool(tool?.name) ? steps.shift() ?? block.tool_use_id : block.tool_use_id, output.length + pictures.length * pictureSize + 1)
         if (isBrowserTool(tool?.name)) continue
-        const output = claudeToolOutput(block.content)
         const step = tool?.step && (tool.input && output ? { ...tool.step, outputAt: tool.input.length + 2 } : tool.step)
-        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, toolImages(block.content), step)
-        if (!data.parent_tool_use_id) results.set(block.tool_use_id, output.length + 1)
+        sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, pictures, step)
       }
-      if (data.type === 'user' && !data.parent_tool_use_id) void look()
+      if (data.type === 'user' && !data.parent_tool_use_id && !looking) void look()
       if (data.type === 'result') {
         receivedResult = true
         // Totals of the whole conversation. A failed turn has used tokens as well.
@@ -191,7 +196,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
           turn = { [name]: addTokens(turn[name] ?? noTokens(), count(data.usage)) }
           sink.usage?.({ models: totals, thread: data.session_id, from: resumed, turn, ...(context && !looked && main?.contextWindow && { context: { used: context, window: main.contextWindow } }) })
         }
-        await look(!!context)
+        await looking
+        await look(!!context && Date.now() - started > settling)
         // The turn is over, though the CLI may keep running (background commands).
         // Later messages wait in the queue for the next turn instead of failing.
         if (!data.queued_turn_count) { inbox.close(); sink.onSteer?.() }

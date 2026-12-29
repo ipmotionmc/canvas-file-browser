@@ -1430,4 +1430,6 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "结果在上下文里占用的 Token": ["Tokens this result takes in the context", "結果在上下文裡佔用的 Token"],
   "正在压缩会话，腾出上下文": ["Compacting the conversation", "正在壓縮會話，騰出上下文"],
   "对话与系统说明": ["Conversation and system", "對話與系統說明"],
+  "没有压缩成功": ["Could not compact", "沒有壓縮成功"],
+  "请稍后再试": ["Try again later", "請稍後再試"],
 }

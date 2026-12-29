@@ -145,9 +145,9 @@ test('service refuses cross-workspace references before invoking the CLI', async
 test('a conversation is compacted on request, once at a time, and says so', async t => {
   const root = await fixture(t, () => service.dispose()), work = join(root, 'work'), kept = new Map<string, { used: number; window: number }>()
   await fs.mkdir(work)
-  let release = () => {}, works = true
+  let release = () => {}, works = true, native = 'native'
   const run = async (_path: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, ...rest: unknown[]) => {
-    sink.sessionId('native')
+    sink.sessionId(native)
     if (prompt !== '/compact') { sink.tool('t', '读取文件', 'x', 'completed'); sink.cost?.({ t: 1234, unknown: 5 }); sink.context?.({ used: 900, window: 1000 }, true); return }
     assert.equal((rest.at(-1) as { compact?: boolean }).compact, true)
     await new Promise<void>(done => { release = done; signal.addEventListener('abort', () => done()) })
@@ -157,22 +157,38 @@ test('a conversation is compacted on request, once at a time, and says so', asyn
   const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => [{ provider: 'claude', available: true, executable: 'fake' }], runners: { codex: run, claude: run }, usage, titles: { name: async () => '' } })
   await service.initialize()
   const session = await service.create('claude', work)
-  await assert.rejects(service.compact(session.id), /没有可以压缩/)
+  assert.throws(() => service.compact(session.id), /没有可以压缩/)
   await service.send({ sessionId: session.id, text: '读一下', references: [] })
   await eventually(() => session.status === 'completed')
   assert.equal(session.messages.find(m => m.role === 'tool')!.tokens, 1234)
-  const first = service.compact(session.id)
+  const next = () => new Promise(done => setImmediate(done))
+  service.compact(session.id)
   assert.equal(session.status, 'running'); assert.match(session.activity, /压缩/)
-  await assert.rejects(service.compact(session.id), /尚未结束/)
+  assert.equal(session.compacting, true)
+  assert.throws(() => service.compact(session.id), /尚未结束/)
   await assert.rejects(service.send({ sessionId: session.id, text: '等等', references: [] }), /尚未结束/)
-  release(); await first
-  assert.equal(session.status, 'completed'); assert.equal(session.runId, undefined)
+  await next(); release(); await eventually(() => !agentBusy(session.status))
+  assert.equal(session.status, 'completed'); assert.equal(session.runId, undefined); assert.equal(session.compacting, undefined)
   assert.deepEqual(session.messages.at(-1)!.compact, { from: 900, to: 100 })
-  const stopped = service.compact(session.id); await new Promise(done => setImmediate(done)); service.stop(session.id); await stopped
+  // Stopped: nothing is said, and what was written meanwhile waits instead of going out some other time.
+  service.compact(session.id); await next()
+  await service.followUp({ action: 'queue', runId: session.runId!, input: { sessionId: session.id, text: '等会儿', references: [] } })
+  assert.equal(session.queue![0].automatic, true)
+  service.stop(session.id); await eventually(() => !agentBusy(session.status))
+  assert.equal(session.queue![0].automatic, undefined)
   assert.equal(session.status, 'completed'); assert.equal(session.messages.filter(m => m.role === 'notice').length, 1)
   works = false
-  const failing = service.compact(session.id); await new Promise(done => setImmediate(done)); release()
-  await assert.rejects(failing, /没有压缩成功/); assert.equal(session.status, 'completed')
+  service.compact(session.id); await next(); release(); await eventually(() => !agentBusy(session.status))
+  assert.equal(session.status, 'completed'); assert.equal(session.messages.at(-1)!.compact!.failed, '请稍后再试')
+  assert.equal(session.messages.find(m => m.role === 'tool')!.tokens, 1234)
+  // Done well, the waiting message goes out.
+  works = true; service.compact(session.id); await next()
+  await service.followUp({ action: 'now', sessionId: session.id, id: session.queue![0].id, runId: session.runId! })
+  release(); await eventually(() => session.messages.some(m => m.role === 'user' && m.text === '等会儿') && session.status === 'completed')
+  assert.equal(session.queue?.length ?? 0, 0)
+  // A conversation that the CLI starts anew holds none of the earlier results.
+  native = 'another'; await service.send({ sessionId: session.id, text: '再来', references: [] }); await eventually(() => session.status === 'completed' && session.providerSessionId === 'another')
+  assert.deepEqual(session.messages.filter(m => m.role === 'tool').map(m => m.tokens), [undefined, undefined, 1234])
 })
 
 test('sessions in the same directory run together, and each change list says it may include the other', async t => {

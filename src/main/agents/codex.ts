@@ -10,7 +10,7 @@ import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput } from './imageInput'
 import { StdioRpc } from './transport'
-import { shareTokens } from '@core/usage'
+import { pictureSize, shareTokens } from '@core/usage'
 import { codexLimits } from '../usage/accounts'
 import { MEDIA_INSTRUCTIONS, type MediaToolBridge } from '../media/contracts'
 import { CONVERSATION_INSTRUCTIONS } from './conversation'
@@ -109,9 +109,10 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       const toolId = 'media-call-' + String(p.callId ?? message.id)
       const browserCall = tools.find(tool => tool.spec.name === p.tool)?.call
       if (!browserCall) sink.tool(toolId,String(p.tool),JSON.stringify(p.arguments),'running')
-      const answer: { success: boolean; text: string; image?: string } = browserCall ? await browserCall(p.arguments)
+      const answer: { success: boolean; text: string; image?: string; step?: string } = browserCall ? await browserCall(p.arguments)
         : media?.specs.some(spec => spec.name === p.tool) ? await media.call(String(p.tool),p.arguments) : {success:false,text:'此工具需要在客户端中使用'}
       if (!browserCall) sink.tool(toolId,String(p.tool),answer.text,answer.success?'completed':'failed')
+      done.push([answer.step ?? toolId, answer.text.length + (answer.image ? pictureSize : 0) + 1])
       result = {contentItems:[{type:'inputText',text:answer.text}, ...(answer.image ? [{type:'inputImage',imageUrl:'data:image/jpeg;base64,'+answer.image}] : [])],success:answer.success}
     } else if (message.method === 'item/tool/requestUserInput') {
       const questions = (Array.isArray(p.questions) ? p.questions : []).map((q: any) => ({ id: String(q.id), question: String(q.question), secret: !!q.isSecret, options: Array.isArray(q.options) ? q.options.map((o: any) => String(o.label)) : undefined }))
@@ -139,7 +140,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   const status = (fallback: string) => thought ? sink.activity(thought, 'thinking') : plan ? sink.activity(plan, 'plan') : sink.activity(fallback)
   const finished = (item: any) => {
     const text = item.aggregatedOutput ?? item.result ?? item.contentItems ?? item.output
-    done.push([String(item.id), (typeof text === 'string' ? text : JSON.stringify(text ?? '')).length + 1])
+    done.push([String(item.id), item.type === 'imageView' ? pictureSize : (typeof text === 'string' ? text : JSON.stringify(text ?? '')).length + 1])
   }
   rpc.onMessage = message => {
     if (message.method && message.id !== undefined) { void respond(message).catch(error => { if (!signal.aborted) fail(error) }); return }
@@ -162,7 +163,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     if (message.method === 'item/started' || message.method === 'item/completed') {
       const item = p.item ?? {}
       const ended = message.method === 'item/completed'
-      if (ended && ['commandExecution', 'fileChange', 'mcpToolCall'].includes(item.type)) finished(item)
+      if (ended && ['commandExecution', 'fileChange', 'mcpToolCall', 'imageView'].includes(item.type)) finished(item)
       if (item.type === 'contextCompaction') {
         if (ended) { held = 0; asked = []; done = []; sink.compacted?.(!compact) }
         else sink.activity('正在压缩会话，腾出上下文')

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FoldVertical, LoaderCircle } from 'lucide-react'
+import { FoldVertical } from 'lucide-react'
 import { agentBusy, type AgentSession } from '@core/agent'
 import { contextDetail, contextParts, noTokens, tokenText, tokens, type ContextPart } from '@core/usage'
 import { useT } from '../preferences/i18n'
@@ -37,17 +37,14 @@ export function ContextMeter({ session }: { session: AgentSession }) {
 
 function Details({ session, full, near, locale, close }: { session: AgentSession; full: number; near: boolean; locale: string; close: () => void }) {
   const tr = useT(), report = useUsage((s) => s.report)!, use = report.context[session.id]
-  const [asked, ask] = useState(false)
   const busy = agentBusy(session.status), text = (n: number) => tokenText(n, locale)
   const detail = contextDetail(use, session.messages)
   const parts = contextParts.flatMap((id) => detail.parts[id] ? [{ id, tokens: detail.parts[id]! }] : []), most = Math.max(...parts.map((p) => p.tokens), 1)
   const spent = tokens(report.rows.filter((r) => r.session === session.id).reduce((a, r) => ({ input: a.input + r.input, cached: 0, output: a.output + r.output }), noTokens()))
   const made = report.made.filter((r) => r.session === session.id).reduce((n, r) => n + r.count, 0)
   const compact = async () => {
-    ask(true)
     try { await window.desktop.agent.compact(session.id) }
     catch (error) { toast((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }) }
-    finally { ask(false) }
   }
   return <>
     <header><h3>{tr('上下文')}</h3><strong data-near={near || undefined}>{full}%</strong></header>
@@ -59,8 +56,8 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
       <span>{tr(names[id])}</span><i aria-hidden><b style={{ width: n / most * 100 + '%' }} /></i><em>{text(n)}</em>
       {id === 'results' && !!detail.tools.length && <small>{detail.tools.slice(0, 3).map((t) => tr(t.name) + ' ' + text(t.tokens)).join(' · ')}</small>}
     </li>)}</ul>}
-    <button type="button" className="context-compact" disabled={busy || asked || !session.providerSessionId} onClick={() => { close(); void compact() }}>
-      {asked ? <LoaderCircle className="spin" /> : <FoldVertical />}{tr('压缩会话')}</button>
+    <button type="button" className="context-compact" disabled={busy || !session.providerSessionId} onClick={() => { close(); void compact() }}>
+      <FoldVertical />{tr('压缩会话')}</button>
     <p className="context-note">{busy ? tr('本轮结束后可以压缩') : tr('把前面的内容总结成摘要，腾出空间。聊天记录仍会保留。')}</p>
     {(!!spent || !!made) && <footer>{tr('本会话累计')} {text(spent)} Token{!!made && ' · ' + made + ' ' + tr('次生成')}</footer>}
   </>
@@ -69,5 +66,5 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
 /** Between messages: the conversation was summarized here. */
 export function CompactNotice({ compact, text }: { text: string; compact: NonNullable<AgentSession['messages'][number]['compact']> }) {
   const tr = useT(), locale = usePreferences((s) => s.locale)
-  return <div className="compact-notice" role="note"><span>{tr(text)}{compact.from && compact.to ? ' · ' + tokenText(compact.from, locale) + ' → ' + tokenText(compact.to, locale) : ''}</span></div>
+  return <div className="compact-notice" role="note"><span>{tr(text)}{compact.failed ? ' · ' + tr(compact.failed) : ''}{compact.from && compact.to ? ' · ' + tokenText(compact.from, locale) + ' → ' + tokenText(compact.to, locale) : ''}</span></div>
 }

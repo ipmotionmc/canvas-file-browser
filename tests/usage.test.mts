@@ -59,6 +59,8 @@ test('the context keeps its details, and a limit that starts out too large does 
   service.context('s', { used: 10, window: 400, compactAt: 360, parts: { talk: 10 } }, true)
   service.context('s', { used: 20, window: 1000, compactAt: 960 })
   assert.deepEqual(service.held('s'), { used: 20, window: 400, compactAt: 360 })
+  service.context('m', { used: 1, window: 400, model: 'haiku' }); service.context('m', { used: 1, window: 1000, model: 'opus' })
+  assert.equal(service.held('m')!.window, 1000, 'another model has its own limit at once')
   service.context('s', { used: 30, window: 1000, compactAt: 960, tools: [{ name: 'Read', tokens: 3 }] }, true)
   assert.deepEqual(service.held('s'), { used: 30, window: 1000, compactAt: 960, tools: [{ name: 'Read', tokens: 3 }] })
 })
@@ -75,6 +77,7 @@ test('what fills the context: measured results before guessed ones, since the la
     { parts: { system: 16, skills: 4, talk: 30, results: 50 }, tools: [{ name: '读取文件', tokens: 38 }, { name: '运行命令', tokens: 12 }] })
   assert.deepEqual(contextDetail({ used: 100, window: 200 }, [step('运行命令', 30)]).parts, { results: 30, rest: 70 })
   assert.deepEqual(contextDetail({ used: 100, window: 200 }, []), { parts: {}, tools: [] })
+  assert.equal(contextDetail(use, [step('读取文件', 30), { role: 'notice', compact: { failed: 'x' } }]).parts.results, 30, 'a failed attempt changed nothing')
   assert.deepEqual(shareTokens(100, [1, 3]), [25, 75])
 })
 

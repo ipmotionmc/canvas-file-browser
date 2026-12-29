@@ -77,6 +77,7 @@ export function browserBridge(task: BrowserTask, cwd: string, signal: AbortSigna
               }
             : result
         ),
+        step: id,
       }
     } catch (error) {
       const text =
@@ -88,7 +89,7 @@ export function browserBridge(task: BrowserTask, cwd: string, signal: AbortSigna
           state: 'failed',
           browserStep: kind && { kind },
         })
-      return { success: false, text }
+      return { success: false, text, step: id }
     }
   }
 }

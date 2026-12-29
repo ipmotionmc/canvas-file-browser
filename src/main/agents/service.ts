@@ -8,7 +8,7 @@ import type { AgentBrowser } from './browserTools'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { agentBusy, effortValue, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
+import { agentBusy, effortValue, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -377,7 +377,7 @@ export class AgentService {
       if (signal.aborted) return
       session.status = 'running'; session.activity = `正在连接 ${AGENT_LABELS[session.provider]}`; delete session.activityKind;
       this.publish(session, true)
-      const prefix = randomUUID()
+      const prefix = randomUUID(), resumed = session.providerSessionId
       const upsert = (id: string, value: Partial<AgentMessage> & Pick<AgentMessage, 'role' | 'text'>, delta = false) => {
         if (signal.aborted) return
         const key = `${prefix}:${id}`
@@ -400,7 +400,12 @@ export class AgentService {
           session.canSteer = true
           this.publish(session, true)
         },
-        sessionId: id => { session.providerSessionId = id; this.publish(session) },
+        sessionId: id => {
+          // Earlier results are not part of a conversation that the CLI starts anew. A copy still has them.
+          if (id !== resumed && id !== session.providerSessionId && retry !== 'fork')
+            for (const message of session.messages) if (message.tokens && !message.id.startsWith(prefix)) delete message.tokens
+          session.providerSessionId = id; this.publish(session)
+        },
         model: id => { if (session.usedModel !== id) { session.usedModel = id; this.publish(session) } },
         title: value => this.agentTitle(session, value),
         message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
@@ -545,21 +550,25 @@ export class AgentService {
       Object.assign(session, { status, activity, updatedAt })
       this.active.delete(session.id)
       delete session.runId
-      const next = status === 'completed' && !signal.aborted && !session.error &&
-        !this.closing && session.projectRoot === this.deps.currentRoot()
-        ? session.queue?.find(item => item.automatic) : undefined
-      if (!next) for (const item of session.queue ?? []) delete item.automatic
+      const next = this.queued(session, status === 'completed' && !signal.aborted && !session.error)
       if (this.mode(session) === 'turn') this.approvalModes.delete(session)
       this.publish(session, true, false)
       if (status === 'completed' && !this.closing) this.nameConversation(session, executable)
-      if (next) {
-        try { await this.send({ ...next, sessionId: session.id }, next.id) }
-        catch (error) {
-          for (const item of session.queue ?? []) delete item.automatic
-          session.error = String(error)
-          this.publish(session, true)
-        }
-      }
+      if (next) await this.sendQueued(session, next)
+    }
+  }
+  /** What was written during a run and goes out now. When the run did not end well, it waits for the user instead. */
+  private queued(session: AgentSession, well: boolean) {
+    const next = well && !this.closing && session.projectRoot === this.deps.currentRoot() ? session.queue?.find(item => item.automatic) : undefined
+    if (!next) for (const item of session.queue ?? []) delete item.automatic
+    return next
+  }
+  private async sendQueued(session: AgentSession, next: QueuedPrompt) {
+    try { await this.send({ ...next, sessionId: session.id }, next.id) }
+    catch (error) {
+      for (const item of session.queue ?? []) delete item.automatic
+      session.error = String(error)
+      this.publish(session, true)
     }
   }
   answer(sessionId: string, requestId: string, answer: AgentAnswer) {
@@ -582,8 +591,9 @@ export class AgentService {
     this.publish(session, true)
     resolve(answer)
   }
-  /** Has the CLI summarize the conversation, so there is room to go on. Resolves when it is done. */
-  async compact(sessionId: string) {
+  /** Has the CLI summarize the conversation, so there is room to go on. Returns once it began: it can take minutes,
+   * and how it went is told in the conversation, also to a phone that was away meanwhile. */
+  compact(sessionId: string) {
     this.mutable()
     const session = this.get(sessionId)
     if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
@@ -593,7 +603,8 @@ export class AgentService {
     if (!executable) throw new Error(`未找到可用的 ${AGENT_LABELS[session.provider]}，请先安装并登录，然后重新检测`)
     const { status, activity } = session, from = this.deps.usage?.held?.(session.id)?.used
     const run: ActiveRun = { controller: new AbortController(), answers: new Map(), done: Promise.resolve() }, { signal } = run.controller
-    let finished = false
+    let finished = false, failure = ''
+    session.compacting = true
     session.runId = randomUUID(); session.status = 'running'; session.activity = '正在压缩会话，腾出上下文'; delete session.activityKind
     this.active.set(session.id, run)
     const runner: Runner = this.deps.runners?.[session.provider] ?? (session.provider === 'codex' ? runCodex : runClaude)
@@ -605,37 +616,35 @@ export class AgentService {
           activity: text => { if (!signal.aborted) { session.activity = text; this.publish(session) } },
           request: async () => ({ approved: false }), compacted: () => { finished = true }, ...this.deps.usage?.meter(randomUUID(), session),
         }, signal, [], undefined, undefined, false, undefined, { compatibility: this.verifiedTransport, compact: true })
-        if (!signal.aborted && !finished) throw Error('没有压缩成功，请稍后再试')
-      } catch (error) { if (!signal.aborted) throw error } finally {
+        if (!signal.aborted && !finished) throw Error('请稍后再试')
+      } catch (error) { failure = error instanceof Error ? error.message : String(error) } finally {
         if (finished) {
           const to = this.deps.usage?.held?.(session.id)?.used
           session.messages.push({ id: randomUUID(), role: 'notice', text: '已压缩会话', compact: { ...(from && to && to < from && { from, to }) }, at: Date.now() })
           session.updatedAt = Date.now()
-        }
+        } else if (!signal.aborted) session.messages.push({ id: randomUUID(), role: 'notice', text: '没有压缩成功', compact: { failed: failure || '请稍后再试' }, at: Date.now() })
         Object.assign(session, { status, activity })
-        delete session.runId; delete session.canSteer
+        delete session.runId; delete session.canSteer; delete session.compacting
         this.active.delete(session.id)
+        const next = this.queued(session, finished && !signal.aborted)
         this.publish(session, true)
+        if (next) await this.sendQueued(session, next)
       }
     }
-    const done = work()
-    run.done = done.catch(() => {})
+    run.done = work()
     this.publish(session, true)
-    await done
-    // Something was written meanwhile and waits for its turn.
-    const next = signal.aborted || this.closing || session.projectRoot !== this.deps.currentRoot() ? undefined : session.queue?.find(item => item.automatic)
-    if (next) await this.send({ ...next, sessionId: session.id }, next.id)
   }
-  private looking = new Map<string, Promise<void>>()
+  /** Asked once for each conversation. Opening the details again must not start a CLI that had nothing to tell. */
+  private looked = new Map<string, Promise<void>>()
   /** Fills in what takes up the context, for a conversation that has not run since that is kept. */
   async context(sessionId: string) {
     const session = this.get(sessionId), usage = this.deps.usage
     if (session.provider !== 'claude' || !session.providerSessionId || this.active.has(session.id) || !usage?.context || usage.held?.(session.id)?.parts) return
     const executable = this.installations.find(item => item.provider === 'claude' && item.available)?.executable
     if (!executable) return
-    const look = this.looking.get(session.id) ?? (this.deps.resting ?? restingContext)(executable, session)
-      .then(use => { if (use && !this.active.has(session.id)) usage.context!(session.id, use) }, () => {}).finally(() => this.looking.delete(session.id))
-    this.looking.set(session.id, look)
+    const look = this.looked.get(session.id) ?? (this.deps.resting ?? restingContext)(executable, session)
+      .then(use => { if (use && !this.active.has(session.id)) usage.context!(session.id, use) }, () => {})
+    this.looked.set(session.id, look)
     await look
   }
   stop(sessionId: string) {

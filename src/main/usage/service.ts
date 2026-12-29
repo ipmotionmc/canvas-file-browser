@@ -42,7 +42,7 @@ export class UsageService {
   /** Details a conversation from before they were kept does not have yet. */
   context(session: string, use: ContextUse, settled = false) {
     const old = this.held(session)
-    if (old && !settled && use.window > old.window) use = { ...use, window: old.window, compactAt: old.compactAt }
+    if (old && !settled && use.window > old.window && use.model === old.model) use = { ...use, window: old.window, compactAt: old.compactAt }
     this.store.context(session, use); this.changed()
   }
   held(session: string): ContextUse | undefined { return this.store.contexts()[session] }
