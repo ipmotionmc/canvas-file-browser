@@ -153,3 +153,5 @@ await mkdir(resolve(outDir, 'replay-media'), { recursive: true })
 for (const [path, bytes] of stills) await writeFile(resolve(outDir, path), bytes)
 for (const write of assets) await write()
 console.table(cases.map(({ name, duration, id }) => ({ name, duration, id })))
+// The home page's live build (vite --mode live) names the published works from this list.
+if (mediaBase) await writeFile(resolve('dist/live-cases.json'), JSON.stringify(cases, null, 2) + '\n')

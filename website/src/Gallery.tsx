@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
-import logo from '../../src/brand/logo-cn.svg'
-import { PRODUCT_NAME } from '@core/brand'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   BookOpen,
   Check,
@@ -8,9 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CirclePlay,
-  Clapperboard,
-  Download,
-  Clock3,
   FileOutput,
   History,
   Play,
@@ -24,121 +19,14 @@ import { playbackBase } from './config'
 import { isPhoneScreen } from './PhoneViewport'
 import { usePlaybackMedia } from './PlaybackMedia'
 import { Dialog } from './Dialog'
-import { ShareLink } from './ShareLink'
-import { watchPosition } from './player/watchPosition'
-import { formatTime } from './player/format'
+import { Cover, CoverArt, RecordingMark } from './Cover'
 import { Account } from './account'
-
-export function Brand() {
-  return (
-    <a className="brand" href={import.meta.env.BASE_URL} aria-label={PRODUCT_NAME + '首页'}>
-      <img width="105" height="33" src={logo} alt={PRODUCT_NAME} />
-    </a>
-  )
-}
-
-function CoverArt({ cover, small = false }: { cover: ReplayCase['cover']; small?: boolean }) {
-  const asset = (name: string) => import.meta.env.BASE_URL + 'covers/' + name + '.webp'
-  return (
-    <div aria-hidden="true" className={'art art-' + cover}>
-      {cover === 'drama' && !small && <img className="rain" src={asset('rain')} alt="" />}
-      {cover === 'code' ? (
-        <div className="code-art">
-          <b>
-            &lt;<i>main</i>&gt;
-          </b>
-          <b>
-            {' '}
-            &lt;<i>section</i> <em>class</em>=<span>"gallery"</span>&gt;
-          </b>
-          <b>
-            {' '}
-            &lt;<i>h1</i>&gt;Portfolio&lt;/<i>h1</i>&gt;
-          </b>
-          <b>
-            {' '}
-            &lt;<i>img</i> <em>src</em>=<span>"coast.png"</span> /&gt;
-          </b>
-          <b>
-            {' '}
-            &lt;/<i>section</i>&gt;
-          </b>
-          <b>
-            &lt;/<i>main</i>&gt;
-          </b>
-        </div>
-      ) : (
-        <img
-          className="still"
-          src={asset(small && cover === 'drama' ? 'cafe' : small && cover === 'lighthouse' ? 'sail' : cover)}
-          alt=""
-          fetchPriority={small ? 'low' : 'high'}
-        />
-      )}
-    </div>
-  )
-}
-
-function RecordingMark({ real }: { real: boolean }) {
-  return (
-    <span className="recording-mark">
-      {real && <i />}
-      {real ? '真实录制' : '示例回放'}
-    </span>
-  )
-}
-
-export function Cover({
-  item,
-  play,
-  resume,
-  watch,
-  children,
-}: {
-  item: ReplayCase
-  play: () => void
-  resume?: (at: number) => void
-  watch?: () => void
-  children?: React.ReactNode
-}) {
-  const saved = resume && watchPosition(item)
-  return (
-    <section className="cover" id="experience" aria-label="项目封面">
-      <CoverArt key={item.id} cover={item.cover} />
-      <div className="cover-copy" aria-live="polite">
-        <div className="cover-meta">
-          <RecordingMark real={item.real} />
-          <span>{item.category}</span>
-          <span>
-            <Clock3 size={15} />
-            {item.filmFile && '回放 '}
-            {item.duration}
-          </span>
-        </div>
-        <h1>{item.name}</h1>
-        <p>{item.description}</p>
-        <div className="cover-actions">
-          <button className="cover-play" onClick={play}>
-            <Play size={17} fill="currentColor" />
-            播放创作过程
-          </button>
-          {item.film && watch && (
-            <button className="cover-film" onClick={watch}>
-              <Clapperboard size={18} />
-              观看成片
-            </button>
-          )}
-        </div>
-        {saved !== undefined && resume && (
-          <button className="cover-resume" onClick={() => resume(saved)}>
-            <History size={15} /> 从 <time>{formatTime(saved)}</time> 继续观看
-          </button>
-        )}
-      </div>
-      {children}
-    </section>
-  )
-}
+import { SiteFooter, SiteHeader } from './site/Chrome'
+import { Reel } from './site/Reel'
+import { Abilities, Closing } from './site/Abilities'
+import { FILM_COVER } from './site/film'
+import './site/site.css'
+import './site/home.css'
 
 function RecordingGuide({ close, open }: { close: () => void; open: () => void }) {
   const steps: [LucideIcon, string, string][] = [
@@ -306,67 +194,77 @@ function Screening({ item, play, close }: { item: ReplayCase; play: () => void; 
 
 type Props = {
   item: ReplayCase
+  /** Open at the chosen work: a shared case link, or coming back from the player. */
+  atWork: boolean
   resume: (at: number) => void
   select: (item: ReplayCase) => void
-  play: () => void
+  play: (item?: ReplayCase) => void
   watch: () => void
   open: () => void
 }
-export function Gallery({ item, select, play, resume, watch, open }: Props) {
+/** The home page: the product, then the recorded works with their player. */
+export function Gallery({ item, atWork, select, play, resume, watch, open }: Props) {
   const [guide, setGuide] = useState(false)
-  const [film, setFilm] = useState(false)
+  const [film, setFilm] = useState<ReplayCase>()
   const [filter, setFilter] = useState('全部')
   const work = works.find((c) => c.id === item.edition?.of) ?? item
   const choices = works.filter((c) => filter === '全部' || c.real === (filter === '真实录制'))
   const index = choices.indexOf(work)
   const step = (by: number) => select(choices[(index + by + choices.length) % choices.length])
+  // The project the page walks through, where this build publishes its replay.
+  const told = CASES.find((c) => c.cover === FILM_COVER)
+  useLayoutEffect(() => {
+    if (!atWork) return
+    const show = () => document.getElementById('experience')?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    // A reload restores the old position after load, unless told not to.
+    const previous = history.scrollRestoration
+    history.scrollRestoration = 'manual'
+    show()
+    const frame = requestAnimationFrame(show)
+    return () => {
+      cancelAnimationFrame(frame)
+      history.scrollRestoration = previous
+    }
+  }, [atWork])
   return (
-    <div className="gallery" data-share={shareOnly}>
-      <header className="site-nav">
-        <Brand />
-        <span className="section-title">创作回放</span>
-        {shareOnly ? (
-          <>
-            <ShareLink key={item.id} item={item} />
-            <a className="desktop-download" href="./download/"><Download size={16} />下载客户端</a>
-            <Account />
-          </>
-        ) : (
-          <>
-            <button className="guide-button" onClick={() => setGuide(true)}>
-              <BookOpen size={17} />
-              录制指南
-            </button>
-            <button className="primary" onClick={open}>
-              <Upload size={16} />
-              导入回放
-            </button>
-            <Account />
-          </>
-        )}
-      </header>
-      {film && item.filmFile && <Screening item={item} play={play} close={() => setFilm(false)} />}
+    <div className="home">
+      <SiteHeader root="./"><Account /></SiteHeader>
+      {film?.filmFile && <Screening item={film} play={() => play(film)} close={() => setFilm(undefined)} />}
       <main>
-        <Cover item={item} play={play} resume={resume} watch={item.filmFile ? () => setFilm(true) : watch}>
-          <EditionPicker key={work.id} work={work} item={item} select={select} />
-          {choices.length > 1 && (
-            <div className="cover-nav">
-              <span>
-                {String(index + 1).padStart(2, '0')} <i /> {String(choices.length).padStart(2, '0')}
-              </span>
-              <button aria-label="上一个案例" onClick={() => step(-1)}>
-                <ChevronLeft size={19} />
-              </button>
-              <button aria-label="下一个案例" onClick={() => step(1)}>
-                <ChevronRight size={19} />
-              </button>
-            </div>
-          )}
-        </Cover>
-        {works.length > 1 && (
-          <section aria-label="创作案例" className="showcase">
-            <header>
-              <h2>创作案例</h2>
+        <Reel watch={told?.filmFile ? () => setFilm(told) : undefined} replay={told && (() => play(told))} />
+        <Abilities />
+        <section className="gallery" id="works" data-share={shareOnly}>
+          <header className="works-head">
+            <h2>每部片子，<br />都能从头看它怎么做出来</h2>
+            <p>这些项目都留着创作过程。回放时可以随时暂停，翻看当时的对话、文件和每一次修改。</p>
+            {!shareOnly && (
+              <div className="works-tools">
+                <button className="guide-button" onClick={() => setGuide(true)}>
+                  <BookOpen size={17} />
+                  录制指南
+                </button>
+                <button className="cta small line" onClick={open}>
+                  <Upload size={16} />
+                  导入回放
+                </button>
+              </div>
+            )}
+          </header>
+          <Cover item={item} play={() => play()} resume={resume} watch={item.filmFile ? () => setFilm(item) : watch}>
+            <EditionPicker key={work.id} work={work} item={item} select={select} />
+            {choices.length > 1 && (
+              <div className="cover-nav">
+                <button aria-label="上一个案例" onClick={() => step(-1)}>
+                  <ChevronLeft size={19} />
+                </button>
+                <button aria-label="下一个案例" onClick={() => step(1)}>
+                  <ChevronRight size={19} />
+                </button>
+              </div>
+            )}
+          </Cover>
+          {works.length > 1 && (
+            <section aria-label="创作案例" className="showcase">
               {!shareOnly && (
                 <div className="filters" role="group" aria-label="按来源筛选">
                   {['全部', '真实录制', '示例'].map((f) => (
@@ -384,44 +282,47 @@ export function Gallery({ item, select, play, resume, watch, open }: Props) {
                   ))}
                 </div>
               )}
-            </header>
-            <div className="case-grid">
-              {choices.map((c) => (
-                <button
-                  className="case"
-                  key={c.id}
-                  aria-pressed={c === item}
-                  onClick={() => {
-                    if (c === item) play()
-                    else {
-                      select(c)
-                      if (window.scrollY > 60) window.scrollTo({ top: 0, behavior: 'instant' })
-                    }
-                  }}
-                >
-                  <div className="case-art">
-                    <CoverArt cover={c.cover} small />
-                    <time>{c.duration}</time>
-                    <span className="case-play">
-                      <Play size={15} fill="currentColor" />
+              <div className="case-grid">
+                {choices.map((c) => (
+                  <button
+                    className="case"
+                    key={c.id}
+                    aria-pressed={c === item}
+                    onClick={() => {
+                      if (c === item) play()
+                      else {
+                        select(c)
+                        const cover = document.getElementById('experience')
+                        if (cover && cover.getBoundingClientRect().top < 0) cover.scrollIntoView({ block: 'start', behavior: 'instant' })
+                      }
+                    }}
+                  >
+                    <div className="case-art">
+                      <CoverArt cover={c.cover} small />
+                      <time>{c.duration}</time>
+                      <span className="case-play">
+                        <Play size={15} fill="currentColor" />
+                      </span>
+                    </div>
+                    <strong>{c.name}</strong>
+                    <span className="case-meta">
+                      {c.category}
+                      {!shareOnly && (
+                        <>
+                          <i />
+                          <RecordingMark real={c.real} />
+                        </>
+                      )}
                     </span>
-                  </div>
-                  <strong>{c.name}</strong>
-                  <span className="case-meta">
-                    {c.category}
-                    {!shareOnly && (
-                      <>
-                        <i />
-                        <RecordingMark real={c.real} />
-                      </>
-                    )}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </section>
+        <Closing />
       </main>
+      <SiteFooter root="./" />
       {guide && <RecordingGuide close={() => setGuide(false)} open={open} />}
     </div>
   )

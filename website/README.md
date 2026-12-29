@@ -1,4 +1,4 @@
-# 唐伯虎 · 创作回放
+# 唐伯虎 · 官网
 
 静态官网，使用 React 和 Vite，开发地址为 http://127.0.0.1:8775/ 。部署目录是 `dist/website/`，支持子路径。正式环境需要 HTTPS，localhost 开发可使用 HTTP。浏览器通过 Web Crypto 校验资源。
 
@@ -7,6 +7,43 @@ npm run website:dev
 npm run website:build
 npm run website:preview
 ```
+
+## 三个页面
+
+| 页面 | 入口 | 内容 |
+| --- | --- | --- |
+| 首页 | `src/main.tsx` → `App.tsx` → `Gallery.tsx` | 产品介绍、创作回放和播放器 |
+| 下载 | `src/download.tsx` | 安装包、首次使用、更新日志 |
+| 账户 | `src/account-page.tsx` | 登录、余额与礼物、客户端授权 |
+
+- 色彩、字体、按钮和页头页脚在 `src/site/site.css` 与 `src/site/Chrome.tsx`，三页共用。
+- 首页开头是一张画布（`Reel.tsx`、`Board.tsx`），滚动时镜头沿着《罗弗敦的渔夫》的真实文件从剧本走到成片。文字、表格和镜头取自这个项目公开的回放，集中在 `film.ts`。修改时请和回放核对。
+- `src/site/media/` 里的 `app-*.webp` 是客户端真实截图，用独立的用户目录打开还原出的同一个项目后截取。界面有较大变化时重拍。
+- 标题用朱雀仿宋（SIL OFL 1.1），只保留页面用到的字。改了标题后运行 `node scripts/build-website-font.mjs <ZhuqueFangsong-Regular.ttf>`，缺字时 `npm test` 会报错。
+- `?case=<案例 ID>` 打开首页并停在这个作品上，和以前分享出去的链接一致。`?embed=1`、`?replay=`、`?download=` 的行为不变。
+- 下载按钮的版本、大小、日期和 SHA-256 来自 `mac-release.json`、`windows-release.json`，页面打开时会再读一次站点上的同名文件，发现新版本就换成新版本。
+
+## 部署到 www.shinghan.com/canvas/
+
+线上的案例回放是单独构建后上传的，不在仓库里，所以不要整站覆盖。`website/live-cases.json` 记录线上有哪些作品，`--mode live` 用它构建首页，不带任何回放文件。
+
+```sh
+npx vite build --config vite.website.config.ts --mode live
+npx vite preview --config vite.website.config.ts --mode live
+npm run site:page -- home --dry-run
+```
+
+预览时，封面、回放和影片直接读取线上公开文件。确认后去掉 `--dry-run` 发布首页。下载页和账户页用默认构建发布：
+
+```sh
+npx vite build --config vite.website.config.ts
+npm run site:page -- download
+npm run site:page -- account
+```
+
+脚本每次复制一份线上版本，只替换这一页的 `index.html` 并补上它需要的资源，回放、封面、素材和版本文件都保留。退回时把 `current` 指回 `.previous-release` 里的版本。
+
+上线新的案例后，`website:showcase --share` 会写出 `dist/live-cases.json`，用它更新 `website/live-cases.json`。
 
 ## 从项目到回放
 
@@ -18,7 +55,7 @@ npm run website:preview
 
 ## 播放器
 
-- 首页先显示封面，选择播放时才获取对应回放包。播放页支持暂停、章节、过程记录、倍速、时间轴、全屏和文件历史版本。空格播放或暂停，方向键每次移动两秒。
+- 「创作回放」先显示封面，选择播放时才获取对应回放包。播放页支持暂停、章节、过程记录、倍速、时间轴、全屏和文件历史版本。空格播放或暂停，方向键每次移动两秒。
 - 在案例页播放推荐剪辑超过 5 秒、离结尾还有 2 秒以上时，返回案例页或刷新可选择「继续观看」。进度只保存在当前标签页的 `sessionStorage`，仅记录案例标识、时长与时间点。嵌入、导入、本机记录和离线播放不保存进度。
 - 从成果文件、生成记录或章节特写中查看文件时，回放暂时停在原处。关闭预览会恢复先前的播放或暂停状态。文件列表支持按名称或路径筛选，预览时可用左右键依次查看筛选结果。
 - 桌面、Web 工作台和官网共用 `FileCanvas`。官网通过只读 `ReplaySource` 提供当时的文件、目录和布局。画布缩放、双击查看文件等操作可在暂停后继续使用。没有对话记录的项目使用全宽画布。
@@ -28,7 +65,7 @@ npm run website:preview
 
 ## 案例与验证
 
-首页有三段桌面实录和三个预设示例。《灯塔以北》从已有的本地动画、声音和合成脚本开始。第一轮由桌面应用里的 Codex 编写分镜并绘制四张关键帧，第二轮修改分镜、合成并校验 20 秒成片。
+仓库自带三段桌面实录和三个预设示例。《灯塔以北》从已有的本地动画、声音和合成脚本开始。第一轮由桌面应用里的 Codex 编写分镜并绘制四张关键帧，第二轮修改分镜、合成并校验 20 秒成片。
 
 `lighthouse.canvas-replay.json` 包含 712 个事件、7 条对话消息、13 次工具调用，以及 12 个项目文件和 3 个分镜版本。官网版隐去了工具输出中的本机用户名和临时目录，保留了原始消息、时间、事件顺序和文件内容。演示时长约 92 秒，原始录制约 3 分 15 秒。带有 `chapter-` 前缀的片段用于章节跳转。包中的唯一视频是项目的成片。
 

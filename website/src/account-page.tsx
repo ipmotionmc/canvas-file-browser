@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowRight, Check, Clock3, Download, Gift, LogOut, MonitorSmartphone, PartyPopper, RefreshCw, Sparkles, Wand2,
+  ArrowRight, Check, Clock3, Download, Gift, LogOut, MonitorSmartphone, PartyPopper, RefreshCw, Wand2,
 } from 'lucide-react'
-import logo from '../../src/brand/logo-cn.svg'
 import '../../src/brand/favicon'
 import { ApiError, call, initial, tokens, type Grant, type Me } from './account-api'
+import { SiteFooter, SiteHeader } from './site/Chrome'
+import './site/site.css'
 import './styles/account-page.css'
 
-const home = '/canvas/'
 const download = '/canvas/download/'
 
 function greeting() {
@@ -49,19 +49,14 @@ function Page() {
 
   return (
     <div className="ac-page">
-      <header className="ac-top">
-        <a className="ac-brand" href={home} aria-label="唐伯虎首页"><img width="105" height="33" src={logo} alt="唐伯虎" /></a>
-        <nav>
-          <a href={home}>创作回放</a>
-          <a href={download}>下载客户端</a>
-          {me && (
-            <span className="ac-me">
-              <span className="ac-avatar small">{initial(me.user.name)}</span>
-              {me.user.name}
-            </span>
-          )}
-        </nav>
-      </header>
+      <SiteHeader root="../" here="account">
+        {me && (
+          <span className="ac-me">
+            <span className="ac-avatar small">{initial(me.user.name)}</span>
+            {me.user.name}
+          </span>
+        )}
+      </SiteHeader>
       {down && <div className="ac-banner">服务暂时不可用，请稍后刷新页面。</div>}
       {me === undefined ? <div className="ac-loading" aria-busy="true"><span /></div>
         : me && authorize ? <Authorize me={me} request={authorize} onSwitch={async () => { await call('/auth/logout', {}).catch(() => {}); setMe(null) }} />
@@ -75,7 +70,7 @@ function Page() {
           void load()
         }} />
       )}
-      <footer className="ac-foot">唐伯虎 · 在本地文件夹里用 AI 和无限画布创作</footer>
+      <SiteFooter root="../" />
     </div>
   )
 }
@@ -105,7 +100,7 @@ function SignIn({ onDone, client = false }: { onDone: (me: Me) => void; client?:
   return (
     <main className="ac-signin">
       <section className="ac-pitch">
-        <span className="ac-eyebrow">{client ? <><MonitorSmartphone size={14} />登录唐伯虎客户端</> : <><Sparkles size={14} />新用户礼物</>}</span>
+        <span className="ac-eyebrow">{client ? <><MonitorSmartphone size={15} />登录唐伯虎客户端</> : <><Gift size={15} />新用户礼物</>}</span>
         {client ? <h1>先登录唐伯虎账号，<br />再授权客户端</h1> : <h1>注册唐伯虎，<br />领一份 Token 礼物</h1>}
         <p>用同一个账号在官网查看余额和礼物，在客户端里用 Token 和 Agent 一起创作。</p>
         <ul>
@@ -113,11 +108,6 @@ function SignIn({ onDone, client = false }: { onDone: (me: Me) => void; client?:
           <li><span><Wand2 size={18} /></span><div><b>用来创作</b>分镜、关键帧、成片，都在本地文件夹里完成</div></li>
           <li><span><MonitorSmartphone size={18} /></span><div><b>余额随时可查</b>每一笔礼物和用量都看得到</div></li>
         </ul>
-        <div className="ac-ticket" aria-hidden>
-          <Gift size={20} />
-          <div><small>新用户礼物</small><strong>Token 大礼包</strong></div>
-          <span>审核后到账</span>
-        </div>
       </section>
       <section className="ac-card">
         <div className="ac-tabs" role="tablist">
