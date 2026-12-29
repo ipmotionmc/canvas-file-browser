@@ -1,0 +1,41 @@
+[
+  {
+    "id": "recording-3d7d34f5-e8a9-495e-9893-15a95448bbea",
+    "name": "罗弗敦的渔夫",
+    "category": "剧情短片 · 2 分 05.5 秒",
+    "description": "五年前，父子一同出海，只有父亲回来。每天清晨，他依旧走向同一座码头。",
+    "cover": "film-lofoten",
+    "file": "film-lofoten.canvas-replay.json",
+    "real": true,
+    "film": true,
+    "filmFile": "replay-media/0b6b8c4fb7a706a3b598b02fe11563fabb7bfea51dd3d9617bdc6ca1ab587539.mp4",
+    "chapterImages": {
+      "chapter-guide-283": "covers/shot-cb08e39f6b709b283d9ef19e.jpg",
+      "chapter-guide-385": "covers/shot-4fd91b6e41248ba3c9f5c8d1.jpg",
+      "chapter-guide-1400": "covers/shot-a13cf82943403bf68c700264.jpg",
+      "chapter-61": "covers/shot-9cb1de56f83d196288a05c21.jpg"
+    },
+    "turns": 8,
+    "duration": "04:45"
+  },
+  {
+    "id": "recording-eb431933-bfd9-4692-9e35-869cf7aa223f",
+    "name": "滨海湾之战",
+    "category": "奇幻动作 · 41 秒",
+    "description": "巨兽撞进滨海湾的车流。她站在断裂的桥面上，张开双臂，海水从身后升起。",
+    "cover": "film-marina-bay",
+    "file": "film-marina-bay.canvas-replay.json",
+    "real": true,
+    "film": true,
+    "filmFile": "replay-media/909e619fae18194fc0a08580e380cc2111226ecc3b2d4d47a86b381fcad0ba09.mp4",
+    "chapterImages": {
+      "chapter-guide-70": "covers/shot-13b89331e374194895eb887e.jpg",
+      "chapter-guide-527": "covers/shot-c5802e6317c2a137a8e92892.jpg",
+      "chapter-guide-1198": "covers/shot-fe51afa1ae8b1abb3c9ae40f.jpg",
+      "chapter-guide-1391": "covers/shot-4a03784f2ee5a5542a2505e2.jpg",
+      "chapter-56": "covers/shot-4462bee1f3f2df2efec90543.jpg"
+    },
+    "turns": 8,
+    "duration": "03:17"
+  }
+]

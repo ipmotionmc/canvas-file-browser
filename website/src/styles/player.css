@@ -770,7 +770,7 @@
   .is-embedded .cover p {
     display: none;
   }
-  .is-embedded .cover h1 {
+  .is-embedded .cover h3 {
     font-size: 27px;
     margin: 10px 0;
   }

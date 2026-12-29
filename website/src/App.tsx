@@ -19,6 +19,7 @@ const Experience = lazy(async () => ({ default: (await loadPlayer()).Experience 
 const query = new URLSearchParams(location.search)
 const requested = shareOnly ? null : query.get('replay')
 const initialCase = CASES.find((c) => c.id === query.get('case')) ?? CASES[0]
+const HOME_TITLE = '把文件夹摊开，就是一张画布'
 export type StartMode = 'play' | 'film' | 'ready' | { resumeAt: number }
 type Source = ReplayCase | string | File
 type Loaded = { bundle: ReplayBundle; media: ReplayMedia; source: Source; start: StartMode }
@@ -74,6 +75,7 @@ function Site() {
   const [loading, setLoading] = useState(embedded || !!requested)
   const [error, setError] = useState<string | PlayerLoadError>('')
   const [importing, setImporting] = useState(false)
+  const [atWork, setAtWork] = useState(query.has('case'))
   const folderInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const request = useRef<AbortController | null>(null)
@@ -111,9 +113,10 @@ function Site() {
     return () => request.current?.abort()
   }, [])
   useEffect(() => {
-    document.title = brandedTitle(loaded ? loaded.bundle.title : '创作回放')
+    document.title = brandedTitle(loaded ? loaded.bundle.title : HOME_TITLE)
   }, [loaded])
   const home = () => {
+    setAtWork(true)
     setLoaded(undefined)
     setError('')
     select(item)
@@ -191,8 +194,12 @@ function Site() {
         !embedded && (
           <Gallery
             item={item}
+            atWork={atWork}
             select={select}
-            play={() => void open(item, 'play')}
+            play={(next = item) => {
+              if (next !== item) select(next)
+              void open(next, 'play')
+            }}
             resume={(resumeAt) => void open(item, { resumeAt })}
             watch={() => void open(item, 'film')}
             open={pick}

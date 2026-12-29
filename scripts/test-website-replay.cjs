@@ -16,6 +16,10 @@ async function test() {
     root: join(__dirname, '..'),
     build: { outDir: 'dist/website' },
     preview: { host: '127.0.0.1', port: 0 },
+    // There is no account service here. The preview would answer its address with the home page.
+    plugins: [{ name: 'no-account', configurePreviewServer: ({ middlewares }) => {
+      middlewares.use('/canvas/api', (_request, response) => { response.statusCode = 404; response.end() })
+    } }],
   })
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port
   const win = new BrowserWindow({
