@@ -113,10 +113,12 @@ async function test(win) {
   assert.match(await text('.context-card'), /^上下文 25% 5 万 \/ 20 万 · 到 84% 时自动压缩 工具结果 1.2 万 Bash 1.2 万 对话内容 1.8 万 系统与工具说明 1.8 万 技能 2,000 压缩会话 .* 本会话累计 17 万 Token$/)
   await shot('context')
   await click('.context-compact')
+  await until(() => run("!document.querySelector('.context-card')"), 'the details get out of the way')
   await until(async () => /正在压缩会话/.test(await text('.agent-messages')), 'says that it compacts')
   await until(async () => await text('.context-meter') === '12%' && /已压缩会话 · 5 万 → 2.4 万/.test(await text('.compact-notice')), 'room again')
   assert.match(await text('.agent-messages'), /第二轮/, 'the messages stay')
   assert.equal(await run("window.desktop.agent.snapshot().then(s=>s.sessions[0].status)"), 'completed')
+  assert.equal(await run("!!document.querySelector('.context-card')"), false, 'and stay away')
   await shot('compacted')
 
   // The account counts everything done with it, and warns when little is left.
