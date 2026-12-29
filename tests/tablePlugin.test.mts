@@ -44,6 +44,32 @@ test('types follow from the content', () => {
   ]
   for (const [name, values, type] of cases) assert.equal(inferField(name, values), type, name)
 })
+test('a | inside dialogue does not turn the column into choices', () => {
+  const lines = ['你已添加了周屿，现在可以开始聊天了。', '滴我猫头上了。', '那猫呢', '素材/图片/猫被滴水.png', '2', '改到一半的话|没事，你忙。']
+  assert.equal(inferField('内容', lines), 'text')
+  // Chats often have no punctuation at all. One | among many lines is still only a character.
+  const chat = Array.from({ length: 60 }, (_, i) => '还漏吗 ' + i)
+  assert.equal(inferField('内容', [...chat, '不漏|漏了']), 'text')
+  // Lists of people, numbers and files stay lists, and one remark among them changes nothing.
+  assert.equal(inferField('来源', ['S01|S02', 'S16|S20', 'S03']), 'multiSelect')
+  assert.equal(inferField('文件', ['定稿/高烈.png|定稿/安伯.png', '底稿.md']), 'multiSelect')
+  assert.equal(inferField('介绍人', [...Array.from({ length: 12 }, (_, i) => '人物.csv#R' + i + '|丁君羊'), '长山中学特别小组（姚仲明等）']), 'multiSelect')
+  assert.equal(inferField('卖点', ['["轻", "冷,暖"]', '["快"]']), 'multiSelect')
+})
+test('choices are short; what reads as a sentence is text whatever the column is called', () => {
+  const long = ['已拍，最后一句换成录音版', '已拍，碑面特写本地重做', '还没有开始，等演员档期', '已拍，旁白已补录']
+  for (const name of ['状态', '类型', '优先级', '标签', 'type']) assert.equal(inferField(name, long), 'text', name)
+  assert.equal(inferField('状态', ['待拍', '已拍', '已拍']), 'singleSelect')
+  assert.equal(inferField('标签', ['室外', '夜|雨']), 'multiSelect')
+  assert.equal(inferField('状态', []), 'singleSelect', 'an empty column goes by its name')
+  // One remark among many short values does not turn the rest into text.
+  assert.equal(inferField('状态', [...Array.from({ length: 20 }, () => '已拍'), '已拍，最后一句换成录音版']), 'singleSelect')
+  // Options that come back again and again may be a little longer.
+  assert.equal(inferField('影响力', ['4 都城大寺或顶级学府', '2 一城一地', '2 一城一地', '4 都城大寺或顶级学府']), 'singleSelect')
+  assert.equal(inferField('Stage', ['Waiting for approval', 'In progress', 'In progress', 'Waiting for approval']), 'singleSelect')
+  // Lines of a script that happen to repeat are still lines.
+  assert.equal(inferField('内容', ['还漏吗，今天湿度大', '不漏。', '还漏吗，今天湿度大', '不漏。']), 'text')
+})
 test('a row becomes a draft and only pictures are references', () => {
   const data = csvData(openCsv('a.csv', '镜号,画面,时长,参考图\n03,海边,6,a.png|b.mp4\n')), columns = csvColumns(data, { version: 1, columns: [] })
   const draft = shotDraft('video', columns, { index: 0, cells: data.rows[0] }, true)

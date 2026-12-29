@@ -72,11 +72,26 @@ export function csvLink(value: string): CsvLink | undefined {
   return m ? { file: m[1].trim().replace(/\\/g, '/'), key: m[2].trim() } : undefined
 }
 
+/** A choice is a word or two: at most 12 Chinese characters or 24 letters, without the marks of a sentence or a path.
+ * Anything longer is something somebody wrote, and stays text whatever the column is called. */
+const isLabel = (value: string) => value.replace(/[^\x00-\xff]/g, '--').length <= 24 && !/[\n，。！？；,.!?;:：/\\]/.test(value)
+/** A long value or two does not change what the rest of the column is. */
+const mostly = (values: string[], test: (value: string) => boolean) => values.filter(v => !test(v)).length * 10 <= values.length
 /** A few short values that repeat read as labels. Sentences, names and numbers do not. */
 function looksLikeLabels(values: string[]) {
   const kinds = new Set(values.map(v => v.trim()))
   return values.length >= 4 && kinds.size < values.length && kinds.size <= Math.max(2, Math.min(12, values.length / 2)) &&
-    [...kinds].every(v => v.length <= 12 && !/[\n，。！？；,.!?;:：/\\]/.test(v))
+    [...kinds].every(isLabel)
+}
+/** A file, or a record of one: 角色/阿宁.png, 角色.csv#R01. */
+const namesFile = (value: string) => /^[^\n，。！？；|]+\.[a-z0-9]{2,5}(?:#.+)?$/i.test(value)
+/** Several items in one cell. In a column of dialogue a | now and then is only a character of the text, so a list
+ * uses it in more than the odd cell, and nearly every part reads as a label or names a file. */
+function looksLikeLists(values: string[]) {
+  const listed = (value: string) => /^\s*\["/.test(value) && csvValues(value).join() !== value.trim()
+  const several = values.filter(v => v.includes('|') || listed(v)).length
+  return several > 0 && several * 20 >= values.length &&
+    mostly(values, v => listed(v) || csvValues(v).every(part => isLabel(part) || namesFile(part)))
 }
 
 /** The type follows from the content. A column name only decides where the content leaves it open. */
@@ -85,12 +100,12 @@ export function inferField(name: string, values: string[]): CsvFieldType {
   if (every(v => csvValues(v).length > 0 && csvValues(v).every(csvLink))) return 'link'
   if (/附件|图片|参考图|缩略图|attachment|image|photo/i.test(name) || every(v => csvValues(v).every(isMediaReference) && csvValues(v).length > 0)) return 'attachment'
   if (every(v => /^https?:\/\/\S+$/i.test(v.trim()))) return 'url'
-  if (/标签|多选|tags/i.test(name) || nonempty.some(v => v.includes('|') || /^\s*\["/.test(v))) return 'multiSelect'
+  if ((/标签|多选|tags/i.test(name) && mostly(nonempty, v => csvValues(v).every(isLabel))) || looksLikeLists(nonempty)) return 'multiSelect'
   if (every(isCsvNumber)) return 'number'
   if (every(v => /^[+-]?\d+(?:\.\d+)?%$/.test(v.trim()))) return 'percent'
   if (every(v => dates.test(v.trim()))) return 'date'
   if (every(v => checks.test(v.trim()))) return 'checkbox'
-  if (/^(状态|优先级|类型|单选|status|priority|type)$/i.test(name.trim()) || (!/^(镜号|镜头号|编号|序号|名称|标题|姓名|shot|id|name|title)$/i.test(name.trim()) && looksLikeLabels(nonempty))) return 'singleSelect'
+  if ((/^(状态|优先级|类型|单选|status|priority|type)$/i.test(name.trim()) && mostly(nonempty, isLabel)) || (!/^(镜号|镜头号|编号|序号|名称|标题|姓名|shot|id|name|title)$/i.test(name.trim()) && looksLikeLabels(nonempty))) return 'singleSelect'
   return 'text'
 }
 
