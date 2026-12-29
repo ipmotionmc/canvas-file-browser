@@ -1,8 +1,8 @@
 // Cuts the website's heading font down to the characters its pages use.
 //   node scripts/build-website-font.mjs <ZhuqueFangsong-Regular.ttf>
-// Needs pyftsubset (pip install fonttools brotli). The font is Zhuque Fangsong v0.212 by TrionesType, under the
-// SIL Open Font License 1.1 (src/site/zhuque-fangsong-LICENSE.txt): https://github.com/TrionesType/zhuque/releases. Run this again after changing a heading;
-// tests/websiteFont.test.mts fails when a character is missing.
+// Needs pyftsubset (pip install fonttools brotli). The font is Zhuque Fangsong v0.212 by TrionesType,
+// https://github.com/TrionesType/zhuque/releases, under the SIL Open Font License 1.1, which ships beside it.
+// Run this again after changing a heading; tests/websiteHome.test.mts fails when a character is missing.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

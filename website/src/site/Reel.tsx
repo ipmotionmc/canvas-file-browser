@@ -40,6 +40,7 @@ export function Reel({ watch, replay }: { watch?: () => void; replay?: () => voi
   useEffect(() => {
     const section = root.current!, box = stage.current!, board = world.current!, opening = hero.current!
     const still = matchMedia('(prefers-reduced-motion: reduce)')
+    const words = [opening, ...section.querySelectorAll<HTMLElement>('.reel-words')]
     let holds: Hold[] = [], last = scrollY, queued = 0, width = 0, height = 0
     function measure() {
       // Opening the player removes the page before this effect is cleaned up.
@@ -90,6 +91,11 @@ export function Reel({ watch, replay }: { watch?: () => void; replay?: () => voi
       }
       board.style.transform = `translate(${camera.x + drag.current.x}px, ${camera.y + drag.current.y}px) scale(${camera.scale})`
       box.style.setProperty('--veil', veil.toFixed(3))
+      // Words leave before the files they scroll past get behind them. Beside the canvas only the headline does.
+      words.forEach((element, n) => {
+        const gone = y - holds[n].to, fades = n === 0 || width <= 720
+        element.style.opacity = fades && gone > 0 ? String(Math.max(0, 1 - gone / (height * (n ? 0.13 : 0.34)))) : ''
+      })
       // The dots of the canvas move with it, as in the app.
       const gap = 44 * camera.scale * (camera.scale < 0.5 ? 2 : 1)
       box.style.setProperty('--gap', gap + 'px')
