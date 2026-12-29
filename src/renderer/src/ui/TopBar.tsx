@@ -5,7 +5,8 @@ import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
 import { newFolder, newFile, newPluginItem, toast, importFiles } from './ops'
-import { nodeItems } from './fileMenu'
+import { nodeItems, uploadItem } from './fileMenu'
+import { pickFiles } from '../sources/phone'
 import { addNode, type NodeKind } from '../workbench/mediaNode'
 import { creators } from '../plugins/store'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
@@ -14,7 +15,8 @@ import { Icon } from './Icon'
 import { OriginButton } from '../workbench/SeedStudio'
 import { LocationTrail } from './LocationTrail'
 import { CornerUpLeft, LayoutGrid, List, Images, Scan, ChevronDown, Plus, Upload } from 'lucide-react'
-import { desktop, native, host } from '../sources/runtime'
+import { isMobile } from '../mobile/nav'
+import { desktop, native, host, phone } from '../sources/runtime'
 
 const modes = [['canvas', '画布', Scan], ['grid', '网格', LayoutGrid], ['list', '列表', List], ['gallery', '图片墙', Images]] as const
 
@@ -98,17 +100,20 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
       const id = await host.popupMenu([
         { id: 'destination', label: tr('添加到') + ' · ' + dir.name, enabled: false },
         { type: 'separator' },
+        ...(phone ? [{ id: uploadItem.id, label: tr(uploadItem.label) }, { type: 'separator' as const }] : []),
         ...nodeItems.map(item => ({ ...item, label: tr(item.label) })),
         { type: 'separator' },
         { id: 'folder', label: tr('文件夹'), accelerator: 'Shift+CmdOrCtrl+N' },
-        { type: 'separator' },
-        ...FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label),
-          ...(template.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) })),
-        ...(creators().length ? [{ type: 'separator' as const }, ...creators()] : []),
+        ...(isMobile() ? [] : [{ type: 'separator' as const }]),
+        ...(isMobile() ? [{ id: 'new-file', label: tr('文件'), submenu: [...FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label) })), ...creators()] }]
+          : FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label),
+          ...(template.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) }))),
+        ...(!isMobile() && creators().length ? [{ type: 'separator' as const }, ...creators()] : []),
       ], Math.round(rect.left), Math.round(rect.bottom + 5))
       if (engine !== active || useUi.getState().root !== originalRoot) return
       if (id && (preview || browsing)) set({ preview: null })
-      if (id?.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path)
+      if (id === 'upload') await importFiles(dir, await pickFiles())
+      else if (id?.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path)
       else if (id === 'folder') await newFolder(dir)
       else if (id?.startsWith('plugin:')) await newPluginItem(dir, id)
       else {
@@ -124,7 +129,7 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
     const rect = event.currentTarget.getBoundingClientRect()
     try {
       const choice = await host.popupMenu([
-        ...modes.map(([id, name]) => ({ id, label: tr(name) + (view === id ? '  ✓' : '') })),
+        ...modes.filter(([id]) => id !== 'canvas' || !isMobile()).map(([id, name]) => ({ id, label: tr(name) + (view === id ? '  ✓' : '') })),
         ...(view === 'canvas' ? [
           { type: 'separator' as const },
           { id: 'settings', label: tr('浏览设置') },

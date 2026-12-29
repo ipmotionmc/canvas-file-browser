@@ -14,6 +14,7 @@ import { jobActive, taskLimit, type ProjectJob } from '@core/media'
 import { useUi } from '../ui/store'
 import { directorySource, host, seedHost } from '../sources/runtime'
 import { toast } from '../ui/ops'
+import { useBack } from '../mobile/nav'
 import { locateCanvasFile } from '../agent/actions'
 
 function useProjectJobs(root: string, open: boolean) {
@@ -145,6 +146,7 @@ export function ProjectTasks() {
   const button = useRef<HTMLButtonElement>(null)
   const { jobs, failed, refresh } = useProjectJobs(root, open)
   const close = () => ref.current?.hidePopover()
+  useBack(open, close)
   useEffect(() => {
     close()
     filterBy('all')

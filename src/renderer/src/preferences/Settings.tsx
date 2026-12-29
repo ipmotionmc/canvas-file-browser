@@ -1,9 +1,9 @@
 import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
-import { FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Paintbrush, Scan, Sparkles, X, Clapperboard } from 'lucide-react'
+import { ChevronLeft, FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Smartphone, Paintbrush, Scan, Sparkles, X, Clapperboard } from 'lucide-react'
 import { type Preferences } from '@core/preferences'
 import { useAgent } from '../agent/store'
-import { desktop, native, host } from '../sources/runtime'
+import { desktop, native, host, phone } from '../sources/runtime'
 import { changePreferences, usePreferences } from './store'
 import { useT } from './i18n'
 import { FolderSettings } from './FolderSettings'
@@ -13,6 +13,8 @@ import { CodexConnection } from './CodexConnection'
 import { MediaPanel } from './MediaSettings'
 import { FfmpegSettings } from './FfmpegSettings'
 import { UpdateSettings } from './UpdateSettings'
+import { PhoneAccess } from './PhoneAccess'
+import { goBack, useBack, useMobile } from '../mobile/nav'
 import './settings.css'
 
 import { languages } from './languages'
@@ -23,6 +25,7 @@ const sections = [
   ['agent', Sparkles, 'Agent'],
   ['media', ImagePlay, '生成服务'],
   ['tools', Clapperboard, '视频工具'],
+  ['phone', Smartphone, '手机访问'],
   ['keys', Keyboard, '快捷键'],
   ['updates', CircleArrowDown, '软件更新'],
 ] as const
@@ -34,6 +37,8 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
   const { settings, temporary } = usePreferences()
   const provider = useAgent((s) => s.provider)
   const t = useT()
+  const mobile = useMobile()
+  useBack(mobile, close)
   const mod = host.platform === 'darwin' ? '⌘' : 'Ctrl + '
   useEffect(() => {
     const el = dialog.current!
@@ -66,13 +71,14 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
     >
       <div className="pref-shell">
         <header>
-          <h2 id="pref-title">{t('设置')}</h2>
+          {mobile && <button className="phone-back" aria-label={t('返回')} onClick={goBack}><ChevronLeft /></button>}
+          <h2 id="pref-title">{t(mobile ? sections.find(([id]) => id === section)![2] : '设置')}</h2>
           <button aria-label={t('关闭设置')} onClick={close}>
             <X />
           </button>
         </header>
         <nav aria-label={t('设置分类')}>
-          {sections.filter(([id]) => id === 'media' || id === 'tools' ? native : id !== 'updates' || native).map(([id, Mark, label]) => (
+          {sections.filter(([id]) => phone ? id === 'general' || id === 'canvas' : native || !['media', 'tools', 'phone', 'updates'].includes(id)).map(([id, Mark, label]) => (
             <button key={id} aria-pressed={id === section} onClick={() => choose(id)}>
               <Mark />
               {t(label)}
@@ -82,6 +88,7 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
         <section key={section}>
           {section === 'media' && <MediaPanel />}
           {section === 'tools' && <FfmpegSettings />}
+          {section === 'phone' && <PhoneAccess />}
           {section === 'updates' && <UpdateSettings />}
           {section === 'general' && (
             <>

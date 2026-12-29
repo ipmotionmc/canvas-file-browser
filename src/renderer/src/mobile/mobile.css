@@ -1,0 +1,230 @@
+/* What a phone or tablet needs whatever its size. iOS zooms into any field with letters under 16px. */
+[data-shell=phone] { -webkit-text-size-adjust:100%; --safe-top:env(safe-area-inset-top); --safe-bottom:env(safe-area-inset-bottom); }
+/* As tall as what the keyboard leaves free. src/renderer/src/web.ts keeps the number, since iOS only scrolls the page. */
+[data-shell=phone] body { position:fixed; inset:0; height:auto; overflow:hidden; overscroll-behavior:none; background:var(--ui-panel,#f6f7f8); }
+[data-shell=phone] #root { box-sizing:border-box; height:var(--phone-height,100dvh); padding:var(--safe-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+[data-shell=phone] :is(.wb,.wb-dialog,.preferences) :is(input:not([type=range],[type=checkbox]),textarea,select),
+[data-shell=phone] :is(#agent-prompt,.agent-prompt-field>*,.seed-editor .cm-scroller,.rename input,.directory-rename input) { font-size:16px !important; }
+[data-shell=phone] :is(#stage,.directory) { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+[data-shell=phone] :is(button,[role=button]) { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+[data-shell=phone] .wb-dialog { max-height:86dvh; }
+/* There are no keys to press. */
+[data-shell=phone] :is(.canvas-menu kbd,.wb-sidebar>button>small) { display:none; }
+.phone-lost { position:fixed; z-index:60; left:12px; right:12px; top:calc(var(--safe-top) + 58px); display:flex; align-items:center; gap:10px; max-width:420px; margin:auto; padding:11px 14px; border-radius:14px; background:var(--ink); color:var(--panel,#fff); box-shadow:var(--float); font:500 13px/1.45 var(--font-ui); }
+.phone-lost svg { flex:none; width:18px; height:18px; }
+.phone-lost small { display:block; font-weight:400; opacity:.75; }
+.agent-foreign { display:grid; gap:10px; justify-items:center; padding:14px 18px calc(18px + var(--safe-bottom,0px)); border-top:1px solid var(--edge); text-align:center; }
+.agent-foreign p { margin:0; color:var(--dim); font-size:13px; line-height:1.6; }
+.wb .agent-foreign button { height:44px; padding:0 24px; border:0; border-radius:22px; background:var(--ui-solid); color:#fff; font:500 15px var(--font-ui); }
+.agent-reading { display:flex; align-items:center; justify-content:center; gap:10px; padding:80px 20px; color:var(--dim); font-size:14px; }
+.wb .agent-reading button { padding:6px 12px; border:1px solid var(--edge); border-radius:8px; background:none; color:var(--ink); font:inherit; }
+
+@media (max-width:690px) {
+  /* ---- Pages. A page comes in from the right over the one before, and leaves the same way. ---- */
+  [data-shell=phone][data-turn]::view-transition-group(root) { animation:none; }
+  [data-shell=phone][data-turn]::view-transition-image-pair(root) { isolation:auto; }
+  [data-shell=phone][data-turn]::view-transition-old(root),[data-shell=phone][data-turn]::view-transition-new(root) { mix-blend-mode:normal; animation:.3s cubic-bezier(.32,.72,0,1) both; }
+  [data-turn=in]::view-transition-old(root),[data-turn=out]::view-transition-new(root) { z-index:1; }
+  [data-turn=in]::view-transition-new(root),[data-turn=out]::view-transition-old(root) { z-index:2; box-shadow:0 0 32px #0004; }
+  [data-shell=phone][data-turn=in]::view-transition-new(root) { animation-name:page-in; }
+  [data-shell=phone][data-turn=in]::view-transition-old(root) { animation-name:page-under; }
+  [data-shell=phone][data-turn=out]::view-transition-old(root) { animation-name:page-in; animation-direction:reverse; animation-timing-function:cubic-bezier(1,0,.68,.28); }
+  [data-shell=phone][data-turn=out]::view-transition-new(root) { animation-name:page-under; animation-direction:reverse; animation-timing-function:cubic-bezier(1,0,.68,.28); }
+
+  [data-shell=phone] .wb { position:relative; --tabs:0px; }
+  [data-shell=phone] .wb.with-tabs { --tabs:calc(52px + var(--safe-bottom)); padding-bottom:var(--tabs); box-sizing:border-box; }
+  [data-shell=phone] .wb .pane-divider { display:none; }
+  .phone-tabs { position:absolute; z-index:29; inset:auto 0 0; display:flex; height:var(--tabs); box-sizing:border-box; padding-bottom:var(--safe-bottom); background:color-mix(in srgb,var(--panel) 88%,transparent); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); border-top:1px solid var(--edge); }
+  .wb .phone-tabs button { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:4px 0 0; border:0; background:none; color:var(--dim); font:500 11px/1.3 var(--font-ui); }
+  .wb .phone-tabs button[aria-current] { color:var(--ui-accent); }
+  .phone-tab-mark { position:relative; display:grid; }
+  .phone-tabs svg { width:24px; height:24px; stroke-width:1.8; transition:scale .12s; }
+  .phone-tabs button:active svg { scale:.88; }
+  .phone-tabs [aria-current] svg { fill:color-mix(in srgb,currentColor 18%,transparent); }
+  .phone-tabs [data-state] .phone-tab-mark::after { content:''; position:absolute; top:-1px; right:-4px; width:8px; height:8px; border-radius:50%; background:var(--ui-accent); box-shadow:0 0 0 2px var(--panel); }
+  .phone-tabs [data-state=waiting] .phone-tab-mark::after { background:var(--ui-warm); }
+  [data-keyboard] .phone-tabs { display:none; }
+  [data-shell=phone][data-keyboard] .wb.with-tabs { --tabs:0px; }
+
+  /* The list and the page with everything else lie on the darker ground, up to the edge of the screen. */
+  [data-shell=phone] body:has(.wb:is(.phone-on-chats,.phone-on-more).with-tabs) { background:var(--ui-surface); }
+
+  /* ---- Bars at the top: 52 points, 44 for each finger. ---- */
+  [data-shell=phone] .wb :is(.agent-panel-heading,.wb-tab-row,.phone-bar) { box-sizing:border-box; height:52px; padding:0 6px; display:flex; align-items:center; gap:0; border-bottom:1px solid var(--edge); }
+  .phone-bar>div,[data-shell=phone] .wb .agent-panel-heading>div:first-of-type { flex:1; min-width:0; text-align:center; }
+  .phone-bar h2,[data-shell=phone] .wb .agent-panel-heading h2 { margin:0; font-size:16px; line-height:1.3; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .phone-bar small,.agent-panel-heading small { display:block; color:var(--dim); font-size:11.5px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  [data-shell=phone] .wb :is(.phone-bar,.wb-tab-row,.agent-heading-actions,.agent-panel-heading)>button,.phone-back { flex:none; display:grid; place-items:center; width:44px; height:44px; min-width:0; padding:0; border:0; border-radius:12px; background:none; color:var(--ink); }
+  [data-shell=phone] .wb .phone-back svg { width:28px; height:28px; stroke-width:2; margin-left:-4px; }
+  [data-shell=phone] .wb.collapsed .wb-conversation .agent-panel-heading { padding:0 6px; }
+  [data-shell=phone] .wb .wb-conversation { border:0; }
+  .wb .phone-back { color:var(--ui-accent) !important; outline:none !important; }
+  [data-shell=phone] .wb :is(.phone-bar,.wb-tab-row,.agent-heading-actions)>button:not(.phone-back)>svg { width:21px; height:21px; }
+  [data-shell=phone] .wb .agent-heading-actions { display:flex; }
+  [data-shell=phone] .wb .phone-bar .origin-action { width:auto; padding:0 8px; display:flex; gap:5px; color:var(--ui-accent); font-size:14px; }
+  [data-shell=phone] .wb .wb-tab-row :is(.wb-return-chat,.wb-open-chat,.wb-resize-workspace,.tab-divider,.wb-tabs,.tab-picker,.history-nav,.project-search-open):not(.phone-back) { display:none; }
+  [data-shell=phone] .wb.with-tabs .wb-tab-row:not(:has(.phone-back)) { padding-left:16px; }
+  [data-shell=phone] .wb #directory-bar { flex:1 1 0; min-width:0; }
+  [data-shell=phone] .wb #crumbs :is(.crumb-parent,.crumb-divider) { display:none; }
+  [data-shell=phone] .wb #crumbs .current { font-size:20px; font-weight:650; background:none; padding:0; }
+  [data-shell=phone] .wb #crumbs .current>svg { display:none; }
+  [data-shell=phone] .wb .location-bar { background:none; border:0; box-shadow:none; padding:0; }
+  [data-shell=phone] .wb .view-choice span { display:none; }
+  [data-shell=phone] .wb.phone-on-canvas .view-choice { display:none; }
+  /* Adding is what the thumb does most. */
+  [data-shell=phone] .wb .create-actions .add-node { position:fixed; z-index:12; right:16px; bottom:calc(var(--tabs) + 14px); display:grid; place-items:center; width:54px; height:54px; padding:0; border:0; border-radius:50%; background:var(--ui-solid); color:#fff; box-shadow:0 6px 20px color-mix(in srgb,var(--ui-solid) 45%,transparent),0 2px 6px #0002; }
+  [data-shell=phone] .wb:not(.with-tabs) .create-actions .add-node { bottom:calc(var(--safe-bottom) + 14px); }
+  [data-theme][data-shell=phone] .wb .create-actions .add-node.add-node:is(:hover,:focus,:active) { background:var(--ui-solid); color:#fff; }
+  .wb .create-actions .add-node:active { scale:.94; }
+  [data-shell=phone] .wb .create-actions .add-node>svg:first-child { width:26px; height:26px; }
+  [data-shell=phone] .wb .create-actions .add-node :is(span,svg:last-child) { display:none; }
+  [data-shell=phone] .wb:has(.seed-composer:not([hidden])) .create-actions,[data-keyboard] .create-actions { display:none; }
+
+  /* ---- Conversations ---- */
+  [data-shell=phone] .wb .wb-sidebar { width:100%; bottom:var(--tabs); padding:0; border:0; box-shadow:none; background:var(--soft); }
+  [data-shell=phone] .wb .wb-head { flex:none; justify-content:space-between; height:56px; margin:0; padding:4px 8px 0 20px; }
+  [data-shell=phone] .wb .wb-head strong { color:var(--ink); font-size:30px; font-weight:700; letter-spacing:.01em; }
+  .wb .wb-head .phone-new { display:grid; place-items:center; width:44px; height:44px; color:var(--ui-accent); }
+  .wb .wb-head .phone-new svg { width:23px; height:23px; }
+  [data-shell=phone] .wb :is(.wb-sidebar>.open-search,.wb-search) { flex:none; box-sizing:border-box; width:auto; height:38px; min-height:0; margin:6px 16px 10px; padding:0 12px; border:0; border-radius:11px; background:color-mix(in srgb,var(--ink) 7%,transparent); color:var(--dim); font-size:16px; box-shadow:none; }
+  [data-shell=phone] .wb .wb-search button { width:36px; height:36px; }
+  [data-shell=phone] .wb .wb-sessions { padding:0 16px 20px; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  [data-shell=phone] .wb .thread-project { margin:0 0 18px; }
+  [data-shell=phone] .wb .project-line { height:36px; padding:0; background:none; }
+  [data-shell=phone] .wb .project-open { padding:0 4px; font-size:13px; font-weight:600; color:var(--dim); background:none; }
+  [data-shell=phone] .wb .project-open svg { width:15px; height:15px; }
+  [data-shell=phone] .wb :is(.project-add,.project-fold) { display:grid; place-items:center; width:40px; height:36px; opacity:1; color:var(--dim); }
+  [data-shell=phone] .wb .project-sessions { margin:0; padding:0; border:0; border-radius:14px; background:var(--panel); overflow:hidden; }
+  [data-shell=phone] .wb .project-sessions::before { display:none; }
+  [data-shell=phone] .wb .project-sessions .wb-session { display:grid; grid-template:auto auto / minmax(0,1fr) auto; gap:3px 10px; width:100%; min-height:66px; height:auto; margin:0; padding:11px 14px; border-radius:0; align-content:center; text-align:left; position:relative; }
+  [data-theme][data-shell=phone] .wb .project-sessions .wb-session:is([aria-pressed=true],:hover,:hover:not(:disabled)) { background:none; color:var(--ink); }
+  [data-theme][data-shell=phone] .wb .project-sessions .wb-session.wb-session:active { background:color-mix(in srgb,var(--ink) 7%,transparent); }
+  [data-shell=phone] .wb .wb-session+.wb-session::after { content:''; position:absolute; inset:0 0 auto 14px; height:1px; background:var(--edge); }
+  [data-shell=phone] .wb .wb-session .thread-label { font-size:16px; font-weight:550; line-height:1.35; }
+  [data-shell=phone] .wb .wb-session .thread-meta { font-size:12.5px; color:var(--dim) !important; }
+  [data-shell=phone] .wb .wb-session :is(.thread-preview,.thread-match) { grid-column:1/-1; margin:0; font-weight:400; font-size:14px; line-height:1.4; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  [data-shell=phone] .wb .project-sessions>p { margin:0; padding:16px 14px; font-size:14px; }
+
+  [data-shell=phone] .wb .desktop-dock.agent-dock { padding:6px 10px calc(8px + var(--safe-bottom)); }
+  [data-shell=phone] .wb .agent-composer { border-radius:22px; }
+  [data-shell=phone] .wb .desktop-dock #agent-prompt { min-height:28px; }
+  [data-shell=phone] .wb .agent-composer .agent-tools button { min-height:36px; }
+  [data-shell=phone] .wb .agent-composer .agent-send { min-width:36px; }
+  [data-shell=phone] .wb .agent-messages { overscroll-behavior:contain; }
+  [data-shell=phone] .wb :is(.agent-message.user,.agent-message .agent-message-text,.agent-message .agent-message-text.agent-md) { font-size:max(16px,var(--chat-size,16px)); }
+
+  /* ---- Canvas: fingers move and zoom it, so what is left is undo and the way home. ---- */
+  [data-shell=phone] .wb .canvas-dock { left:14px; right:auto; bottom:18px; transform:none; gap:0; padding:3px; border-radius:24px; }
+  [data-shell=phone] .wb:not(.with-tabs) .canvas-dock { bottom:calc(var(--safe-bottom) + 18px); }
+  [data-shell=phone] .wb .canvas-dock>:is(i,button) { display:none; }
+  [data-shell=phone] .wb .canvas-dock>button:is(:nth-of-type(1),:nth-of-type(2),:last-of-type) { display:grid; place-items:center; width:42px; height:40px; border-radius:20px; }
+  [data-shell=phone] .wb .canvas-dock svg { width:19px; height:19px; }
+  [data-shell=phone] .wb .canvas-dock .layout-mode { height:40px; padding:0 14px; border-radius:20px; }
+  [data-keyboard] .canvas-dock { display:none; }
+  [data-shell=phone] .wb .toast { position:absolute; z-index:40; top:auto; bottom:calc(var(--tabs) + 82px); left:50%; right:auto; margin:0; transform:translateX(-50%); }
+  [data-shell=phone] .wb:not(.with-tabs) .toast { bottom:calc(var(--safe-bottom) + 96px); }
+  [data-shell=phone] .wb .seed-node-panel { max-width:calc(100% - 20px); }
+
+  /* ---- Files ---- */
+  [data-shell=phone] .wb .directory .directory-entry { min-height:52px; }
+  [data-shell=phone] .wb .directory .directory-item button.directory-enter.directory-enter { display:none; }
+  /* The bar above already says where this is and leads back. */
+  [data-shell=phone] .wb .directory-trail :is(.directory-up,.directory-path) { display:none; }
+  [data-shell=phone] .wb .directory-trail { justify-content:space-between; padding:0 18px; }
+  [data-shell=phone] .wb .directory { padding-bottom:84px; overscroll-behavior:contain; }
+  [data-shell=phone] .wb .preview .pv-head,[data-shell=phone] .wb .preview .pv-nav { display:none; }
+  /* Swiping goes to the next picture. The page itself has nowhere to scroll. */
+  [data-shell=phone] .wb .preview { display:flex; flex-direction:column; }
+  [data-shell=phone] .wb .preview .pv-body { flex:1; min-height:0; }
+  [data-shell=phone] .wb .preview .pv-body>img:not(.actual) { inset:0; width:100%; height:100%; object-fit:contain; }
+  [data-shell=phone] .wb .preview .pv-body:not(.actual) { touch-action:pinch-zoom; }
+  [data-shell=phone] .wb .preview:has(img) { background:var(--ui-canvas,var(--soft)); }
+
+  /* ---- Everything else ---- */
+  .phone-more { position:absolute; z-index:28; inset:0 0 var(--tabs); overflow:auto; padding:0 16px 28px; background:var(--soft); color:var(--ink); }
+  .phone-more h1 { margin:10px 4px 14px; font-size:30px; line-height:1.4; font-weight:700; }
+  .phone-group { margin-bottom:22px; border-radius:14px; background:var(--panel); overflow:hidden; }
+  .wb .phone-group>:is(button,.phone-line),.wb .phone-jobs>button { position:relative; display:flex; align-items:center; gap:14px; box-sizing:border-box; width:100%; min-height:52px; height:auto; padding:8px 14px 8px 16px; border:0; border-radius:0; background:none; color:var(--ink); font:16px/1.35 var(--font-ui); text-align:left; }
+  .phone-group>*+*::before { content:''; position:absolute; z-index:1; inset:0 0 auto 52px; height:1px; background:var(--edge); }
+  .phone-group>* { position:relative; }
+  .wb .phone-group :is(button,.phone-line)>svg:first-child { flex:none; width:22px; height:22px; color:var(--ui-accent); stroke-width:1.8; }
+  .wb .phone-group>button>svg:last-child,.phone-jobs>svg { flex:none; width:18px; height:18px; color:var(--dim); opacity:.6; }
+  .phone-group span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .phone-group b { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .phone-group small { display:block; margin-top:1px; color:var(--dim); font-size:13px; font-weight:400; }
+  .phone-group em { color:var(--ui-accent); font-style:normal; font-size:15px; }
+  .wb .phone-group button:active { background:color-mix(in srgb,var(--ink) 6%,transparent); }
+  .phone-group i { width:9px; height:9px; border-radius:50%; background:#2f9e6e; }
+  .wb .phone-jobs>button>span { display:block; }
+  .wb .phone-jobs>button>small { margin:0 22px 0 0; padding:1px 8px; border-radius:9px; background:var(--ui-wash); color:var(--ui-accent); }
+  .phone-jobs>svg { position:absolute; right:14px; top:17px; pointer-events:none; }
+  .phone-more>p { margin:-8px 6px 0; color:var(--dim); font-size:13px; line-height:1.6; }
+
+  /* ---- Sheets ---- */
+  @keyframes sheet-up { from { translate:0 100%; } }
+  @keyframes shade { from { background-color:#0000; } }
+  .sheet-layer { background:#0006; animation:shade .25s ease-out; transition:background-color .2s; }
+  .sheet-layer[data-leaving=true] { background:#0000; pointer-events:none; }
+  .canvas-menu.menu-sheet,.wb div.ui-popover.ui-sheet,.wb .jobs-popover,[data-shell=phone] .wb .seed-composer { animation:sheet-up .32s cubic-bezier(.32,.72,0,1); }
+  :root .canvas-menu.canvas-menu.menu-sheet { inset:auto 0 0; display:flex; flex-direction:column; width:auto; max-width:none; max-height:min(82dvh,700px); padding:0; border-radius:20px 20px 0 0; background:var(--soft,var(--night-surface,#f2f4f6)); overflow:hidden; }
+  .sheet-layer[data-leaving=true] .menu-sheet { translate:0 100%; transition:translate .2s ease-in; }
+  .sheet-handle { position:relative; flex:none; display:flex; align-items:center; justify-content:center; min-height:28px; padding:18px 52px 10px; touch-action:none; box-sizing:border-box; }
+  .sheet-handle::before { content:''; position:absolute; top:7px; left:50%; width:36px; height:5px; margin-left:-18px; border-radius:3px; background:color-mix(in srgb,var(--ink,#777) 22%,transparent); }
+  .sheet-handle strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 15px/1.4 var(--font-ui); color:var(--dim,var(--night-muted,#627181)); }
+  .canvas-menu.menu-sheet .sheet-back { position:absolute; left:8px; top:10px; display:grid; place-items:center; width:40px; height:36px; padding:0; }
+  .canvas-menu.menu-sheet .sheet-back svg:last-child { width:26px; height:26px; color:var(--ui-accent); }
+  .sheet-body { overflow:auto; overscroll-behavior:contain; padding:2px 14px calc(18px + var(--safe-bottom)); }
+  .sheet-group { margin-bottom:12px; border-radius:14px; background:var(--panel,var(--night-panel,#fff)); overflow:hidden; }
+  .canvas-menu.menu-sheet .sheet-group button { position:relative; height:52px; padding:0 16px; gap:14px; border-radius:0; font-size:16px; }
+  .canvas-menu.menu-sheet .sheet-group button:is(:hover,:focus-visible):enabled { background:none; }
+  .canvas-menu.menu-sheet .sheet-group button:active:enabled { background:color-mix(in srgb,var(--ink,#000) 7%,transparent); }
+  .sheet-group button+button::before { content:''; position:absolute; inset:0 0 auto 52px; height:1px; background:var(--edge,var(--night-inset,#edf0f3)); }
+  .sheet-group button:not(:has(>svg:first-child))::before { left:16px; }
+  .canvas-menu.menu-sheet .sheet-group button svg { width:21px; height:21px; }
+  .canvas-menu.menu-sheet .sheet-group button svg:not(:first-child) { width:18px; opacity:.7; }
+  .canvas-menu.menu-sheet svg.sheet-check { width:20px; color:var(--ui-accent); opacity:1 !important; }
+
+  .wb div.ui-popover.ui-sheet { inset:auto 0 0; width:auto; max-width:none; max-height:80dvh; padding:0 18px calc(20px + var(--safe-bottom)); border:0; border-radius:20px 20px 0 0; font-size:15px; }
+  .wb div.ui-popover.ui-sheet .sheet-handle { position:sticky; top:0; z-index:2; margin:0 -18px; background:inherit; }
+  .ui-sheet::backdrop,.jobs-popover::backdrop { background:#0006; animation:shade .25s ease-out; }
+  .wb .ui-sheet:is(.gen-menu,.agent-menu) button { min-height:52px; font-size:16px; }
+  .wb .ui-sheet :is(.gen-chips button,.gen-ratios button) { min-height:44px; font-size:14px; }
+  .wb .ui-sheet .gen-slider { height:36px; }
+  .wb .jobs-popover { position:fixed; inset:auto 0 0 !important; width:auto; max-width:none; margin:0; padding:20px 14px calc(16px + var(--safe-bottom)); border:0; border-radius:20px 20px 0 0; }
+  .wb .jobs-popover nav button { min-height:36px; font-size:14px; }
+  .wb .jobs-popover button.job-main { min-height:56px; }
+
+  /* The prompt is a sheet that leaves the card in view above it, and the keyboard pushes it up. */
+  [data-shell=phone] .wb .seed-composer { inset:auto 0 0; width:auto; max-width:none; max-height:72dvh; transform:none !important; border-radius:20px 20px 0 0; padding-bottom:var(--safe-bottom); }
+  [data-shell=phone] .wb .seed-composer .seed-grip { display:block; position:relative; inset:auto; width:auto; height:20px; min-height:0; padding:0; opacity:1; }
+  [data-shell=phone] .wb :is(.seed-composer,.seed-recipe) footer .seed-send { width:44px; height:44px; }
+  [data-shell=phone] .wb .gen-head .seed-cancel { padding:12px; }
+  [data-shell=phone] .wb .gen-name input { text-align:right; }
+  [data-shell=phone] .wb :is(.seed-composer,.seed-recipe) footer>small { display:block; flex:1 1 100%; order:9; text-align:center; }
+  [data-keyboard] :is(.desktop-dock.agent-dock,.seed-composer) { padding-bottom:6px !important; }
+
+  /* Searching takes the screen, with room for what was found above the keyboard. */
+  [data-shell=phone] .wb .project-find { inset:0; width:auto; max-height:none; border:0; border-radius:0; box-shadow:none; }
+  [data-shell=phone] .wb .ps-input button { width:40px; height:40px; }
+  [data-shell=phone] .wb .ps-filters { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  [data-shell=phone] .wb .ps-filters>* { flex:none; }
+
+  [data-shell=phone] .wb .skill-page header { height:52px; padding:0 8px 0 4px; gap:0; }
+  [data-shell=phone] .wb .skill-page header .skill-back { width:44px; height:44px; padding:0; overflow:hidden; font-size:0; gap:0; justify-content:center; color:var(--ui-accent); }
+  [data-shell=phone] .wb .skill-page header .skill-back svg { width:24px; height:24px; }
+  [data-shell=phone] .wb .skill-page header span { flex:1; padding:0 44px 0 0; border:0; text-align:center; font-size:16px; font-weight:600; }
+  [data-shell=phone] .wb .skill-page header button:last-child { display:none; }
+
+  /* Settings are a page like the others. */
+  [data-shell=phone] .wb .preferences { inset:0; width:100%; max-width:none; height:100dvh; max-height:none; margin:0; border:0; border-radius:0; background:var(--panel); animation:page-in .3s cubic-bezier(.32,.72,0,1); }
+  [data-shell=phone] .pref-shell { display:flex; flex-direction:column; height:100%; box-sizing:border-box; padding-top:var(--safe-top); }
+  [data-shell=phone] .pref-shell header { flex:none; height:52px; padding:0 50px 0 6px; }
+  [data-shell=phone] .pref-shell header h2 { flex:1; text-align:center; }
+  [data-shell=phone] .pref-shell :is(header>button:not(.phone-back),nav) { display:none; }
+  [data-shell=phone] .pref-shell section { flex:1; padding:16px 18px calc(24px + var(--safe-bottom)); font-size:16px; }
+  [data-shell=phone] .pref-row { min-height:54px; }
+}
+@keyframes page-in { from { transform:translateX(100%); } }
+@keyframes page-under { to { transform:translateX(-28%); filter:brightness(.86); } }
+@media (prefers-reduced-motion:reduce) { .sheet-layer,.menu-sheet,.ui-sheet,.jobs-popover,.seed-composer,.preferences { animation:none !important; } }
+[data-motion=reduce] :is(.sheet-layer,.menu-sheet,.ui-sheet,.jobs-popover,.seed-composer,.preferences) { animation:none !important; }

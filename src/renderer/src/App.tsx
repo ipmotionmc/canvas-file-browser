@@ -7,9 +7,10 @@ import { sessionProject } from './workbench/sessionProjects'
 import { taskFinished } from '@core/fileTask'
 import { FileCanvas } from './components/FileCanvas'
 import { CanvasEngine } from './canvas/engine'
-import { directorySource as source, desktop, native, host, initialProject, assetRoot } from './sources/runtime'
+import { directorySource as source, desktop, native, host, initialProject, assetRoot, phone } from './sources/runtime'
 import { desktopRecording, observeWork } from './recording/desktop'
 import { RecordingControls } from './recording/RecordingControls'
+import { isMobile } from './mobile/nav'
 import { ProjectPicker } from './workbench/ProjectPicker'
 import { hoverConversation } from './workbench/agentReference'
 import { connectProjectMemory } from './workbench/projectMemory'
@@ -23,7 +24,7 @@ import { PathBar } from './ui/PathBar'
 import { RenameBox } from './ui/RenameBox'
 import { UpdateNotice } from './preferences/UpdateNotice'
 import { CodeView } from './ui/CodeView'
-import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast } from './ui/ops'
+import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast, readyToFollow } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
 
@@ -98,8 +99,9 @@ export function App() {
     applyPreferences(usePreferences.getState())
     const unsubscribe = usePreferences.subscribe(applyPreferences)
     e.referenceRoot = assetRoot
+    if (phone) e.edge = 20
     try {
-      memory.current = connectProjectMemory(e, desktop ? localStorage : sessionStorage, path => host.resolve(path))
+      memory.current = connectProjectMemory(e, desktop ? localStorage : sessionStorage, path => host.resolve(path), () => !isMobile())
     } catch { /* Storage may be unavailable in a private browser context. */ }
     let alive = true
     const originalRoot = useUi.getState().root
@@ -165,10 +167,17 @@ export function App() {
   const openRoot = (r: Entry) => {
     const agent = useAgent.getState()
     if (!agent.activeId) agent.setDirectory(null)
-    if (agent.view === 'conversation') agent.setView('split')
+    if (agent.view === 'conversation' && !phone) agent.setView('split')
     set({ root: r, preview: null, mode: 'canvas', pathEditing: null, codeFocus: null, selected: null, multiSelection: [] })
     engine?.setRoot(r)
   }
+  // The computer and its phones show the same project, whoever opened it.
+  useEffect(() => desktop ? window.desktop.onProject(entry => {
+    if (useUi.getState().root?.path === entry.path) return
+    openRoot(entry)
+    toast((phone ? tr('电脑打开了') : tr('手机打开了')) + '「' + entry.name + '」')
+  }) : undefined, [])
+  useEffect(() => desktop ? window.desktop.onProjectSettle(readyToFollow) : undefined, [])
   const pick = async () => {
     if (fileBusy || renaming) return toast(tr('请先完成当前编辑或文件操作'))
     if (!(await settleComposer())) return

@@ -60,8 +60,7 @@ export async function resolveTabs(paths: string[], resolve: Resolve) {
 export function connectProjectMemory(
   canvas: Pick<CanvasEngine, 'bookmark' | 'restoreBookmark'>,
   storage: StorageAccess,
-  resolve: Resolve
-) {
+  resolve: Resolve, /** Whether the file that was open comes back as well. */ reopen: () => boolean = () => true) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0, interacted = false, restoring = false, dirty = false
   function flush(state = useUi.getState()) {
@@ -93,7 +92,7 @@ export function connectProjectMemory(
         !current.renaming && !current.selected && current.browser !== 'visible'
       current.set({
         tabs,
-        ...(show ? { mode: saved.mode, preview: active ? { files: [active], index: 0, restored: true } : null } : {}),
+        ...(show ? { mode: saved.mode, preview: active && reopen() ? { files: [active], index: 0, restored: true } : null } : {}),
       })
     } finally {
       if (generation === token) {

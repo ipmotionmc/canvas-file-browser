@@ -300,6 +300,8 @@ export class CanvasEngine {
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   private stackCovers = 0
   private stackedOverview = false
+  /** As wide as the part at the left of the screen where a swipe goes back instead of moving the canvas. */
+  edge = 0
   referenceRoot = (path: string) => path
   private panTool = false
   get handTool() { return this.panTool }
@@ -3518,8 +3520,14 @@ export class CanvasEngine {
         : file && !this.previewable(file) ? nodeTitle(file.node.name) : ''
     }
 
+    // A finger has no second button, and iOS sends no contextmenu, so holding still opens the menu.
+    let holding: ReturnType<typeof setTimeout> | undefined, held = -Infinity
+    const release = () => { clearTimeout(holding); holding = undefined }
     on(canvas, 'pointerdown', e => {
+      release()
       if (!this.root || e.button !== 0 || this.layoutEditor.busy) return
+      // The edge of a phone belongs to the system's way back.
+      if (e.pointerType === 'touch' && e.clientX < this.edge) return
       this.folderMotion.clear()
       this.motion.cancel()
       this.wheelGesture.reset()
@@ -3569,6 +3577,8 @@ export class CanvasEngine {
         const d = this.spaceHeld || this.handTool || f || resize ? null : this.hitDirHandle(x, y)
         if (resize) { press = resize.node; pan = false }
         else if (grip) { press = grip; gripPress = true; pan = false }
+        // One finger moves the canvas, also over pictures. Only what is already selected moves instead.
+        else if (e.pointerType === 'touch' && this.workbench && (f?.node ?? d) && (f?.node ?? d) !== this.selected) { press = null; pan = true; this.motion.beginPan(now()) }
         else if (f && Math.max(f.sw, f.sh) >= (this.workbench ? FILE_HIT_PX : DRAG_MIN_PX)) { press = f.node; pan = false }
         else if (d) { press = d; pan = false }
         else {
@@ -3599,8 +3609,19 @@ export class CanvasEngine {
           if (!this.layoutEditor.begin(press, resize?.edge ?? false, x, y, z, peers)) { press = null; pan = true }
         }
         this.mouse = { x, y }
+        if (e.pointerType === 'touch' && this.workbench) {
+          const { clientX, clientY } = e
+          holding = setTimeout(() => {
+            holding = undefined
+            if (pointers.size !== 1 || moved >= DRAG_START_PX || this.drag) return
+            this.layoutEditor.cancel(); this.motion.cancel(); clearHold()
+            press = null; pan = false; lastClick = null; moved = DRAG_START_PX; held = now(); pointers.clear()
+            openMenu(clientX, clientY)
+          }, 500)
+        }
       }
       if (pointers.size === 2) {
+        release()
         this.cb.onAgentDrag?.(null)
         this.marquee = undefined
         lastClick = null
@@ -3613,6 +3634,7 @@ export class CanvasEngine {
     })
     on(canvas, 'pointermove', e => {
       this.mouse = rel(e)
+      if (holding && pointers.get(e.pointerId) && Math.hypot(e.clientX - pointers.get(e.pointerId)!.startX, e.clientY - pointers.get(e.pointerId)!.startY) > DRAG_START_PX) release()
       if (this.marquee) return
       setCursor()
       const p = pointers.get(e.pointerId); if (!p) return
@@ -3633,7 +3655,12 @@ export class CanvasEngine {
         if (!this.drag && moved > DRAG_START_PX) { this.startDrag(press); setCursor() }
         if (this.drag) { this.drag.clientX = e.clientX; this.drag.clientY = e.clientY }
       } else if (pointers.size === 1 && pan) {
-        moved += Math.abs(dx) + Math.abs(dy)
+        // A fingertip never lands quite still. Until it has really left, it is a tap.
+        if (e.pointerType === 'touch') {
+          const far = Math.hypot(e.clientX - p.startX, e.clientY - p.startY)
+          if (moved < DRAG_START_PX && far < 10) return
+          moved = Math.max(moved, DRAG_START_PX, far)
+        } else moved += Math.abs(dx) + Math.abs(dy)
         if (moved >= DRAG_START_PX) clearHold()
         if (this.spaceHeld) this.spaceUsed = true
         this.motion.drag(-dx, -dy, now())
@@ -3650,6 +3677,7 @@ export class CanvasEngine {
       const pointer = pointers.get(e.pointerId)
       if (!pointer) return
       pointers.delete(e.pointerId)
+      release()
       if (press || actionPress) moved = Math.max(moved, Math.hypot(e.clientX - pointer.startX, e.clientY - pointer.startY))
       lastPinch = 0
       clearHold()
@@ -3775,10 +3803,17 @@ export class CanvasEngine {
 
 
     on(canvas, 'contextmenu', e => {
+      // Android sends this as well after a held finger already opened the menu.
+      if (now() - held < 1000) return e.preventDefault()
+      release()
+      if (!this.root || this.drag || this.layoutEditor.interacting) { this.motion.cancel(); return }
+      e.preventDefault()
+      openMenu(e.clientX, e.clientY)
+    })
+    const openMenu = (clientX: number, clientY: number) => {
       this.motion.cancel()
       if (!this.root || this.drag || this.layoutEditor.interacting) return
-      e.preventDefault()
-      const { x, y } = rel(e)
+      const { x, y } = rel({ clientX, clientY })
       const f = this.hitFile(x, y)
       let target: Node | null, dir: Node
       if (f && Math.max(f.sw, f.sh) >= FILE_HIT_PX) { target = f.node; dir = f.node.realDir! }
@@ -3793,8 +3828,8 @@ export class CanvasEngine {
       }
       const selection = target && this.multiple.has(target) ? [...this.multiple].map(n => n.entry!) : undefined
       if (!selection) this.select(target)
-      this.cb.onContextMenu({ x: e.clientX, y: e.clientY, target: target?.entry ?? null, dir: dir.entry!, isRoot: target === this.root, selection })
-    })
+      this.cb.onContextMenu({ x: clientX, y: clientY, target: target?.entry ?? null, dir: dir.entry!, isRoot: target === this.root, selection })
+    }
 
 
     on(window, 'keydown', e => {
@@ -3840,7 +3875,7 @@ export class CanvasEngine {
       this.spaceHeld = false; setCursor()
       if (!this.spaceUsed && this.keyboardEnabled && this.selected) this.openPreview()
     })
-    on(window, 'blur', () => { this.motion.cancel(); this.wheelGesture.reset(); this.cb.onAgentDrag?.(null); this.marquee = undefined; this.spaceHeld = false; clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; actionPress = null; pan = false; setCursor() })
+    on(window, 'blur', () => { this.motion.cancel(); this.wheelGesture.reset(); this.cb.onAgentDrag?.(null); this.marquee = undefined; this.spaceHeld = false; clearHold(); release(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; actionPress = null; pan = false; setCursor() })
   }
 
   private hitLabel(x: number, y: number) {

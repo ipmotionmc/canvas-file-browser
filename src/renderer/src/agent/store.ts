@@ -2,6 +2,7 @@ import { usePreferences } from '../preferences/store'
 import { mergeReferences } from './draftReferences'
 import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
+import { phone } from '../sources/runtime'
 import { create } from 'zustand'
 import { agentBusy, findModel, type AgentModel, type RetryStrategy, type ApprovalMode, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
 
@@ -72,7 +73,9 @@ function activateProject(path: string | null, initial = false) {
   const project = state.sessions.filter(s => s.projectRoot === path)
   const last = read<string | null | undefined>('agent-active:' + path, undefined)
   const fallback = read<string | null>('agent-active', null)
-  const activeId = last === '' ? null : (project.find(s => s.id === (last ?? fallback)) ?? project[0])?.id ?? null
+  // A phone goes on reading what it reads when the computer opens another project.
+  const reading = phone && !initial && state.view === 'conversation' && state.sessions.some(s => s.id === state.activeId)
+  const activeId = reading ? state.activeId : last === '' ? null : (project.find(s => s.id === (last ?? fallback)) ?? project[0])?.id ?? null
   let drafts = state.drafts
   if (path && drafts.new && !drafts['new:' + path]) {
     drafts = { ...drafts, ['new:' + path]: drafts.new }
@@ -87,7 +90,7 @@ const storedProvider = read<AgentProvider>('agent-provider', 'codex')
 export const useAgent = create<AgentUi>((set, get) => ({
   models: {}, modelErrors: {}, newModels: read('agent-models', {}), newEfforts: read('agent-efforts', {}),
   approvalModes: {}, newApproval: 'ask', autoApprove: false, loaded: false, sessions: [], installations: [], activeId: null, projectRoot: null,
-  view: storedView === 'canvas' || storedView === 'workspace' ? 'workspace' : storedView === 'conversation' ? 'conversation' : 'split',
+  view: phone && !localStorage.getItem('agent-view') ? 'conversation' : storedView === 'canvas' || storedView === 'workspace' ? 'workspace' : storedView === 'conversation' ? 'conversation' : 'split',
   sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 425)) || 380)),
   provider: storedProvider === 'claude' ? 'claude' : 'codex', pendingDirectory: null,
   drafts: read('agent-drafts', {}), sending: false, error: null,
@@ -102,8 +105,10 @@ export const useAgent = create<AgentUi>((set, get) => ({
   setDirectory: pendingDirectory => set({ pendingDirectory, newApproval: 'ask' }),
   select: activeId => {
     const { sessions, projectRoot } = get()
-    if (activeId && !sessions.some(s => s.id === activeId && s.projectRoot === projectRoot)) return
-    save('agent-active:' + projectRoot, activeId ?? '')
+    const chosen = sessions.find(s => s.id === activeId), own = chosen?.projectRoot === projectRoot
+    // A phone also reads conversations of other projects. Going on with one means opening its project first.
+    if (activeId && !own && !(phone && chosen)) return
+    if (!activeId || own) save('agent-active:' + projectRoot, activeId ?? '')
     set({ activeId, error: null, pendingDirectory: null, newApproval: 'ask' })
   },
   restoreDraft: (id, draft) => {
@@ -222,6 +227,9 @@ export const useAgent = create<AgentUi>((set, get) => ({
     finally { set({ sending: false }) }
   },
 }))
+
+/** Phones read a conversation when it is opened, instead of all of them at the start. */
+export const readConversation = (id: string) => (window.desktop.agent as { open?(id: string): Promise<void> }).open?.(id)
 
 export function connectAgentStore(onCompleted: (session: AgentSession) => void) {
   let alive = true, hydrating = true

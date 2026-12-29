@@ -132,6 +132,11 @@ export class AgentService {
     if (root) await this.deps.media?.openProject(root).catch(error => { this.warning = String(error) })
     await this.detect()
   }
+  /** One conversation as every change of it is announced. */
+  state(id: string): AgentEvent | undefined {
+    const session = this.sessions.get(id)
+    return session && { type: 'session', session, approvalMode: this.mode(session) }
+  }
   async openProject(root:string) {
     if (!this.readOnly) {
       for (const session of await this.repository.open(root, { discoverOnly: this.loadedProjects.has(root) })) {

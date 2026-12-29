@@ -33,7 +33,7 @@ async function start() {
   const claim = await claimWorkspace(userData, { kind: 'browser', url })
   if ('holder' in claim) throw Error(claim.holder.kind === 'browser' ? '浏览器版已在运行，请使用原来终端里的链接' : '客户端正在运行，请先退出客户端')
   let workspace: Workspace
-  const local = localServer({ publicDir: join(__dirname, 'public'), platform: process.platform, serve: (...args) => workspace.serve(...args) })
+  const local = localServer({ publicDir: join(__dirname, 'public'), platform: process.platform, serve: (...args) => workspace.serve(...args), pluginOpen: token => workspace.plugins.isOpen(token) })
   // Keys saved by the client are encrypted for it. Leave its unfinished jobs alone without them.
   const locked = await fs.access(join(userData, '.media-keys.enc')).then(() => true, () => false)
   workspace = new Workspace({

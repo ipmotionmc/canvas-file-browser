@@ -1,7 +1,8 @@
 import { hiddenInProject } from '@core/folderVisibility'
 import { usePreferences } from '../preferences/store'
 import { upload } from '../sources/cloud'
-import { host, desktop, native } from '../sources/runtime'
+import { host, desktop, native, phone } from '../sources/runtime'
+import { pickFiles, uploadFromPhone } from '../sources/phone'
 import { entryRevision, type Entry } from '@core/types'
 import { parentPath } from '@core/fileGroup'
 import { createCanvasGroup, dissolveFolder, moveCanvasEntries, undoCanvasTransfer, redoCanvasTransfer, replaceTransferId, type CanvasTransfer } from '@core/canvasGroups'
@@ -56,12 +57,19 @@ export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean
 
 // Opening a project changes both the host filesystem root and the renderer's canvas.
 let switchingProject = false
+const occupied = () => {
+  const state = useUi.getState()
+  return !!state.renaming || state.fileBusy || state.pathJumping || state.layoutEdit.busy || !!state.fileTask && !taskFinished(state.fileTask)
+}
+/** Another device wants to open a project. What is being written here is kept first; anything else unfinished keeps the project open. */
+export async function readyToFollow() {
+  const free = await settleComposer() && !switchingProject && !occupied() && !useUi.getState().editingTab
+  return free ? undefined : '电脑上有没完成的编辑或文件操作，请先在电脑上处理'
+}
 export async function openProjectPath(path: string, onRoot: (entry: Entry) => void) {
   if (switchingProject || !(await settleComposer())) return false
-  const state = useUi.getState()
   if (switchingProject) return false
-  if (state.renaming || state.fileBusy || state.pathJumping || state.layoutEdit.busy ||
-      (state.fileTask && !taskFinished(state.fileTask))) {
+  if (occupied()) {
     toast('请先完成当前编辑或文件操作')
     return false
   }
@@ -71,8 +79,8 @@ export async function openProjectPath(path: string, onRoot: (entry: Entry) => vo
     if (next?.kind !== 'dir') throw Error()
     onRoot(next)
     return true
-  } catch {
-    toast('项目目录不可用，请检查目录是否已移动', { kind: 'bad' })
+  } catch (error) {
+    toast(phone && error instanceof Error && error.message || '项目目录不可用，请检查目录是否已移动', { kind: 'bad' })
     return false
   } finally { switchingProject = false }
 }
@@ -322,10 +330,13 @@ async function fileAction(action: (current: () => boolean) => Promise<void>) {
 }
 
 export async function importFiles(dir: Entry, files: File[]) {
-  if (desktop || !files.length) return
+  if ((desktop && !phone) || !files.length) return
   await fileAction(async current => {
     try {
-      await upload(dir.path, files, (index) => {
+      if (phone) await uploadFromPhone(dir.path, files, (index, share) => {
+        if (current()) toast('正在传到电脑 ' + (files.length > 1 ? index + ' / ' + files.length + ' · ' : '') + Math.floor(share * 100) + '%')
+      })
+      else await upload(dir.path, files, (index) => {
         if (current()) toast('正在上传 ' + index + ' / ' + files.length)
       })
       if (current()) toast('已上传 ' + files.length + ' 个文件到「' + dir.name + '」', { kind: 'ok' })
@@ -413,11 +424,12 @@ export async function trash(entry: Entry) {
 export async function addAt(dir: Entry, point: { x: number; y: number }) {
   const state = useUi.getState(), active = engine
   if (!active || state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming) return
-  const id = await showCanvasMenu({ items: addMenu(creators()), ...point, mac: host.platform === 'darwin', desktop: native })
+  const id = await showCanvasMenu({ items: addMenu(creators(), phone), title: dir.name, ...point, mac: host.platform === 'darwin', desktop: native })
   if (!id || engine !== active || useUi.getState().root !== state.root) return
   try {
     const template = FILE_TEMPLATES.find(t => 'new:' + t.id === id)
-    if (id.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path, point)
+    if (id === 'upload') await importFiles(dir, await pickFiles())
+    else if (id.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path, point)
     else if (id === 'mkdir') await newFolder(dir)
     else if (id.startsWith('plugin:')) await newPluginItem(dir, id)
     else if (template) await newFile(dir, template.id)
@@ -434,7 +446,7 @@ export async function contextMenu(ctx: FileMenuContext) {
     const mac = host.platform === 'darwin'
     const canMoveUp = state.mode === 'canvas' && ctx.target?.kind === 'dir' && !ctx.selection && !!active.folderExitFor(ctx.target)
     const items = fileMenu({ ...ctx, canMoveUp, creators: creators() }, clipboard, active.layoutEditor.active && !active.layoutEditor.interacting, mac, desktop, usePreferences.getState().locale, native)
-    const id = await showCanvasMenu({ items, x: ctx.x, y: ctx.y, mac, desktop: native })
+    const id = await showCanvasMenu({ items, title: ctx.selection ? '已选中' : nodeTitle((ctx.target ?? ctx.dir).name), x: ctx.x, y: ctx.y, mac, desktop: native })
     if (!id || engine !== active || useUi.getState().root !== state.root) return
     if (ctx.selection && useUi.getState().multiSelection !== state.multiSelection) return
     const t = ctx.target ?? ctx.dir

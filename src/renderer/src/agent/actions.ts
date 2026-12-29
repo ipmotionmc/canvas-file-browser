@@ -1,4 +1,5 @@
 import { settleComposer } from '../workbench/mediaNode'
+import { leaveLists, usePages } from '../mobile/pages'
 import { host } from '../sources/runtime'
 import { mention, type AgentFileChange, type AgentReference } from '@core/agent'
 import type { Entry } from '@core/types'
@@ -99,6 +100,7 @@ export async function viewAgentFile(change: AgentFileChange) {
 export async function locateCanvasFile(path: string, review = false) {
   const request = ++fileRequest
   const state = useAgent.getState()
+  leaveLists()
   if (state.view === 'conversation') state.setView('split')
   useUi.getState().set({preview:null, mode:'canvas'})
   engine?.closeReader()
@@ -117,7 +119,11 @@ export async function previewAgentFile(path: string) {
     if (request !== fileRequest || root !== current.root || preview !== current.preview || session !== useAgent.getState().activeId) return
     if (!result.inRoot) return toast('请先切换到原项目')
     if (result.exists && !result.hidden && result.entry?.kind === 'file') {
-      if (useAgent.getState().view === 'conversation') useAgent.getState().setView('split')
+      if (useAgent.getState().view === 'conversation') {
+        useAgent.getState().setView('split')
+        // On a phone, closing the file goes straight back to the conversation.
+        usePages.setState({ over: 'file' })
+      }
       return current.open([result.entry], 0)
     }
   } catch { /* Missing and moved files share the same recovery. */ }

@@ -5,6 +5,9 @@ import { desktop, host } from '../sources/runtime'
 import { useEffect } from 'react'
 import { useUi } from './store'
 import { engine } from '../App'
+import { useAgent } from '../agent/store'
+import { isMobile } from '../mobile/nav'
+import { leaveLists } from '../mobile/pages'
 
 const MOD = host.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
@@ -27,7 +30,7 @@ export function Toast({ onUndo }: { onUndo: () => void }) {
       {desktop && selected?.kind === 'dir' && selected.path === toast.goto && !renaming &&
         <button className="toast-agent" type="button" title="将文件夹引用到对话" onClick={() => referenceEntry(selected)}>
           <Sparkles size={13} />{tr('交给 Agent')}</button>}
-      {toast.goto && <button type="button" onClick={() => { void engine?.showPath(toast.goto!); set({ toast: null }) }}>查看</button>}
+      {toast.goto && <button type="button" onClick={() => { leaveLists(); if (isMobile()) useAgent.getState().setView('split'); void engine?.showPath(toast.goto!); set({ toast: null }) }}>查看</button>}
       {toast.undo && !renaming && <button type="button" onClick={onUndo}>撤销 <kbd>{MOD}Z</kbd></button>}
       <button type="button" aria-label="关闭提示" onClick={() => set({ toast: null })}><X size={13}/></button>
     </div>

@@ -5,9 +5,11 @@ import { PRODUCT_NAME } from '@core/brand'
 import { registerHistoryIpc } from './recording/historyIpc'
 import { attachBrowser } from './browser'
 import { attachWindowResize } from './windowResize'
-import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
+import { PAGE } from './httpHost'
+import { phoneAccess } from './phone/service'
+import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import type { MenuItem } from '@core/types'
 import type { Caller, Registry } from './host'
 import { Workspace } from './workspace'
@@ -59,14 +61,59 @@ function mainWindow(event: Electron.IpcMainInvokeEvent) {
 }
 // Every shared handler accepts requests from the workbench window only.
 const registry: Registry = {
-  handle: (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
-    mainWindow(event)
-    return handler(callerFor(event.sender), ...args)
-  }),
+  handle: (channel, handler) => {
+    phone.collect.handle(channel, handler)
+    ipcMain.handle(channel, async (event, ...args) => {
+      mainWindow(event)
+      if (channel === 'fs:setRoot' && args[0] !== workspace?.root) await phone.settle()
+      const value = await handler(callerFor(event.sender), ...args)
+      if (channel === 'fs:setRoot' && value) phone.broadcast('project:changed', value)
+      return value
+    })
+  },
 }
-const broadcast = (channel: string, ...args: unknown[]) => {
+const toWindows = (channel: string, ...args: unknown[]) => {
   for (const win of BrowserWindow.getAllWindows()) if (!win.webContents.isDestroyed()) win.webContents.send(channel, ...args)
 }
+const broadcast = (channel: string, ...args: unknown[]) => { toWindows(channel, ...args); phone.broadcast(channel, ...args) }
+
+let workbench: BrowserWindow | undefined, asked = 0
+const settled = new Map<number, (reason?: string) => void>()
+/** Before a phone opens another project: the computer puts away what is being written, or says why it cannot. */
+const settleDesk = () => new Promise<void>((done, fail) => {
+  if (!workbench) return done()
+  const id = ++asked, end = (reason?: string) => { clearTimeout(timer); settled.delete(id); if (reason) fail(Error(reason)); else done() }
+  const timer = setTimeout(() => end('电脑没有回应，请稍后再试'), 5000)
+  settled.set(id, end)
+  workbench.webContents.send('project:settle', id)
+})
+let awake: number | undefined
+/** The page phones get. A development run hands on what its dev server makes, so changes show there as well. */
+const phonePage = async (path: string) => {
+  const dev = process.env.ELECTRON_RENDERER_URL
+  if (dev) {
+    const response = await fetch(new URL(path, dev))
+    return response.ok ? { type: response.headers.get('content-type') ?? 'application/octet-stream', data: new Uint8Array(await response.arrayBuffer()) } : null
+  }
+  const name = path.split('?')[0]
+  if (name !== '/web.html' && !/^\/assets\/[\w.-]+$/.test(name)) return null
+  const data = await fs.readFile(join(__dirname, '../renderer', name)).catch(() => null)
+  return data && { type: PAGE[extname(name)] ?? 'application/octet-stream', data }
+}
+const phone = phoneAccess({
+  directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
+  serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
+  root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,
+  receive: (dir, name, req) => workspace!.receive(dir, name, req, Number(req.headers['content-length'])),
+  conversation: id => workspace?.agents.state(id),
+  knows: path => workspace?.knows(path) ?? false,
+  opened: entry => toWindows('project:changed', entry),
+  // A phone in use keeps the computer from falling asleep under it.
+  awake: on => {
+    if (on && awake === undefined) awake = powerSaveBlocker.start('prevent-app-suspension')
+    else if (!on && awake !== undefined) { powerSaveBlocker.stop(awake); awake = undefined }
+  },
+})
 
 // 页面来自 file:// 或 dev server，对 cfb:// 属于跨源；只读、且只给根目录内的文件，放开即可
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length' }
@@ -90,7 +137,10 @@ import { createMediaService } from './media/bootstrap'
 function registerNative(workspace: Workspace) {
   ipcMain.handle('fs:pickRoot', async event => {
     const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择项目文件夹', buttonLabel: '用作项目目录' })
-    return picked.canceled || !picked.filePaths[0] ? null : workspace.openRoot(await fs.realpath(picked.filePaths[0]))
+    if (!picked.canceled && picked.filePaths[0]) await phone.settle()
+    const entry = picked.canceled || !picked.filePaths[0] ? null : await workspace.openRoot(await fs.realpath(picked.filePaths[0]))
+    if (entry) phone.broadcast('project:changed', entry)
+    return entry
   })
   registry.handle('clip:write', (_, text: string) => clipboard.writeText(String(text)))
   // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
@@ -122,6 +172,8 @@ function createWindow() {
       nodeIntegration: false,
     },
   })
+  workbench = win
+  win.once('closed', () => { if (workbench === win) workbench = undefined })
   attachUpdates?.(win)
   attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => workspace?.root ?? null)
@@ -212,6 +264,8 @@ async function startWorkspace() {
     return updated
   })
   registerNative(host)
+  phone.register({ handle: (channel, handler) => ipcMain.handle(channel, (event, ...args) => { mainWindow(event); return handler(callerFor(event.sender), ...args) }) })
+  ipcMain.handle('project:settled', (event, id: number, reason?: string) => { mainWindow(event); settled.get(id)?.(reason) })
   registerNativeAgentIpc(registry, agents, root)
   registerRecordingIpc(capture, root, (id, cwd) => host.ownsSession(id, cwd), () => host.recordingStopped())
   attachUpdates = registerUpdates(release, () => shuttingDown || host.busy)
@@ -227,6 +281,6 @@ app.on('before-quit', event => {
   workspace?.closeWatchers()
   if (!shuttingDown && ready) {
     event.preventDefault(); shuttingDown = true
-    void workspace!.dispose().finally(() => app.quit())
+    void phone.stop().then(() => workspace!.dispose()).finally(() => app.quit())
   }
 })

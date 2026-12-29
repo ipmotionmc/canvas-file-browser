@@ -37,6 +37,7 @@ import { referenceEntries } from '../agent/actions'
 import { desktop, native } from '../sources/runtime'
 import { draftKey, useAgent } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
+import { leaveLists } from '../mobile/pages'
 import './skills.css'
 
 const icons: Record<string, typeof Download> = {
@@ -168,6 +169,7 @@ export function SkillCenter({ close }: { close: () => void }) {
       const previous = agent.drafts[draftKey(agent)]?.text
       if (!previous?.endsWith(text)) agent.draft([previous, text].filter(Boolean).join('\n\n'))
     } else if (!desktop) window.dispatchEvent(new CustomEvent('app:apply-skill', { detail: text }))
+    leaveLists()
     agent.setView(window.innerWidth <= 690 ? 'conversation' : 'split')
     close()
     requestAnimationFrame(() => document.getElementById('agent-prompt')?.focus())
@@ -175,7 +177,7 @@ export function SkillCenter({ close }: { close: () => void }) {
   return (
     <section className="skill-page" aria-label={tr('技能中心')}>
       <header>
-        <button onClick={active || draft ? back : close}>
+        <button className="skill-back" onClick={active || draft ? back : close}>
           <ArrowLeft />
           {active || draft ? tr('全部技能') : tr('返回工作区')}
         </button>
