@@ -44,6 +44,20 @@ test('types follow from the content', () => {
   ]
   for (const [name, values, type] of cases) assert.equal(inferField(name, values), type, name)
 })
+test('a | inside dialogue does not turn the column into choices', () => {
+  const lines = ['你已添加了周屿，现在可以开始聊天了。', '滴我猫头上了。', '那猫呢', '素材/图片/猫被滴水.png', '2', '改到一半的话|没事，你忙。']
+  assert.equal(inferField('内容', lines), 'text')
+  // Chats often have no punctuation at all. One | among many lines is still only a character.
+  const chat = Array.from({ length: 60 }, (_, i) => '还漏吗 ' + i)
+  assert.equal(inferField('内容', [...chat, '不漏|漏了']), 'text')
+  // Lists of people, numbers and files stay lists, and one remark among them changes nothing.
+  assert.equal(inferField('来源', ['S01|S02', 'S16|S20', 'S03']), 'multiSelect')
+  assert.equal(inferField('文件', ['定稿/高烈.png|定稿/安伯.png', '底稿.md']), 'multiSelect')
+  assert.equal(inferField('介绍人', [...Array.from({ length: 12 }, (_, i) => '人物.csv#R' + i + '|丁君羊'), '长山中学特别小组（姚仲明等）']), 'multiSelect')
+  assert.equal(inferField('卖点', ['["轻", "冷,暖"]', '["快"]']), 'multiSelect')
+  // A name that says so still decides.
+  assert.equal(inferField('标签', ['这一句很长，也有标点。']), 'multiSelect')
+})
 test('a row becomes a draft and only pictures are references', () => {
   const data = csvData(openCsv('a.csv', '镜号,画面,时长,参考图\n03,海边,6,a.png|b.mp4\n')), columns = csvColumns(data, { version: 1, columns: [] })
   const draft = shotDraft('video', columns, { index: 0, cells: data.rows[0] }, true)

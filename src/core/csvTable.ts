@@ -72,11 +72,23 @@ export function csvLink(value: string): CsvLink | undefined {
   return m ? { file: m[1].trim().replace(/\\/g, '/'), key: m[2].trim() } : undefined
 }
 
+/** Short and without the marks of a sentence or a path. */
+const isLabel = (value: string) => value.length <= 12 && !/[\n，。！？；,.!?;:：/\\]/.test(value)
 /** A few short values that repeat read as labels. Sentences, names and numbers do not. */
 function looksLikeLabels(values: string[]) {
   const kinds = new Set(values.map(v => v.trim()))
   return values.length >= 4 && kinds.size < values.length && kinds.size <= Math.max(2, Math.min(12, values.length / 2)) &&
-    [...kinds].every(v => v.length <= 12 && !/[\n，。！？；,.!?;:：/\\]/.test(v))
+    [...kinds].every(isLabel)
+}
+/** A file, or a record of one: 角色/阿宁.png, 角色.csv#R01. */
+const namesFile = (value: string) => /^[^\n，。！？；|]+\.[a-z0-9]{2,5}(?:#.+)?$/i.test(value)
+/** Several items in one cell. In a column of dialogue a | now and then is only a character of the text, so a list
+ * uses it in more than the odd cell, and nearly every part reads as a label or names a file. */
+function looksLikeLists(values: string[]) {
+  const listed = (value: string) => /^\s*\["/.test(value) && csvValues(value).join() !== value.trim()
+  const several = values.filter(v => v.includes('|') || listed(v)).length
+  const others = values.filter(v => !listed(v) && !csvValues(v).every(part => isLabel(part) || namesFile(part))).length
+  return several > 0 && several * 20 >= values.length && others * 10 <= values.length
 }
 
 /** The type follows from the content. A column name only decides where the content leaves it open. */
@@ -85,7 +97,7 @@ export function inferField(name: string, values: string[]): CsvFieldType {
   if (every(v => csvValues(v).length > 0 && csvValues(v).every(csvLink))) return 'link'
   if (/附件|图片|参考图|缩略图|attachment|image|photo/i.test(name) || every(v => csvValues(v).every(isMediaReference) && csvValues(v).length > 0)) return 'attachment'
   if (every(v => /^https?:\/\/\S+$/i.test(v.trim()))) return 'url'
-  if (/标签|多选|tags/i.test(name) || nonempty.some(v => v.includes('|') || /^\s*\["/.test(v))) return 'multiSelect'
+  if (/标签|多选|tags/i.test(name) || looksLikeLists(nonempty)) return 'multiSelect'
   if (every(isCsvNumber)) return 'number'
   if (every(v => /^[+-]?\d+(?:\.\d+)?%$/.test(v.trim()))) return 'percent'
   if (every(v => dates.test(v.trim()))) return 'date'
