@@ -300,6 +300,8 @@ export class TextStore {
 
   constructor(private source: FileSource, private repaint?: () => void) {}
 
+  get pending() { return this.running > 0 || this.queue.size > 0 }
+
   dispose() {
     this.disposed = true
     this.queue.clear()

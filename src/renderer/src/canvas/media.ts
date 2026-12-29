@@ -60,6 +60,7 @@ export class ThumbStore {
   }
 
   get size() { return this.cache.size }
+  get pending() { return this.running > 0 || this.queue.size > 0 || this.prepared.size > 0 }
   peek(entry: Entry, revision = key(entry)) {
     const hit = this.cache.get(revision)
     if (hit) hit.seen = this.frame

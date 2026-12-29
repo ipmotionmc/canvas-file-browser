@@ -1,4 +1,5 @@
 import { emptyLayout, replaceLayoutId, type DirectoryLayout, type LayoutWrite, type LayoutItem, type GroupLayout } from '@core/directoryLayout'
+import { applyPatch, diffLayout, invertPatch, replacePatchId, type LayoutPatch } from '@core/layoutPatch'
 import type { FileSource } from '@core/types'
 import { FolderDrop } from './folderDrop'
 import type { FolderExit } from './folderExit'
@@ -10,7 +11,7 @@ import type { Node } from './engine'
 import { W0, GAP, type Layout } from './layout'
 
 export interface LayoutEditState { active: boolean; busy: boolean; status: string; canUndo: boolean; canRedo: boolean }
-interface Change { node: Node; before: DirectoryLayout; after: DirectoryLayout }
+interface Change { node: Node; before: DirectoryLayout; after: DirectoryLayout; patch: LayoutPatch }
 interface HistoryStep { changes: Change[]; at: number; restoreCamera?: () => void }
 interface Gesture {
   drop?: FolderDrop<Node>
@@ -37,6 +38,7 @@ export class LayoutEditor {
       for (const change of step.changes) {
         change.before = replaceLayoutId(change.before, oldId, id)
         change.after = replaceLayoutId(change.after, oldId, id)
+        change.patch = replacePatchId(change.patch, oldId, id)
       }
     }
   }
@@ -148,7 +150,10 @@ export class LayoutEditor {
     }
     for (const dir of changed) this.hooks.layoutChanged?.(dir)
     const affected = new Set([...changed].map(dir => this.owner(dir)))
-    const changes = [...affected].map(node => ({ node, before: node.layoutSnapshot.document ?? this.document(node, g.before), after: this.document(node) }))
+    const changes = [...affected].map(node => {
+      const shown = this.document(node, g.before), after = this.document(node)
+      return { node, before: node.layoutSnapshot.document ?? shown, after, patch: diffLayout(shown, after) }
+    })
     if (!changes.length) { this.status = g.previousStatus; this.publish(); return }
     const saved = await this.save(changes, false)
     if (epoch !== this.epoch) return
@@ -232,10 +237,22 @@ export class LayoutEditor {
     if (!step) return
     const changes = step.changes.map(c => {
       const node = this.hooks.currentNode?.(c.node.entry!.path)
-      return node ? { ...c, node } : c
+      return { ...c, node: node ?? c.node }
     })
-    // A later edit or another writer must never be overwritten by history.
-    if (changes.some(c => JSON.stringify(c.node.layoutSnapshot.document) !== JSON.stringify(undo ? c.after : c.before))) {
+    // Others may have worked in the same folder since. Only what this step touched goes back, and only
+    // where nobody has changed it again: history must never overwrite a later edit.
+    let kept = 0
+    for (const c of changes) {
+      const now = c.node.layoutSnapshot.document
+      if (undo) c.patch = invertPatch(c.patch)
+      if (JSON.stringify(now) === JSON.stringify(undo ? c.after : c.before)) { kept++; if (undo) c.after = c.before }
+      else {
+        const merged = applyPatch(now, c.patch, true)
+        kept += merged.applied
+        c.after = merged.document
+      }
+    }
+    if (!kept) {
       from.length = 0
       this.status = '布局已更新，旧的排版记录已失效'
       this.hooks.notice(this.status)
@@ -300,7 +317,7 @@ export class LayoutEditor {
     if (!this.source.saveLayouts) return false
     const epoch = this.epoch
     this.busy = true; this.status = '正在保存布局…'; this.publish()
-    const writes: LayoutWrite[] = changes.map(c => ({ path: c.node.entry!.path, expectedRevision: c.node.layoutSnapshot.revision, document: undo ? c.before : c.after }))
+    const writes: LayoutWrite[] = changes.map(c => ({ path: c.node.entry!.path, expectedRevision: c.node.layoutSnapshot.revision, document: c.after, patch: c.patch }))
     try {
       const result = await this.source.saveLayouts(writes)
       if (epoch !== this.epoch) return false

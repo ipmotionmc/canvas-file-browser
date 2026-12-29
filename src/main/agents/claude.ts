@@ -64,7 +64,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
   // The browser shows its own steps. Their ids, in the order the tools answered.
   const steps: string[] = []
   await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
-  const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
+  const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text},...(result.image?[{type:'image' as const,data:result.image,mimeType:'image/jpeg'}]:[])],isError:!result.success}}}))}) : undefined
   const webTools = browserTools(browser)
   const isBrowserTool = (name?: string) => webTools.some(({ spec }) => name === 'mcp__canvas_browser__' + spec.name)
   const browserServer = webTools.length ? createSdkMcpServer({

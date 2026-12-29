@@ -43,9 +43,11 @@ export interface LayoutSnapshot {
 }
 /** A null document restores a previously absent layout. Only accepted for a known revision. */
 export type LayoutWrite =
-  | { path: string; expectedRevision: string | null; document: DirectoryLayout }
+  | { path: string; expectedRevision: string | null; document: DirectoryLayout
+      /** Only what this change touched. When somebody else saved in the meantime, it is applied to their version. */
+      patch?: import('./layoutPatch').LayoutPatch }
   | { path: string; expectedRevision: string; document: null }
-export type LayoutSaveResult = { ok: true; snapshots: { path: string; snapshot: LayoutSnapshot }[] } | { ok: false; error: string }
+export type LayoutSaveResult = { ok: true; snapshots: { path: string; snapshot: LayoutSnapshot }[] } | { ok: false; error: string; /** The layout changed meanwhile; reading it again helps. */ conflict?: true }
 export const emptyLayout = (): DirectoryLayout => ({ format: LAYOUT_FORMAT, version: 1, items: {} })
 export const missingLayout = (): LayoutSnapshot => ({ document: null, revision: null })
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

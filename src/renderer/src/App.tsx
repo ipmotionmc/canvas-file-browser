@@ -27,6 +27,8 @@ import { CodeView } from './ui/CodeView'
 import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast, readyToFollow } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
+import { connectCanvas } from './agentCanvas/connect'
+import { AgentCursors } from './agentCanvas/AgentCursors'
 
 export { source }
 export let engine: CanvasEngine | null = null
@@ -59,6 +61,8 @@ export function App() {
       void engine?.refreshLoaded()
     }
   }) : undefined, [])
+
+  useEffect(() => desktop ? connectCanvas() : undefined, [])
 
   const canvasCallbacks: import('./canvas/engine').Callbacks = {
       taskActive: (project, directory) => desktop && !useUi.getState().fileBusy &&
@@ -199,6 +203,7 @@ export function App() {
     <Workbench onPick={pick} onRoot={openRoot} recording={recording ?? undefined} conversationTools={recording && <RecordingControls controller={recording} compact={workspaceView === 'workspace'} inMenu={workspaceView !== 'workspace'} />}>
       {picking && <ProjectPicker close={() => setPicking(false)} choose={openRoot} />}
       <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
+      {desktop && root && <AgentCursors key={root.path} root={root.path} />}
       {canvasSelection && !composing && (mediaSelected || canvasSelection.seed) &&
         <CanvasNodeTools openRecipe={() => setSeedPath(canvasSelection.path)} compact={!showRecipe && !!canvasSelection.seed} key={canvasSelection.path} entry={canvasSelection} close={() => setSeedPath(null)} />}
       {root ? (

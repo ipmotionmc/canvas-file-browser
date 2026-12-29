@@ -1,5 +1,7 @@
 import { defaultBoard, resolveSkin } from '@core/skins'
-import { DemandFrames } from './demandFrames'
+import { DemandFrames, unseenFrames } from './demandFrames'
+import type { CanvasFolder } from '@core/canvasArrange'
+import type { CanvasPicture } from '@core/canvasOps'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
 import { containsRank, readRegions, type CanvasRead } from './regions'
@@ -23,6 +25,7 @@ import { planAssetRows, planFolderColumns } from './adaptiveLayout'
 import { planSmallFolder } from './smallFolderLayout'
 import { notePreview } from './notePreview'
 import { FolderMotion } from './folderMotion'
+import { AgentMotion } from './agentMotion'
 import { paintFolderSurface } from './folderSurface'
 import { groupTitle, paintGroupTitle, type GroupTitle } from './groupTitle'
 import { generationGroup, type GenerationGroup } from './generationGroup'
@@ -246,7 +249,7 @@ const inside = (x: number, y: number, n: Node) => {
 }
 
 export class CanvasEngine {
-  private readonly frames = new DemandFrames(() => this.frame(), () => this.releaseIdle())
+  private readonly frames: DemandFrames
   readonly layoutEditor: LayoutEditor
   cfg: Config = { expand: 260, thumb: 60, cache: 300 }
   setConfig(key: keyof Config, value: number) {
@@ -349,7 +352,10 @@ export class CanvasEngine {
   private loadedImages?: Map<string, Entry>
   private readonly folderMotion = new FolderMotion()
   private readonly taskChanges = new TaskChanges()
-  private readonly generationLinks = new GenerationLinks(this.frames.request)
+  private readonly agentMotion = new AgentMotion<Node>()
+  /** Folders that an agent is about to change, and until when that is expected. */
+  private agentFolders = new Map<string, { actor: string; until: number }>()
+  private readonly generationLinks = new GenerationLinks(() => this.frames.request())
   private unloadCount = 0
   private frameNo = 0; private drawnCount = 0
   private lastTrim = 0
@@ -438,7 +444,9 @@ export class CanvasEngine {
     clientX: number; clientY: number
   } | null = null
 
-  constructor(private canvas: HTMLCanvasElement, private source: FileSource, private cb: Callbacks) {
+  /** `unseen` draws a picture for an agent: nobody looks at this canvas or uses it. */
+  constructor(private canvas: HTMLCanvasElement, private source: FileSource, private cb: Callbacks, private readonly unseen = false) {
+    this.frames = new DemandFrames(() => this.frame(), () => this.releaseIdle(), unseen ? unseenFrames() : undefined)
     this.layoutEditor = new LayoutEditor(source, {
       root: () => this.root,
       folderExit: (node, start, peers) => this.folderExit(node, start, peers),
@@ -446,7 +454,8 @@ export class CanvasEngine {
       alignment: moving => this.createAlignment(moving),
       committed: cb.onLayoutCommit,
       currentNode: path => this.findLoaded(path),
-      beginView: () => { this.layoutHome = { ...this.cam }; this.layoutEdgeSince = Infinity },
+      // Whoever takes hold of something wants it where it really is.
+      beginView: () => { this.agentMotion.clear(); this.layoutHome = { ...this.cam }; this.layoutEdgeSince = Infinity },
       restoreView: () => { if (this.layoutHome) this.cam = { ...this.layoutHome }; this.layoutHome = null },
       layoutChanged: dir => {
         this.lastView = undefined
@@ -480,7 +489,10 @@ export class CanvasEngine {
     if (source.onDirectoryChange) this.disposers.push(source.onDirectoryChange(event => {
       if (event.root === this.root?.entry?.path) {
         this.directoryEpoch++
-        this.queueRefresh(event.paths, event.members)
+        // This window may be the one that saved these places.
+        const saved = new Map(event.layouts?.map(l => [l.path, l.revision]))
+        const paths = event.paths.filter(path => !saved.has(path) || this.findLoaded(path)?.layoutSnapshot.revision !== saved.get(path))
+        if (paths.length) this.queueRefresh(paths, event.members)
       }
     }))
     this.bindInput()
@@ -552,6 +564,8 @@ export class CanvasEngine {
     this.framingProject = this.workbench && !this.externalCamera
     this.taskChanges.clear()
     this.folderMotion.clear()
+    this.agentMotion.clear()
+    this.agentFolders.clear()
     this.motion.cancel()
     this.wheelGesture.reset()
     this.wheelLatch = null
@@ -1098,6 +1112,7 @@ export class CanvasEngine {
     for (const d of [...this.loadedDirs]) for (const c of d.children ?? []) {
       if (c.kind === 'dir' && c.entry && want.has(c.entry.path)) { const p = d.virtual ? d.realDir : d; if (p) todo.add(p) }
     }
+    const showAgent = this.watchAgent(todo)
     let success = true, changed = false
     await Promise.all([...todo].map(async d => {
       if (d.pending) await d.pending
@@ -1121,6 +1136,7 @@ export class CanvasEngine {
       if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
       if (changed) {
         this.reflowLayouts()
+        showAgent?.()
         if (success && !this.motionReduced) settle?.(now())
       }
       this.reattachCam()
@@ -1530,7 +1546,8 @@ export class CanvasEngine {
       const opacity = stacked?.get(c) ?? 0
       if (opacity >= 1) continue
       const hits = this.drawnStack.length, files = this.drawnFiles.length, labels = this.captions.length
-      this.drawNode(c, (ox - c.pos.x) / c.s, (oy - c.pos.y) / c.s, z * c.s, liveAlpha * (1 - opacity))
+      const carried = this.agentMotion.size ? this.carried(c) : undefined, { x, y, s } = carried ?? { x: c.pos.x, y: c.pos.y, s: c.s }
+      this.drawNode(c, (ox - x) / s, (oy - y) / s, z * s, liveAlpha * (1 - opacity))
       if (opacity >= .5) {
         // Only the dominant layer is interactive during the transition.
         this.drawnStack.length = hits
@@ -1546,6 +1563,46 @@ export class CanvasEngine {
     } else if (this.captions.length > firstCaption) this.drawCaptions(firstCaption, firstHit)
     // Chrome is drawn after this group's contents, before later siblings: no click-through.
     this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
+  }
+
+  /** What is seen of an item in its folder's units: the picture itself, or the frame. */
+  private seenRect(node: Node): MediaRect {
+    const box = frameBox(node), frame = { x: box.x, y: box.y, w: box.width, h: box.height }
+    return node.kind === 'file' ? this.visibleRect(node, frame) : frame
+  }
+  /** Drawn on its way: same shape as at its place, only moved and scaled. */
+  private carried(node: Node) {
+    const now = this.agentMotion.at(node, this.lastT)
+    if (!now) return
+    const seen = this.seenRect(node), f = now.w / seen.w
+    return { x: now.x - (seen.x - node.pos.x) * f, y: now.y - (seen.y - node.pos.y) * f, s: node.s * f }
+  }
+  /** Changes to these folders come from an agent and are shown being made. */
+  expectAgent(actor: string, folders: string[], ms = 15_000) {
+    for (const folder of folders) this.agentFolders.set(folder, { actor, until: now() + ms })
+  }
+  private watchAgent(dirs: Iterable<Node>) {
+    if (!this.agentFolders.size || this.motionReduced || this.suspended || document.hidden) return
+    const before: { dir: Node; actor: string; places: Map<Node, { rect: MediaRect; x: number; y: number; s: number }> }[] = []
+    for (const dir of dirs) {
+      const expected = dir.entry && this.agentFolders.get(dir.entry.path)
+      if (!expected) continue
+      if (expected.until < now()) { this.agentFolders.delete(dir.entry!.path); continue }
+      if (dir.expanded && dir.children && dir.children.length < 256) before.push({ dir, actor: expected.actor, places: new Map(dir.children.map(c => [c, { rect: this.seenRect(c), x: c.pos.x, y: c.pos.y, s: c.s }])) })
+    }
+    return before.length ? () => {
+      const time = now()
+      for (const { dir, actor, places } of before) {
+        if (!this.attached(dir)) continue
+        this.agentMotion.start(actor, (dir.children ?? []).flatMap(node => {
+          const old = places.get(node)
+          // A folder that only grew around its contents was not touched. Its frame has a motion of its own.
+          if (!old || (node.kind === 'dir' && old.x === node.pos.x && old.y === node.pos.y && old.s === node.s)) return []
+          return [{ node, from: old.rect, to: this.seenRect(node) }]
+        }), time, this.camInFrame(this.cam, dir).z)
+      }
+      this.frames.request()
+    } : undefined
   }
 
   private drawRegionSummary(node: Node, ox: number, oy: number, z: number, alpha: number) {
@@ -2041,7 +2098,8 @@ export class CanvasEngine {
     const settled = !this.fly && this.lastT - this.cameraChangedAt >= 140
     const highResolution = type === 'image' && pixels >= HIRES_PX && !deferred
     if (highResolution || (this.workbench && type === 'image' && !cachedPreview && knownMedia)) {
-      const img = highResolution && settled && cachedPreview ? this.hires.get(entry) : this.hires.peek(entry)
+      // An original drawn from its address would keep the picture from being read back.
+      const img = highResolution && settled && cachedPreview && !this.unseen ? this.hires.get(entry) : this.hires.peek(entry)
       if (img) { src = img; iw = img.naturalWidth; ih = img.naturalHeight }
     }
     if (!src && !deferred) {
@@ -3127,6 +3185,125 @@ export class CanvasEngine {
       }
     }
     return views.map(d => ({ path: d.path, before: d.snapshot.document, after: d.view }))
+  }
+
+  /** Until no drag or save is under way, so that places are final. */
+  private async calm() {
+    for (let n = 0; n < 100 && (this.layoutEditor.interacting || this.drag); n++) await new Promise(done => setTimeout(done, 80))
+    if (this.layoutEditor.interacting || this.drag) throw Error('用户正在拖动画布上的内容，请稍后再试')
+  }
+
+  /** One folder with the place of everything in it. The view stays where it is. */
+  async folderPlaces(path: string, measure = false): Promise<CanvasFolder> {
+    await this.calm()
+    // An agent asks right after changing files, before the watcher has told this window.
+    const loaded = this.findLoaded(path)?.state === 'loaded'
+    const node = await this.walkTo(path, () => true)
+    if (!node || typeof node === 'string') throw Error(node || '画布还没有准备好')
+    if (node.kind !== 'dir' || !(await this.load(node))) throw Error('无法读取「' + node.name + '」')
+    if (loaded) await this.refresh([path])
+    if (node.layoutSnapshot.error) throw Error(node.layoutSnapshot.error)
+    const pictures = (node.children ?? []).filter(c => c.kind === 'file' && isPicture(c.fileType) && !this.mediaDimensions(c)).slice(0, 400)
+    if (pictures.length) {
+      const sizes = await Promise.race([this.thumbs.prepare(pictures.map(c => c.entry!)), new Promise<null>(done => setTimeout(done, measure ? 6000 : 1500, null))])
+      sizes?.forEach((size, i) => { if (size) pictures[i].mediaSize = { revision: entryRevision(pictures[i].entry!), ...size } })
+    }
+    await this.calm()
+    if (!this.attached(node) || !node.children || !node.entry) throw Error('目录已变化，请重试')
+    return {
+      path, revision: node.layoutSnapshot.revision, view: this.layoutEditor.document(node), root: node === this.root,
+      frame: { x: node.originX, y: node.originY, w: node.width, h: node.height },
+      items: node.children.flatMap(child => {
+        if (!child.entry) return []
+        const { name, kind, fileType, childCount, mtime, seed } = child.entry
+        return [{ name, kind, type: fileType, count: childCount, mtime, state: seed?.state, ...this.seenRect(child) }]
+      }),
+    }
+  }
+
+  /** Draws a folder, or the view of another canvas, once everything in it has loaded. */
+  async draw(target: { path: string } | { view: { x: number; y: number; zoom: number }; frame: { width: number; height: number } }, limit = 9000): Promise<CanvasPicture> {
+    if (!this.root || !(await this.load(this.root))) throw Error('无法读取项目目录')
+    if ('view' in target) this.applyCamera(target.view, target.frame)
+    else {
+      const node = await this.walkTo(target.path)
+      if (!node || typeof node === 'string') throw Error(node || '画布还没有准备好')
+      if (node.kind !== 'dir' || !(await this.load(node))) throw Error('无法读取「' + node.name + '」')
+      this.fly = null
+      this.framingProject = false
+      this.cam = { anchor: node, ...this.fitView(node) }
+    }
+    const waiting = () => this.frames.pending || this.thumbs.pending || this.texts.pending || this.folderTextures.needsFrame ||
+      [...this.observedDirs].some(dir => dir.state === 'loading')
+    await new Promise<void>(done => {
+      const end = () => { clearTimeout(timer); off(); done() }
+      // Every arrival paints again, so checking after a paint is enough.
+      const off = this.subscribePaint(() => queueMicrotask(() => { if (!waiting()) end() }))
+      const timer = setTimeout(end, limit)
+      this.frames.request()
+    })
+    const { VW: width, VH: height } = this
+    const sheet = document.createElement('canvas')
+    sheet.width = width; sheet.height = height
+    sheet.getContext('2d')!.drawImage(this.canvas, 0, 0, width, height)
+    const shown = [...this.drawnDirs, ...this.drawnFiles].flatMap(hit => {
+      const x = Math.max(0, hit.sx), y = Math.max(0, hit.sy), w = Math.min(width, hit.sx + hit.sw) - x, h = Math.min(height, hit.sy + hit.sh) - y
+      return hit.node.entry && hit.node !== this.root && Math.min(w, h) >= 10 ? [{ path: hit.node.entry.path, x, y, w, h }] : []
+    })
+    return { data: sheet.toDataURL('image/jpeg', .86).split(',')[1], width, height, shown }
+  }
+
+  /** Where the cursor of an agent points when it works on these items: a point on the screen, even outside the visible part. */
+  cursorPoint(paths: string[], actor?: string): { x: number; y: number; width: number; height: number; key: string } | null {
+    const root = this.root?.entry?.path
+    if (!root || !this.VW || !this.VH) return null
+    const held = actor && this.agentMotion.size ? this.agentMotion.held(actor, now()) : undefined
+    if (held?.node.parent && this.attached(held.node)) {
+      const c = this.camInFrame(this.cam, held.node.parent), r = held.rect, at = held.corner ? 1 : .6
+      return { x: (r.x + r.w * at - c.ox) * c.z + this.VW / 2, y: (r.y + r.h * at - c.oy) * c.z + this.VH / 2, width: this.VW, height: this.VH, key: held.key }
+    }
+    const boxes: MediaRect[] = []
+    for (const path of paths.slice(0, 40)) {
+      // Inside a folder that has not been opened, the folder is what can be pointed at.
+      for (let at = path; under(root, at) && at !== root; at = at.replace(/[/\\][^/\\]+$/, '')) {
+        const node = this.findLoaded(at)
+        if (node) { boxes.push(this.visibleRect(node, this.screenRect(node))); break }
+      }
+    }
+    if (!boxes.length) return { x: this.VW / 2, y: this.VH * .4, width: this.VW, height: this.VH, key: '' }
+    const box = selectionBounds(boxes)
+    // A folder that is larger than the screen is pointed at where it can be seen.
+    const x0 = Math.max(box.x, 0), y0 = Math.max(box.y, 0), x1 = Math.min(box.x + box.w, this.VW), y1 = Math.min(box.y + box.h, this.VH)
+    const seen = x1 > x0 && y1 > y0
+    return { x: seen ? x0 + (x1 - x0) * .62 : box.x + box.w / 2, y: seen ? y0 + (y1 - y0) * .6 : box.y + box.h / 2, width: this.VW, height: this.VH, key: '' }
+  }
+
+  /** Shows what an agent changed, without moving the view. */
+  async afterAgent(paths: string[]) {
+    const root = this.root
+    // Outer folders first: an inner one may be gone, and is then no longer read.
+    const folders = [...new Set(paths.map(p => p.replace(/[/\\][^/\\]+$/, '')))].sort((a, b) => a.length - b.length)
+    for (const folder of folders) await this.refresh([folder])
+    const wait = this.agentMotion.size ? Math.min(4000, this.agentMotion.end() - now()) : 0
+    if (wait > 0) await new Promise(done => setTimeout(done, wait))
+    if (root !== this.root || this.disposed) return
+    const nodes = paths.slice(0, 60).flatMap(p => this.findLoaded(p) ?? [])
+    if (nodes.length <= 24) for (const node of nodes) node.flashAt = now()
+    this.frames.request()
+  }
+
+  /** Brings several items of one folder into view together. */
+  async present(paths: string[]): Promise<string | null> {
+    if (paths.length === 1) return this.reveal(paths[0])
+    const nodes: Node[] = []
+    for (const path of paths.slice(0, 60)) { const node = await this.walkTo(path, () => true); if (node && typeof node !== 'string') nodes.push(node) }
+    const parent = nodes[0]?.parent
+    if (!parent) return '画布里没有这些内容'
+    const together = nodes.filter(n => n.parent === parent)
+    const box = selectionBounds(together.map(n => this.seenRect(n)))
+    this.navigateTo(parent, focusCamera(box, focusArea(this.VW, this.VH - this.bottomInset, 22), this.VW, this.VH, Math.max(this.VW, this.VH)), true)
+    this.selectMany(new Set(together))
+    return null
   }
 
   returnToCamera(view: CanvasScene['camera']) {
@@ -4539,7 +4716,7 @@ export class CanvasEngine {
     if (this.spotlight) this.drawSpotlight(this.spotlight.path, this.spotlight.strength)
     for (const listener of this.paintListeners) listener()
     this.thumbs.endFrame()
-    if (this.fly || this.drag || this.hold || gesture?.moved || this.motion.active ||
+    if (this.fly || this.drag || this.hold || gesture?.moved || this.motion.active || (this.agentMotion.size && this.agentMotion.active(t)) ||
         this.video.needsAnimation || this.folderTextures.needsFrame) this.frames.request()
     this.frames.at(this.folderTextures.nextExpiry)
     // Wake after input settles for hover, finer previews and the return arrow.

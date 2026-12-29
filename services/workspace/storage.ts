@@ -29,6 +29,7 @@ import { posix } from 'node:path'
 import { CLOUD_ROOT, MAX_UPLOAD, cloudUrl, type CloudApi, type DirectoryCursor, type DirectoryPage } from '@core/cloud'
 import { entryRevision, fileTypeOf, type DirectorySnapshot, type Entry, type MoveResult } from '@core/types'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
+import { applyPatch, isPatch } from '@core/layoutPatch'
 import { parseDirectoryLayout, type LayoutWrite, type LayoutSaveResult } from '@core/directoryLayout'
 import {
   parseCsv,
@@ -1032,12 +1033,16 @@ export class Storage implements CloudApi {
       const snapshots = writes.map((w) => {
         const dir = this.get(w.path, 'dir')
         const last = this.layoutFor(dir.id)
-        if (last.revision !== w.expectedRevision) throw Error('布局已变化，请刷新重试')
+        let { document } = w
+        if (last.revision !== w.expectedRevision) {
+          if (!last.document || !w.document || !isPatch(w.patch)) throw Error('布局已变化，请刷新重试')
+          document = applyPatch(last.document, w.patch).document
+        }
         if (w.document === null && !last.revision) throw Error('没有可还原的布局')
         const snapshot =
-          w.document === null
+          document === null
             ? { document: null, revision: null }
-            : { document: parseDirectoryLayout(w.document), revision: randomUUID() }
+            : { document: parseDirectoryLayout(document), revision: randomUUID() }
         this.db
           .prepare('UPDATE entries SET layout=?,rev=? WHERE tenant=? AND id=?')
           .run(

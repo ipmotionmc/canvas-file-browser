@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { descriptions, schemas, type MediaToolBridge } from '../media/contracts'
+import { descriptions, MEDIA_INSTRUCTIONS, schemas, type MediaToolBridge } from '../media/contracts'
 
 export interface HostedTools {
   instructions: string
-  tools: Record<string, { description: string; schema: z.ZodObject; call(args: unknown): Promise<{ success: boolean; text: string }> }>
+  tools: Record<string, { description: string; schema: z.ZodObject; call(args: unknown): Promise<{ success: boolean; text: string; image?: string }> }>
 }
 /** Offer these through the channel both agents already use for the application's own tools. */
 export function hostedTools({ instructions, tools }: HostedTools): MediaToolBridge {
@@ -17,13 +17,14 @@ export function hostedTools({ instructions, tools }: HostedTools): MediaToolBrid
     },
   }
 }
-/** Adds tools to the ones for creative work without touching their instructions. */
-export function withTools(media: MediaToolBridge | undefined, tools: HostedTools['tools']): MediaToolBridge | undefined {
+/** Adds tools to the ones for creative work. Their own instructions follow the ones that are there. */
+export function withTools(media: MediaToolBridge | undefined, tools: HostedTools['tools'], instructions = ''): MediaToolBridge | undefined {
   if (!Object.keys(tools).length) return media
-  const more = hostedTools({ instructions: '', tools })
+  const more = hostedTools({ instructions, tools })
   if (!media) return more
   return {
     ...media,
+    ...(instructions && { instructions: (media.instructions ?? MEDIA_INSTRUCTIONS) + '\n\n' + instructions }),
     tools: [...(media.tools ?? Object.entries(schemas).map(([name, schema]) => ({ name, description: descriptions[name as keyof typeof descriptions], shape: schema.shape as z.ZodRawShape }))), ...more.tools!],
     specs: [...media.specs, ...more.specs],
     call: (name, args) => Object.hasOwn(tools, name) ? more.call(name, args) : media.call(name, args),

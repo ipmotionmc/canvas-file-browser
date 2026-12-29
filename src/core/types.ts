@@ -59,6 +59,8 @@ export interface DirectoryChange {
   root: string
   paths: string[]
   members?: { path: string; names: string[] }[]
+  /** Set when only places on the canvas changed. A window that already has this version need not read again. */
+  layouts?: { path: string; revision: string | null }[]
 }
 
 /** Cache identity also changes on replacement, rename and same-timestamp size changes. */

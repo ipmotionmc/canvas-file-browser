@@ -18,11 +18,14 @@ import {
   type Member,
 } from './fileGroup'
 import { projectSeeds } from './seed'
+import { applyPatch, diffLayout } from './layoutPatch'
 import type { Entry } from './types'
 
 interface Host extends GroupHost {
   readLayout(path: string): Promise<LayoutSnapshot>
   saveLayouts(writes: LayoutWrite[]): Promise<LayoutSaveResult>
+  /** Keep what others changed in the same folders meanwhile, instead of refusing. */
+  merge?: boolean
 }
 
 /** The rendered view includes fallback positions for files without a saved slot. */
@@ -60,9 +63,10 @@ async function prepare(host: Host, changes: Change[], reverse = false) {
   for (const c of changes) {
     const now = await host.readLayout(c.path)
     const [expected, next] = reverse ? [c.after, c.before] : [c.before, c.after]
-    if (now.error || JSON.stringify(expected) !== JSON.stringify(now.document))
-      throw Error(now.error || '布局已更新，未覆盖其他操作的更改')
-    if (expected || next) writes.push(write(c.path, now.revision, next))
+    const changed = JSON.stringify(expected) !== JSON.stringify(now.document)
+    if (now.error || (changed && !host.merge)) throw Error(now.error || '布局已更新，未覆盖其他操作的更改')
+    if (!changed ? expected || next : next || now.revision)
+      writes.push(write(c.path, now.revision, changed && next && now.document ? applyPatch(now.document, diffLayout(expected, next), true).document : next))
   }
   return async () => {
     if (!writes.length) return

@@ -27,7 +27,7 @@ export interface PhoneStatus {
 export const phoneChannels: ReadonlySet<string> = new Set([
   'fs:root', 'fs:setRoot', 'fs:resolve', 'fs:complete', 'fs:move', 'fs:mkdir', 'fs:rename', 'fs:rmdirEmpty', 'fs:createFile', 'fs:saveImages',
   'fs:currentTask', 'fs:search', 'fs:list', 'fs:listUpdates', 'fs:watch', 'fs:thumb', 'clip:files', 'clip:state', 'clip:paste',
-  'layout:read', 'layout:save', 'csv:read', 'csv:edit', 'csv:schema', 'csv:attachments',
+  'layout:read', 'layout:save', 'canvas:undo', 'csv:read', 'csv:edit', 'csv:schema', 'csv:attachments',
   'seeds:jobs', 'seeds:save', 'seeds:update', 'seeds:renew', 'seeds:history', 'seeds:attach', 'seeds:snapshot', 'seeds:capabilities', 'seeds:submit', 'seeds:resume',
   'agent:snapshot', 'agent:detect', 'agent:create', 'agent:models', 'agent:setModel', 'agent:setEffort', 'agent:rename', 'agent:send', 'agent:followUp',
   'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
@@ -36,7 +36,7 @@ export const phoneChannels: ReadonlySet<string> = new Set([
 ])
 /** Events a phone hears. The rest is about windows, accounts and tools of the computer. */
 export const phoneEvents: ReadonlySet<string> = new Set([
-  'fs:changed', 'fs:taskProgress', 'agent:event', 'media:configured', 'plugins:changed', 'plugins:event', 'usage:changed', 'project:changed', 'host:reload', 'host:hello',
+  'fs:changed', 'canvas:activity', 'fs:taskProgress', 'agent:event', 'media:configured', 'plugins:changed', 'plugins:event', 'usage:changed', 'project:changed', 'host:reload', 'host:hello',
 ])
 
 /** "iPhone", "Pixel 8": enough to recognize the phone in one's hand. */
