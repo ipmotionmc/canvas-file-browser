@@ -17,7 +17,8 @@ import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
 import { changedFiles, pathWithin, snapshotFiles } from './files'
 import { runCodex, type CodexOptions } from './codex'
-import { runClaude } from './claude'
+import { restingContext, runClaude } from './claude'
+import type { ContextUse } from '@core/usage'
 import { cleanTitle, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
 import type { SequenceProgress } from '../media/sequences'
 import type { MediaService } from '../media/service'
@@ -39,7 +40,9 @@ interface Dependencies {
   webDone?: (session: object) => void
   media?: MediaService
   /** Counts what a turn uses. */
-  usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account'> }
+  usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account' | 'context'>; held?(session: string): ContextUse | undefined; context?(session: string, use: ContextUse): void }
+  /** Reads how full a Claude conversation is while nothing runs. */
+  resting?: typeof restingContext
   /** Tools for a session that works inside a plugin's folder. */
   plugins?: (cwd: string) => HostedTools | undefined
   /** What enabled plugins can do in any conversation. */
@@ -416,6 +419,15 @@ export class AgentService {
           }))
         },
         ...this.deps.usage?.meter(prefix, session),
+        cost: tokens => {
+          let any = false
+          for (const [id, n] of Object.entries(tokens)) {
+            const message = session.messages.find(m => m.id === `${prefix}:${id}`)
+            if (message && n > 0) { message.tokens = n; any = true }
+          }
+          if (any) this.publish(session)
+        },
+        compacted: () => { session.messages.push({ id: randomUUID(), role: 'notice', text: '上下文快满了，已自动压缩会话', compact: { automatic: true }, at: Date.now() }); this.publish(session, true) },
         activity: (text, kind) => {
           if (signal.aborted) return
           session.activity = text
@@ -569,6 +581,62 @@ export class AgentService {
     session.activity = session.requests.length ? '等待你确认操作' : '正在继续任务'; delete session.activityKind;
     this.publish(session, true)
     resolve(answer)
+  }
+  /** Has the CLI summarize the conversation, so there is room to go on. Resolves when it is done. */
+  async compact(sessionId: string) {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (agentBusy(session.status) || this.active.has(session.id)) throw new Error('当前任务尚未结束')
+    if (!session.providerSessionId) throw new Error('这段会话还没有可以压缩的内容')
+    const executable = this.installations.find(item => item.provider === session.provider && item.available)?.executable
+    if (!executable) throw new Error(`未找到可用的 ${AGENT_LABELS[session.provider]}，请先安装并登录，然后重新检测`)
+    const { status, activity } = session, from = this.deps.usage?.held?.(session.id)?.used
+    const run: ActiveRun = { controller: new AbortController(), answers: new Map(), done: Promise.resolve() }, { signal } = run.controller
+    let finished = false
+    session.runId = randomUUID(); session.status = 'running'; session.activity = '正在压缩会话，腾出上下文'; delete session.activityKind
+    this.active.set(session.id, run)
+    const runner: Runner = this.deps.runners?.[session.provider] ?? (session.provider === 'codex' ? runCodex : runClaude)
+    const work = async () => {
+      try {
+        await runner(executable, session, '/compact', {
+          sessionId: id => { session.providerSessionId = id }, message: () => {}, tool: () => {},
+          // It can take minutes over a poor connection, and a retry is worth knowing.
+          activity: text => { if (!signal.aborted) { session.activity = text; this.publish(session) } },
+          request: async () => ({ approved: false }), compacted: () => { finished = true }, ...this.deps.usage?.meter(randomUUID(), session),
+        }, signal, [], undefined, undefined, false, undefined, { compatibility: this.verifiedTransport, compact: true })
+        if (!signal.aborted && !finished) throw Error('没有压缩成功，请稍后再试')
+      } catch (error) { if (!signal.aborted) throw error } finally {
+        if (finished) {
+          const to = this.deps.usage?.held?.(session.id)?.used
+          session.messages.push({ id: randomUUID(), role: 'notice', text: '已压缩会话', compact: { ...(from && to && to < from && { from, to }) }, at: Date.now() })
+          session.updatedAt = Date.now()
+        }
+        Object.assign(session, { status, activity })
+        delete session.runId; delete session.canSteer
+        this.active.delete(session.id)
+        this.publish(session, true)
+      }
+    }
+    const done = work()
+    run.done = done.catch(() => {})
+    this.publish(session, true)
+    await done
+    // Something was written meanwhile and waits for its turn.
+    const next = signal.aborted || this.closing || session.projectRoot !== this.deps.currentRoot() ? undefined : session.queue?.find(item => item.automatic)
+    if (next) await this.send({ ...next, sessionId: session.id }, next.id)
+  }
+  private looking = new Map<string, Promise<void>>()
+  /** Fills in what takes up the context, for a conversation that has not run since that is kept. */
+  async context(sessionId: string) {
+    const session = this.get(sessionId), usage = this.deps.usage
+    if (session.provider !== 'claude' || !session.providerSessionId || this.active.has(session.id) || !usage?.context || usage.held?.(session.id)?.parts) return
+    const executable = this.installations.find(item => item.provider === 'claude' && item.available)?.executable
+    if (!executable) return
+    const look = this.looking.get(session.id) ?? (this.deps.resting ?? restingContext)(executable, session)
+      .then(use => { if (use && !this.active.has(session.id)) usage.context!(session.id, use) }, () => {}).finally(() => this.looking.delete(session.id))
+    this.looking.set(session.id, look)
+    await look
   }
   stop(sessionId: string) {
     const session = this.get(sessionId), run = this.active.get(sessionId)

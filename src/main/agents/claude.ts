@@ -2,7 +2,7 @@ import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk'
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
 import { claudeStep, stepActivity } from '@core/toolStep'
-import { addTokens, noTokens, type ModelTokens } from '@core/usage'
+import { addTokens, noTokens, shareTokens, type ContextUse, type ModelTokens } from '@core/usage'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
@@ -15,6 +15,32 @@ import { claudeTitle } from './titles'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
 const count = (u: any) => ({ input: (Number(u?.input_tokens) || 0) + (Number(u?.cache_read_input_tokens) || 0) + (Number(u?.cache_creation_input_tokens) || 0), cached: Number(u?.cache_read_input_tokens) || 0, output: Number(u?.output_tokens) || 0 })
+
+const PARTS: Record<string, keyof NonNullable<ContextUse['parts']>> = { system_prompt: 'system', system_tools: 'system', mcp_tools: 'system', mcp_instructions: 'system', custom_agents: 'system', skills: 'skills', memory_files: 'memory', messages: 'talk' }
+/** The CLI's own account of its context, in the few parts a person can do something about. */
+export function claudeContext(u: any): ContextUse | undefined {
+  if (!(u?.totalTokens > 0) || !(u.maxTokens > 0)) return
+  const parts: NonNullable<ContextUse['parts']> = {}
+  for (const row of u.categories ?? []) if (row.kind === 'used' && row.tokens > 0) { const part = PARTS[row.id] ?? 'system'; parts[part] = (parts[part] ?? 0) + row.tokens }
+  const m = u.messageBreakdown, results = Math.min(parts.talk ?? 0, (m?.toolCallTokens ?? 0) + (m?.toolResultTokens ?? 0))
+  if (results) { parts.results = results; parts.talk = parts.talk! - results }
+  const tools = (m?.toolCallsByType ?? []).map((t: any) => ({ name: String(t.name).replace(/^mcp__(.+?)__/, ''), tokens: (t.callTokens ?? 0) + (t.resultTokens ?? 0) }))
+    .filter((t: { tokens: number }) => t.tokens > 0).sort((a: { tokens: number }, b: { tokens: number }) => b.tokens - a.tokens).slice(0, 5)
+  return { used: u.totalTokens, window: u.maxTokens, ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools }) }
+}
+
+/** The same for a conversation at rest. The CLI opens it, tells, and closes again: no model, no hooks, nothing written. */
+export async function restingContext(executable: string, session: AgentSession) {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk')
+  const inbox = new ClaudeInbox(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20_000)
+  const run = query({ prompt: inbox.messages(), options: {
+    pathToClaudeCodeExecutable: executable, cwd: session.cwd, env: cliEnvironment(executable, await executablePaths()), abortController: controller,
+    resume: session.providerSessionId, ...(session.model && { model: session.model }), settingSources: ['user', 'project', 'local'], settings: { disableAllHooks: true },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS }, canUseTool: async () => ({ behavior: 'deny', message: '只读取用量' }),
+  } })
+  try { return claudeContext(await run.getContextUsage({ detail: 'summary' })) }
+  finally { clearTimeout(timer); inbox.close(); run.close() }
+}
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
 export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv): Promise<void> {
@@ -30,6 +56,9 @@ export async function runClaude(executable: string, session: AgentSession, promp
   const resumed = session.providerSessionId
   let turn: ModelTokens = {}, model = '', context = 0
   const tools = new Map<string, { name: string; title: string; input: string; step?: ToolStep }>()
+  // What the last call held, answer included. What the next one holds more is what the tools gave back in between.
+  let held = 0
+  const results = new Map<string, number>()
   await inbox.push(session.providerSessionId ?? '', prompt, references, randomUUID())
   const mediaServer = media ? createSdkMcpServer({name:'canvas_media',version:'1.0.0',tools:(media.tools ?? Object.entries(schemas).map(([name,schema])=>({name,description:descriptions[name as keyof typeof descriptions],shape:schema.shape}))).map(({name,description,shape})=>({name,description,inputSchema:shape,handler:async(args:unknown)=>{const result=await media.call(name,args);return {content:[{type:'text' as const,text:result.text}],isError:!result.success}}}))}) : undefined
   const webTools = browserTools(browser)
@@ -79,6 +108,15 @@ export async function runClaude(executable: string, session: AgentSession, promp
       return response.approved ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: '用户拒绝了本次操作。' }
     },
   } })
+  // Counted by the CLI from what it has. It asks no model and takes a few milliseconds.
+  let looking = false, looked = false
+  const look = async (settled = false) => {
+    if (!sink.context || looking) return
+    looking = true
+    try { const use = claudeContext(await run.getContextUsage({ detail: 'summary' })); if (use && !signal.aborted) { looked = true; sink.context(use, settled) } }
+    catch { /* An older CLI does not tell. The total still comes with the result. */ }
+    finally { looking = false }
+  }
   try {
     sink.onSteer?.((text, refs, id) => inbox.push(session.providerSessionId ?? '', text, refs, id))
     for await (const event of run) {
@@ -88,6 +126,23 @@ export async function runClaude(executable: string, session: AgentSession, promp
       if (data.type === 'system' && data.subtype === 'init') {
         if (typeof data.model === 'string' && data.model) sink.model?.(data.model)
         sink.activity('Claude Code 正在处理任务')
+      }
+      if (data.type === 'system' && data.subtype === 'status') {
+        if (data.status === 'compacting') sink.activity('正在压缩会话，腾出上下文')
+        if (data.compact_result === 'failed') throw new Error(data.compact_error || '没有压缩成功')
+      }
+      if (data.type === 'system' && data.subtype === 'compact_boundary') { held = 0; results.clear(); sink.compacted?.(data.compact_metadata?.trigger === 'auto') }
+      if (data.type === 'stream_event' && !data.parent_tool_use_id) {
+        const { type, message, usage } = data.event
+        if (type === 'message_start' && message?.usage) {
+          const { input } = count(message.usage), added = held && input - held
+          if (added > 0 && results.size) {
+            const shares = shareTokens(added, [...results.values()])
+            sink.cost?.(Object.fromEntries([...results.keys()].map((id, i) => [id, shares[i]])))
+          }
+          results.clear()
+        }
+        if (type === 'message_delta' && usage) { const all = count(usage); if (all.input) held = all.input + all.output }
       }
       if (data.type === 'stream_event') {
         textMessages.stream(data.event)
@@ -123,7 +178,9 @@ export async function runClaude(executable: string, session: AgentSession, promp
         const output = claudeToolOutput(block.content)
         const step = tool?.step && (tool.input && output ? { ...tool.step, outputAt: tool.input.length + 2 } : tool.step)
         sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, toolImages(block.content), step)
+        if (!data.parent_tool_use_id) results.set(block.tool_use_id, output.length + 1)
       }
+      if (data.type === 'user' && !data.parent_tool_use_id) void look()
       if (data.type === 'result') {
         receivedResult = true
         // Totals of the whole conversation. A failed turn has used tokens as well.
@@ -132,8 +189,9 @@ export async function runClaude(executable: string, session: AgentSession, promp
         if (Object.keys(totals).length && data.session_id) {
           const main = data.modelUsage[model], name = main?.canonicalModel ?? (model || Object.keys(totals)[0])
           turn = { [name]: addTokens(turn[name] ?? noTokens(), count(data.usage)) }
-          sink.usage?.({ models: totals, thread: data.session_id, from: resumed, turn, ...(context && main?.contextWindow && { context: { used: context, window: main.contextWindow } }) })
+          sink.usage?.({ models: totals, thread: data.session_id, from: resumed, turn, ...(context && !looked && main?.contextWindow && { context: { used: context, window: main.contextWindow } }) })
         }
+        await look(!!context)
         // The turn is over, though the CLI may keep running (background commands).
         // Later messages wait in the queue for the next turn instead of failing.
         if (!data.queued_turn_count) { inbox.close(); sink.onSteer?.() }

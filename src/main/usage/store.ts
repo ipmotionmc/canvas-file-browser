@@ -16,6 +16,7 @@ export class UsageStore {
         at INTEGER NOT NULL, input INTEGER NOT NULL, cached INTEGER NOT NULL, output INTEGER NOT NULL, PRIMARY KEY (turn, model)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS turns_at ON turns (at);
       CREATE TABLE IF NOT EXISTS contexts (session TEXT PRIMARY KEY, used INTEGER NOT NULL, size INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS context_details (session TEXT PRIMARY KEY, detail TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS threads (thread TEXT PRIMARY KEY, totals TEXT NOT NULL) WITHOUT ROWID;`)
   }
   save(turn: string, at: number, owner: UsageOwner, models: ModelTokens, context?: ContextUse) {
@@ -27,6 +28,11 @@ export class UsageStore {
       if (context && context.window > 0) this.db.prepare('INSERT OR REPLACE INTO contexts VALUES (?,?,?)').run(owner.session, Math.round(context.used), Math.round(context.window))
       this.db.exec('COMMIT')
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
+  }
+  /** How full a conversation is, between the reports of its turn. The details have a table of their own, so an earlier version can still write the other. */
+  context(session: string, { used, window, ...detail }: ContextUse) {
+    this.db.prepare('INSERT OR REPLACE INTO contexts VALUES (?,?,?)').run(session, Math.round(used), Math.round(window))
+    this.db.prepare('INSERT OR REPLACE INTO context_details VALUES (?,?)').run(session, JSON.stringify(detail))
   }
   totals(thread: string): ModelTokens | undefined {
     const row = this.db.prepare('SELECT totals FROM threads WHERE thread=?').get(thread)
@@ -42,7 +48,11 @@ export class UsageStore {
     return [...rows.values()]
   }
   contexts(): Record<string, ContextUse> {
-    return Object.fromEntries(this.db.prepare('SELECT * FROM contexts').all().map((r) => [r.session, { used: Number(r.used), window: Number(r.size) }]))
+    return Object.fromEntries(this.db.prepare('SELECT * FROM contexts LEFT JOIN context_details USING (session)').all().map((r) => {
+      let detail = {}
+      try { detail = JSON.parse(String(r.detail ?? '{}')) } catch { /* The total is still right. */ }
+      return [r.session, { ...detail, used: Number(r.used), window: Number(r.size) }]
+    }))
   }
   close() { this.db.close() }
 }

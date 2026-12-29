@@ -1,7 +1,7 @@
 import type { AgentInstallation, AgentSession, AgentSink } from '@core/agent'
 import type { MediaKind } from '@core/mediaModels'
 import { mediaModel } from '@core/mediaModels'
-import { dayOf, type AccountUsage, type MadeRow, type UsageReport } from '@core/usage'
+import { dayOf, type AccountUsage, type ContextUse, type MadeRow, type UsageReport } from '@core/usage'
 import type { Broadcast, Registry } from '../host'
 import { pathWithin } from '../pathWithin'
 import { Accounts } from './accounts'
@@ -30,14 +30,22 @@ export class UsageService {
     handle('usage:read', () => this.report())
     handle('usage:accounts', (_, fresh?: boolean) => this.accounts.read(fresh === true))
   }
-  meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account'> {
+  meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account' | 'context'> {
     const meter = new TurnMeter(this.store, turn, () => ({ source: session.provider, session: session.id, project: session.projectRoot ?? session.cwd, title: session.title }))
     return {
       // Counting must never stop the work that is counted.
       usage: (update) => { try { meter.report(update); this.changed(); if (session.provider === 'claude') void this.accounts.read(false, 'claude') } catch (error) { console.warn('Unable to save usage', error) } },
+      context: (use, settled) => { try { this.context(session.id, use, settled); this.changed() } catch (error) { console.warn('Unable to save usage', error) } },
       account: (usage) => this.accounts.update(usage),
     }
   }
+  /** Details a conversation from before they were kept does not have yet. */
+  context(session: string, use: ContextUse, settled = false) {
+    const old = this.held(session)
+    if (old && !settled && use.window > old.window) use = { ...use, window: old.window, compactAt: old.compactAt }
+    this.store.context(session, use); this.changed()
+  }
+  held(session: string): ContextUse | undefined { return this.store.contexts()[session] }
   /** Two months, which covers every range on offer. */
   report(now = Date.now()): UsageReport {
     const since = now - 62 * 86_400_000, sessions = new Map(this.options.sessions().map((s) => [s.id, s]))

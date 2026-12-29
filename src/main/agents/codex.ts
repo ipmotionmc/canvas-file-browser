@@ -10,6 +10,7 @@ import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput } from './imageInput'
 import { StdioRpc } from './transport'
+import { shareTokens } from '@core/usage'
 import { codexLimits } from '../usage/accounts'
 import { MEDIA_INSTRUCTIONS, type MediaToolBridge } from '../media/contracts'
 import { CONVERSATION_INSTRUCTIONS } from './conversation'
@@ -44,7 +45,7 @@ export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<st
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export interface CodexOptions { compatibility?: boolean; fork?: boolean }
+export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean }
 
 // Fork only as a user-selected recovery action, before submitting any input.
 // A locked writer can simply be an idle desktop tab, or a still-running task.
@@ -60,7 +61,7 @@ export async function forkConversation(rpc: Pick<StdioRpc, 'call'>, threadId: st
   return result
 }
 
-export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false }: CodexOptions = {}): Promise<void> {
+export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false }: CodexOptions = {}): Promise<void> {
   if (signal.aborted) throw new Error('任务已停止')
   // Older profiles can resume a copy made using the local HTTP provider.
   // Registration alone does not select it for an existing thread.
@@ -76,11 +77,14 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   const wider = !browser && !!media && [7, 9, 11].includes(session.mediaToolsVersion ?? 0)
   const migrate = !!dynamicTools.length && !!threadId && session.mediaToolsVersion !== version && !wider
   if (fork && (!threadId || migrate)) throw Error('会话工具已变化，请重新编辑后发送')
+  if (compact && !threadId) throw Error('这段会话还没有可以压缩的内容')
   // Dynamic tools are declared at thread creation. Preserve visible history when upgrading old sessions.
   const history = migrate ? session.messages.filter(m=>['user','assistant'].includes(m.role)).slice(-12).map(m=>({role:m.role,text:m.text})):[]
   if (migrate) threadId = undefined
   let turnId: string | undefined
-  let before: { input: number; cached: number; output: number } | undefined
+  let before: { input: number; cached: number; output: number } | undefined, earlier: typeof before
+  // A call is reported once its tools are done, and what they gave back is in the next one.
+  let held = 0, asked: [string, number][] = [], done: [string, number][] = []
   let settled = false
   let finish!: () => void
   let fail!: (error: Error) => void
@@ -133,6 +137,10 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   let thought = '', plan = ''
   const thoughts = new Map<string, string>()
   const status = (fallback: string) => thought ? sink.activity(thought, 'thinking') : plan ? sink.activity(plan, 'plan') : sink.activity(fallback)
+  const finished = (item: any) => {
+    const text = item.aggregatedOutput ?? item.result ?? item.contentItems ?? item.output
+    done.push([String(item.id), (typeof text === 'string' ? text : JSON.stringify(text ?? '')).length + 1])
+  }
   rpc.onMessage = message => {
     if (message.method && message.id !== undefined) { void respond(message).catch(error => { if (!signal.aborted) fail(error) }); return }
     const p = message.params ?? {}
@@ -153,47 +161,59 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     }
     if (message.method === 'item/started' || message.method === 'item/completed') {
       const item = p.item ?? {}
-      const done = message.method === 'item/completed'
-      if (!done && item.type === 'agentMessage') { thought = ''; sink.activity('Codex 正在回复') }
-      if (item.type === 'agentMessage' && done) sink.message(String(item.id), String(item.text ?? ''))
+      const ended = message.method === 'item/completed'
+      if (ended && ['commandExecution', 'fileChange', 'mcpToolCall'].includes(item.type)) finished(item)
+      if (item.type === 'contextCompaction') {
+        if (ended) { held = 0; asked = []; done = []; sink.compacted?.(!compact) }
+        else sink.activity('正在压缩会话，腾出上下文')
+      }
+      if (!ended && item.type === 'agentMessage') { thought = ''; sink.activity('Codex 正在回复') }
+      if (item.type === 'agentMessage' && ended) sink.message(String(item.id), String(item.text ?? ''))
       if (item.type === 'commandExecution') {
         const command = String(item.command ?? '')
-        const step = { ...codexCommandStep(command, item.commandActions, done ? item.exitCode : undefined), ...(command && item.aggregatedOutput && { outputAt: command.length + 1 }) }
-        sink.tool(String(item.id), '运行命令', [command, item.aggregatedOutput].filter(Boolean).join('\n'), !done ? 'running' : ['failed', 'declined'].includes(item.status) ? 'failed' : 'completed', {
+        const step = { ...codexCommandStep(command, item.commandActions, ended ? item.exitCode : undefined), ...(command && item.aggregatedOutput && { outputAt: command.length + 1 }) }
+        sink.tool(String(item.id), '运行命令', [command, item.aggregatedOutput].filter(Boolean).join('\n'), !ended ? 'running' : ['failed', 'declined'].includes(item.status) ? 'failed' : 'completed', {
           cwd: item.cwd, command: item.command,
           paths: Array.isArray(item.commandActions) ? item.commandActions.filter((a:any)=>a.type==='read').map((a:any)=>a.path) : []
         }, undefined, step)
-        status(done ? 'Codex 正在处理结果' : stepActivity(step, session.cwd) ?? '正在运行命令')
+        status(ended ? 'Codex 正在处理结果' : stepActivity(step, session.cwd) ?? '正在运行命令')
       }
       if (item.type === 'fileChange') {
         if (typeof item.id === 'string') approvals.fileChange(item.id,
-          !done && Array.isArray(item.changes) ? item.changes : undefined)
+          !ended && Array.isArray(item.changes) ? item.changes : undefined)
         const paths: string[] = (item.changes ?? []).map((change: any) => String(change.path))
-        sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !done ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths }, undefined, { kind: 'edit', targets: paths })
-        status(done ? 'Codex 正在核对结果' : stepActivity({ kind: 'edit', targets: paths }, session.cwd) ?? '正在写入文件')
+        sink.tool(String(item.id), '修改文件', (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), !ended ? 'running' : item.status === 'completed' ? 'completed' : 'failed', { paths }, undefined, { kind: 'edit', targets: paths })
+        status(ended ? 'Codex 正在核对结果' : stepActivity({ kind: 'edit', targets: paths }, session.cwd) ?? '正在写入文件')
       }
       if (item.type === 'mcpToolCall') {
         const step = appToolStep(String(item.tool), item.arguments)
-        sink.tool(String(item.id), `${item.server} / ${item.tool}`, done ? toolDetail(item.error ?? item.result) : '正在调用工具', !done ? 'running' : item.error ? 'failed' : 'completed', undefined, done ? toolImages(item.result) : [], step)
-        if (!done) status(stepActivity(step, session.cwd) ?? `正在使用 ${item.tool}`)
+        sink.tool(String(item.id), `${item.server} / ${item.tool}`, ended ? toolDetail(item.error ?? item.result) : '正在调用工具', !ended ? 'running' : item.error ? 'failed' : 'completed', undefined, ended ? toolImages(item.result) : [], step)
+        if (!ended) status(stepActivity(step, session.cwd) ?? `正在使用 ${item.tool}`)
       }
-      if (item.type === 'imageView' && done && typeof item.path === 'string')
+      if (item.type === 'imageView' && ended && typeof item.path === 'string')
         sink.tool(String(item.id), '查看图片', item.path, 'completed', undefined, [{ path: item.path }], { kind: 'image', targets: [item.path] })
-      if (item.type === 'imageGeneration') sink.tool(String(item.id), '生成图片', String(item.revisedPrompt ?? ''), !done ? 'running' : item.failure ? 'failed' : 'completed', undefined,
-        !done ? [] : typeof item.result === 'string' && item.result ? [{ data: item.result }] : typeof item.savedPath === 'string' ? [{ path: item.savedPath }] : [])
-      if (item.type === 'functionCallOutput' && done) {
+      if (item.type === 'imageGeneration') sink.tool(String(item.id), '生成图片', String(item.revisedPrompt ?? ''), !ended ? 'running' : item.failure ? 'failed' : 'completed', undefined,
+        !ended ? [] : typeof item.result === 'string' && item.result ? [{ data: item.result }] : typeof item.savedPath === 'string' ? [{ path: item.savedPath }] : [])
+      if (item.type === 'functionCallOutput' && ended) {
         const images = toolImages(item.output)
         if (images.length) sink.tool(String(item.id), String(item.name), '', 'completed', undefined, images)
       }
     }
+    if (compact && message.method === 'thread/tokenUsage/updated' && !turnId && p.tokenUsage?.total) { const { total } = p.tokenUsage; earlier = { input: total.inputTokens, cached: total.cachedInputTokens, output: total.outputTokens } }
     // The total covers the whole thread, and resuming repeats an old one. This turn starts right before its first call.
     if (message.method === 'thread/tokenUsage/updated' && turnId && p.turnId === turnId && p.tokenUsage?.total) {
       const { total, last, modelContextWindow } = p.tokenUsage
       const count = (t: any) => ({ input: Number(t?.inputTokens) || 0, cached: Number(t?.cachedInputTokens) || 0, output: Number(t?.outputTokens) || 0 })
-      const now = count(total), call = count(last)
+      const now = count(total), call = count(last), used = Number(last?.totalTokens) || call.input + call.output
+      if (held && call.input > held && asked.length) {
+        const shares = shareTokens(call.input - held, asked.map(([, size]) => size))
+        sink.cost?.(Object.fromEntries(asked.map(([id], i) => [id, shares[i]])))
+      }
+      held = used; asked = done; done = []
+      if (compact && earlier) before ??= earlier
       before ??= { input: now.input - call.input, cached: now.cached - call.cached, output: now.output - call.output }
       sink.usage?.({ models: { [session.usedModel ?? session.model ?? 'codex']: { input: now.input - before.input, cached: now.cached - before.cached, output: now.output - before.output } },
-        ...(modelContextWindow && { context: { used: call.input + call.output, window: modelContextWindow } }) })
+        ...(modelContextWindow && { context: { used, window: modelContextWindow } }) })
     }
     if (message.method === 'account/rateLimits/updated') sink.account?.(codexLimits(p.rateLimits))
     if (message.method === 'error' && p.willRetry) sink.activity('连接中断，Codex 正在重试')
@@ -229,6 +249,13 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     // A name given in the Codex app follows the conversation here.
     if (typeof result.thread.name === 'string' && result.thread.name) sink.title?.(result.thread.name)
     if (signal.aborted) return
+    if (compact) {
+      sink.activity('正在压缩会话，腾出上下文')
+      // The turn that does it announces itself.
+      await rpc.call('thread/compact/start', { threadId })
+      if (signal.aborted) abort()
+      return await completion
+    }
     sink.activity('Codex 正在处理任务')
     const turn = await rpc.call('turn/start', { ...override, threadId, cwd: session.cwd, input: codexInput(prompt, references), approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [session.cwd], networkAccess: false } })
     turnId = turn.turn.id

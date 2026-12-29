@@ -142,6 +142,39 @@ test('service refuses cross-workspace references before invoking the CLI', async
   assert.equal(second.status, 'idle')
 })
 
+test('a conversation is compacted on request, once at a time, and says so', async t => {
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work'), kept = new Map<string, { used: number; window: number }>()
+  await fs.mkdir(work)
+  let release = () => {}, works = true
+  const run = async (_path: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, ...rest: unknown[]) => {
+    sink.sessionId('native')
+    if (prompt !== '/compact') { sink.tool('t', '读取文件', 'x', 'completed'); sink.cost?.({ t: 1234, unknown: 5 }); sink.context?.({ used: 900, window: 1000 }, true); return }
+    assert.equal((rest.at(-1) as { compact?: boolean }).compact, true)
+    await new Promise<void>(done => { release = done; signal.addEventListener('abort', () => done()) })
+    if (!signal.aborted && works) { sink.context?.({ used: 100, window: 1000 }); sink.compacted?.(false) }
+  }
+  const usage = { meter: (_turn: string, session: AgentSession) => ({ context: (use: { used: number; window: number }) => { kept.set(session.id, use) } }), held: (id: string) => kept.get(id) }
+  const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => [{ provider: 'claude', available: true, executable: 'fake' }], runners: { codex: run, claude: run }, usage, titles: { name: async () => '' } })
+  await service.initialize()
+  const session = await service.create('claude', work)
+  await assert.rejects(service.compact(session.id), /没有可以压缩/)
+  await service.send({ sessionId: session.id, text: '读一下', references: [] })
+  await eventually(() => session.status === 'completed')
+  assert.equal(session.messages.find(m => m.role === 'tool')!.tokens, 1234)
+  const first = service.compact(session.id)
+  assert.equal(session.status, 'running'); assert.match(session.activity, /压缩/)
+  await assert.rejects(service.compact(session.id), /尚未结束/)
+  await assert.rejects(service.send({ sessionId: session.id, text: '等等', references: [] }), /尚未结束/)
+  release(); await first
+  assert.equal(session.status, 'completed'); assert.equal(session.runId, undefined)
+  assert.deepEqual(session.messages.at(-1)!.compact, { from: 900, to: 100 })
+  const stopped = service.compact(session.id); await new Promise(done => setImmediate(done)); service.stop(session.id); await stopped
+  assert.equal(session.status, 'completed'); assert.equal(session.messages.filter(m => m.role === 'notice').length, 1)
+  works = false
+  const failing = service.compact(session.id); await new Promise(done => setImmediate(done)); release()
+  await assert.rejects(failing, /没有压缩成功/); assert.equal(session.status, 'completed')
+})
+
 test('sessions in the same directory run together, and each change list says it may include the other', async t => {
   const root = await fixture(t, () => service.dispose()), work = join(root, 'work')
   await fs.mkdir(join(work, 'sub'), { recursive: true })

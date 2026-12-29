@@ -22,7 +22,9 @@ if (process.argv.includes('--version')) { console.log('2.1.311 (test)'); process
 const fs = require('node:fs'), send = data => console.log(JSON.stringify(data)), session_id = 'dcbbbf5b-4b1f-41a8-8c22-5c0e20e3c3f0'
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const data = JSON.parse(line)
-  if (data.type === 'control_request') send({ type: 'control_response', response: { subtype: 'success', request_id: data.request_id, response: {} } })
+  if (data.type === 'control_request') send({ type: 'control_response', response: { subtype: 'success', request_id: data.request_id, response: data.request.subtype !== 'get_context_usage' ? {} : { totalTokens: 124000, maxTokens: 400000, isAutoCompactEnabled: true, autoCompactThreshold: 367000,
+    categories: [{ id: 'system_tools', tokens: 21000, kind: 'used' }, { id: 'skills', tokens: 6000, kind: 'used' }, { id: 'memory_files', tokens: 3000, kind: 'used' }, { id: 'messages', tokens: 94000, kind: 'used' }],
+    messageBreakdown: { toolCallTokens: 2000, toolResultTokens: 61000, toolCallsByType: [{ name: 'Read', callTokens: 1000, resultTokens: 43000 }, { name: 'Bash', callTokens: 1000, resultTokens: 18000 }] } } } })
   if (data.type !== 'user') return
   send({ type: 'system', subtype: 'init', session_id })
   send({ type: 'stream_event', session_id, event: { type: 'message_start', message: { id: 'm1' } } })
@@ -164,6 +166,15 @@ async function test(win) {
   for (const go of [run, run2]) await until(() => go("/写完了$/.test(window.__last.text)&&window.__last.status!=='running'"), 'both see the end')
   assert.equal(await run('window.__last.text'), await run2('window.__last.text'))
 
+  // The stand-in tells how full its context is. On a phone the details are a sheet.
+  await press("document.querySelector('.agent-panel-heading .phone-back')"); await until(() => run("!document.documentElement.dataset.turn && [...document.querySelectorAll('.wb-session')].some(b=>b.innerText.includes('写一段'))"), 'the new conversation in the list')
+  await press("[...document.querySelectorAll('.wb-session')].find(b=>b.innerText.includes('写一段'))")
+  await until(() => run("document.querySelector('.context-meter')?.innerText.trim()==='31%'"), 'how full it is'); await wait(400)
+  await press("document.querySelector('.context-meter')"); await until(() => run("/工具结果/.test(document.querySelector('.context-card.ui-sheet')?.innerText)"), 'what fills it'); await wait(450); await shot('phone-17-context'); await fits('context')
+  await run('history.back()'); await until(() => run("!document.querySelector('.context-card') && !!document.querySelector('.agent-panel-heading .phone-back')"), 'sheet closed'); await wait(300)
+  await press("document.querySelector('.agent-panel-heading .phone-back')"); await until(() => run("!!document.querySelector('.phone-tabs') && !document.documentElement.dataset.turn"), 'list'); await wait(200)
+  await press("[...document.querySelectorAll('.wb-session')].find(b=>b.innerText.includes('海岛日记的分镜'))"); await until(() => run("/先拍海边/.test(document.querySelector('.agent-messages')?.innerText)&&!document.documentElement.dataset.turn"), 'the first one again')
+
   // What is being written on the computer is kept before a phone opens another project. Something half done keeps it open.
   await until(() => desk("!!document.querySelector('#stage canvas, canvas#stage')"), 'canvas on the computer'); await wait(800)
   const spot = await desk("(b=>[Math.round(b.right-60),Math.round(b.top+130)])((document.querySelector('canvas#stage')??document.querySelector('#stage')).getBoundingClientRect())")
@@ -287,7 +298,8 @@ async function test(win) {
   await assert.rejects(ask('/'), /ECONNREFUSED|ECONNRESET/)
   const unexpected = [...new Set(refused)].filter(line => !/[45]\d\d (media|account|agent:autoApprove|runtime:install|plugins:enable|fs:(open|reveal|trash|setRoot|list)|phone|updates|browser)/.test(line) && !/ERR_CONNECTION|Failed to load resource|\[vite\]/.test(line))
   // The table asks for a settings file that need not be there. Nothing else may run into a wall.
-  assert.deepEqual(unexpected.filter(line => !/plugins:call/.test(line)), [])
+  // The stand-in for Claude has no list of models either.
+  assert.deepEqual(unexpected.filter(line => !/plugins:call|agent:models/.test(line)), [])
   console.log('PASS pairing, refusals, conversations, other projects, two phones on one reply, unsaved prompt, pages and ways back, sheets, touch, prompt, photo, table, going away and coming back')
 }
 const fail = async error => { console.error(step, error); if (process.env.BOHU_TEST_SHOT) for (const [name, w] of [['failed-desk', BrowserWindow.getAllWindows().find(w => w !== phone)], ['failed-phone', phone]]) if (w && !w.isDestroyed()) writeFileSync(join(process.env.BOHU_TEST_SHOT, name + '.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }

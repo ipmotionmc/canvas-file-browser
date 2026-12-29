@@ -32,6 +32,8 @@ const message = z.object({
   at: timestamp,
   text: str,
   title: str.optional(),
+  tokens: z.number().int().nonnegative().optional(),
+  compact: z.object({ automatic: z.boolean().optional(), from: z.number().optional(), to: z.number().optional() }).optional(),
   steering: z.boolean().optional(),
   role: z.enum(['user', 'assistant', 'tool', 'notice']),
   state: z.enum(['running', 'completed', 'failed']).optional(),

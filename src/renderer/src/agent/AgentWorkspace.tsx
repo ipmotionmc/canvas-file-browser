@@ -1,4 +1,5 @@
-import { SessionUsage } from '../usage/UsageEntry'
+import { LowAccount } from '../usage/UsageEntry'
+import { CompactNotice, ContextMeter } from '../usage/ContextMeter'
 import { PromptQueue } from './PromptQueue'
 import { ApprovalPicker } from './ApprovalPicker'
 import { AgentPicker } from './AgentPicker'
@@ -281,6 +282,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
             title={[tr('添加图片、引用选中文件、工作目录、录制'), cwd ? tr('本机 ·') + ' ' + cwd : tr('先打开一个文件夹')].join('\n')} onClick={openMore}><Plus /></button>
           {tools}
           {cwd && state.loaded && <ApprovalPicker key={JSON.stringify([session?.id, provider, cwd])} id={session?.id} cwd={cwd} />}
+          {session && !session.partial && <ContextMeter session={session} />}
           <AgentPicker session={session} provider={provider} detecting={detecting} detect={() => void refreshCli()} />
           {busy && <>
             <button type="button" disabled={!ready} aria-label={tr('加入队列')} title={tr('本轮完成后发送 · Tab')}
@@ -299,7 +301,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         })()}
         {state.error && <div className="agent-inline-error" role="alert"><span>{state.error}</span><button aria-label={tr('关闭错误提示')} onClick={state.clearError}><Icon name="close" size={12} /></button></div>}
       </div>
-      <SessionUsage id={session?.id} provider={provider} />
+      <LowAccount provider={provider} />
     </section>}
 
   </>
@@ -347,6 +349,7 @@ const Message = memo(function Message({ message, provider, cwd, files }: { files
   </div> : null
   const pictures = message.references?.flatMap(file => file.kind === 'file' ? workspaceImage(encodeURIComponent(file.path), cwd, file.name, assetUrl) ?? [] : []) ?? []
   const content = <MessageText files={files} text={message.text} cwd={cwd} references={inline.size ? message.references : undefined} />
+  if (message.role === 'notice') return <CompactNotice text={message.text} compact={message.compact ?? {}} />
   if (message.role === 'user') return <UserMessage references={<>{references}<ImageGallery images={pictures} open={path => void previewAgentFile(path)} /></>}>{content}</UserMessage>
   return <article className={'agent-message ' + message.role}>
     {message.role === 'assistant' && <div className="agent-message-author">

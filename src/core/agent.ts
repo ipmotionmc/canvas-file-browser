@@ -57,6 +57,10 @@ export interface AgentMessage {
   step?: ToolStep
   /** When a tool step finished. */
   endedAt?: number
+  /** What its result added to the context. */
+  tokens?: number
+  /** A notice that the conversation was summarized, and how full it was before and after. */
+  compact?: { automatic?: boolean; from?: number; to?: number }
 }
 /** A tool step in terms a person reads: which files, folder, search or command. */
 export interface ToolStep {
@@ -171,6 +175,13 @@ export interface AgentSink {
   tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[], step?: ToolStep): void
   activity(text: string, kind?: AgentSession['activityKind']): void
   usage?(update: import('./usage').UsageUpdate): void
+  /** How full the context is right now. Told after every step. `settled` once a whole turn has run: a CLI may start
+   * out with a larger limit than the one it then works with. */
+  context?(use: import('./usage').ContextUse, settled?: boolean): void
+  /** What tool results added to the context, by the ids given to `tool`. */
+  cost?(tokens: Record<string, number>): void
+  /** The conversation was summarized to make room. */
+  compacted?(automatic: boolean): void
   /** News about the signed-in account that came with a turn. */
   account?(usage: import('./usage').AccountUsage): void
   request(request: Omit<AgentRequest, 'id'>): Promise<AgentAnswer>
