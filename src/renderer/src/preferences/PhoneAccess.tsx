@@ -46,7 +46,7 @@ export function PhoneAccess() {
     {!!status.devices.length && <>
       <h3>{t('已允许的手机')}</h3>
       <ul className="phone-devices">{status.devices.map(d => <li key={d.id}>
-        <Smartphone /><span>{d.name}<small>{d.online ? t('正在使用') : t('上次使用') + ' ' + new Date(d.seenAt).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })}</small></span>
+        <Smartphone /><span>{d.name}<small>{d.online ? t('正在使用') : t('上次使用') + ' ' + new Date(d.seenAt).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })}{d.address && ' · ' + d.address}</small></span>
         <button type="button" onClick={() => act(api.remove(d.id))}><Trash2 />{t('移除')}</button>
       </li>)}</ul>
     </>}

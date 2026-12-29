@@ -86,13 +86,15 @@ type Handler = Parameters<Registry['handle']>[1]
 export type Serve = (req: Request, kind: string, rest: string) => Promise<Response>
 export interface ApiOptions {
   serve: Serve
+  /** Whether this one-time address of a plugin page is in use. Asked before anything that was sent to it is read. */
+  pluginOpen(token: string): boolean
   /** For readers on another device. On the same computer it would only cost time. */
   compress?: boolean
   /** Runs a handler for a tab. Throws or returns a refusal for what this server does not offer. */
   call?(channel: string, args: unknown[], caller: Tab, run: () => unknown): unknown
 }
 
-export function httpHost({ serve, compress = false, call = (_channel, _args, _caller, run) => run() }: ApiOptions) {
+export function httpHost({ serve, pluginOpen, compress = false, call = (_channel, _args, _caller, run) => run() }: ApiOptions) {
   const handlers = new Map<string, Handler>(), tabs = new Map<string, Tab>()
   /** A tab belongs to whoever opened it. Nobody else can listen on it by naming it. */
   const tab = (id: unknown, owner: string) => {
@@ -111,6 +113,7 @@ export function httpHost({ serve, compress = false, call = (_channel, _args, _ca
     /** A plugin's page. Its one-time address is what lets it read its own files. */
     async plugin(req: IncomingMessage, res: ServerResponse, url: URL, ancestors: string) {
       if (!['GET', 'HEAD', 'POST'].includes(req.method!)) return json(res, null, 405)
+      if (!pluginOpen(url.pathname.split('/')[2])) return json(res, null, 404)
       const range = req.headers.range, closed = new AbortController()
       res.once('close', () => closed.abort())
       const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), 'plugin', url.pathname.slice('/plugin/'.length))

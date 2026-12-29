@@ -65,6 +65,7 @@ const registry: Registry = {
     phone.collect.handle(channel, handler)
     ipcMain.handle(channel, async (event, ...args) => {
       mainWindow(event)
+      if (channel === 'fs:setRoot' && args[0] !== workspace?.root) await phone.settle()
       const value = await handler(callerFor(event.sender), ...args)
       if (channel === 'fs:setRoot' && value) phone.broadcast('project:changed', value)
       return value
@@ -76,6 +77,16 @@ const toWindows = (channel: string, ...args: unknown[]) => {
 }
 const broadcast = (channel: string, ...args: unknown[]) => { toWindows(channel, ...args); phone.broadcast(channel, ...args) }
 
+let workbench: BrowserWindow | undefined, asked = 0
+const settled = new Map<number, (reason?: string) => void>()
+/** Before a phone opens another project: the computer puts away what is being written, or says why it cannot. */
+const settleDesk = () => new Promise<void>((done, fail) => {
+  if (!workbench) return done()
+  const id = ++asked, end = (reason?: string) => { clearTimeout(timer); settled.delete(id); if (reason) fail(Error(reason)); else done() }
+  const timer = setTimeout(() => end('电脑没有回应，请稍后再试'), 5000)
+  settled.set(id, end)
+  workbench.webContents.send('project:settle', id)
+})
 let awake: number | undefined
 /** The page phones get. A development run hands on what its dev server makes, so changes show there as well. */
 const phonePage = async (path: string) => {
@@ -91,9 +102,10 @@ const phonePage = async (path: string) => {
 }
 const phone = phoneAccess({
   directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
-  serve: (...args) => workspace!.serve(...args),
+  serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
+  root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,
   receive: (dir, name, req) => workspace!.receive(dir, name, req, Number(req.headers['content-length'])),
-  conversation: id => workspace?.agents.session(id),
+  conversation: id => workspace?.agents.state(id),
   knows: path => workspace?.knows(path) ?? false,
   opened: entry => toWindows('project:changed', entry),
   // A phone in use keeps the computer from falling asleep under it.
@@ -125,6 +137,7 @@ import { createMediaService } from './media/bootstrap'
 function registerNative(workspace: Workspace) {
   ipcMain.handle('fs:pickRoot', async event => {
     const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择项目文件夹', buttonLabel: '用作项目目录' })
+    if (!picked.canceled && picked.filePaths[0]) await phone.settle()
     const entry = picked.canceled || !picked.filePaths[0] ? null : await workspace.openRoot(await fs.realpath(picked.filePaths[0]))
     if (entry) phone.broadcast('project:changed', entry)
     return entry
@@ -159,6 +172,8 @@ function createWindow() {
       nodeIntegration: false,
     },
   })
+  workbench = win
+  win.once('closed', () => { if (workbench === win) workbench = undefined })
   attachUpdates?.(win)
   attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => workspace?.root ?? null)
@@ -250,6 +265,7 @@ async function startWorkspace() {
   })
   registerNative(host)
   phone.register({ handle: (channel, handler) => ipcMain.handle(channel, (event, ...args) => { mainWindow(event); return handler(callerFor(event.sender), ...args) }) })
+  ipcMain.handle('project:settled', (event, id: number, reason?: string) => { mainWindow(event); settled.get(id)?.(reason) })
   registerNativeAgentIpc(registry, agents, root)
   registerRecordingIpc(capture, root, (id, cwd) => host.ownsSession(id, cwd), () => host.recordingStopped())
   attachUpdates = registerUpdates(release, () => shuttingDown || host.busy)

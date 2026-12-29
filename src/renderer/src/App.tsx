@@ -23,7 +23,7 @@ import { PathBar } from './ui/PathBar'
 import { RenameBox } from './ui/RenameBox'
 import { UpdateNotice } from './preferences/UpdateNotice'
 import { CodeView } from './ui/CodeView'
-import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast } from './ui/ops'
+import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast, readyToFollow } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
 
@@ -175,6 +175,7 @@ export function App() {
     openRoot(entry)
     toast((phone ? tr('电脑打开了') : tr('手机打开了')) + '「' + entry.name + '」')
   }) : undefined, [])
+  useEffect(() => desktop ? window.desktop.onProjectSettle(readyToFollow) : undefined, [])
   const pick = async () => {
     if (fileBusy || renaming) return toast(tr('请先完成当前编辑或文件操作'))
     if (!(await settleComposer())) return

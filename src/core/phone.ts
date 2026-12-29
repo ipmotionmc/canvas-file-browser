@@ -1,12 +1,12 @@
-import type { AgentEvent, AgentMessage, AgentSession } from './agent'
+import type { AgentEvent, AgentMessage, AgentSession, ApprovalMode } from './agent'
 
 /** A whole conversation and the number of its state, which the next changes build on. */
-export interface PhoneSession { session: AgentSession; rev: number }
+export interface PhoneSession { session: AgentSession; rev: number; approvalMode?: ApprovalMode }
 /** The session without its messages, and for the one being read what changed in them: everything from `from` on. */
 export type PhoneSessionEvent = AgentEvent & { patch?: { base: number; rev: number; from: number; messages: AgentMessage[] } }
 
 /** A phone or tablet that was allowed in. Its secret never leaves the main process and the phone itself. */
-export interface PhoneDevice { id: string; name: string; addedAt: number; seenAt: number; online: boolean }
+export interface PhoneDevice { id: string; name: string; /** The computer's address it was let in at. Browsers keep a pass for that address only. */ address: string; addedAt: number; seenAt: number; online: boolean }
 /** Someone scanned the code. Both screens show the same number, so the right phone is let in. */
 export interface PhoneRequest { id: string; name: string; number: string; address: string }
 export interface PhoneStatus {

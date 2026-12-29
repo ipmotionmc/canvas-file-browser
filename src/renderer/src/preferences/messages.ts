@@ -1401,5 +1401,5 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "手机访问": ["Phone access", "手機存取"],
   "从手机上传": ["Upload from this phone", "從手機上傳"],
   "连不上电脑，正在重试": ["Cannot reach the computer. Trying again", "連不上電腦，正在重試"],
-  "确认电脑没有睡眠、在同一个 Wi-Fi，且「手机访问」已打开": ["Check that it is awake, on the same Wi-Fi, and phone access is on", "確認電腦沒有睡眠、在同一個 Wi-Fi，且「手機存取」已開啟"],
+  "确认电脑没有睡眠、在同一个 Wi-Fi，且「手机访问」已打开。电脑换过网络时，请重新扫码": ["Check that it is awake, on the same Wi-Fi, and phone access is on. If the computer changed networks, scan the code again", "確認電腦沒有睡眠、在同一個 Wi-Fi，且「手機存取」已開啟。電腦換過網路時，請重新掃碼"],
 }

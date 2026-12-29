@@ -368,6 +368,7 @@ export class PluginService {
   // ---- Page and file addresses ----
 
   /** @param rest token/ui/… for the plugin's own files, token/file/… for what it may read */
+  isOpen(token: string) { return this.grants.get(token)?.root === this.options.root() }
   async serve(req: Request, rest: string): Promise<Response> {
     const at = rest.indexOf('/'), next = rest.indexOf('/', at + 1)
     const grant = this.grants.get(rest.slice(0, at))

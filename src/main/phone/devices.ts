@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import type { PhoneDevice, PhoneRequest } from '@core/phone'
 
 const digest = (text: string) => createHash('sha256').update(text).digest()
+const network = (address: string) => address.split('.').slice(0, 3).join('.')
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b))
 /** How long a code can be scanned, a scanned one waits for its answer, and a phone that stayed away is remembered. */
 export const codeMinutes = 5, answerMinutes = 2, rememberDays = 90
 
-interface Saved { id: string; name: string; hash: string; addedAt: number; seenAt: number }
-type Pending = PhoneRequest & { until: number; token?: string; denied?: boolean }
+interface Saved { id: string; name: string; hash: string; address: string; addedAt: number; seenAt: number }
+type Pending = PhoneRequest & { until: number; at: string; replaces?: string; token?: string; denied?: boolean }
 
 /** Who may come in. A phone proves itself with a random secret; only its hash is kept, in a file of this user. */
 export function phoneDevices(directory: string, now: () => number = Date.now) {
@@ -40,26 +41,33 @@ export function phoneDevices(directory: string, now: () => number = Date.now) {
     renew() { code = ''; return this.code() },
     /** Nothing that was scanned or is waiting survives turning access off. */
     forget() { code = ''; pending.clear() },
-    ask(given: unknown, name: string, address: string): Pending | undefined {
+    /** `at` is the computer's address the phone came to, `before` the device it was let in as already. */
+    ask(given: unknown, name: string, address: string, at = '', before?: string): Pending | undefined {
       tidy()
       if (typeof given !== 'string' || !code || now() > codeUntil || !same(given, code) || pending.size >= 5) return
       code = ''
       const taken = new Set([...pending.values()].map(p => p.number))
       let number: string
       do number = String(randomInt(1000, 10000)); while (taken.has(number))
-      const request: Pending = { id: randomBytes(24).toString('hex'), name, number, address, until: now() + answerMinutes * 60_000 }
+      const request: Pending = { id: randomBytes(24).toString('hex'), name, number, address, at, ...(before && { replaces: before }), until: now() + answerMinutes * 60_000 }
       pending.set(request.id, request)
       return request
     },
     requests(): PhoneRequest[] { tidy(); return [...pending.values()].filter(p => !p.token && !p.denied).map(({ id, name, number, address }) => ({ id, name, number, address })) },
-    answer(id: string, allow: boolean) {
+    /** Gives back the earlier records of this phone, which the new one takes the place of. */
+    answer(id: string, allow: boolean, addresses: string[] = []) {
       tidy()
       const request = pending.get(id)
-      if (!request || request.token || request.denied) return
-      if (!allow) { request.denied = true; return }
+      if (!request || request.token || request.denied) return []
+      if (!allow) { request.denied = true; return [] }
       request.token = randomBytes(32).toString('hex')
-      devices.push({ id: randomUUID(), name: request.name, hash: digest(request.token).toString('hex'), addedAt: now(), seenAt: now() })
+      // The router gave the computer another address, so the pass this phone has does not reach it any more.
+      const moved = (d: Saved) => d.name === request.name && d.address !== request.at && network(d.address) === network(request.at) && !addresses.includes(d.address)
+      const old = devices.filter(d => d.id === request.replaces || moved(d))
+      devices = devices.filter(d => !old.includes(d))
+      devices.push({ id: randomUUID(), name: request.name, address: request.at, hash: digest(request.token).toString('hex'), addedAt: now(), seenAt: now() })
       save()
+      return old.map(d => d.id)
     },
     /** What the waiting phone learns. The secret is handed out once. */
     collect(id: string): { state: 'waiting' | 'denied' | 'gone' } | { state: 'allowed'; token: string } {
@@ -81,7 +89,7 @@ export function phoneDevices(directory: string, now: () => number = Date.now) {
     },
     remove(id: string) { const kept = devices.filter(d => d.id !== id); if (kept.length !== devices.length) { devices = kept; save() } },
     list(online: (id: string) => boolean): PhoneDevice[] {
-      return devices.map(({ id, name, addedAt, seenAt }) => ({ id, name, addedAt, seenAt, online: online(id) })).sort((a, b) => Number(b.online) - Number(a.online) || b.seenAt - a.seenAt)
+      return devices.map(({ id, name, address, addedAt, seenAt }) => ({ id, name, address, addedAt, seenAt, online: online(id) })).sort((a, b) => Number(b.online) - Number(a.online) || b.seenAt - a.seenAt)
     },
   }
 }

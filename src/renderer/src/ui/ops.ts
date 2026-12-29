@@ -57,12 +57,19 @@ export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean
 
 // Opening a project changes both the host filesystem root and the renderer's canvas.
 let switchingProject = false
+const occupied = () => {
+  const state = useUi.getState()
+  return !!state.renaming || state.fileBusy || state.pathJumping || state.layoutEdit.busy || !!state.fileTask && !taskFinished(state.fileTask)
+}
+/** Another device wants to open a project. What is being written here is kept first; anything else unfinished keeps the project open. */
+export async function readyToFollow() {
+  const free = await settleComposer() && !switchingProject && !occupied() && !useUi.getState().editingTab
+  return free ? undefined : '电脑上有没完成的编辑或文件操作，请先在电脑上处理'
+}
 export async function openProjectPath(path: string, onRoot: (entry: Entry) => void) {
   if (switchingProject || !(await settleComposer())) return false
-  const state = useUi.getState()
   if (switchingProject) return false
-  if (state.renaming || state.fileBusy || state.pathJumping || state.layoutEdit.busy ||
-      (state.fileTask && !taskFinished(state.fileTask))) {
+  if (occupied()) {
     toast('请先完成当前编辑或文件操作')
     return false
   }
@@ -72,8 +79,8 @@ export async function openProjectPath(path: string, onRoot: (entry: Entry) => vo
     if (next?.kind !== 'dir') throw Error()
     onRoot(next)
     return true
-  } catch {
-    toast('项目目录不可用，请检查目录是否已移动', { kind: 'bad' })
+  } catch (error) {
+    toast(phone && error instanceof Error && error.message || '项目目录不可用，请检查目录是否已移动', { kind: 'bad' })
     return false
   } finally { switchingProject = false }
 }

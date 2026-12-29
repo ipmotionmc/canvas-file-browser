@@ -8,7 +8,15 @@ export function localTransport(): Transport {
   const online = (on: boolean) => window.dispatchEvent(new CustomEvent('bohu:online', { detail: on }))
   const events = new EventSource('/api/events?client=' + client)
   events.onopen = () => online(true)
-  events.onerror = () => online(false)
+  /** The browser gives up for good when it was turned away. The page then says why: this phone was removed, or the link is old. */
+  const again = async () => {
+    if (await fetch('/api/session').catch(() => null)) location.reload()
+    else setTimeout(again, 3000)
+  }
+  events.onerror = () => {
+    online(false)
+    if (events.readyState === EventSource.CLOSED) setTimeout(again, 1000)
+  }
   events.onmessage = ({ data }) => {
     const { channel, args } = JSON.parse(data)
     if (channel === 'host:reload') return location.reload()

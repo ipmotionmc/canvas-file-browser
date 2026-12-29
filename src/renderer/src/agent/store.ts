@@ -73,7 +73,9 @@ function activateProject(path: string | null, initial = false) {
   const project = state.sessions.filter(s => s.projectRoot === path)
   const last = read<string | null | undefined>('agent-active:' + path, undefined)
   const fallback = read<string | null>('agent-active', null)
-  const activeId = last === '' ? null : (project.find(s => s.id === (last ?? fallback)) ?? project[0])?.id ?? null
+  // A phone goes on reading what it reads when the computer opens another project.
+  const reading = phone && !initial && state.view === 'conversation' && state.sessions.some(s => s.id === state.activeId)
+  const activeId = reading ? state.activeId : last === '' ? null : (project.find(s => s.id === (last ?? fallback)) ?? project[0])?.id ?? null
   let drafts = state.drafts
   if (path && drafts.new && !drafts['new:' + path]) {
     drafts = { ...drafts, ['new:' + path]: drafts.new }

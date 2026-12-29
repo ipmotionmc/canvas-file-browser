@@ -53,6 +53,8 @@ export function phoneAccess(o: PhoneAccessOptions) {
   return {
     collect: { handle: (channel, handler) => { handlers.set(channel, handler) } } satisfies Registry,
     broadcast: (channel: string, ...args: unknown[]) => server?.broadcast(channel, ...args),
+    /** Before the computer opens another project. */
+    settle: async () => server?.settle(),
     status, stop: () => { clearInterval(timer); return once(stop) },
     /** Only for the computer's own windows. */
     register({ handle }: Registry) {
@@ -61,7 +63,7 @@ export function phoneAccess(o: PhoneAccessOptions) {
       handle('phone:enable', (_, on: boolean) => once(on === true ? start : stop).then(act(() => {})))
       handle('phone:renew', act(() => devices.renew()))
       handle('phone:choose', (_, address: string) => act(() => { chosen = String(address) })())
-      handle('phone:answer', (_, id: string, allow: boolean) => act(() => devices.answer(String(id), allow === true))())
+      handle('phone:answer', (_, id: string, allow: boolean) => act(() => { for (const old of devices.answer(String(id), allow === true, addresses())) server?.drop(old) })())
       handle('phone:remove', (_, id: string) => act(() => { devices.remove(String(id)); server?.drop(String(id)) })())
     },
   }

@@ -23,12 +23,12 @@ export function phoneAgent(api: AgentApi, transport: Transport) {
   const read = (id: string): Promise<void> => {
     if (reading?.id === id) return reading.done
     early = []
-    const done = transport.invoke('phone:conversation', id).then(({ session, rev }: PhoneSession) => {
+    const done = transport.invoke('phone:conversation', id).then(({ session, rev, approvalMode }: PhoneSession) => {
       // Somebody opened another one meanwhile.
       if (reading?.done !== done) return
       open = { id, rev, messages: session.messages }
       reading = undefined
-      tell({ type: 'session', session })
+      tell({ type: 'session', session, ...(approvalMode && { approvalMode }) })
       // Only what is newer than the answer. Numbers grow.
       for (const event of early.splice(0)) if (!event.patch || event.patch.rev > open.rev) take(event)
     }).finally(() => { if (reading?.done === done) reading = undefined })

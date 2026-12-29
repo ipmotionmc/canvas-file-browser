@@ -7,15 +7,15 @@ import { guard, httpHost, json, PAGE, type Serve } from '../main/httpHost'
 
 const digest = (text: string) => createHash('sha256').update(text).digest()
 
-export interface ServerOptions { publicDir: string; platform: string; serve: Serve }
+export interface ServerOptions { publicDir: string; platform: string; serve: Serve; pluginOpen(token: string): boolean }
 
 /**
  * The same handlers as the client, over HTTP on this computer only. They can run an agent and change
  * files, so every API request needs the random key from the link printed at startup.
  */
-export function localServer({ publicDir, platform, serve }: ServerOptions) {
+export function localServer({ publicDir, platform, serve, pluginOpen }: ServerOptions) {
   const key = randomBytes(24).toString('hex')
-  const host = httpHost({ serve, call: async (channel, _args, caller, run) => {
+  const host = httpHost({ serve, pluginOpen, call: async (channel, _args, caller, run) => {
     const value = await run()
     if (channel === 'fs:setRoot' && value) for (const other of host.tabs.values()) if (other !== caller) other.send('host:reload')
     return value

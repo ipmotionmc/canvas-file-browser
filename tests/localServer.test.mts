@@ -22,7 +22,7 @@ test('the browser edition serves real project files and agents only to the holde
   await fs.writeFile(join(other, 'secret.txt'), 'secret')
   await fs.writeFile(join(userData, 'config.json'), JSON.stringify({ root }))
   let workspace: Workspace
-  const local = localServer({ publicDir, platform: 'darwin', serve: (...args) => workspace.serve(...args) })
+  const local = localServer({ publicDir, platform: 'darwin', serve: (...args) => workspace.serve(...args), pluginOpen: token => workspace.plugins.isOpen(token) })
   workspace = new Workspace({
     userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/',
     clipboard: { read: async () => ({ paths: [], token: null }), write: async () => {}, clear: async () => {} },

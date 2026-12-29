@@ -249,6 +249,14 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     ipc.on('project:changed', handler)
     return () => { ipc.removeListener('project:changed', handler) }
   },
+  /** Another device is about to open a project. Answers once nothing written here would be lost, or with the reason why not. */
+  onProjectSettle: (ready: () => Promise<string | undefined>) => {
+    const handler = (_event: unknown, id: number) => {
+      void ready().catch(String).then(reason => ipc.invoke('project:settled', id, reason)).catch(() => {})
+    }
+    ipc.on('project:settle', handler)
+    return () => { ipc.removeListener('project:settle', handler) }
+  },
   root: (): Promise<Entry | null> => ipc.invoke('fs:root'),
   pickRoot: (): Promise<Entry | null> => ipc.invoke('fs:pickRoot'),
   resolve: (input: string): Promise<Resolved> => ipc.invoke('fs:resolve', input),

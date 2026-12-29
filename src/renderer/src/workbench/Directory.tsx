@@ -292,6 +292,14 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
     )
   }
   const start = virtual ? range.start : 0
+  const menu = (e: Entry | null, x: number, y: number) => {
+    if (e) select(e)
+    void contextMenu({ x, y, dir: e?.kind === 'dir' ? e : dir, target: e, isRoot: false })
+  }
+  // iOS has no contextmenu for a held finger. Scrolling cancels the pointer, and lifting it afterwards is no tap.
+  const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; x: number; y: number; opened?: boolean }>({ x: 0, y: 0 })
+  const release = () => clearTimeout(hold.current.timer)
+  useEffect(() => release, [])
   return (
     <div
       className="directory-browser"
@@ -318,6 +326,19 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
         className={'directory ' + mode}
         aria-label={dir.name}
         tabIndex={0}
+        {...(phone && {
+          onPointerDown: (ev: React.PointerEvent) => {
+            release()
+            const { clientX: x, clientY: y } = ev, el = (ev.target as HTMLElement).closest<HTMLElement>('.directory-item')?.querySelector<HTMLElement>('[data-index]')
+            hold.current = { x, y }
+            if (!ev.isPrimary) return
+            const e = el ? items[Number(el.dataset.index)] : null
+            hold.current.timer = setTimeout(() => { hold.current.opened = true; menu(e, x, y) }, 500)
+          },
+          onPointerMove: (ev: React.PointerEvent) => { if (Math.hypot(ev.clientX - hold.current.x, ev.clientY - hold.current.y) > 10) release() },
+          onPointerUp: release, onPointerCancel: release,
+          onClickCapture: (ev: React.MouseEvent) => { if (hold.current.opened) { hold.current.opened = false; ev.preventDefault(); ev.stopPropagation() } },
+        })}
         data-selection={selectedIndex >= 0 ? selected?.path : undefined}
         style={{ gridTemplateColumns: 'repeat(' + range.columns + ',minmax(0,1fr))', overflowAnchor: 'none' }}
         onMouseDown={(ev) => {
@@ -345,7 +366,8 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
         }}
         onContextMenu={(ev) => {
           ev.preventDefault()
-          void contextMenu({ x: ev.clientX, y: ev.clientY, dir, target: null, isRoot: false })
+          release()
+          if (!hold.current.opened) menu(null, ev.clientX, ev.clientY)
         }}
       >
         {!ready ? (
@@ -368,14 +390,9 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
             onContextMenu={(ev) => {
               ev.preventDefault()
               ev.stopPropagation()
-              select(e)
-              void contextMenu({
-                x: ev.clientX,
-                y: ev.clientY,
-                dir: e.kind === 'dir' ? e : dir,
-                target: e,
-                isRoot: false,
-              })
+              release()
+              // Android sends this as well, after the held finger opened the menu.
+              if (!hold.current.opened) menu(e, ev.clientX, ev.clientY)
             }}
           >
             <button

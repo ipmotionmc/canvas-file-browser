@@ -16,5 +16,5 @@ export function PhoneConnection() {
     window.addEventListener('bohu:online', change)
     return () => { clearTimeout(timer); window.removeEventListener('bohu:online', change) }
   }, [])
-  return lost ? <div className="phone-lost" role="alert"><WifiOff /><span>{t('连不上电脑，正在重试')}<small>{t('确认电脑没有睡眠、在同一个 Wi-Fi，且「手机访问」已打开')}</small></span></div> : null
+  return lost ? <div className="phone-lost" role="alert"><WifiOff /><span>{t('连不上电脑，正在重试')}<small>{t('确认电脑没有睡眠、在同一个 Wi-Fi，且「手机访问」已打开。电脑换过网络时，请重新扫码')}</small></span></div> : null
 }

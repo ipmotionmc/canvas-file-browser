@@ -7,7 +7,7 @@ const head = (session: AgentSession): AgentSession => ({ ...session, messages: [
 
 /** A conversation can hold megabytes, and the client's own window gets all of it several times a second. A phone
  * gets the list first, one conversation when it is opened, and from then on only the messages that changed. */
-export function phoneConversations(tabs: () => Iterable<Tab>, find: (id: string) => AgentSession | undefined) {
+export function phoneConversations(tabs: () => Iterable<Tab>, find: (id: string) => AgentEvent | undefined) {
   /** What the phones that read this conversation have: a number for the state and each message as it was sent. */
   const known = new Map<string, { rev: number; parts: string[] }>()
   const reading = new WeakMap<Tab, Set<string>>(), waiting = new Map<string, { event: AgentEvent; timer: NodeJS.Timeout }>()
@@ -31,16 +31,17 @@ export function phoneConversations(tabs: () => Iterable<Tab>, find: (id: string)
     head,
     /** Everything of one conversation. The tab hears its changes from now on, and only this one's. */
     open(tab: Tab, id: string): PhoneSession {
-      const session = find(id)
-      if (!session) throw Error('找不到这段对话')
+      const now = find(id)
+      if (!now) throw Error('找不到这段对话')
+      const { session, approvalMode } = now
       reading.set(tab, new Set([id]))
       const old = known.get(id), parts = session.messages.map(message => JSON.stringify(message))
       // Other phones reading it keep their number, so their next change still fits.
       if (!old || old.parts.length !== parts.length || parts.some((part, i) => part !== old.parts[i])) {
-        if (old && readers(id).length > 1) tell({ type: 'session', session })
+        if (old && readers(id).length > 1) tell(now)
         else known.set(id, { rev: ++count, parts })
       }
-      return { session, rev: known.get(id)!.rev }
+      return { session, rev: known.get(id)!.rev, ...(approvalMode && { approvalMode }) }
     },
     event(event: AgentEvent) {
       const { id } = event.session, before = waiting.get(id)

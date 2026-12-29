@@ -179,6 +179,7 @@ export class Workspace {
     this.history?.edit(root, [path])
     return path
   }
+  async inside(path: string) { return (await resolveInput(path, this.root)).inRoot }
   /** Projects that already have conversations here, and the open one. */
   knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
 

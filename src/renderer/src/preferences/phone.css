@@ -33,7 +33,7 @@
 [data-shell=phone] #root { box-sizing:border-box; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 [data-shell=phone] :is(.wb,.wb-dialog,.preferences) :is(input:not([type=range],[type=checkbox]),textarea,select),
 [data-shell=phone] :is(#agent-prompt,.agent-prompt-field>*,.seed-editor .cm-scroller,.rename input,.directory-rename input) { font-size:16px !important; }
-[data-shell=phone] #stage { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+[data-shell=phone] :is(#stage,.directory) { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
 [data-shell=phone] .wb button { -webkit-tap-highlight-color:transparent; }
 [data-shell=phone] .wb-dialog { max-height:86dvh; }
 .phone-lost { position:fixed; z-index:60; left:12px; right:12px; top:calc(env(safe-area-inset-top) + 54px); display:flex; align-items:center; gap:10px; max-width:420px; margin:auto; padding:10px 14px; border-radius:12px; background:var(--ink); color:var(--panel,#fff); box-shadow:var(--float); font:500 13px/1.45 var(--font-ui); }

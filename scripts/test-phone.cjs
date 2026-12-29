@@ -8,14 +8,36 @@ const { randomUUID } = require('node:crypto')
 const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } = require('node:fs')
 const { request } = require('node:http')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { join, delimiter } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-phone-')))
 const profile = join(tmp, 'profile'), root = join(tmp, '海岛日记'), other = join(tmp, '灯塔短片')
 mkdirSync(profile); mkdirSync(join(root, '素材'), { recursive: true }); mkdirSync(other)
 app.setPath('userData', profile); app.setPath('sessionData', profile); app.dock?.hide()
 app.commandLine.appendSwitch('lang', 'zh-CN')
-process.env.PATH += ':/opt/homebrew/bin:/usr/local/bin'
+process.env.PATH = tmp + delimiter + process.env.PATH + ':/opt/homebrew/bin:/usr/local/bin'
+// Stands in for the model and writes its reply slowly, a few letters at a time, until the test lets it finish.
+writeFileSync(join(tmp, 'claude'), `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('2.1.311 (test)'); process.exit(0) }
+const fs = require('node:fs'), send = data => console.log(JSON.stringify(data)), session_id = 'dcbbbf5b-4b1f-41a8-8c22-5c0e20e3c3f0'
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const data = JSON.parse(line)
+  if (data.type === 'control_request') send({ type: 'control_response', response: { subtype: 'success', request_id: data.request_id, response: {} } })
+  if (data.type !== 'user') return
+  send({ type: 'system', subtype: 'init', session_id })
+  send({ type: 'stream_event', session_id, event: { type: 'message_start', message: { id: 'm1' } } })
+  let text = '', n = 0
+  const timer = setInterval(() => {
+    const more = '第' + ++n + '句。'; text += more
+    send({ type: 'stream_event', session_id, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: more } } })
+    if (!fs.existsSync(${JSON.stringify(join(tmp, 'finish'))})) return
+    clearInterval(timer)
+    send({ type: 'assistant', session_id, message: { id: 'm1', content: [{ type: 'text', text: text + '写完了' }] } })
+    send({ type: 'result', session_id, subtype: 'success', is_error: false, result: text, queued_turn_count: 0 })
+    send({ type: 'system', subtype: 'status', status: 'idle', session_id })
+  }, 60)
+})
+`, { mode: 0o700 })
 const picture = (path, a, b) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `gradients=s=1280x720:c0=${a}:c1=${b}:n=2:seed=4`, '-frames:v', '1', path])
 picture(join(root, '灯塔.png'), '#20435e', '#f0c48a'); picture(join(root, '素材', '海岸.png'), '#5d8a78', '#d8c48a'); picture(join(tmp, 'IMG_0001.png'), '#8a5a3c', '#f0c48a')
 writeFileSync(join(root, '分镜.csv'), '镜号,画面,状态\n01,海边,待拍\n02,灯塔,已拍\n')
@@ -118,6 +140,43 @@ async function test(win) {
   await until(() => run("window.desktop.root().then(r=>r.name==='海岛日记')"), 'and the phone follows the computer')
   await until(() => run("document.querySelector('#directory-bar .current')?.textContent.includes('海岛日记')"), 'phone shows it')
 
+  // Several phones on the same conversation, one of them coming in while the reply is being written.
+  const second = new BrowserWindow({ show: false, width: 390, height: 844, webPreferences: { partition: 'phone-2', backgroundThrottling: false } }), run2 = code => second.webContents.executeJavaScript(code)
+  second.webContents.setUserAgent(agent.replace('iPhone;', 'Linux; Android 16; Pixel 9;').replace('iPhone OS', 'x'))
+  await second.loadURL((await desk('window.desktop.phone.status()')).link)
+  await until(() => desk("/Pixel 9|Android|iPhone/.test(document.querySelector('.phone-request h2')?.innerText)"), 'the second phone asks')
+  await desk("document.querySelector('.phone-request .primary').click()")
+  await until(() => run2("!!window.desktop && window.desktop.phone && document.querySelectorAll('.wb-session').length===2"), 'the second phone is in')
+  assert.equal((await desk('window.desktop.phone.status()')).devices.length, 2)
+  const live = await run(`window.desktop.agent.create('claude',${JSON.stringify(root)}).then(s=>s.id)`)
+  await run(`window.desktop.agent.setApprovalMode('${live}','session')`)
+  const follow = (go, id) => go(`(async()=>{window.__last={};window.desktop.agent.onEvent(e=>{if(e.session.id==='${id}')window.__last={text:e.session.messages.at(-1)?.text??'',status:e.session.status,mode:e.approvalMode}});await window.desktop.agent.open('${id}')})()`)
+  await follow(run, live)
+  await run(`window.desktop.agent.send({sessionId:'${live}',text:'写一段',references:[]}).then(()=>0)`)
+  await until(() => run("/第3句/.test(window.__last.text)"), 'the reply grows on the phone that asked')
+  await follow(run2, live)
+  assert.match(await run2('window.__last.text'), /第1句。第2句。第3句/); assert.equal(await run2('window.__last.mode'), 'session', 'shown as it really is')
+  const reached = Number(/第(\d+)句。$/.exec(await run2('window.__last.text'))[1])
+  for (const go of [run, run2]) await until(() => go(`window.__last.text.includes('第${reached + 5}句')`), 'both go on')
+  writeFileSync(join(tmp, 'finish'), '')
+  for (const go of [run, run2]) await until(() => go("/写完了$/.test(window.__last.text)&&window.__last.status!=='running'"), 'both see the end')
+  assert.equal(await run('window.__last.text'), await run2('window.__last.text'))
+
+  // What is being written on the computer is kept before a phone opens another project. Something half done keeps it open.
+  await until(() => desk("!!document.querySelector('#stage canvas, canvas#stage')"), 'canvas on the computer'); await wait(800)
+  const spot = await desk("(b=>[Math.round(b.right-60),Math.round(b.top+130)])((document.querySelector('canvas#stage')??document.querySelector('#stage')).getBoundingClientRect())")
+  for (const clickCount of [1, 2]) for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: spot[0], y: spot[1], button: 'left', clickCount })
+  await until(() => desk("!!document.querySelector('.canvas-menu [data-command=\"add:image\"]')"), 'adding on the computer')
+  await desk("document.querySelector('.canvas-menu [data-command=\"add:image\"]').click()")
+  await until(() => desk("!!document.querySelector('.seed-composer .cm-content')"), 'prompt on the computer'); await desk("document.querySelector('.seed-composer .cm-content').focus()"); win.focus()
+  await win.webContents.insertText('写到一半的灯塔'); await until(() => desk("/写到一半/.test(document.querySelector('.seed-composer .cm-content').innerText)"), 'written')
+  assert.equal(await run2(`window.desktop.setRoot(${JSON.stringify(other)}).then(r=>r.name)`), '灯塔短片')
+  assert.ok(readdirSync(root).includes('写到一半的灯塔.seed.json'), 'kept before the project changed')
+  await until(() => desk("document.querySelector('#directory-bar .current')?.innerText.includes('灯塔短片')"), 'the computer follows again')
+  await desk(`(async()=>{await window.desktop.setRoot(${JSON.stringify(root)});location.reload()})()`)
+  await until(() => run("document.querySelector('#directory-bar .current')?.textContent.includes('海岛日记')"), 'back in the project')
+  await until(() => desk("!!document.querySelector('.open-settings')"), 'client again')
+
   // The canvas: tap, pan over a picture without moving it, pinch, hold for the menu, double-tap to add.
   const canvas = "[...document.querySelectorAll('.agent-heading-actions button')].find(b=>b.getAttribute('aria-label')==='画布')"
   await press(canvas)
@@ -162,6 +221,10 @@ async function test(win) {
   await run(`(async()=>{const l=await window.desktop.list(${JSON.stringify(root)});window.__open=l.find(e=>e.name==='分镜.csv')})()`)
   await press("document.querySelector('.view-choice')"); await press(button('列表'))
   await until(() => run("!!document.querySelector('.directory button.directory-entry[title=\"分镜.csv\"]')"), 'list'); await shot('phone-8-list')
+  const held = await run("(b=>[b.left+60,b.top+b.height/2])(document.querySelector('.directory button.directory-entry[title=\"分镜.csv\"]').getBoundingClientRect())")
+  await touch('touchStart', [held]); await until(() => run("!!document.querySelector('.canvas-menu [data-command=rename]')"), 'holding a file opens its menu'); await touch('touchEnd', []); await wait(200)
+  assert.ok(await run("!!document.querySelector('.canvas-menu') && !document.querySelector('.wb-tab')"), 'lifting the finger does not open the file')
+  await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))"); await wait(300)
   await press("document.querySelector('.directory button.directory-entry[title=\"分镜.csv\"]')")
   const frame = () => web.mainFrame.framesInSubtree.find(f => /\/plugin\//.test(f.url))
   await until(async () => frame() && await frame().executeJavaScript("/海边/.test(document.body.innerText)"), 'table')
@@ -184,7 +247,10 @@ async function test(win) {
   // Off and on again: the phone says what happened and comes back by itself. Removed, it is out at once.
   await desk('window.desktop.phone.enable(false)')
   await until(() => run("!!document.querySelector('.phone-lost')"), 'the phone notices'); await shot('phone-10-lost')
+  // The second one is removed while it cannot hear of it. It must not wait for ever.
+  await desk("window.desktop.phone.status().then(s=>window.desktop.phone.remove(s.devices.find(d=>d.name!=='iPhone').id))")
   assert.equal((await desk('window.desktop.phone.enable(true)')).address, base, 'the same address')
+  await until(() => run2("!!document.getElementById('t') && !document.querySelector('.wb')"), 'the removed phone is told to scan again'); second.destroy()
   await until(() => run("!document.querySelector('.phone-lost') && !!document.querySelector('.wb')"), 'back again')
   await until(() => desk('window.desktop.phone.status().then(s=>s.devices[0].online)'), 'online'); await wait(300)
   await desk("document.querySelector('.open-settings')?.click()"); await until(() => desk("[...document.querySelectorAll('.pref-shell nav button')].length>0"), 'settings again')
@@ -197,10 +263,10 @@ async function test(win) {
   const unexpected = [...new Set(refused)].filter(line => !/[45]\d\d (media|account|agent:autoApprove|runtime:install|plugins:enable|fs:(open|reveal|trash|setRoot|list)|phone|updates|browser)/.test(line) && !/ERR_CONNECTION|Failed to load resource|\[vite\]/.test(line))
   // The table asks for a settings file that need not be there. Nothing else may run into a wall.
   assert.deepEqual(unexpected.filter(line => !/plugins:call/.test(line)), [])
-  console.log('PASS pairing, refusals, conversations, other projects, touch, prompt, photo, table, going away and coming back')
+  console.log('PASS pairing, refusals, conversations, other projects, two phones on one reply, unsaved prompt, touch, prompt, photo, table, going away and coming back')
 }
 const fail = async error => { console.error(step, error); if (process.env.BOHU_TEST_SHOT) for (const [name, w] of [['failed-desk', BrowserWindow.getAllWindows().find(w => w !== phone)], ['failed-phone', phone]]) if (w && !w.isDestroyed()) writeFileSync(join(process.env.BOHU_TEST_SHOT, name + '.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
-setTimeout(() => fail(Error('Test timed out')), 170000)
+setTimeout(() => fail(Error('Test timed out')), 260000)
 app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
 app.once('browser-window-created', (_event, win) => {
   win.hide(); win.setBounds({ x: 0, y: 0, width: 1400, height: 900 }); win.webContents.setBackgroundThrottling(false)
