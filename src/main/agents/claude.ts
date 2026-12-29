@@ -39,8 +39,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
     tools: webTools.map(({ spec, shape, call }) => ({
       name: spec.name, description: spec.description, inputSchema: shape,
       handler: async (args: unknown) => {
-        const result = await call(args)
-        return { content: [{ type: 'text' as const, text: result.text }], isError: !result.success }
+        const result: { success: boolean; text: string; image?: string } = await call(args)
+        return { content: [{ type: 'text' as const, text: result.text }, ...(result.image ? [{ type: 'image' as const, data: result.image, mimeType: 'image/jpeg' }] : [])], isError: !result.success }
       },
     })),
   }) : undefined

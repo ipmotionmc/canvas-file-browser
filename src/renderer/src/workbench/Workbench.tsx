@@ -1,4 +1,5 @@
 import type { RecordingController } from '../recording/controller'
+import { PRODUCT_NAME } from '@core/brand'
 import { useT } from '../preferences/i18n'
 import { usePreferences, changePreferences } from '../preferences/store'
 import { Settings } from '../preferences/Settings'
@@ -148,6 +149,10 @@ export function Workbench({
   }
   useEffect(() => { setSearchDir(null) }, [root?.path, browsing])
   const openSkills=()=>{hidePages();showSkills(true);if(window.innerWidth<=850)hide()}
+  const pointerColor = usePreferences((s) => s.palette.ui.solid)
+  useEffect(() => {
+    if (native) window.desktop.browser.action({ type: 'pointer', name: tr(PRODUCT_NAME), color: pointerColor })
+  }, [tr, pointerColor])
   useEffect(()=> {
     if(!native)return
     return window.desktop.browser.onFocus(()=>{

@@ -1,8 +1,8 @@
 import { browserInstructions, browserSpec, schema, type BrowserBridge } from '../douyin/agent'
 import { webInstructions, webSchema, webSpec, type webBridge } from '../web/agent'
 
-// Both providers expose the same host operations. Keep site-specific exports
-// separate from the read-only page observer.
+// Both providers expose the same host operations. Site-specific exports stay
+// separate from the general browser.
 export type AgentBrowser = BrowserBridge & { web?: ReturnType<typeof webBridge> }
 
 export function browserTools(browser?: AgentBrowser) {

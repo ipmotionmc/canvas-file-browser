@@ -28,7 +28,7 @@ import { binary } from './media/ffmpeg'
 import { PluginService } from './plugins/service'
 import { UsageService } from './usage/service'
 import type { BrowserTask } from './douyin/agent'
-import type { WebTask } from './web/navigation'
+import type { WebTask } from './web/browse'
 
 const MIME: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
@@ -50,6 +50,7 @@ export interface WorkspaceOptions {
   openExternal?(url: string): Promise<void>
   browser?: BrowserTask
   web?: WebTask
+  webDone?(session: object): void
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
   plugins: { pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string }
 }
@@ -103,7 +104,7 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), browser: this.options.browser, web: this.options.web,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()

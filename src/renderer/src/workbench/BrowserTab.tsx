@@ -4,11 +4,11 @@ import { IpviseExport } from './IpviseExport'
 import { useT } from '../preferences/i18n'
 import { shareAddress, type CaptureProgress } from '@core/douyin'
 import { existingCommentsPrompt } from '@core/skills'
-import { locateCanvasFile, referenceEntry } from '../agent/actions'
+import { locateCanvasFile, previewAgentFile, referenceEntry } from '../agent/actions'
 import { engine } from '../App'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Globe2, RotateCw } from 'lucide-react'
-import { webAddress, type BrowserState } from '@core/browser'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Download, Globe2, Hand, LoaderCircle, MousePointer2, Plus, RotateCw, X } from 'lucide-react'
+import { webAddress, type BrowserDownload, type BrowserState } from '@core/browser'
 import { useAgent } from '../agent/store'
 import { useUi } from '../ui/store'
 
@@ -21,14 +21,18 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
   const modal = useModalOpen()
   const area = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const current = useRef<number | null>(null)
   const [state, setState] = useState<BrowserState>()
   const project = ipviseProject(state?.url ?? '')
   const [address, setAddress] = useState('')
   const [error, setError] = useState('')
+  const tab = state?.active ?? null
   useEffect(() => {
     const unsubscribe = bridge.onState((next) => {
       setState(next)
-      if (next.url && (!input.current?.value || document.activeElement !== input.current))
+      const moved = next.active !== current.current
+      current.current = next.active
+      if (moved || (next.url && (!input.current?.value || document.activeElement !== input.current)))
         setAddress(next.url)
     })
     const off = bridge.onProgress((next) => {
@@ -60,6 +64,17 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
   }, [visible, modal, view, bridge, !!address])
   return (
     <div className="wb-browser" hidden={!visible}>
+      {!!state && (state.tabs.length > 1 || state.tabs.some(t => t.url)) && <div className="browser-tabs" role="tablist" aria-label={tr('网页标签')}>
+        {state.tabs.map(t => <div key={t.id} className="browser-tab" data-active={t.id === tab || undefined}>
+          <button type="button" role="tab" aria-selected={t.id === tab} title={t.title || t.url} onClick={() => bridge.action({ type: 'selectTab', tab: t.id })}
+            onAuxClick={(e) => { if (e.button === 1) bridge.action({ type: 'closeTab', tab: t.id }) }}>
+            {t.loading ? <LoaderCircle className="spin" /> : t.agent ? <MousePointer2 /> : <Globe2 />}
+            <span>{t.title || t.url || tr('新标签页')}</span>
+          </button>
+          <button type="button" aria-label={tr('关闭标签页') + ' ' + t.title} onClick={() => bridge.action({ type: 'closeTab', tab: t.id })}><X /></button>
+        </div>)}
+        <button type="button" className="browser-tab-add" title={tr('新标签页')} aria-label={tr('新标签页')} onClick={() => bridge.action({ type: 'newTab' })}><Plus /></button>
+      </div>}
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -103,7 +118,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
         </button>
         <input
           ref={input}
-          key={address}
+          key={tab + ' ' + address}
           autoFocus={!address}
           defaultValue={address}
           placeholder={tr('输入网址或粘贴抖音分享文本')}
@@ -115,6 +130,24 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
         </button>
       </form>
       {(error || state?.error) && <small role="alert">{error || tr('加载失败 ·') + ' ' + state?.error}</small>}
+      {state?.control && <div className="browser-control" role="status" data-taken={state.control === 'user' || undefined}>
+        {state.control === 'agent' ? <MousePointer2 /> : <Hand />}
+        <span>{state.control === 'agent' ? tr('唐伯虎正在使用浏览器') : tr('已由你接管，唐伯虎暂停操作')}</span>
+        <button type="button" onClick={() => bridge.action({ type: state.control === 'agent' ? 'takeOver' : 'handBack' })}>
+          {state.control === 'agent' ? tr('我来操作') : tr('交还唐伯虎')}</button>
+      </div>}
+      {!!state?.downloads.length && <div className="browser-downloads">
+        {state.downloads.toReversed().map(d => <div key={d.id} data-state={d.state}>
+          {d.state === 'running' ? <LoaderCircle className="spin" /> : <Download />}
+          <span title={d.name}>{d.name}</span>
+          <small>{d.state === 'failed' ? d.error : d.state === 'completed' ? tr('已存入项目') : progressText(d)}</small>
+          {d.file && <>
+            <button type="button" onClick={() => void previewAgentFile(d.file!.path)}>{tr('打开')}</button>
+            <button type="button" onClick={() => void locateCanvasFile(d.file!.path)}>{tr('画布定位')}</button>
+          </>}
+          <button type="button" aria-label={d.state === 'running' ? tr('取消下载') : tr('关闭')} onClick={() => bridge.action({ type: d.state === 'running' ? 'cancelDownload' : 'dismissDownload', id: d.id })}><X /></button>
+        </div>)}
+      </div>}
       {project && <IpviseExport key={project} project={project} onRoot={onRoot} />}
       {task && !project && (
         <div role="status" className="capture-status" data-error={!!task.error}>
@@ -169,6 +202,11 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
       </div>
     </div>
   )
+}
+
+function progressText({ received, total }: BrowserDownload) {
+  const size = (received / 1048576).toFixed(1) + ' MB'
+  return total > 0 ? Math.min(99, Math.floor(received / total * 100)) + '% · ' + size : size
 }
 
 /** True while any modal dialog (image viewer, settings, pickers, confirmations) is open. */
