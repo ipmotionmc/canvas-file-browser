@@ -55,7 +55,7 @@ const push = (op: Op) => {
 const shared = Object.assign(Object.create(host) as typeof host, { merge: true })
 
 let toastId = 0
-export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; batch?: string; folders?: string[] } = {}) =>
+export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; batches?: string[]; folders?: string[] } = {}) =>
   useUi.getState().set({ toast: { id: ++toastId, text, ...extra } })
 
 // Opening a project changes both the host filesystem root and the renderer's canvas.
@@ -251,14 +251,22 @@ export async function redoLatest() {
 const transferLabel = (change: CanvasTransfer) =>
   change.kind === 'group' ? '打组' : change.kind === 'dissolve' ? '解散分组' : '移动'
 
-/** Takes back what an agent did in one go. The user's own history stays as it is. */
-export async function undoAgent(batch: string, folders: string[] = []) {
+/** Takes back what agents did, the latest first. The user's own history stays as it is. */
+export async function undoAgent(batches: string[], folders: string[] = []) {
   await fileAction(async current => {
     if (folders.length) engine?.expectAgent('', folders)
-    const { text, skipped, paths } = await window.desktop.canvas.undo(batch)
+    const paths: string[] = []
+    let kept = 0, text = '', gone = 0
+    for (const batch of [...batches].reverse()) {
+      try {
+        const result = await window.desktop.canvas.undo(batch)
+        kept += result.skipped; text = result.text; paths.push(...result.paths)
+      } catch (error) { if (batches.length === 1) throw error; gone++ }
+    }
     if (!current()) return
-    await engine?.afterAgent(paths)
-    toast(text + (skipped ? '，之后又调整过的 ' + skipped + ' 处保持不变' : ''), { kind: 'ok' })
+    await engine?.afterAgent([...new Set(paths)])
+    toast((batches.length > 1 ? '已撤销 ' + (batches.length - gone) + ' 次整理' : text) + (gone ? '，' + gone + ' 次不能再撤销' : '') +
+      (kept ? '，之后又调整过的 ' + kept + ' 处保持不变' : ''), { kind: gone ? 'bad' : 'ok' })
   })
 }
 

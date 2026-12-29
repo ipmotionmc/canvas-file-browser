@@ -121,6 +121,12 @@ async function test(win) {
   assert.equal(await run("document.querySelectorAll('.agent-picture').length"), 0)
   await until(cursor('整理素材 甲'), 'first cursor')
 
+  // Names and contents together, without a shell command that needs an answer from the user.
+  const sheet = await use('a', 'canvas_look', { path: '素材', sheet: true })
+  assert.deepEqual([sheet.sheet.names.length, sheet.sheet.total, sheet.sheet.next], [8, 8, undefined])
+  picture(sheet, 'agent-sheet')
+  assert.match((await use('a', 'canvas_look', { path: '素材', sheet: true, from: 8 })).picture, /后面没有更多/)
+
   const before = layout('素材')
   const tidy = await use('a', 'canvas_edit', { steps: [{ action: 'arrange', path: '素材', clusters: [['人物-阿宁.png', '人物-船长.png', '人物-老猫.png'], ['场景-灯塔.png', '场景-码头.png', '场景-礁石.png']] }] })
   assert.ok(tidy.ok, JSON.stringify(tidy))
@@ -183,6 +189,24 @@ async function test(win) {
   assert.equal(fresh.otherAgents[0].name, '整理素材 甲')
 
   // Sorting into folders for real, and the user takes it back in the window.
+  // The pictures stay on the screen while their files move into the new folder.
+  await wait(1200)
+  const { picture: face } = await use('a', 'canvas_look', {})
+  const spots = face.pixels.filter(([path]) => /人物-/.test(path)).map(([, x, y, w, h]) => [(x + w * .5) / face.size[0], (y + h * .3) / face.size[1]])
+  const area = { x: Math.round(stage.x), y: Math.round(stage.y), width: Math.round(stage.w), height: Math.round(stage.h) }
+  const look = async () => { const image = await web.capturePage(area, { stayHidden: true }), { width, height } = image.getSize(), pixels = image.toBitmap(), scale = Math.round(Math.sqrt(pixels.length / 4 / width / height)), row = width * scale
+    return spots.map(([x, y]) => { const i = (Math.round(y * height * scale) * row + Math.round(x * row)) * 4; return [pixels[i], pixels[i + 1], pixels[i + 2]] }) }
+  assert.equal(spots.length, 3)
+  const still = await look(), jumps = []
+  let grouping = true
+  const watch = (async () => { while (grouping) for (const [i, now] of (await look()).entries()) jumps.push(Math.max(...now.map((c, j) => Math.abs(c - still[i][j])))) })()
+  const packed = await use('a', 'canvas_edit', { steps: [{ action: 'group', items: ['素材/人物-阿宁.png', '素材/人物-船长.png', '素材/人物-老猫.png'], name: '人物' }] })
+  assert.ok(packed.ok, JSON.stringify(packed))
+  await wait(900); grouping = false; await watch
+  assert.ok(jumps.length > 20 && Math.max(...jumps) < 40, 'pictures never blink while they are grouped: ' + Math.max(...jumps) + ' of ' + jumps.length)
+  await shot('grouped')
+  assert.ok((await use('a', 'canvas_edit', { steps: [{ action: 'undo' }] })).ok)
+  await wait(1500)
   const sorted = await use('a', 'canvas_edit', { steps: [
     { action: 'group', items: ['素材/人物-阿宁.png', '素材/人物-船长.png', '素材/人物-老猫.png'], name: '人物' },
     { action: 'arrange', path: '素材/人物' }, { action: 'arrange', path: '素材' }] })

@@ -489,6 +489,7 @@ export class CanvasEngine {
     if (source.onDirectoryChange) this.disposers.push(source.onDirectoryChange(event => {
       if (event.root === this.root?.entry?.path) {
         this.directoryEpoch++
+        if (event.settled) this.heldUntil = -Infinity
         // This window may be the one that saved these places.
         const saved = new Map(event.layouts?.map(l => [l.path, l.revision]))
         const paths = event.paths.filter(path => !saved.has(path) || this.findLoaded(path)?.layoutSnapshot.revision !== saved.get(path))
@@ -840,7 +841,7 @@ export class CanvasEngine {
     if (this.refreshTimer || this.refreshing) return
     this.refreshTimer = setTimeout(async () => {
       this.refreshTimer = null
-      if (this.layoutEditor.interacting || this.drag || this.hold || this.fly || this.updatesPaused) { this.queueRefresh([]); return }
+      if (this.layoutEditor.interacting || this.drag || this.hold || this.fly || this.updatesPaused || this.heldUntil > now()) { this.queueRefresh([]); return }
       const root = this.root
       const hints = this.dirtyPaths
       this.dirtyPaths = new Map()
@@ -926,6 +927,8 @@ export class CanvasEngine {
     const kids: Node[] = []
     const project = this.root?.entry?.path, dir = (node.entry ?? node.realDir?.entry)?.path
     const tracking = this.workbench && node.state === 'loaded' && project && dir && this.cb.taskActive?.(project, dir)
+    // What an agent does on the canvas is shown by its cursor. Files it moves are not new.
+    const byAgent = !!dir && (this.agentFolders.get(dir)?.until ?? 0) > now()
     for (const e of g.direct) {
       // Atomic saves replace the inode; retain the file's selection and camera node.
       const samePath = byPath.get(e.path)
@@ -960,7 +963,7 @@ export class CanvasEngine {
         r.entry = e; r.name = e.name; r.mediaRevision = undefined
         if (revised || JSON.stringify(previous.seedSlot) !== JSON.stringify(e.seedSlot) ||
           JSON.stringify(previous.seed) !== JSON.stringify(e.seed)) {
-          if (tracking && e.kind === 'file') this.taskChanges.record(project, e.path, 'modified', now())
+          if (tracking && !byAgent && e.kind === 'file') this.taskChanges.record(project, e.path, 'modified', now())
           if (this.selected === r) this.select(r)
           if (this.focus === r) this.cb.onFocus(e)
           this.cb.onEntryChange?.(previous, e)
@@ -971,7 +974,7 @@ export class CanvasEngine {
         if (node.state === 'loaded') trackDependency(e)
         // A cached table may have missed sidecar edits while its folder was unloaded.
         if (isCsv(e.name)) this.texts.recheckTable(e)
-        if (tracking && !previouslyHidden?.some(h => h.id === e.id)) this.taskChanges.record(project, e.path, 'added', now())
+        if (tracking && !byAgent && !previouslyHidden?.some(h => h.id === e.id)) this.taskChanges.record(project, e.path, 'added', now())
         kids.push(new Node(e.name, e.kind, node, e))
       }
     }
@@ -1114,6 +1117,7 @@ export class CanvasEngine {
     }
     const showAgent = this.watchAgent(todo)
     let success = true, changed = false
+    const failed = new Set<Node>()
     await Promise.all([...todo].map(async d => {
       if (d.pending) await d.pending
       if (root !== this.root || this.disposed || !this.observedDirs.has(d)) return
@@ -1121,17 +1125,22 @@ export class CanvasEngine {
       try {
         const view = await this.readDirectory(d, hints?.get(path))
         if (this.layoutEditor.interacting) { this.queueRefresh([path]); return }
+        const inside = await this.readMoved(d, view.entries)
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
           d.layoutSnapshot = view.snapshot
+          const before = inside.size ? [...d.children ?? []] : []
           if (this.rebuild(d, view.entries, view)) changed = true
+          this.openMoved(d, before, inside)
           d.state = 'loaded'; this.loadedDirs.add(d)
         }
       } catch {
         if (root === this.root && !this.disposed && d.token === token && this.observedDirs.has(d)) {
-          this.rebuild(d, []); d.state = 'error'; success = false; changed = true
+          this.rebuild(d, []); d.state = 'error'; failed.add(d); changed = true
         }
       }
     }))
+    // A folder that was removed fails as well, until the one around it has been read.
+    success = ![...failed].some(d => this.observedDirs.has(d) && this.attached(d))
     if (root === this.root && !this.disposed) {
       if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
       if (changed) {
@@ -1155,6 +1164,32 @@ export class CanvasEngine {
       if (!success) this.cb.onNotice('部分目录暂时无法读取；恢复后会自动更新，也可以手动刷新。')
     }
     return success
+  }
+
+  /** A folder that an agent just made holds what was here a moment ago. It is read before the canvas changes, so
+   * the pictures stay where they are and only the frame is new. */
+  private async readMoved(dir: Node, entries: Entry[]) {
+    const inside = new Map<string, CanvasRead>()
+    if (!dir.entry || !dir.expanded || (this.agentFolders.get(dir.entry.path)?.until ?? 0) < now()) return inside
+    const known = new Set(dir.children?.map(c => c.entry?.id))
+    const fresh = entries.filter(e => e.kind === 'dir' && !e.ignored && !known.has(e.id)).slice(0, 12)
+    await Promise.all(fresh.map(async e => { const view = await this.readDirectory(new Node(e.name, 'dir', dir, e)).catch(() => null); if (view) inside.set(e.id, view) }))
+    return inside
+  }
+  private openMoved(dir: Node, before: Node[], inside: Map<string, CanvasRead>) {
+    if (!inside.size) return
+    const old = new Map(before.flatMap(n => n.entry ? [[n.entry.id, n.entry] as const] : []))
+    for (const node of dir.children ?? []) {
+      const view = node.entry && inside.get(node.entry.id)
+      if (!view || node.state !== 'unloaded') continue
+      for (const entry of view.entries) { const from = old.get(entry.id); if (from) this.thumbs.moved(from, entry) }
+      node.layoutSnapshot = view.snapshot
+      this.rebuild(node, view.entries, view)
+      // Loaded a while ago as far as fading in is concerned.
+      node.state = 'loaded'; node.loadedAt = 1
+      this.loadedDirs.add(node); this.observedDirs.add(node)
+    }
+    void this.syncWatches()
   }
 
   /** 锚点被移出树时，沿父链退到仍在树里的节点 */
@@ -1542,7 +1577,9 @@ export class CanvasEngine {
     const visible = this.viewportIndex(node)?.candidates(
       ox - (VW / 2 + 1) / z, oy - (VH / 2 + 23) / z, ox + (VW / 2 + 1) / z, oy + (VH / 2 + 1) / z
     ) ?? paintOrder(node.children!)
-    for (const c of visible) {
+    // Things being carried pass over the others.
+    const layers = this.agentMotion.size ? [...visible].sort((a, b) => Number(this.agentMotion.moving(a, this.lastT)) - Number(this.agentMotion.moving(b, this.lastT))) : visible
+    for (const c of layers) {
       const opacity = stacked?.get(c) ?? 0
       if (opacity >= 1) continue
       const hits = this.drawnStack.length, files = this.drawnFiles.length, labels = this.captions.length
@@ -1577,6 +1614,10 @@ export class CanvasEngine {
     const seen = this.seenRect(node), f = now.w / seen.w
     return { x: now.x - (seen.x - node.pos.x) * f, y: now.y - (seen.y - node.pos.y) * f, s: node.s * f }
   }
+  /** An agent moves files and then saves their places. Nothing in between is shown. */
+  holdFiles(ms = 4000) { this.heldUntil = now() + ms }
+  private heldUntil = -Infinity
+
   /** Changes to these folders come from an agent and are shown being made. */
   expectAgent(actor: string, folders: string[], ms = 15_000) {
     for (const folder of folders) this.agentFolders.set(folder, { actor, until: now() + ms })
@@ -3270,6 +3311,7 @@ export class CanvasEngine {
         if (node) { boxes.push(this.visibleRect(node, this.screenRect(node))); break }
       }
     }
+    if (!boxes.length && !paths.includes(root)) return null
     if (!boxes.length) return { x: this.VW / 2, y: this.VH * .4, width: this.VW, height: this.VH, key: '' }
     const box = selectionBounds(boxes)
     // A folder that is larger than the screen is pointed at where it can be seen.
@@ -3284,12 +3326,24 @@ export class CanvasEngine {
     // Outer folders first: an inner one may be gone, and is then no longer read.
     const folders = [...new Set(paths.map(p => p.replace(/[/\\][^/\\]+$/, '')))].sort((a, b) => a.length - b.length)
     for (const folder of folders) await this.refresh([folder])
-    const wait = this.agentMotion.size ? Math.min(4000, this.agentMotion.end() - now()) : 0
+    const carried = this.agentMotion.size > 0
+    const wait = carried ? Math.min(4000, this.agentMotion.end() - now()) : 0
     if (wait > 0) await new Promise(done => setTimeout(done, wait))
     if (root !== this.root || this.disposed) return
     const nodes = paths.slice(0, 60).flatMap(p => this.findLoaded(p) ?? [])
-    if (nodes.length <= 24) for (const node of nodes) node.flashAt = now()
+    // Carrying already showed what changed.
+    if (!carried && nodes.length <= 24) for (const node of nodes) node.flashAt = now()
     this.frames.request()
+  }
+
+  /** While the user looks at the whole project, it stays whole and as large as possible. Any move of their own ends that. */
+  reframe() {
+    const { root } = this
+    if (!root || !this.framingProject || this.fly || this.drag || this.layoutEditor.interacting || this.suspended || this.agentMotion.size) return
+    const fit = this.fitView(root), view = this.camInFrame(this.cam, root)
+    if (Math.abs(view.z / fit.z - 1) < .01 && Math.hypot(view.ox - fit.ox, view.oy - fit.oy) * fit.z < 8) return
+    this.flyTo(root, fit)
+    this.framingProject = true
   }
 
   /** Brings several items of one folder into view together. */

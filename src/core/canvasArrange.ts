@@ -29,8 +29,8 @@ const headOf = (clusters: CanvasItem[][]) => clusters[0]?.[0]?.kind === 'dir' ? 
 /** Titles sit above folders, file names below files. */
 const gapBelow = (dirs: boolean) => dirs ? 64 : 40
 const CLUSTER_GAP = 40
-/** Below this height a thumbnail no longer tells what it is, so the folder grows instead. */
-const SMALLEST = 64
+/** People can zoom in, so things get smaller before a folder grows over what is next to it. Below COMPACT the gaps shrink as well. */
+const COMPACT = 64, SMALLEST = 20
 
 export const bounds = (boxes: Box[]): Box => {
   const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y))
@@ -52,10 +52,10 @@ function toBox(folder: CanvasFolder, item: CanvasItem, box: { x: number; y: numb
 }
 
 function pack(clusters: CanvasItem[][], width: number, height: number, columns = Infinity) {
-  const boxes = new Map<CanvasItem, Box>()
-  let y = 0
+  const boxes = new Map<CanvasItem, Box>(), tight = Math.min(1, height / COMPACT)
+  let y = 0, last = 0
   for (const [index, cluster] of clusters.entries()) {
-    if (index) y += CLUSTER_GAP
+    if (index) y += CLUSTER_GAP * tight
     for (let start = 0; start < cluster.length;) {
       let x = 0, end = start
       const row: Box[] = []
@@ -65,14 +65,15 @@ function pack(clusters: CanvasItem[][], width: number, height: number, columns =
         if (row.length && x + w > width + 1e-6) break
         const box = { x, y, w, h: w / ratio }
         row.push(box); boxes.set(item, box)
-        x += w + GAP; end++
+        x += w + GAP * tight; end++
       }
       const dirs = cluster.slice(start, end).some(i => i.kind === 'dir') || cluster[end]?.kind === 'dir'
-      y += Math.max(...row.map(b => b.h)) + gapBelow(dirs)
+      last = gapBelow(dirs) * tight
+      y += Math.max(...row.map(b => b.h)) + last
       start = end
     }
   }
-  return { boxes, bottom: y - 40 }
+  return { boxes, bottom: y - last }
 }
 
 /** Lays a whole folder out in rows, one block of rows per cluster. Things are as large as the folder allows. */

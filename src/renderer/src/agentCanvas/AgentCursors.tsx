@@ -6,7 +6,7 @@ import { useAgent } from '../agent/store'
 import { followSessions, useCursors, type AgentCursor } from './cursors'
 import './agentCursors.css'
 
-const TRAVEL = 520, CARRY = 320, EDGE = 14
+const TRAVEL = 520, CARRY = 320, EDGE = 14, LINE = 27
 const ease = (k: number) => 1 - (1 - k) ** 3
 
 /** One pointer per conversation, on top of the canvas. It glides to what that agent works on and follows the camera. */
@@ -31,9 +31,11 @@ export function AgentCursors({ root }: { root: string }) {
   const place = useRef<() => boolean>(() => false)
   place.current = () => {
     let moving = false
-    const time = performance.now(), spots = new Map<string, number>()
+    const time = performance.now(), spots = new Map<string, number>(), outside: { x: number; y: number }[] = []
     for (const cursor of current.current) {
-      const mark = marks.current.get(cursor.id), goal = engine?.cursorPoint(cursor.paths, cursor.id)
+      const mark = marks.current.get(cursor.id)
+      // Files that have just gone somewhere else, or are not shown: it stays where it was.
+      const goal = engine?.cursorPoint(cursor.paths, cursor.id) ?? (trips.current.has(cursor.id) ? null : engine?.cursorPoint([root]))
       if (!mark || !goal) continue
       // Several agents at one place stand side by side.
       const spot = Math.round(goal.x / 40) + ':' + Math.round(goal.y / 40), beside = spots.get(spot) ?? 0
@@ -52,8 +54,15 @@ export function AgentCursors({ root }: { root: string }) {
       if (k < 1) moving = true
       trip.x = goal.x + trip.dx * rest; trip.y = goal.y + trip.dy * rest
       // Work outside the visible part is pointed at from the edge.
-      const x = Math.max(EDGE, Math.min(goal.width - EDGE * 2, trip.x)), y = Math.max(EDGE, Math.min(goal.height - EDGE * 2, trip.y))
-      mark.toggleAttribute('data-away', k === 1 && Math.hypot(x - trip.x, y - trip.y) > 4)
+      const x = Math.max(EDGE, Math.min(goal.width - EDGE * 2, trip.x))
+      let y = Math.max(EDGE, Math.min(goal.height - EDGE * 2, trip.y))
+      const away = Math.hypot(x - trip.x, y - trip.y) > 4
+      if (away) {
+        // Many agents outside on the same side: their names stay readable.
+        for (let n = 0; n < outside.length && outside.some(o => Math.abs(o.x - x) < 180 && Math.abs(o.y - y) < LINE); n++) y = (y + LINE) % (goal.height - EDGE * 2)
+        outside.push({ x, y })
+      }
+      mark.toggleAttribute('data-away', k === 1 && away)
       mark.toggleAttribute('data-left', x > goal.width - 190)
       mark.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
       mark.style.visibility = 'visible'

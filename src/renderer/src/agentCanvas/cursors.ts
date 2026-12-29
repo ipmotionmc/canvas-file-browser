@@ -60,9 +60,12 @@ export function followSessions(root: string, sessions: AgentSession[], shown: Ma
   for (const session of sessions) {
     if (session.projectRoot !== root) continue
     if (!agentBusy(session.status)) { shown.delete(session.id); removeCursor(session.id); continue }
-    const at = workingFile(session), key = at && at.key + at.text
+    // One that waits for the user says so, wherever its cursor is.
+    const old = useCursors.getState().cursors.find(c => c.id === session.id), waiting = session.status === 'waiting'
+    const at = workingFile(session) ?? (waiting ? { key: 'waiting', paths: old?.paths ?? [session.cwd], text: '' } : undefined)
+    const text = waiting ? '等待你确认' : at?.text ?? '', key = at && at.key + text
     if (!at || shown.get(session.id) === key) continue
     shown.set(session.id, key!)
-    put(session.id, { name: session.title, paths: at.paths, text: at.text })
+    put(session.id, { name: session.title, paths: at.paths, text })
   }
 }

@@ -1,6 +1,7 @@
 import type { CanvasActivity, CanvasPicture, CanvasRequest, CanvasState } from '@core/canvasOps'
 import { parentPath } from '@core/fileGroup'
-import type { FileSource } from '@core/types'
+import { projectSeeds } from '@core/seed'
+import { isPicture, type FileSource } from '@core/types'
 import { engine, source } from '../App'
 import { useAgent } from '../agent/store'
 import { CanvasEngine, type Callbacks } from '../canvas/engine'
@@ -40,7 +41,8 @@ async function takePicture(path?: string): Promise<CanvasPicture> {
     // Room for a folder's title above its frame.
     camera.viewInsets = { horizontal: 34, vertical: 96 }
     camera.cfg.expand = 146
-    camera.cfg.thumb = 40
+    // A still picture cannot be zoomed into, so small things show what they are as well.
+    camera.cfg.thumb = 14
     const { settings, dark, locale, palette } = usePreferences.getState()
     camera.configureWorkbench({ ...settings, captions: true, overviewStacks: false, reduceMotion: true }, dark, locale, palette.board)
     camera.setRoot(root)
@@ -49,6 +51,34 @@ async function takePicture(path?: string): Promise<CanvasPicture> {
     camera.dispose()
     canvas.remove()
   }
+}
+
+const COLUMNS = 8, ROWS = 5, CELL = { w: 180, h: 158 }
+/** Same size for all and names in full, which the canvas cannot offer for many pictures at once. */
+async function contactSheet(path: string, from: number): Promise<CanvasPicture> {
+  const pictures = projectSeeds(await source.list(path)).filter(e => e.kind === 'file' && isPicture(e.fileType)), page = pictures.slice(from, from + COLUMNS * ROWS)
+  if (!page.length) throw Error(pictures.length ? '后面没有更多图片了' : '这个文件夹里没有图片或视频')
+  const sheet = document.createElement('canvas'), ctx = sheet.getContext('2d')!
+  sheet.width = Math.min(COLUMNS, page.length) * CELL.w; sheet.height = Math.ceil(page.length / COLUMNS) * CELL.h
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, sheet.width, sheet.height)
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  const shown = await Promise.all(page.map(async (entry, i) => {
+    const x = i % COLUMNS * CELL.w, y = Math.floor(i / COLUMNS) * CELL.h, room = { w: CELL.w - 8, h: CELL.h - 34 }
+    const image = await source.thumbnail(entry, 320).then(blob => blob && createImageBitmap(blob)).catch(() => null)
+    ctx.fillStyle = '#e8eaee'
+    if (image) {
+      const k = Math.min(room.w / image.width, room.h / image.height), w = image.width * k, h = image.height * k
+      ctx.drawImage(image, x + (CELL.w - w) / 2, y + 4 + (room.h - h) / 2, w, h)
+      image.close()
+    } else ctx.fillRect(x + 4, y + 4, room.w, room.h)
+    ctx.fillStyle = '#111'; ctx.font = '500 13px sans-serif'
+    // The end of a name tells files of one series apart.
+    let name = entry.name
+    for (let cut = 1; ctx.measureText(name).width > CELL.w - 10; cut++) { const keep = Math.ceil((entry.name.length - cut) / 2); name = entry.name.slice(0, keep) + '…' + entry.name.slice(-keep) }
+    ctx.fillText(name, x + CELL.w / 2, y + CELL.h - 15)
+    return { path: entry.path, x, y, w: CELL.w, h: CELL.h }
+  }))
+  return { data: sheet.toDataURL('image/jpeg', .88).split(',')[1], width: sheet.width, height: sheet.height, shown, total: pictures.length }
 }
 
 function state(): CanvasState {
@@ -62,7 +92,7 @@ function state(): CanvasState {
 }
 async function respond(request: CanvasRequest) {
   if (!engine) throw Error('还没有打开项目')
-  return request.kind === 'state' ? state() : request.kind === 'folder' ? engine.folderPlaces(request.path, request.measure) : takePicture(request.path)
+  return request.kind === 'state' ? state() : request.kind === 'folder' ? engine.folderPlaces(request.path, request.measure) : request.kind === 'sheet' ? contactSheet(request.path, request.from) : takePicture(request.path)
 }
 
 async function show(paths: string[]) {
@@ -74,15 +104,30 @@ async function show(paths: string[]) {
   if (error) toast(error, { kind: 'bad' })
 }
 
+type Done = Pick<CanvasActivity, 'actor' | 'state' | 'text' | 'paths'> & { batch: string }
+let finishedWork: Done[] = [], firstAt = 0, quiet: ReturnType<typeof setTimeout> | undefined
+/** One notice once things have come to rest, instead of one for every step of every agent. */
+function report() {
+  const work = finishedWork, last = work.at(-1)
+  finishedWork = []
+  if (!last) return
+  engine?.reframe()
+  const agents = new Set(work.map(w => w.actor.id)), paths = [...new Set(work.flatMap(w => w.paths))], parents = [...new Set(paths.map(parentPath))]
+  const name = last.actor.name || 'Agent'
+  const text = work.length === 1 ? name + ' · ' + last.text : agents.size === 1 ? `${name} · 完成了 ${work.length} 次整理` : `${agents.size} 个会话完成了 ${work.length} 次整理`
+  toast(text, { kind: work.some(w => w.state !== 'done') ? 'bad' : 'ok', batches: work.map(w => w.batch), folders: parents,
+    goto: paths.length === 1 ? paths[0] : parents.length === 1 && parents[0] !== useUi.getState().root?.path ? parents[0] : undefined })
+}
 function finished({ actor, state, paths, text, batch, show: wanted }: CanvasActivity) {
   if (state === 'working' || !engine) return
   const after = paths.length && batch ? engine.afterAgent(paths) : Promise.resolve()
   void after.then(() => {
     if (wanted?.length && !phone) return show(wanted)
     if (!batch) return
-    const parents = new Set(paths.map(parentPath))
-    const tr = (value: string) => translate(usePreferences.getState().locale, value)
-    toast((actor.name || tr('Agent')) + ' · ' + text, { kind: state === 'done' ? 'ok' : 'bad', batch, folders: [...parents], goto: paths.length === 1 ? paths[0] : parents.size === 1 ? [...parents][0] : undefined })
+    if (!finishedWork.length) firstAt = Date.now()
+    finishedWork.push({ actor, state, paths, text, batch })
+    clearTimeout(quiet)
+    quiet = setTimeout(report, Date.now() - firstAt > 4000 ? 0 : 700)
   }).catch(() => {})
 }
 
@@ -96,11 +141,12 @@ export function connectCanvas() {
     catch (error) { void canvas.answer(id, 'failed', error instanceof Error ? error.message : String(error)).catch(() => {}) }
   })
   const offActivity = canvas.onActivity(activity => {
-    if (activity.root !== useUi.getState().root?.path) return
+    if (activity.root !== useUi.getState().root?.path) { finishedWork = []; return }
     // The change itself arrives shortly after. Once it is done, what happens there is somebody else's again.
     engine?.expectAgent(activity.actor.id, activity.paths.flatMap(p => [p, parentPath(p)]), activity.state === 'working' ? 15_000 : 1000)
-    showActivity(activity)
+    if (activity.files && activity.state === 'working') engine?.holdFiles()
+    if (activity.actor.kind === 'agent') showActivity(activity)
     finished(activity)
   })
-  return () => { offRequest?.(); offActivity() }
+  return () => { offRequest?.(); offActivity(); clearTimeout(quiet); finishedWork = [] }
 }

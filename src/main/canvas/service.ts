@@ -87,7 +87,7 @@ export class CanvasService {
   private portable(root: string, path: string) { return relative(root, path).split(sep).join('/') || '.' }
 
   private async record(root: string, op: Omit<CanvasOp, 'seq' | 'at' | 'paths'> & { paths: string[] }) {
-    return (await this.log(root)).add({ ...op, paths: op.paths.slice(0, 200).map(p => this.portable(root, p)) })
+    return (await this.log(root)).add({ ...op, paths: op.paths.map(p => this.portable(root, p)) })
   }
   /** Something the user did to files by hand, so agents know about it. */
   async note(type: CanvasOp['type'], paths: string[], text: string) {
@@ -141,6 +141,8 @@ export class CanvasService {
   state(signal?: AbortSignal) { return this.ask<CanvasState>({ kind: 'state' }, 1500, signal).catch(() => null) }
   picture(path?: string, signal?: AbortSignal) { return this.ask<CanvasPicture>({ kind: 'picture', path }, 25_000, signal) }
 
+  sheet(path: string, from: number, signal?: AbortSignal) { return this.ask<CanvasPicture>({ kind: 'sheet', path, from }, 25_000, signal) }
+
   /** A folder as the user sees it. Without a window only places that were saved are known. */
   async folder(path: string, measure = false, signal?: AbortSignal): Promise<CanvasFolder & { snapshot: LayoutSnapshot; guessed: boolean }> {
     for (let attempt = 0; ; attempt++) {
@@ -150,7 +152,11 @@ export class CanvasService {
       const snapshot = await readProjectLayout(path)
       if (snapshot.error) throw Error(snapshot.error)
       if (!view) return this.fromDisk(path, snapshot)
-      if (view.revision === snapshot.revision) return { ...view, snapshot, guessed: false }
+      if (view.revision === snapshot.revision) {
+        // A large folder shows groups by month there. Its files are named from the disk, without places.
+        const items = view.view.grouping ? (await this.fromDisk(path, snapshot)).items : view.items
+        return { ...view, items, snapshot, guessed: false }
+      }
       if (attempt === 4) throw Error('画布正在被修改，请稍后再试')
       this.changed(this.project(), [path])
       await pause(200)
@@ -183,10 +189,10 @@ export class CanvasService {
   /** Folders that are gone are read through the one they were in. */
   private async reread(root: string, paths: string[]) {
     const there = await Promise.all([...new Set(paths)].map(path => fs.stat(path).then(() => path, () => dirname(path))))
-    this.changed(root, [...new Set(there)].filter(path => pathWithin(root, path)))
+    this.changed(root, [...new Set(there)].filter(path => pathWithin(root, path)), { settled: true })
   }
-  private changed(root: string, paths: string[], layouts?: DirectoryChange['layouts']) {
-    this.options.broadcast('fs:changed', { root, paths, ...(layouts && { layouts }) } satisfies DirectoryChange)
+  private changed(root: string, paths: string[], extra: Pick<DirectoryChange, 'layouts' | 'settled'> = {}) {
+    this.options.broadcast('fs:changed', { root, paths, ...extra } satisfies DirectoryChange)
   }
   announce(activity: Omit<CanvasActivity, 'root'>) {
     const root = this.options.root()
@@ -200,7 +206,7 @@ export class CanvasService {
     const paths = writes.flatMap(w => w.document && w.patch ? w.patch.flatMap(({ at }) => at[0] === 'items' ? [join(w.path, at[1])] : at[0] === 'groups' && at[2] ? [join(w.path, at[2])] : []) : [])
     if (paths.length) await this.record(root, { type: 'layout', paths, text: `调整了 ${paths.length === 1 ? '「' + basename(paths[0]) + '」' : paths.length + ' 项'}的位置或大小`, batch: randomUUID(), actor: USER })
     // The window that saved has this version already and skips the message.
-    setTimeout(() => this.changed(root, writes.map(w => w.path), result.snapshots.map(({ path, snapshot }) => ({ path, revision: snapshot.revision }))), 150).unref()
+    setTimeout(() => this.changed(root, writes.map(w => w.path), { layouts: result.snapshots.map(({ path, snapshot }) => ({ path, revision: snapshot.revision })) }), 150).unref()
     return result
   }
 
@@ -229,19 +235,21 @@ export class CanvasService {
     signal.throwIfAborted()
     const root = this.project(), id = randomUUID()
     if (!pathWithin(root, cwd)) throw Error('会话不在当前打开的项目中')
-    const batch: Batch = { root, actor, undo: [], paths: [] }, done: string[] = [], covered: [string, string][] = []
+    const batch: Batch = { root, actor, undo: [], paths: [] }, done: string[] = [], covered: [string, string][] = [], larger: string[] = []
     let failed: string | undefined
     for (const step of steps) {
       try {
         signal.throwIfAborted()
         if (this.options.root() !== root) throw Error('项目已切换')
-        const { text, type, paths, folders, covers } = await this.step(root, actor, step, batch, signal)
+        const { text, type, paths, folders, covers, grew } = await this.step(root, actor, step, batch, signal)
         await this.record(root, { type, paths, text, batch: id, actor })
         await this.reread(root, folders)
         if (covers?.length) covered.push(...covers)
+        if (grew) larger.push(...folders)
         batch.paths.push(...paths)
         done.push(text)
       } catch (error) {
+        await this.reread(root, []) // Windows were told to wait for this step.
         failed = signal.aborted ? '任务已停止' : error instanceof Error ? error.message : String(error)
         break
       }
@@ -250,7 +258,7 @@ export class CanvasService {
       this.batches.set(id, batch)
       if (this.batches.size > BATCHES) this.batches.delete(this.batches.keys().next().value!)
     }
-    return { batch: batch.undo.length ? id : undefined, done, failed, covered, paths: [...new Set(batch.paths)] }
+    return { batch: batch.undo.length ? id : undefined, done, failed, covered, larger, paths: [...new Set(batch.paths)] }
   }
 
   private async commit(folder: Awaited<ReturnType<CanvasService['folder']>>, next: DirectoryLayout, batch: Batch) {
@@ -261,16 +269,18 @@ export class CanvasService {
     batch.undo.push({ kind: 'layout', path: folder.path, patch })
   }
 
-  private async step(root: string, actor: CanvasActor, step: CanvasStep, batch: Batch, signal: AbortSignal): Promise<{ text: string; type: CanvasOp['type']; paths: string[]; folders: string[]; covers?: [string, string][] }> {
-    const at = (paths: string[], text: string) => this.announce({ actor, state: 'working', paths, text })
+  private async step(root: string, actor: CanvasActor, step: CanvasStep, batch: Batch, signal: AbortSignal): Promise<{ text: string; type: CanvasOp['type']; paths: string[]; folders: string[]; covers?: [string, string][]; grew?: boolean }> {
+    const at = (paths: string[], text: string) => this.announce({ actor, state: 'working', paths, text, ...(step.action !== 'arrange' && step.action !== 'place' && { files: true as const }) })
     if (step.action === 'arrange') {
       at([step.path], '整理布局')
       await this.current(root, actor, p => dirname(p) === step.path)
       const folder = await this.folder(step.path, true, signal)
       if (folder.view.grouping) throw Error('这个文件夹文件太多，画布已按月份分组。先把文件移到子文件夹，再整理')
       if (!folder.items.length) throw Error('文件夹是空的')
-      await this.commit(folder, arrangeFolder(folder, clustersOf(folder, step.clusters ?? [], step.by), step.columns), batch)
-      return { type: 'layout', text: `整理了「${basename(step.path)}」的布局`, paths: folder.items.map(i => join(step.path, i.name)), folders: [step.path] }
+      const next = arrangeFolder(folder, clustersOf(folder, step.clusters ?? [], step.by), step.columns)
+      await this.commit(folder, next, batch)
+      const grew = !folder.root && Math.max(...withLayout(folder, next).map(i => i.y + i.h)) > folder.frame.y + folder.frame.h
+      return { type: 'layout', text: `整理了「${basename(step.path)}」的布局`, paths: folder.items.map(i => join(step.path, i.name)), folders: [step.path], grew }
     }
     if (step.action === 'place') {
       const dir = this.parent(step.items)
@@ -371,7 +381,7 @@ export class CanvasService {
     if (!batch || batch.root !== root || (actor.kind === 'agent' && batch.actor.id !== actor.id)) throw Error('这次整理已经撤销或不能再撤销')
     const folders = new Set<string>()
     let skipped = 0
-    if (actor.kind === 'agent') this.announce({ actor, state: 'working', paths: batch.paths, text: '撤销' })
+    this.announce({ actor, state: 'working', paths: batch.paths, text: '撤销', ...(batch.undo.some(u => u.kind !== 'layout') && { files: true as const }) })
     try {
       while (batch.undo.length) {
         const step = batch.undo.at(-1)!

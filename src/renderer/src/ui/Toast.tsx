@@ -21,7 +21,7 @@ export function Toast({ onUndo }: { onUndo: () => void }) {
   const set = useUi(s => s.set)
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => { if (useUi.getState().toast?.id === toast.id) set({ toast: null }) }, toast.goto || toast.undo || toast.batch ? 8000 : 5000)
+    const t = setTimeout(() => { if (useUi.getState().toast?.id === toast.id) set({ toast: null }) }, toast.goto || toast.undo || toast.batches ? 8000 : 5000)
     return () => clearTimeout(t)
   }, [toast, set])
   if (!toast) return null
@@ -33,7 +33,7 @@ export function Toast({ onUndo }: { onUndo: () => void }) {
           <Sparkles size={13} />{tr('交给 Agent')}</button>}
       {toast.goto && <button type="button" onClick={() => { leaveLists(); if (isMobile()) useAgent.getState().setView('split'); void engine?.showPath(toast.goto!); set({ toast: null }) }}>查看</button>}
       {toast.undo && !renaming && <button type="button" onClick={onUndo}>撤销 <kbd>{MOD}Z</kbd></button>}
-      {toast.batch && <button type="button" onClick={() => void undoAgent(toast.batch!, toast.folders)}>{tr('撤销')}</button>}
+      {toast.batches && <button type="button" onClick={() => void undoAgent(toast.batches!, toast.folders)}>{tr('撤销')}</button>}
       <button type="button" aria-label="关闭提示" onClick={() => set({ toast: null })}><X size={13}/></button>
     </div>
   )

@@ -15,7 +15,7 @@ import { FileOperations } from '../src/main/fileOperations.ts'
 import { listDir } from '../src/main/localSource.ts'
 import { readProjectLayout } from '../src/main/projectLayout.ts'
 import { AgentMotion } from '../src/renderer/src/canvas/agentMotion.ts'
-import { cursorColor, workingFile } from '../src/renderer/src/agentCanvas/cursors.ts'
+import { cursorColor, followSessions, useCursors, workingFile } from '../src/renderer/src/agentCanvas/cursors.ts'
 
 const box = (x: number, y: number, width = 100, height = 70) => ({ x, y, width, height, scale: width / 1000 })
 const layout = (items: DirectoryLayout['items'], extra = {}): DirectoryLayout => ({ ...emptyLayout(), items, ...extra })
@@ -78,7 +78,7 @@ test('arranging leaves nothing overlapping, keeps proportions and uses the frame
       assert.ok(item.y >= top + 55.9)
       assert.ok(Math.abs(item.w / item.h - f.items[i].w / f.items[i].h) < 1e-6)
     }
-    if (count <= 24 && !columns) assert.ok(Math.max(...now.map(i => i.y + i.h)) <= top + 700, 'fits without growing')
+    if (!columns) assert.ok(Math.max(...now.map(i => i.y + i.h)) <= top + 700, 'fits without growing')
     if (columns) assert.ok(new Set(now.slice(1).map(i => Math.round(i.x))).size >= Math.min(columns, count - 1))
     parse(next)
   }
@@ -114,7 +114,7 @@ async function project(t: test.TestContext, window = true) {
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   for (const name of ['a.png', 'b.png', 'c.png', '说明.md']) await fs.writeFile(join(root, name), name)
   const files = new FileOperations(() => root, { read: async () => ({ paths: [], token: null }), write: async () => {}, clear: async () => {} }, async () => {})
-  const events: CanvasActivity[] = [], changed: string[][] = []
+  const events: CanvasActivity[] = [], changed: string[][] = [], settled: (true | undefined)[] = []
   const handlers = new Map<string, (...args: any[]) => unknown>()
   // Stands in for an open window that shows saved places and lines up the rest.
   const answer = async (id: string, request: any) => {
@@ -133,7 +133,7 @@ async function project(t: test.TestContext, window = true) {
     broadcast: (channel, ...args) => {
       if (channel === 'canvas:request') void answer(args[0] as string, args[1])
       if (channel === 'canvas:activity') events.push(args[0] as CanvasActivity)
-      if (channel === 'fs:changed') changed.push((args[0] as { paths: string[] }).paths)
+      if (channel === 'fs:changed') { changed.push((args[0] as { paths: string[] }).paths); settled.push((args[0] as { settled?: true }).settled) }
     },
     files: { list: listDir, mkdir: (d, n) => files.createFolder(d, n), move: (p, d, n) => files.move(p, d, n), rename: (p, n) => files.rename(p, n), rmdirEmpty: p => files.removeEmptyFolder(p) },
   })
@@ -146,11 +146,11 @@ async function project(t: test.TestContext, window = true) {
     await tools.context(sessions[index], new AbortController().signal)
     const set = tools.tools({ session: sessions[index], signal: new AbortController().signal, report: (_, row) => { rows.push(row) } })
     const run = (name: string) => async (args: unknown) => { const { text, ...rest } = await set[name].call(args); return { ...rest, ...JSON.parse(text) } }
-    return { look: run('canvas_look'), edit: run('canvas_edit') }
+    return { look: run('canvas_look'), edit: run('canvas_edit'), forget: () => { (canvas as any).seen.set(sessions[index].id, { root, seq: 0 }) } }
   }
   const items = async (dir = root) => (await readProjectLayout(dir)).document?.items ?? {}
   const names = async (dir = root) => (await fs.readdir(dir)).filter(n => !n.startsWith('.')).sort()
-  return { root, canvas, agent, events, changed, rows, items, names, tools, sessions, handlers }
+  return { root, canvas, agent, events, changed, settled, rows, items, names, tools, sessions, handlers }
 }
 
 test('an agent sees the canvas, its picture and what the user selected', async t => {
@@ -240,6 +240,27 @@ test('grouping, moving and renaming change files, keep places and are taken back
   await assert.rejects(canvas.undo(batch, { kind: 'user', id: 'user', name: '用户' }), /已经撤销/)
 })
 
+test('in a large folder a late plan is refused for every file, and the canvas hears when files are settled', async t => {
+  const { root, agent, events, settled } = await project(t)
+  for (let i = 0; i < 230; i++) await fs.writeFile(join(root, `图${String(i).padStart(3, '0')}.png`), '')
+  const [one, two] = [await agent(0), await agent(1)]
+  assert.ok((await two.edit({ steps: [{ action: 'arrange', path: '.' }] })).success)
+  for (const name of ['图000.png', '图229.png']) {
+    const late = await one.edit({ steps: [{ action: 'place', items: [name], x: 1, y: 1 }] })
+    assert.match(late.error ?? '', /two.*同一处/, name)
+    // The refusal counted as news, so ask as an agent that has not heard of it.
+    one.forget()
+  }
+  events.length = settled.length = 0
+  assert.ok((await two.edit({ steps: [{ action: 'group', items: ['图000.png', '图001.png'], name: '组' }] })).success)
+  assert.equal(events[0].files, true)
+  assert.equal(settled.at(-1), true)
+  // Also when it goes wrong, or the canvas would keep waiting.
+  settled.length = 0
+  assert.equal((await two.edit({ steps: [{ action: 'move', items: ['没有.png'], to: '组' }] })).success, false)
+  assert.equal(settled.at(-1), true)
+})
+
 test('one agent cannot take back the work of another', async t => {
   const { canvas, agent, events } = await project(t)
   assert.ok((await (await agent(0)).edit({ steps: [{ action: 'arrange', path: '.' }] })).success)
@@ -314,4 +335,9 @@ test('cursors tell conversations apart and follow the file an agent works on', (
   const messages = [{ id: 'u', role: 'user', text: '', at: 0 } as any, step('1', 'read', ['/p/a.md']), step('2', 'edit', ['src/b.ts'], 'running'), step('3', 'web', ['https://x'])]
   assert.deepEqual(workingFile({ cwd: '/p', messages }), { key: '2:1', paths: ['/p/src/b.ts'], text: '修改' })
   assert.equal(workingFile({ cwd: '/p', messages: messages.slice(0, 1) }), undefined)
+  // One that stops for the user says so and stays where it is.
+  const session = { id: 's', title: '甲', cwd: '/p', projectRoot: '/p', status: 'running', messages } as any, shown = new Map()
+  followSessions('/p', [session], shown)
+  followSessions('/p', [{ ...session, status: 'waiting' }], shown)
+  assert.deepEqual(useCursors.getState().cursors.map(c => [c.name, c.text, c.paths]), [['甲', '等待你确认', ['/p/src/b.ts']]])
 })

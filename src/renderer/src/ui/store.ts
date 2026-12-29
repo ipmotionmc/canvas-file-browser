@@ -52,7 +52,7 @@ interface UiState {
   fileTask: FileTaskProgress | null
   codeFocus: Entry | null
   renaming: { path: string; name: string; kind: 'dir' | 'file'; created: boolean } | null
-  toast: { id: number; text: string; kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; /** What an agent did on the canvas, to take back. */ batch?: string; folders?: string[] } | null
+  toast: { id: number; text: string; kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; /** What agents did on the canvas, to take back. */ batches?: string[]; folders?: string[] } | null
   set: (p: Partial<UiState>) => void
 }
 

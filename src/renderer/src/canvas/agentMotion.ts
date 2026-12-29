@@ -48,6 +48,9 @@ export class AgentMotion<T extends object> {
     return { x: mix(from.x, to.x), y: mix(from.y, to.y), w: mix(from.w, to.w), h: mix(from.h, to.h) }
   }
 
+  /** On its way right now, not only waiting for the cursor. */
+  moving(node: T, time: number) { const trip = this.trips.get(node); return !!trip && time > trip.start && time < trip.start + trip.duration }
+
   /** What an agent's cursor holds: the item it took last. It holds the corner of something it only sizes. */
   held(actor: string, time: number): { node: T; rect: MediaRect; corner: boolean; key: string } | undefined {
     let found: Trip<T> | undefined

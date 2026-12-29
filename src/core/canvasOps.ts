@@ -20,8 +20,8 @@ export interface CanvasActivity {
   /** Absolute paths of the items it is at. */
   paths: string[]
   text: string
-  /** Folders to read again. */
-  folders?: string[]
+  /** Files move before their places are saved. What is in between should not be shown. */
+  files?: true
   /** Set when there is something to undo. */
   batch?: string
   /** The agent wants these to be seen, because the user asked to be shown something. */
@@ -34,6 +34,8 @@ export type CanvasRequest =
   | { kind: 'folder'; path: string; measure?: boolean }
   /** Without a path: what the user is looking at. */
   | { kind: 'picture'; path?: string }
+  /** The pictures of a folder side by side with their names, to tell what is on them. */
+  | { kind: 'sheet'; path: string; from: number }
 export interface CanvasState { viewing: string | null; selected: string[]; surface: 'canvas' | 'list' | 'preview' | 'browser' | 'hidden'; preview?: string }
 export interface CanvasPicture {
   /** JPEG, base64. */
@@ -41,4 +43,6 @@ export interface CanvasPicture {
   width: number; height: number
   /** What can be made out in the picture, with its place in pixels. */
   shown: { path: string; x: number; y: number; w: number; h: number }[]
+  /** How many pictures the folder of a sheet has. */
+  total?: number
 }

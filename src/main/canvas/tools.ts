@@ -13,6 +13,8 @@ const path = z.string().min(1).max(1000)
 const lookSchema = z.strictObject({
   path: path.optional().describe('Folder to look at, relative to the working directory. "." is the working directory. Leave out for what the user has on screen.'),
   picture: z.boolean().optional().describe('Default true. false returns only names and boxes.'),
+  sheet: z.boolean().optional().describe('With path: instead of the canvas, the folder\'s pictures and videos side by side in the same size, each with its name. Use it to sort by what is on them.'),
+  from: z.number().int().min(0).optional().describe('sheet: skip this many pictures. One sheet has up to 40.'),
 })
 const stepSchema = z.strictObject({
   action: z.enum(['arrange', 'place', 'group', 'move', 'ungroup', 'rename', 'show', 'undo']),
@@ -106,25 +108,27 @@ export function canvasTools(canvas: CanvasService, sessions: () => AgentSession[
             const path = wanted ?? viewing ?? session.cwd
             canvas.announce({ actor: actor(), state: 'working', paths: [path], text: '查看' })
             const folder = await canvas.folder(path, false, signal), news = await canvas.news(actor())
+            const sheet = !!args.sheet, from = args.from ?? 0
             let picture: Awaited<ReturnType<CanvasService['picture']>> | undefined, missing: string | undefined
-            if (args.picture !== false) try { picture = await canvas.picture(wanted, signal) } catch (error) { missing = (error as Error).message }
+            if (args.picture !== false) try { picture = await (sheet ? canvas.sheet(path, from, signal) : canvas.picture(wanted, signal)) } catch (error) { missing = (error as Error).message }
             signal.throwIfAborted()
-            const line = (i: CanvasItem) => ({ name: i.name + (i.kind === 'dir' ? '/' : ''), ...(i.kind === 'file' && { type: i.type }), ...(i.count !== undefined && { count: i.count }), ...(i.state && { generation: i.state }), box: [i.x, i.y, i.w, i.h].map(round) })
+            const line = (i: CanvasItem) => ({ name: i.name + (i.kind === 'dir' ? '/' : ''), ...(i.kind === 'file' && { type: i.type }), ...(i.count !== undefined && { count: i.count }), ...(i.state && { generation: i.state }), ...(!folder.view.grouping && { box: [i.x, i.y, i.w, i.h].map(round) }) })
             const others = sessions().filter(s => s.id !== session.id && s.projectRoot === session.projectRoot && agentBusy(s.status))
-            const overlaps = overlapping(folder.items)
+            const overlaps = folder.view.grouping ? [] : overlapping(folder.items)
             const result = {
               ...(!guided && { guide: GUIDE }),
               folder: rel(path),
               frame: [folder.frame.x, folder.frame.y, folder.frame.w, folder.frame.h].map(round),
               items: folder.items.slice(0, SHOWN).map(line),
               ...(folder.items.length > SHOWN && { omitted: folder.items.length - SHOWN }),
-              ...(folder.view.grouping && { note: '文件很多，画布按月份自动分组显示' }),
+              ...(folder.view.grouping && { note: `共 ${folder.items.length} 个文件，画布按月份自动分组，没有单独的位置。要整理就用 move 或 group 分到子文件夹；完整文件名可以自己列目录` }),
               ...(folder.guessed && { note: '画布没有打开，未保存过位置的项目没有准确坐标' }),
               ...(overlaps.length && { overlapping: overlaps }),
               ...(state && { user: { viewing: state.viewing && rel(state.viewing), selected: state.selected.slice(0, 40).map(rel), ...(state.preview && { opened: rel(state.preview) }), ...(state.surface !== 'canvas' && { surface: state.surface }) } }),
               ...(others.length && { otherAgents: others.map(s => ({ name: s.title, folder: rel(s.cwd) })) }),
               ...(news.length && { changedByOthers: describe(news) }),
-              ...(picture && { picture: { of: wanted ? rel(wanted) : '用户屏幕上的画布', size: [picture.width, picture.height], pixels: picture.shown.slice(0, 60).map(s => [rel(s.path), ...[s.x, s.y, s.w, s.h].map(Math.round)]) } }),
+              ...(sheet && picture && { sheet: { names: picture.shown.map(s => basename(s.path)), total: picture.total, ...(from + picture.shown.length < picture.total! && { next: from + picture.shown.length }) } }),
+              ...(!sheet && picture && { picture: { of: wanted ? rel(wanted) : '用户屏幕上的画布', size: [picture.width, picture.height], pixels: picture.shown.slice(0, 60).map(s => [rel(s.path), ...[s.x, s.y, s.w, s.h].map(Math.round)]) } }),
               ...(missing && { picture: '没有截图：' + missing }),
             }
             guided = true
@@ -171,12 +175,13 @@ export function canvasTools(canvas: CanvasService, sessions: () => AgentSession[
               canvas.announce({ actor: actor(), state: 'done', paths: [], text: '撤销' })
               return { success: true, text: JSON.stringify({ done: text }) }
             }
-            const result = planned.length ? await canvas.edit(actor(), session.cwd, planned, signal) : { done: [], failed: undefined, batch: undefined, paths: [], covered: [] }
+            const result = planned.length ? await canvas.edit(actor(), session.cwd, planned, signal) : { done: [], failed: undefined, batch: undefined, paths: [], covered: [], larger: [] }
             const news = await canvas.news(actor()), text = (result.done[0] ?? '') + (result.done.length > 1 ? `，共 ${result.done.length} 步` : '')
             row(id, result.failed ? 'failed' : 'completed', '整理画布' + (result.done.length === 1 ? ' · ' + result.done[0] : ''), [...result.done, result.failed].filter(Boolean).join('\n'))
             canvas.announce({ actor: actor(), state: result.failed ? 'failed' : 'done', paths: result.paths, text: text || '定位', batch: result.batch, ...(shown.length && !result.failed && { show: shown }) })
             return { success: !result.failed, text: JSON.stringify({
               done: result.done, ...(result.failed && { failedStep: result.done.length + 1, error: result.failed, ...(result.done.length && { note: '前面的步骤已生效，可用 undo 撤销' }) }),
+              ...(result.larger.length && { grew: result.larger.map(rel), hint: '这些文件夹变高了，看一下上一级，确认没有盖住旁边的内容' }),
               ...(result.covered.length && { nowOverlapping: result.covered }),
               ...(news.length && { changedByOthers: describe(news) }),
             }) }
