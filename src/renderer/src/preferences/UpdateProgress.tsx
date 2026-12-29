@@ -15,7 +15,10 @@ export function UpdateProgress({ state }: { state: UpdateState }) {
     : t('约 {n} 分钟').replace('{n}', String(Math.ceil(seconds / 60)))
   return <div className="update-progress">
     <progress aria-label={t('正在下载')} max={100} value={state.progress ?? 0} />
-    <div><b>{state.progress ?? 0}%</b><span>{size}</span><span>{speed || t('正在连接…')}</span>{left && <span>{left}</span>}</div>
+    <div>
+      <span><b>{state.progress ?? 0}%</b>{size}</span>
+      <span>{[speed || t('正在连接…'), left].filter(Boolean).join(' · ')}</span>
+    </div>
   </div>
 }
 
@@ -36,7 +39,7 @@ export function UpdateEntry() {
     {downloading ? <ArrowDownToLine /> : phase === 'installing' ? <LoaderCircle className="spin" /> : <RotateCw />}
     <span>
       {t(downloading ? '正在下载 {version}' : phase === 'installing' ? '正在重启更新…' : '更新到 {version}').replace('{version}', next)}
-      {downloading && <small>{progress}% · {speed || t('正在连接…')}</small>}
+      {downloading && <small><span>{progress}%</span><span>{speed || t('正在连接…')}</span></small>}
     </span>
     {downloading && <i style={{ width: progress + '%' }} />}
   </button>
