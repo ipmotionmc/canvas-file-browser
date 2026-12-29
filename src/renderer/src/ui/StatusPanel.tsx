@@ -32,6 +32,60 @@ function ZoomButton() {
   </button>
 }
 
+// `stats` changes several times a second while the canvas moves. Only these small parts follow it,
+// so the toolbar beside them is not drawn again each time.
+function GenerationInView({ hidden }: { hidden: boolean }) {
+  const generation = useUi(s => s.stats?.generation)
+  const selected = useUi(s => s.selected?.path)
+  return generation && !hidden ? <GenerationStrip key={generation.id} group={generation} selected={selected} /> : null
+}
+
+function ReturnContent() {
+  const tr = useT()
+  const direction = useUi(s => s.stats?.contentDirection)
+  if (direction === undefined) return null
+  return <button className="hud return-content" onClick={() => engine?.overview()} title={tr('回到项目全局')}>
+    <ArrowRight aria-hidden="true" style={{ transform: `rotate(${direction}rad)` }} />
+    {tr('回到内容')}</button>
+}
+
+function Diagnostics() {
+  const stats = useUi(s => s.stats)
+  return stats && <div className="diagnostics">{stats.fps} fps · {stats.loaded} 个目录已加载 · {stats.thumbs} 张缩略图</div>
+}
+
+function MapLocation() {
+  const tr = useT()
+  const stats = useUi(s => s.stats)
+  const root = useUi(s => s.root)
+  const current = useUi(s => s.crumbs.at(-1))
+  const multi = useUi(s => s.multiSelection.length > 1)
+  const showMinimap = usePreferences(s => s.settings.showMinimap)
+  const mapX = stats?.map.x ?? 0, mapY = stats?.map.y ?? 0
+  const mapW = stats?.map.width ?? 1000, mapH = stats?.map.height ?? 700
+  const viewport = stats?.map.viewport
+  const x = viewport ? Math.max(mapX, viewport.x) : mapX, y = viewport ? Math.max(mapY, viewport.y) : mapY
+  const w = viewport ? Math.max(0, Math.min(mapX + mapW, viewport.x + viewport.w) - x) : mapW
+  const h = viewport ? Math.max(0, Math.min(mapY + mapH, viewport.y + viewport.h) - y) : mapH
+  return (
+      <div className="map-location hud">
+        {showMinimap && !multi && stats && !stats.emptyProject && !stats.stackedOverview && <div className="minimap-shell">
+          <div className="minimap-heading"><span>{tr('全局位置')}</span><div className="minimap-actions">
+            <button onClick={() => engine?.overview()} aria-label={tr('回到全局')} title={tr('回到全局')}><Icon name="fit" size={13} /></button>
+            <button onClick={() => changePreferences({ showMinimap: false })} aria-label={tr('关闭小地图')} title={tr('关闭小地图，可在浏览设置中重新打开')}><Icon name="close" size={13} /></button>
+          </div></div>
+          <div className="minimap" aria-label={tr('目录全局定位图')}>
+            {stats.map.nodes.map(node => <button key={node.id} title={node.name} aria-label={`定位到 ${node.name}`} onClick={() => engine?.flyToId(node.id)} style={{ left: `${(node.x - mapX) / mapW * 100}%`, top: `${(node.y - mapY) / mapH * 100}%`, width: `${node.w / mapW * 100}%`, height: `${node.h / mapH * 100}%`, background: node.color + '38', borderColor: node.color + '65' }} />)}
+            <div className="minimap-viewport" style={{ left: `${(x - mapX) / mapW * 100}%`, top: `${(y - mapY) / mapH * 100}%`, width: `${w / mapW * 100}%`, height: `${h / mapH * 100}%` }} />
+          </div>
+          <div className="minimap-root" title={root?.path}>{root?.name}</div>
+        </div>}
+        <div className="location-label"><span className="location-dot" /><span title={current?.path}>{current?.name ?? root?.name}</span><span className="location-count">{stats?.count ?? root?.childCount ?? 0} {' ' + tr('项')}</span></div>
+        <div className="location-caption">{stats?.depth ? `第 ${stats.depth} 层 · 缩小看回全局` : tr('放大看里面，缩小看全局')}</div>
+      </div>
+  )
+}
+
 export function StatusPanel() {
   const tr = useT()
   const [hand, setHand] = useState(false)
@@ -40,7 +94,6 @@ export function StatusPanel() {
     if (engine) engine.handTool = pan
   }
   const layoutEdit = useUi(s => s.layoutEdit)
-  const stats = useUi(s => s.stats)
   const multi = useUi(s => s.multiSelection.length > 1)
   const canRedoFiles = useUi(s => s.canRedoFiles)
   const canUndoFiles = useUi(s => s.canUndoFiles)
@@ -78,38 +131,13 @@ export function StatusPanel() {
     return () => window.removeEventListener('keydown', escape, true)
   }, [inspectorOpen])
 
-  const mapX = stats?.map.x ?? 0, mapY = stats?.map.y ?? 0
-  const mapW = stats?.map.width ?? 1000, mapH = stats?.map.height ?? 700
-  const viewport = stats?.map.viewport
-  const x = viewport ? Math.max(mapX, viewport.x) : mapX, y = viewport ? Math.max(mapY, viewport.y) : mapY
-  const w = viewport ? Math.max(0, Math.min(mapX + mapW, viewport.x + viewport.w) - x) : mapW
-  const h = viewport ? Math.max(0, Math.min(mapY + mapH, viewport.y + viewport.h) - y) : mapH
   return (
     <>
-      {stats?.generation && !composing && !multi && !panel && !renaming && !fileBusy &&
-        <GenerationStrip key={stats.generation.id} group={stats.generation} selected={selected?.path} />}
-      <div className="map-location hud">
-        {showMinimap && !multi && stats && !stats.emptyProject && !stats.stackedOverview && <div className="minimap-shell">
-          <div className="minimap-heading"><span>{tr('全局位置')}</span><div className="minimap-actions">
-            <button onClick={() => engine?.overview()} aria-label={tr('回到全局')} title={tr('回到全局')}><Icon name="fit" size={13} /></button>
-            <button onClick={() => changePreferences({ showMinimap: false })} aria-label={tr('关闭小地图')} title={tr('关闭小地图，可在浏览设置中重新打开')}><Icon name="close" size={13} /></button>
-          </div></div>
-          <div className="minimap" aria-label={tr('目录全局定位图')}>
-            {stats.map.nodes.map(node => <button key={node.id} title={node.name} aria-label={`定位到 ${node.name}`} onClick={() => engine?.flyToId(node.id)} style={{ left: `${(node.x - mapX) / mapW * 100}%`, top: `${(node.y - mapY) / mapH * 100}%`, width: `${node.w / mapW * 100}%`, height: `${node.h / mapH * 100}%`, background: node.color + '38', borderColor: node.color + '65' }} />)}
-            <div className="minimap-viewport" style={{ left: `${(x - mapX) / mapW * 100}%`, top: `${(y - mapY) / mapH * 100}%`, width: `${w / mapW * 100}%`, height: `${h / mapH * 100}%` }} />
-          </div>
-          <div className="minimap-root" title={root?.path}>{root?.name}</div>
-        </div>}
-        <div className="location-label"><span className="location-dot" /><span title={current?.path}>{current?.name ?? root?.name}</span><span className="location-count">{stats?.count ?? root?.childCount ?? 0} {' ' + tr('项')}</span></div>
-        <div className="location-caption">{stats?.depth ? `第 ${stats.depth} 层 · 缩小看回全局` : tr('放大看里面，缩小看全局')}</div>
-      </div>
+      <GenerationInView hidden={composing || multi || !!panel || !!renaming || fileBusy} />
+      <MapLocation />
 
       <GroupBar />
-      {stats?.contentDirection !== undefined && !layoutEdit.busy && !renaming && (
-        <button className="hud return-content" onClick={() => engine?.overview()} title={tr('回到项目全局')}>
-          <ArrowRight aria-hidden="true" style={{ transform: `rotate(${stats.contentDirection}rad)` }} />
-          {tr('回到内容')}</button>
-      )}
+      {!layoutEdit.busy && !renaming && <ReturnContent />}
       <nav className="canvas-dock hud" aria-label={tr('画布导航')}>
         <div className="drag-mode">
           <Select className="layout-mode" label={tr('拖动方式')} disabled={layoutEdit.busy || !!renaming || fileBusy}
@@ -198,7 +226,7 @@ export function StatusPanel() {
                 <label htmlFor={'c-' + c.key}>{tr(c.label)}</label><output>{cfg[c.key]}</output>
                 <input id={'c-' + c.key} type="range" min={c.min} max={c.max} step={c.step} value={cfg[c.key]} onChange={e => { engine!.setConfig(c.key, +e.target.value); setCfg({ ...engine!.cfg }) }} />
               </Fragment>)}</div>
-              {stats && <div className="diagnostics">{stats.fps} fps · {stats.loaded} 个目录已加载 · {stats.thumbs} 张缩略图</div>}
+              <Diagnostics />
             </details>
           </>}
         </aside>}

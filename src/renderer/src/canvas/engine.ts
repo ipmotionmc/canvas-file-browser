@@ -2612,7 +2612,14 @@ export class CanvasEngine {
     return { canReturnToOrigin, canBack: this.backViews.length > 0, canForward: this.forwardViews.length > 0, moving: !!this.fly || !!this.drag, dir: this.currentDir() }
   }
 
-  private publishNavigation() { this.cb.onNavigation?.(this.navigation) }
+  private lastNavigation?: CanvasEngine['navigation']
+  /** Called throughout a pan or zoom, so stay silent until something in it is different. */
+  private publishNavigation() {
+    const next = this.navigation, last = this.lastNavigation
+    if (last && (Object.keys(next) as (keyof typeof next)[]).every(key => next[key] === last[key])) return
+    this.lastNavigation = next
+    this.cb.onNavigation?.(next)
+  }
 
   /** Explicit directory jumps remember the exact previous camera, including pan and zoom. */
   private navigateTo(node: Node, to = this.fitView(node), delivery = false) {
