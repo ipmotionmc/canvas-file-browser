@@ -6,13 +6,15 @@ import { entryRevision, type Entry } from '@core/types'
 import { parentPath } from '@core/fileGroup'
 import { createCanvasGroup, dissolveFolder, moveCanvasEntries, undoCanvasTransfer, redoCanvasTransfer, replaceTransferId, type CanvasTransfer } from '@core/canvasGroups'
 import type { CanvasScene } from '@core/canvasScene'
+import { nodeTitle } from '@core/seed'
 import { taskFinished } from '@core/fileTask'
 import { creators } from '../plugins/store'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
 import { showCanvasMenu } from './CanvasMenu'
-import { fileMenu, type FileMenuContext } from './fileMenu'
+import { addMenu, fileMenu, type FileMenuContext } from './fileMenu'
 import { engine } from '../App'
-import { useUi, type SeedDraft } from './store'
+import { useUi } from './store'
+import { addNode, settleComposer, type NodeKind } from '../workbench/mediaNode'
 import { referenceEntry } from '../agent/actions'
 import { useAgent } from '../agent/store'
 
@@ -55,9 +57,10 @@ export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean
 // Opening a project changes both the host filesystem root and the renderer's canvas.
 let switchingProject = false
 export async function openProjectPath(path: string, onRoot: (entry: Entry) => void) {
+  if (switchingProject || !(await settleComposer())) return false
   const state = useUi.getState()
   if (switchingProject) return false
-  if (state.seedDraft || state.renaming || state.fileBusy || state.pathJumping || state.layoutEdit.busy ||
+  if (state.renaming || state.fileBusy || state.pathJumping || state.layoutEdit.busy ||
       (state.fileTask && !taskFinished(state.fileTask))) {
     toast('请先完成当前编辑或文件操作')
     return false
@@ -157,9 +160,24 @@ export async function newFolder(dir: Entry) {
 }
 
 /** 提交重命名；返回 true 表示可以关掉输入框 */
+/** Layouts find a renamed file by its identity, but editing a prompt replaces the file behind the node.
+ * Move its place to the new name, so a node stays where it is. */
+async function renameNode(from: string, to: string) {
+  const result = await host.rename(from, to)
+  if (!result.ok || nodeTitle(from) === from) return result
+  try {
+    const dir = dirOf(from), old = baseOf(from), name = baseOf(result.path)
+    const { document, revision } = await host.readLayout(dir)
+    if (document && Object.hasOwn(document.items, old) && !Object.hasOwn(document.items, name)) {
+      const { [old]: place, ...items } = document.items
+      await host.saveLayouts([{ path: dir, expectedRevision: revision, document: { ...document, items: { ...items, [name]: place } } }])
+    }
+  } catch { /* The name has changed. Only its place falls back to the default. */ }
+  return result
+}
 export async function commitRename(path: string, name: string, created: boolean): Promise<boolean> {
   if (name.trim() === baseOf(path)) return true
-  const r = await host.rename(path, name)
+  const r = await renameNode(path, name)
   if (!r.ok) { toast(r.error, { kind: 'bad' }); return false }
   // 刚新建的文件夹改名：并进"新建"那一步，撤销时直接删掉
   const last = undoStack[undoStack.length - 1]
@@ -169,7 +187,7 @@ export async function commitRename(path: string, name: string, created: boolean)
   }
   else push({ kind: 'rename', from: path, to: r.path })
   await engine?.afterRename(dirOf(path), r.path)
-  toast(created ? `已新建「${baseOf(r.path)}」` : `已重命名为「${baseOf(r.path)}」`, { undo: true })
+  toast(created ? `已新建「${nodeTitle(baseOf(r.path))}」` : `已重命名为「${nodeTitle(baseOf(r.path))}」`, { undo: true })
   return true
 }
 
@@ -267,10 +285,10 @@ async function undoFiles(current: () => boolean) {
     await engine?.refresh([dirOf(op.path)])
     toast(`已撤销新建「${baseOf(op.path)}」`, { kind: 'ok' })
   } else if (op.kind === 'rename') {
-    const r = await host.rename(op.to, baseOf(op.from))
+    const r = await renameNode(op.to, baseOf(op.from))
     if (!r.ok) { undoStack.push(op); toast(`撤销失败：${r.error}`, { kind: 'bad' }); return }
     await engine?.afterRename(dirOf(op.to), r.path)
-    toast(`已撤销重命名，改回「${baseOf(op.from)}」`, { kind: 'ok' })
+    toast(`已撤销重命名，改回「${nodeTitle(baseOf(op.from))}」`, { kind: 'ok' })
   } else {
     const files = op.kind === 'created-file' ? [{ path: op.path, from: '', revision: op.revision }] : [...op.files]
     for (const file of [...files].reverse()) {
@@ -353,7 +371,7 @@ export async function copyFiles(entry: Entry, mode: 'copy' | 'cut') {
   await fileAction(async () => {
     const r = await host.copyFiles(entry.path, mode)
     if (!r.ok) { toast(r.error, { kind: 'bad' }); return }
-    toast(mode === 'cut' ? `已剪切「${entry.name}」，粘贴后移动` : `已复制「${entry.name}」，可粘贴到其他文件夹`)
+    toast(mode === 'cut' ? `已剪切「${nodeTitle(entry.name)}」，粘贴后移动` : `已复制「${nodeTitle(entry.name)}」，可粘贴到其他文件夹`)
   })
 }
 
@@ -387,18 +405,23 @@ export async function trash(entry: Entry) {
     if (!current()) return
     push({ kind: 'trash', path: entry.path })
     await engine?.refresh([dirOf(entry.path)])
-    toast(`已将「${entry.name}」移到${host.platform === 'darwin' ? '废纸篓，可在 Finder 中放回' : '回收站，可从中恢复'}`, { kind: 'ok' })
+    toast(`已将「${nodeTitle(entry.name)}」移到${host.platform === 'darwin' ? '废纸篓，可在 Finder 中放回' : '回收站，可从中恢复'}`, { kind: 'ok' })
   })
 }
 
-export function composeSeed(seedDraft: SeedDraft) {
-  const state = useUi.getState()
-  state.set({ seedDraft: state.seedDraft ?? seedDraft, preview: null, inspectorOpen: false })
-  if (state.seedDraft) {
-    document.querySelector<HTMLButtonElement>('.seed-resume')?.click()
-    document.querySelector<HTMLElement>('.seed-composer .cm-content')?.focus()
-    toast('请先保存或关闭正在编辑的种子')
-  }
+/** The menu behind a double-click on blank canvas. */
+export async function addAt(dir: Entry, point: { x: number; y: number }) {
+  const state = useUi.getState(), active = engine
+  if (!active || state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming) return
+  const id = await showCanvasMenu({ items: addMenu(creators()), ...point, mac: host.platform === 'darwin', desktop: native })
+  if (!id || engine !== active || useUi.getState().root !== state.root) return
+  try {
+    const template = FILE_TEMPLATES.find(t => 'new:' + t.id === id)
+    if (id.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path, point)
+    else if (id === 'mkdir') await newFolder(dir)
+    else if (id.startsWith('plugin:')) await newPluginItem(dir, id)
+    else if (template) await newFile(dir, template.id)
+  } catch (error) { toast(error instanceof Error ? error.message : '添加失败，请重试', { kind: 'bad' }) }
 }
 
 export async function contextMenu(ctx: FileMenuContext) {
@@ -421,6 +444,8 @@ export async function contextMenu(ctx: FileMenuContext) {
       if (template) await newFile(ctx.dir, template.id)
       return
     }
+    if (id.startsWith('add:'))
+      return await addNode(id.slice(4) as NodeKind, ctx.dir.path, !ctx.target && state.mode === 'canvas' ? { x: ctx.x, y: ctx.y } : undefined)
     if (['details','arrange','gallery','compact'].includes(id)) useUi.getState().set({mode:'canvas'})
     switch (id) {
       case 'plugin-plain': case 'plugin-show':
@@ -440,9 +465,6 @@ export async function contextMenu(ctx: FileMenuContext) {
       case 'align-top': await active.arrangeSelection('top'); break
       case 'align-horizontal': await active.arrangeSelection('horizontal'); break
       case 'align-vertical': await active.arrangeSelection('vertical'); break
-      case 'new-seed':
-        composeSeed({ dir: ctx.dir.path, anchor: !ctx.target && state.mode === 'canvas' ? active.seedAnchor(ctx.dir.path, ctx.x, ctx.y) : undefined })
-        break
       case 'details': active.selectEntry(t); useUi.getState().set({ inspectorOpen: true }); break
       case 'agent-reference': referenceEntry(t); break
       case 'agent-session': { const agent = useAgent.getState(); agent.select(null); agent.setDirectory(t.kind === 'dir' ? t.path : ctx.dir.path); agent.setView('split'); break }

@@ -1,3 +1,4 @@
+import { settleComposer } from '../workbench/mediaNode'
 import { host } from '../sources/runtime'
 import { mention, type AgentFileChange, type AgentReference } from '@core/agent'
 import type { Entry } from '@core/types'
@@ -126,6 +127,7 @@ export async function previewAgentFile(path: string) {
 // Stay within the active project even when a historical conversation points elsewhere.
 export async function locateShot(paths: string[]) {
   const request = ++fileRequest
+  if (!(await settleComposer())) return
   const initial = useUi.getState(), canvas = engine, session = useAgent.getState().activeId
   if (!canvas || !initial.root || !paths.length) return
   const current = () => {

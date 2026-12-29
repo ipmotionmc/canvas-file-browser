@@ -18,9 +18,7 @@
 .canvas-menu hr { margin:5px 7px; height:1px; border:none; background:var(--night-inset,#edf0f3); }
 .canvas-menu button:disabled { opacity:.43; cursor:default; }
 .canvas-menu button:is(:hover,:focus-visible,[aria-expanded=true]):enabled { background:var(--night-surface,#f0f3f6); }
-.canvas-menu button[data-command=new-seed] { color:var(--night-green,#126550); font-weight:550; }
 .canvas-menu button[data-command=trash] { color:var(--night-warm,#b7433a); }
-.canvas-menu button:is([data-command=trash],[data-command=new-seed]) svg { color:inherit; }
-.canvas-menu button[data-command=new-seed]:is(:hover,:focus-visible) { background:var(--night-green-wash,#eaf5f0); }
+.canvas-menu button[data-command=trash] svg { color:inherit; }
 .canvas-menu button[data-command=trash]:is(:hover,:focus-visible) { background:var(--night-warm-wash,#fdf0ef); }
 @media (pointer:coarse) { .canvas-menu button { height:40px; } }

@@ -1,5 +1,5 @@
 import { useT } from '../preferences/i18n'
-import { Film, ImageIcon, Images, MessageSquarePlus, Play, Sprout } from 'lucide-react'
+import { Film, ImageIcon, Images, MessageSquarePlus, Play, TextQuote } from 'lucide-react'
 import { canReference } from '@core/seedSelection'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
@@ -26,9 +26,9 @@ export function MediaActions({ entry, onHistory }: { entry: Entry; onHistory: (v
         </button>
       )}
       <button className={known ? 'asset-prompt' : ''} data-view="prompt"
-        title="查看生成来源和提示词" onClick={() => onHistory('prompt')}>
-        <Sprout />
-        {known ? tr('提示词') : tr('生成来源')}
+        title={tr('查看提示词和参考')} onClick={() => onHistory('prompt')}>
+        <TextQuote />
+        {tr('提示词')}
       </button>
       {count > 0 && (
         <button data-view="references" title="查看当时的参考快照" aria-label={'查看参考快照，共 ' + count + ' 份'}

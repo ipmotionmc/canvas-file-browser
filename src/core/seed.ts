@@ -9,6 +9,8 @@ export const seedLimit = 128 * 1024
 /** Concrete shapes. "auto" has no known shape until the file exists. */
 export const ratios = modelRatios.image.filter((r) => r !== 'auto')
 export const kindLabel = { image: '图片', video: '视频', audio: '音频' }
+/** The name people see. The suffix only marks the file as an unfinished node. */
+export const nodeTitle = (name: string) => name.replace(/\.seed\.json$/i, '')
 export const isSeed = (e: Entry) => e.kind === 'file' && e.name.toLowerCase().endsWith(seedSuffix)
 export const hashPattern = /^sha256:[0-9a-f]{64}$/
 const ref = z.strictObject({
@@ -190,27 +192,43 @@ export function parseSeed(raw: string): Seed {
   } catch {
     /* invalid fields */
   }
-  throw Error('种子格式无效，请检查提示词、参考路径、输出文件名和参数。')
+  throw Error('提示词记录格式无效，请检查提示词、参考路径、输出文件名和参数。')
 }
+const stemOf = (name: string) => name.replace(/\.(seed\.json|png|jpe?g|webp|mp4|mp3|wav|m4a)$/i, '').toLowerCase()
+/** What to call a new node: its own words when it has any, otherwise 「图片 1」. Never a name that is taken. */
+export function nodeName(label: string, wanted: string, entries: Pick<Entry, 'name'>[]) {
+  const taken = new Set(entries.map((e) => stemOf(e.name)))
+  if (wanted) return taken.has(wanted.toLowerCase()) ? nextSeedName(wanted + '.x', entries) : wanted
+  let n = 1
+  while (taken.has((label + ' ' + n).toLowerCase())) n++
+  return label + ' ' + n
+}
+/** The first clause of a prompt, as a file name. */
+export const promptName = (prompt: string) => prompt
+  .replace(/@「[^」]*」/g, '')
+  .replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ')
+  .trim()
+  .split(/[，。！？,!?]/)[0]
+  .slice(0, 20)
+  .replace(/^[.\s]+|[.\s]+$/g, '')
 export function nextSeedName(outputName: string, entries: Pick<Entry, 'name'>[]) {
   const stem = outputName.replace(/\.[^.]+$/, '')
   const version = /-v(\d{1,8})$/i.exec(stem)
   const base = stem.slice(0, version?.index)
-  const reserved = new Set(
-    entries.map((e) => e.name.replace(/\.(seed\.json|png|jpe?g|webp|mp4|mp3|wav|m4a)$/i, '').toLowerCase())
-  )
+  const reserved = new Set(entries.map((e) => stemOf(e.name)))
   let n = Number(version?.[1] || 1) + 1
   while (reserved.has((base + '-v' + n).toLowerCase())) n++
   return base + '-v' + n
 }
 export const seedName = (s: Seed) => s.outputName.replace(/\.[^.]+$/, seedSuffix)
 export const encodeSeed = (s: Seed) => JSON.stringify(seedSchema.parse(s), null, 2) + '\n'
-export function draftContent(current: Seed, expected: Seed, next: Seed) {
-  if (encodeSeed(current) !== encodeSeed(expected)) throw Error('草稿已被修改，请重新打开或另存新版本')
-  if (next.seedId !== current.seedId || next.outputName !== current.outputName || next.kind !== current.kind)
-    throw Error('修改类型或文件名需要另存新版本')
+/** `file` is what the draft is called on disk. After a rename its result takes that name too. */
+export function draftContent(current: Seed, expected: Seed, next: Seed, file?: string) {
+  if (encodeSeed(current) !== encodeSeed(expected)) throw Error('提示词已在别处修改，请重新打开')
+  if (next.seedId !== current.seedId || (next.outputName !== current.outputName && seedName(next) !== file) || next.kind !== current.kind)
+    throw Error('类型和文件名不能在这里修改')
   const content = encodeSeed(next)
-  if (new TextEncoder().encode(content).length > seedLimit) throw Error('种子不能超过 128 KiB')
+  if (new TextEncoder().encode(content).length > seedLimit) throw Error('提示词不能超过 128 KiB')
   return content
 }
 export interface SeedCard {
@@ -234,8 +252,8 @@ export interface SeedCard {
   createdAt?: number
 }
 const states = {
-  draft: '草稿',
-  used: '已使用',
+  draft: '待生成',
+  used: '已生成过',
   invalid: '格式异常',
   failed: '生成失败',
   interrupted: '已中断',
@@ -278,7 +296,7 @@ export function seedCard(s: Seed, base = ''): SeedCard {
     coverPath: cover && (base ? base + '/' : '') + cover.path,
     referencePaths: live.length ? live : undefined,
     state: 'draft',
-    phase: '草稿',
+    phase: '待生成',
     spec: s.kind === 'image' ? s.parameters.imageSize : s.kind === 'video' ? durationLabel(s.parameters.durationSeconds)
       : s.parameters.durationSeconds ? s.parameters.durationSeconds + ' 秒' : s.outputName.split('.').at(-1)!.toUpperCase(),
   }

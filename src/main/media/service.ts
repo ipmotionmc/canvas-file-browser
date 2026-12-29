@@ -236,8 +236,16 @@ export class MediaService {
   }
   updateSeed(root: string, path: string, expected: Seed, next: Seed) {
     return this.archive.withSeed(expected.seedId, async () => {
-      if (this.submittedSeeds.has(expected.seedId.toLowerCase())) throw new MediaError('种子已提交，请另存新版本')
+      if (this.submittedSeeds.has(expected.seedId.toLowerCase())) throw new MediaError('这个节点已提交生成，不能再修改')
       return this.archive.updateDraft(root, path, expected, next)
+    })
+  }
+  /** Try a failed node again in place. Anything that may still finish, or already did, stays locked. */
+  renewSeed(root: string, path: string, expected: Seed, next: Seed) {
+    return this.archive.withSeed(expected.seedId, async () => {
+      const job = this.submittedSeeds.get(expected.seedId.toLowerCase())
+      if (job?.state !== 'failed' || job.cwd !== root) throw new MediaError('只有生成失败的节点可以重试')
+      return this.archive.renew(root, path, expected, next)
     })
   }
   submitSeed(root: string, path: string, expected: Seed, linkedSessionId?: string) {
@@ -245,7 +253,7 @@ export class MediaService {
   }
   private async submitDraft(root: string, path: string, expected: Seed, linkedSessionId?: string) {
     const seed = await readSeed(root, path)
-    if (encodeSeed(expected) !== encodeSeed(seed)) throw new MediaError('种子已修改，请重新打开')
+    if (encodeSeed(expected) !== encodeSeed(seed)) throw new MediaError('提示词已修改，请重新打开')
     const prior = this.submittedSeeds.get(seed.seedId.toLowerCase())
     if (
       prior &&
@@ -255,7 +263,7 @@ export class MediaService {
     )
       return this.view(prior)
     await this.archive.checkDraft(root, path, seed)
-    if (seed.kind === 'audio' && seed.model === 'unconfigured') throw new MediaError('这份旧音频草稿仅支持关联已有成品，请另存新版本后生成')
+    if (seed.kind === 'audio' && seed.model === 'unconfigured') throw new MediaError('这个旧音频节点不能直接生成，请用「重新生成」')
     const common = {
       requestId: seed.seedId,
       prompt: seed.prompt,
@@ -554,7 +562,7 @@ export class MediaService {
     // A cooldown can start while the request is checking files. A queued
     // shot returns to the dispatcher without creating a seed or a task.
     const wait = this.cooldownUntil[kind] - Date.now()
-    if (wait > 0) throw new SlotsFull(`生成服务限流，请在 ${Math.ceil(wait / 1000)} 秒后再提交，未创建种子`)
+    if (wait > 0) throw new SlotsFull(`生成服务限流，请在 ${Math.ceil(wait / 1000)} 秒后再提交`)
     // All admission decisions after filesystem awaits are synchronous with the reservation.
     if (
       [...this.jobs.values()].filter((j) => ['preparing', 'submitted', 'running'].includes(j.state)).length >=

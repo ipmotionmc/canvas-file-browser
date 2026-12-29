@@ -90,7 +90,7 @@ export class CreativeAgent {
               stage: '执行未完成',
               error: !state.action
                 ? '未能获取创作方案，请检查本机 Codex 登录状态和网络。'
-                : (state.error ?? state.stage + '时遇到问题，请检查画布上的种子状态。'),
+                : (state.error ?? state.stage + '时遇到问题，请检查画布上的节点状态。'),
             })
         })
         .finally(() => this.active.delete(thread))

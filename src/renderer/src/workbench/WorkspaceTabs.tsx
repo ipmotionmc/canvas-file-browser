@@ -1,3 +1,4 @@
+import { nodeTitle } from '@core/seed'
 import { useT } from '../preferences/i18n'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react'
 import { ChevronDown, Globe2, X } from 'lucide-react'
@@ -133,7 +134,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
       const choice = await host.popupMenu(
         [
           ...(browser !== 'closed' ? [{ id: 'browser', label: tr('浏览器') }] : []),
-          ...tabs.map((t, i) => ({ id: String(i), label: t.name + (active?.path === t.path ? '  ✓' : '') })),
+          ...tabs.map((t, i) => ({ id: String(i), label: nodeTitle(t.name) + (active?.path === t.path ? '  ✓' : '') })),
           ...(tabs.length ? [separator, closeItem('all')] : []),
         ],
         Math.round(rect.left),
@@ -181,7 +182,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
   }
 
   function tab(file?: Entry) {
-    const title = file?.name ?? tr('浏览器')
+    const title = file ? nodeTitle(file.name) : tr('浏览器')
     const selected = file ? active?.path === file.path : browsing
     const locked = !!file && editing === file.path
     const close = () => (file ? closeFiles('close', file) : set({ browser: 'closed' }))

@@ -29,6 +29,9 @@ export function registerSeedIpc(
   handle('seeds:update', (_, path: string, expected: Seed, next: Seed) =>
     media.updateSeed(root(), path, expected, next)
   )
+  handle('seeds:renew', (_, path: string, expected: Seed, next: Seed) =>
+    media.renewSeed(root(), path, expected, next)
+  )
   handle('seeds:attach', (_, path: string, seed: Seed) => media.archive.attach(root(), path, seed))
   handle('seeds:history', (_, path: string) => media.archive.history(root(), path))
   handle('seeds:snapshot', (_, id: string, i: number) => media.archive.snapshot(root(), id, i))

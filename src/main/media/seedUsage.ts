@@ -37,7 +37,7 @@ export class SeedUsage {
   }
 
   claim(id: string, file: string, operation: string) {
-    if (!this.insert.run(id, file, operation).changes) throw new MediaError('种子已使用，请新建种子')
+    if (!this.insert.run(id, file, operation).changes) throw new MediaError('这个节点已经生成过，请用「重新生成」')
   }
 
   // Only the owner can roll back, and only before any provider call.

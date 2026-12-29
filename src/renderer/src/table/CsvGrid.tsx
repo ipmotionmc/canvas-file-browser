@@ -291,14 +291,14 @@ export function CsvGrid({
         </div>
       )}
       {records && !error && !versions.size && !detached && (
-        <div className="csv-feedback">还没有关联记录。创建草稿时勾选「关联原表」即可在这里查看。</div>
+        <div className="csv-feedback">还没有关联记录。添加节点时勾选「关联原表」即可在这里查看。</div>
       )}
       {records && error && (
         <div className="csv-feedback" role="alert">
           无法读取同目录的生成记录，请刷新。
         </div>
       )}
-      {records && !!detached && <div className="csv-feedback">{detached} 份种子的来源已变化，未匹配到当前行。</div>}
+      {records && !!detached && <div className="csv-feedback">{detached} 个节点的来源已变化，未匹配到当前行。</div>}
       <div className={'csv-scroll' + (picking ? ' is-picking' : '')} ref={body}>
         <table
           style={{
@@ -329,7 +329,7 @@ export function CsvGrid({
                 </button>
               </th>
               {showVersions && (
-                <th scope="col" title="同目录种子自动同步，有成品的行数 / 全表行数">
+                <th scope="col" title="同目录的节点自动同步，有成品的行数 / 全表行数">
                   <div className="shot-heading">
                     {tr('生成记录')}<span>
                       {ready} / {snapshot.data.rows.length} 有成品

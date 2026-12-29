@@ -77,10 +77,10 @@ async function preflight(root: string, input: SequenceInput, pixels?: VideoPixel
   async function reserve(path: string, kind: Kind, seed = true) {
     const target = await outputTarget(root, path, kind, false)
     const stem = target.replace(/\.[^.]+$/, '')
-    if (paths.has(stem)) throw new MediaError('分镜输出请使用不同的文件名，避免种子重名')
+    if (paths.has(stem)) throw new MediaError('分镜输出请使用不同的文件名')
     paths.add(stem)
     if (seed && (await fs.lstat(stem + seedSuffix).catch(() => null)))
-      throw new MediaError('分镜种子已存在，请更换输出文件名')
+      throw new MediaError('同名的分镜节点已存在，请更换输出文件名')
   }
   if (input.film) await reserve(input.film.outputPath, 'video', false)
   for (const { image, video } of input.shots) {

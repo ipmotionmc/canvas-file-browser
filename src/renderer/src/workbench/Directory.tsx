@@ -12,12 +12,12 @@ import {
   rememberDirectory,
   type DirectoryPosition,
 } from './directoryWindow'
-import { isSeed, kindLabel } from '@core/seed'
+import { isSeed, kindLabel, nodeTitle } from '@core/seed'
 import {
   ArrowUp,
   ArrowUpDown,
   ChevronRight,
-  Sprout,
+  AudioLines,
   File,
   FileText,
   Folder,
@@ -35,8 +35,12 @@ import { fmtSize } from '../canvas/engine'
 import { useUi } from '../ui/store'
 import { contextMenu, jumpToPath, toast } from '../ui/ops'
 
+const kindIcons = { image: ImageIcon, video: Film, audio: AudioLines }
 export function FileIcon({ entry }: { entry: Entry }) {
-  if (isSeed(entry)) return <Sprout color="#268576" />
+  if (isSeed(entry)) {
+    const Kind = entry.seed?.kind ? kindIcons[entry.seed.kind] : FileText
+    return <Kind color="#268576" />
+  }
   if (entry.kind === 'dir') return <Folder fill="#7bb0ff" color="#478ef9" />
   if (entry.plugin && (entry.plugin.folder || !entry.plugin.key.startsWith('builtin:'))) return <EntryPluginIcon id={entry.plugin.key} />
   if (isCsv(entry.name)) return <Table2 color="#259968" />
@@ -384,7 +388,7 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
             >
               {mode !== 'list' && e.seed ? (
                 <div className={'seed-tile ' + e.seed.kind}>
-                  <Sprout />
+                  <FileIcon entry={e} />
                   {e.seed.kind && kindLabel[e.seed.kind]} · {e.seed.phase}
                 </div>
               ) : mode !== 'list' && isPicture(e.fileType) ? (
@@ -392,7 +396,7 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
               ) : (
                 <FileIcon entry={e} />
               )}
-              <span>{e.name}</span>
+              <span>{nodeTitle(e.name)}</span>
               {mode === 'list' && (
                 <>
                   <small>{e.kind === 'dir' ? tr('文件夹') : (e.seed?.phase ?? fmtSize(e.size))}</small>

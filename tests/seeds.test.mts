@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import {
   seedFormat,
   nextSeedName,
+  nodeName,
+  promptName,
   seedSchema,
   projectSeeds,
   sourceRecordIndex,
@@ -89,12 +91,58 @@ test('new versions skip occupied seed and media names', () => {
   assert.equal(nextSeedName('景色.png', siblings), '景色-v4')
   assert.equal(nextSeedName('景色-v2.png', siblings), '景色-v4')
 })
+test('a new node is named from its prompt, or numbered, and never takes a name in use', () => {
+  const entries = [{ name: '图片 1.png' }, { name: '图片 2.seed.json' }, { name: '雾中白鹭.mp4' }]
+  assert.equal(nodeName('图片', '', entries), '图片 3')
+  assert.equal(nodeName('视频', '', entries), '视频 1')
+  assert.equal(nodeName('图片', promptName('雾中白鹭，低空掠过'), entries), '雾中白鹭-v2')
+  assert.equal(nodeName('图片', 'v1.2', []), 'v1.2')
+  assert.equal(promptName('@「素材/参考.png」 ../远山/近水。黄昏'), '远山 近水')
+  assert.equal(promptName('@「素材/参考.png」'), '')
+})
+test('a failed node tries again in place, and nothing else can', async (t) => {
+  const { cwd, media, provider } = await setup(t)
+  let calls = 0
+  provider.image = async () => {
+    if (!calls++) throw Error('provider declined')
+    return { mime: 'image/png', data: Buffer.from('second try') }
+  }
+  const seed = picture(), path = await saveSeed(cwd, cwd, seed)
+  const next = { ...seed, seedId: randomUUID(), prompt: '湖畔暮色' }
+  await assert.rejects(media.renewSeed(cwd, path, seed, next), /只有生成失败/)
+  await media.submitSeed(cwd, path, seed)
+  await media.settle()
+  await assert.rejects(media.updateSeed(cwd, path, seed, { ...seed, prompt: '改写' }), /已提交/)
+  await assert.rejects(media.renewSeed(cwd, path, seed, { ...next, seedId: seed.seedId }), /已经生成过/)
+  await assert.rejects(media.renewSeed(cwd, path, seed, { ...next, outputName: '别处.png' }), /不能在这里修改/)
+  await media.renewSeed(cwd, path, seed, next)
+  assert.deepEqual(await readSeed(cwd, path), next)
+  const entry = async () => {
+    const stat = await fs.stat(path)
+    const [card] = await media.cards(cwd, [{ id: stat.dev + '-' + stat.ino, kind: 'file', name: '湖畔.seed.json', path, size: stat.size, mtime: stat.mtimeMs }])
+    return card.seed!
+  }
+  assert.equal((await entry()).state, 'draft')
+  await media.submitSeed(cwd, path, next)
+  await media.settle()
+  assert.equal((await entry()).state, 'succeeded')
+  assert.equal(await fs.readFile(join(cwd, '湖畔.png'), 'utf8'), 'second try')
+  await assert.rejects(media.renewSeed(cwd, path, next, { ...next, seedId: randomUUID() }), /只有生成失败/)
+})
+test('a renamed node passes its new name on to the result', async (t) => {
+  const { cwd, media } = await setup(t)
+  const seed = picture(), path = join(cwd, '清晨.seed.json')
+  await fs.rename(await saveSeed(cwd, cwd, seed), path)
+  await assert.rejects(media.updateSeed(cwd, path, seed, { ...seed, outputName: '黄昏.png' }), /不能在这里修改/)
+  await media.updateSeed(cwd, path, seed, { ...seed, outputName: '清晨.png' })
+  assert.equal((await readSeed(cwd, path)).outputName, '清晨.png')
+})
 test('desktop draft edits serialize, reject stale writes, and preserve attached recipes', async (t) => {
   const { cwd, media } = await setup(t)
   const seed = picture(),
     path = await saveSeed(cwd, cwd, seed)
   const next = { ...seed, prompt: '晚霞' }
-  await assert.rejects(media.updateSeed(cwd, path, seed, { ...next, seedId: randomUUID() }), /另存/)
+  await assert.rejects(media.updateSeed(cwd, path, seed, { ...next, seedId: randomUUID() }), /不能在这里修改/)
   const [a, b] = await Promise.allSettled([
     media.updateSeed(cwd, path, seed, next),
     media.updateSeed(cwd, path, seed, { ...seed, prompt: '雾' }),
@@ -104,11 +152,11 @@ test('desktop draft edits serialize, reject stale writes, and preserve attached 
   assert.deepEqual(await readSeed(cwd, path), next)
   await fs.writeFile(join(cwd, seed.outputName), 'ok')
   await media.archive.attach(cwd, path, next)
-  await assert.rejects(media.submitSeed(cwd, path, next), /已使用/)
+  await assert.rejects(media.submitSeed(cwd, path, next), /已经生成过/)
   await fs.writeFile(join(cwd, seed.outputName), 'different')
-  await assert.rejects(media.archive.attach(cwd, path, next), /已使用/)
+  await assert.rejects(media.archive.attach(cwd, path, next), /已经生成过/)
   await fs.unlink(join(cwd, seed.outputName))
-  await assert.rejects(media.updateSeed(cwd, path, next, seed), /已关联/)
+  await assert.rejects(media.updateSeed(cwd, path, next, seed), /已经生成过/)
   assert.deepEqual(await readSeed(cwd, path), next)
 })
 test('cloud drafts keep the entry identity and reject stale, cross-account and linked writes', () => {
@@ -121,9 +169,9 @@ test('cloud drafts keep the entry identity and reject stale, cross-account and l
       next = { ...seed, prompt: '夜色' }
     const before = a.list(CLOUD_ROOT).find((e) => e.path === path)!
     assert.throws(() => b.updateSeed(path, seed, next))
-    assert.throws(() => a.updateSeed(path, seed, { ...next, outputName: 'new.png' }), /另存/)
+    assert.throws(() => a.updateSeed(path, seed, { ...next, outputName: 'new.png' }), /不能在这里修改/)
     assert.equal(a.updateSeed(path, seed, next), path)
-    assert.throws(() => a.updateSeed(path, seed, seed), /已被修改/)
+    assert.throws(() => a.updateSeed(path, seed, seed), /已在别处修改/)
     const after = a.list(CLOUD_ROOT).find((e) => e.path === path)!
     assert.equal(after.id, before.id)
     assert.ok(after.mtime > before.mtime)
@@ -132,9 +180,9 @@ test('cloud drafts keep the entry identity and reject stale, cross-account and l
     a.upload(CLOUD_ROOT, seed.outputName, Buffer.from('output'))
     a.attachSeed(path, next)
     a.trash(CLOUD_ROOT + '/' + seed.outputName)
-    assert.throws(() => a.updateSeed(path, next, seed), /已关联/)
+    assert.throws(() => a.updateSeed(path, next, seed), /已经生成过/)
     a.upload(CLOUD_ROOT, seed.outputName, Buffer.from('second'))
-    assert.throws(() => a.attachSeed(path, next), /已使用/)
+    assert.throws(() => a.attachSeed(path, next), /已经生成过/)
     assert.equal(a.list(CLOUD_ROOT).find((e) => e.path === path)?.seed?.state, 'used')
   } finally {
     db.close()
@@ -181,7 +229,7 @@ test('paid seed replay shares one admission and immutable reference bytes, inclu
   assert.equal((await restarted.submitSeed(cwd, path, s)).state, 'succeeded')
   const renamed = join(cwd, 'copy.seed.json')
   await fs.copyFile(path, renamed)
-  await assert.rejects(restarted.submitSeed(cwd, renamed, s), /已使用/)
+  await assert.rejects(restarted.submitSeed(cwd, renamed, s), /已经生成过/)
   assert.equal(calls, 1)
   const { records, hash } = await restarted.archive.history(cwd, moved)
   assert.equal(hash, digest('same'))
@@ -476,8 +524,8 @@ test('one failed dispatch consumes the physical file and seed ID, a new version 
   await fs.rename(path, moved)
   const changed = { ...seed, seedId: randomUUID(), outputName: '新名字.png' }
   await fs.writeFile(moved, encodeSeed(changed))
-  await assert.rejects(other.submitSeed(cwd, moved, changed), /已使用/)
-  await assert.rejects(other.updateSeed(cwd, moved, changed, { ...changed, prompt: '改写' }), /已关联|已使用/)
+  await assert.rejects(other.submitSeed(cwd, moved, changed), /已经生成过/)
+  await assert.rejects(other.updateSeed(cwd, moved, changed, { ...changed, prompt: '改写' }), /已经生成过/)
   const entry: Entry = {
     id: 'file',
     path: moved,
@@ -489,9 +537,9 @@ test('one failed dispatch consumes the physical file and seed ID, a new version 
   }
   assert.equal((await other.cards(cwd, [entry]))[0].seed?.state, 'used')
   await fs.writeFile(join(cwd, changed.outputName), 'manual')
-  await assert.rejects(other.archive.attach(cwd, moved, changed), /已使用/)
+  await assert.rejects(other.archive.attach(cwd, moved, changed), /已经生成过/)
   const copy = { ...seed, seedId: seed.seedId.toUpperCase(), outputName: '副本.png' }
-  await assert.rejects(other.submitSeed(cwd, await saveSeed(cwd, cwd, copy), copy), /已使用/)
+  await assert.rejects(other.submitSeed(cwd, await saveSeed(cwd, cwd, copy), copy), /已经生成过/)
   assert.equal(calls, 1)
   const version = { ...seed, seedId: randomUUID(), outputName: '湖畔-v2.png' }
   const task = await other.submitSeed(cwd, await saveSeed(cwd, cwd, version), version)
@@ -548,7 +596,7 @@ test('validation failure leaves the file editable, a submitted agent seed cannot
   await media.settle()
   const agentPath = join(cwd, 'agent.seed.json')
   const agentSeed = await readSeed(cwd, agentPath)
-  await assert.rejects(media.archive.checkDraft(cwd, agentPath, agentSeed), /已使用/)
+  await assert.rejects(media.archive.checkDraft(cwd, agentPath, agentSeed), /已经生成过/)
   const replay = await media.submitSeed(cwd, agentPath, agentSeed)
   assert.equal(replay.jobId, JSON.parse(response.text).jobId)
   assert.equal(replay.state, 'failed')
@@ -566,7 +614,7 @@ test('cloud association consumes a UUID even if copied with different case', () 
     const copy = { ...seed, seedId: seed.seedId.toUpperCase(), outputName: 'copy.png' }
     const path = a.saveSeed(CLOUD_ROOT, copy)
     a.upload(CLOUD_ROOT, copy.outputName, Buffer.from('copy'))
-    assert.throws(() => a.attachSeed(path, copy), /已使用/)
+    assert.throws(() => a.attachSeed(path, copy), /已经生成过/)
     assert.equal(a.list(CLOUD_ROOT).find((e) => e.path === path)?.seed?.state, 'used')
   } finally {
     db.close()
@@ -588,7 +636,7 @@ test('a missing job log never grants another attempt to a dispatched seed', asyn
   await fs.rename(join(state, 'jobs.json'), join(state, 'unavailable.json'))
   const other = new MediaService(state, provider)
   await other.initialize()
-  await assert.rejects(other.submitSeed(cwd, path, seed), /已使用/)
+  await assert.rejects(other.submitSeed(cwd, path, seed), /已经生成过/)
   assert.equal(calls, 1)
   await other.dispose()
 })
@@ -617,7 +665,7 @@ test('grouping a paired result moves its single-use file and preserves provenanc
   assert.ok(paired.seedSlot)
   assert.equal(paired.seedSlot.id, files.find((e) => e.seedSlot)!.seedSlot!.id)
   assert.equal((await readSeed(cwd, paired.seedSlot.path)).prompt, s.prompt)
-  await assert.rejects(media.updateSeed(cwd, paired.seedSlot.path, s, s), /已使用|已关联/)
+  await assert.rejects(media.updateSeed(cwd, paired.seedSlot.path, s, s), /已经生成过/)
   assert.equal(await undoGroup(host, group), true)
   assert.ok(projectSeeds(await host.list(cwd)).some((e) => e.seedSlot?.path === path))
 })
@@ -676,6 +724,6 @@ test('project copy preserves provenance, snapshots and single-use seeds across i
   assert.equal(Buffer.from(await restored.archive.snapshot(copy,first.jobId,0)).toString(),'source-v1')
   assert.equal(restored.projectJobs(copy)[0].outputPath,result)
   assert.equal(restored.projectJobs(copy)[0].resume,false)
-  await assert.rejects(restored.submitSeed(copy,join(copy,seed.outputName.replace('.png','.seed.json')),seed),/已使用/)
+  await assert.rejects(restored.submitSeed(copy,join(copy,seed.outputName.replace('.png','.seed.json')),seed),/已经生成过/)
   await restored.dispose()
 })

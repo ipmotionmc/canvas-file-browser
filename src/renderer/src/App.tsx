@@ -14,6 +14,7 @@ import { ProjectPicker } from './workbench/ProjectPicker'
 import { hoverConversation } from './workbench/agentReference'
 import { connectProjectMemory } from './workbench/projectMemory'
 import { Workbench } from './workbench/Workbench'
+import { openNode, settleComposer, tapNode } from './workbench/mediaNode'
 import { CanvasNodeTools } from './workbench/SeedStudio'
 import { useUi } from './ui/store'
 import { Icon } from './ui/Icon'
@@ -22,7 +23,7 @@ import { PathBar } from './ui/PathBar'
 import { RenameBox } from './ui/RenameBox'
 import { UpdateNotice } from './preferences/UpdateNotice'
 import { CodeView } from './ui/CodeView'
-import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, toast } from './ui/ops'
+import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
 
@@ -69,7 +70,9 @@ export function App() {
       onLayoutEdit: layoutEdit => set({ layoutEdit, ...(layoutEdit.busy && useUi.getState().toast?.undo ? { toast: null } : {}) }),
       onStats: stats => set({ stats }),
       onOpen: useUi.getState().open,
-      onSeedOpen: entry => setSeedPath(entry.path),
+      onSeedOpen: entry => { void openNode(entry).then(open => { if (!open) setSeedPath(entry.path) }) },
+      onTap: (entry, point) => { void tapNode(entry, point) },
+      onAdd: (dir, point) => { void addAt(dir, point) },
       onAgentDrag: hoverConversation,
       onMultiSelect: multiSelection => set({ multiSelection }),
       onSelect: selected => set({ selected, inspectorOpen: !!selected && selected.path === useUi.getState().selected?.path && useUi.getState().inspectorOpen }),
@@ -167,7 +170,8 @@ export function App() {
     engine?.setRoot(r)
   }
   const pick = async () => {
-    if (fileBusy || renaming || composing) return toast(tr('请先完成当前编辑或文件操作'))
+    if (fileBusy || renaming) return toast(tr('请先完成当前编辑或文件操作'))
+    if (!(await settleComposer())) return
     if (!desktop) return setPicking(true)
     if (!native) {
       // The path field also opens folders outside the current project.

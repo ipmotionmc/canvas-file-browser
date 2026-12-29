@@ -2,7 +2,7 @@ import { useT } from '../preferences/i18n'
 import { Fragment, useState } from 'react'
 import { seedHost } from '../sources/runtime'
 import { toast } from '../ui/ops'
-import { CircleAlert, LoaderCircle, RefreshCw, Sprout } from 'lucide-react'
+import { CircleAlert, LoaderCircle, RefreshCw, TextQuote } from 'lucide-react'
 import { jobActive, type MediaJobView } from '@core/media'
 import { defaultModel, mediaModel } from '@core/mediaModels'
 import { AgentFileRow } from './AgentFiles'
@@ -88,7 +88,7 @@ export function MediaJobRow({
     try {
       await seedHost.resume(job.jobId)
     } catch {
-      toast(tr('暂时无法恢复查询，请检查原种子'), { kind: 'bad' })
+      toast(tr('暂时无法恢复查询，请检查原任务'), { kind: 'bad' })
     } finally {
       setResuming(false)
     }
@@ -131,11 +131,11 @@ export function MediaJobRow({
             seed && (
               <button
                 className="result-action"
-                title={tr('查看种子和提示词')}
-                aria-label={tr('查看种子和提示词') + ' ' + name}
+                title={tr('查看提示词')}
+                aria-label={tr('查看提示词') + ' ' + name}
                 onClick={() => void previewAgentFile(seed)}
               >
-                <Sprout />
+                <TextQuote />
               </button>
             )
           )

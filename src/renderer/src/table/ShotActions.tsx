@@ -21,6 +21,7 @@ import { rpc } from '../sources/cloud'
 import { referenceEntry } from '../agent/actions'
 import { engine } from '../App'
 import { dirOf, toast } from '../ui/ops'
+import { settleComposer } from '../workbench/mediaNode'
 import { useUi } from '../ui/store'
 import { pathFrom } from '@core/seedSelection'
 
@@ -95,8 +96,8 @@ export function ShotActions({
     const state = useUi.getState()
     const root = state.root
     if (!root || busy) return
-    if (state.seedDraft) return report('请先保存或关闭正在编辑的种子')
-    if (rows.length > 20) return report('每次最多新建 20 份草稿，请减少选择')
+    if (!(await settleComposer())) return report('请先完成正在写的提示词')
+    if (rows.length > 20) return report('每次最多添加 20 个节点，请减少选择')
     setBusy(true)
     report('')
     try {
@@ -155,7 +156,7 @@ export function ShotActions({
         last = await (desktop ? window.desktop.seeds.save(dir, seed) : rpc('saveSeed', dir, seed))
         saved++
       }
-      toast('已保存 ' + saved + ' 份独立草稿，未提交生成', { kind: 'ok', goto: last })
+      toast('已保存 ' + saved + ' 个节点，还没有生成', { kind: 'ok', goto: last })
       clear()
     } catch (e) {
       prepare(undefined)
@@ -195,19 +196,19 @@ export function ShotActions({
           />
         )}
         {!batch && (
-          <label title="仅在种子中保留来源，不修改表格">
+          <label title="只在节点上记住来源，不修改表格">
             <input type="checkbox" disabled={busy} checked={linked} onChange={(e) => link(e.target.checked)} />
             关联原表
           </label>
         )}
         {batch ? (
           <>
-            <span>将在表格旁新建{batch[0].kind === 'image' ? tr('图片') : tr('视频')}种子，不提交生成</span>
+            <span>将在表格旁添加 {batch.length} 个{batch[0].kind === 'image' ? tr('图片') : tr('视频')}节点，先不生成</span>
             <button disabled={busy} onClick={() => prepare(undefined)}>
               返回
             </button>
             <button disabled={busy} className="shot-primary" onClick={saveBatch}>
-              保存 {batch.length} 份草稿
+              添加 {batch.length} 个节点
             </button>
           </>
         ) : (
@@ -230,11 +231,11 @@ export function ShotActions({
             )}
             <button disabled={busy} onClick={() => create('image')}>
               <ImageIcon />
-              {rows.length > 1 ? tr('图片草稿') : tr('生图')}
+              {rows.length > 1 ? tr('批量图片') : tr('生图')}
             </button>
             <button disabled={busy} onClick={() => create('video')}>
               <Film />
-              {rows.length > 1 ? tr('视频草稿') : tr('生视频')}
+              {rows.length > 1 ? tr('批量视频') : tr('生视频')}
             </button>
           </>
         )}

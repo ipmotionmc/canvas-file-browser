@@ -1,10 +1,11 @@
 import { useT } from '../preferences/i18n'
 import { useState, type DragEvent, type ReactNode } from 'react'
-import { Film, FolderOpen, ImagePlus, Table2, Upload } from 'lucide-react'
+import { AudioLines, Film, FolderOpen, ImagePlus, Table2, Upload } from 'lucide-react'
 import { engine } from '../App'
 import { desktop, native, host } from '../sources/runtime'
 import { useUi } from '../ui/store'
-import { composeSeed, importFiles, newFile, toast } from '../ui/ops'
+import { addNode } from './mediaNode'
+import { importFiles, newFile, toast } from '../ui/ops'
 
 function ProjectStart() {
   const tr = useT()
@@ -16,14 +17,18 @@ function ProjectStart() {
   return (
     <div className="project-start" role="group" aria-label={tr('开始创作')}>
       <h2>{tr('从这里开始创作')}</h2>
+      <p>{tr('双击画布，随时添加图片、视频或音频')}</p>
       <p>{desktop ? tr('把素材放入项目文件夹，画布会自动更新') : tr('将素材拖到画布，或从电脑上传')}</p>
       <div>
-        <button disabled={busy} onClick={() => composeSeed({ dir: root.path, kind: 'image' })}>
+        <button disabled={busy} onClick={() => void addNode('image', root.path)}>
           <ImagePlus />
-          {tr('生图')}</button>
-        <button disabled={busy} onClick={() => composeSeed({ dir: root.path, kind: 'video' })}>
+          {tr('图片')}</button>
+        <button disabled={busy} onClick={() => void addNode('video', root.path)}>
           <Film />
-          {tr('生视频')}</button>
+          {tr('视频')}</button>
+        <button disabled={busy} onClick={() => void addNode('audio', root.path)}>
+          <AudioLines />
+          {tr('音频')}</button>
         <button disabled={busy} onClick={() => void newFile(root, 'csv')}>
           <Table2 />
           {tr('新建表格')}</button>

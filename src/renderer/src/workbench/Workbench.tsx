@@ -33,6 +33,7 @@ import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
 import { PluginCenter } from '../plugins/PluginCenter'
 import { pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
+import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
@@ -223,7 +224,7 @@ export function Workbench({
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
-          {root && draft && <SeedComposer draft={draft} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
+          {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={window.desktop?.mediaSettings && (() => showSettings('media'))} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
           {preview && active && !byPlugin && (
             <div className="wb-preview">

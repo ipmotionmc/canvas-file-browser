@@ -53,7 +53,7 @@ export class ProjectArchive {
     try {
       await atomicFile(join(dir, name), id, true)
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new MediaError('种子已使用，请新建种子')
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new MediaError('这个节点已经生成过，请用「重新生成」')
       throw e
     }
     this.consumed.add(root + '/' + seed.toLowerCase())

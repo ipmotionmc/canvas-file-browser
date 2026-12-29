@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fileMenu, fileMenuShortcut } from '../src/renderer/src/ui/fileMenu.ts'
+import { addMenu, fileMenu, fileMenuShortcut } from '../src/renderer/src/ui/fileMenu.ts'
 import type { Entry, MenuItem } from '../src/core/types.ts'
 
 const dir: Entry = { id: 'dir', name: '素材', path: '/project/素材', kind: 'dir', size: 0, mtime: 0 }
@@ -24,7 +24,7 @@ test('file, folder, root and virtual-group menus expose the right destination an
     assert.equal(items.find(i => i.id === 'paste')?.enabled, false)
     assert.ok(items.find(i => i.id === 'new:csv'))
     assert.ok(items.find(i => i.id === 'new:empty'))
-    assert.equal(items.some(i => i.id === 'new-seed'), target?.kind !== 'file')
+    assert.equal(items.some(i => i.id === 'add:image'), target?.kind !== 'file')
     assert.equal(!!items.find(i => i.id === 'trash'), !!target && !isRoot)
     assert.equal(!!items.find(i => i.id === 'copy-files'), !!target && !isRoot)
     assert.equal(!!items.find(i => i.id === 'layout'), target?.kind !== 'file')
@@ -35,11 +35,20 @@ test('file, folder, root and virtual-group menus expose the right destination an
   assert.equal(cut.find(i => i.id === 'layout')?.enabled, false)
 })
 
+test('blank canvas offers the three kinds of node first, then folders and files', () => {
+  const items = addMenu([{ id: 'plugin:x', label: '插件' }])
+  assert.deepEqual(items.map(i => 'type' in i ? '-' : i.id), ['add:image', 'add:video', 'add:audio', '-', 'mkdir', 'new-file'])
+  assert.deepEqual(items.slice(0, 3).map(i => 'label' in i && i.label), ['图片', '视频', '音频'])
+  assert.ok(actions(items).some(i => i.id === 'new:csv') && actions(items).some(i => i.id === 'plugin:x'))
+  for (const target of [null, dir, file])
+    assert.ok(!actions(fileMenu({ x: 0, y: 0, target, dir, isRoot: false }, { count: 0, mode: 'copy' }, true, true)).some(i => /种子/.test(i.label)))
+})
+
 test('canvas commands prioritize the target and isolate destructive actions', () => {
   for (const target of [null, dir, file]) {
     const items = fileMenu({ x: 0, y: 0, target, dir, isRoot: false }, { count: 1, mode: 'copy' }, true, true)
     const ids = items.map(item => 'type' in item ? '-' : item.id)
-    assert.equal(ids[0], !target ? 'new-seed' : target === dir ? 'enter' : 'preview')
+    assert.equal(ids[0], !target ? 'add:image' : target === dir ? 'enter' : 'preview')
     assert.ok(ids.includes('agent-reference'))
     if (target) {
       assert.equal(ids.at(-1), 'trash')

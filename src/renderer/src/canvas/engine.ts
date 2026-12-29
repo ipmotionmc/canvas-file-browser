@@ -109,6 +109,10 @@ export interface Callbacks {
   onNotice(text: string): void
   /** 代码文件进入 / 退出聚焦阅读（界面层在格子上盖真正的编辑器） */
   onFocus(entry: Entry | null): void
+  /** A click that changed nothing but the selection. Null is blank canvas. */
+  onTap?(entry: Entry | null, point: { x: number; y: number }): void
+  /** Double-click on blank canvas, inside whichever open folder is under the pointer. */
+  onAdd?(dir: Entry, point: { x: number; y: number }): void
   /** 右键：target 是点中的文件或文件夹（点在自动分组上为 null），dir 是新建文件夹会放进去的真实目录 */
   onContextMenu(ctx: { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[] }): void
 }
@@ -120,7 +124,7 @@ type State = 'unloaded' | 'loading' | 'loaded' | 'error'
 
 import { GenerationLinks } from './generationLinks'
 import { seedPlacement, type SeedPoint } from './seedPlacement'
-import {projectSeeds} from '@core/seed'
+import { nodeTitle, projectSeeds } from '@core/seed'
 import { canPlay, overPlay, paintPlay, playButton, type PlayButton } from './playback'
 import { linkPulse, paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
 let nextId = 1
@@ -2169,7 +2173,7 @@ export class CanvasEngine {
       ctx.fillStyle = emphasized ? '#e0e8e5' : '#a4b0b5'; ctx.font = `11px ${FONT}`
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
       const left = Math.max(x, 0), right = Math.min(x + w, this.VW)
-      ctx.fillText(this.fitText(node.name, Math.max(0, right - left)), left, caption.y + caption.h / 2)
+      ctx.fillText(this.fitText(nodeTitle(node.name), Math.max(0, right - left)), left, caption.y + caption.h / 2)
     }
     ctx.restore()
     this.drawSelection(node, x, y, w, h)
@@ -2233,7 +2237,7 @@ export class CanvasEngine {
     ctx.font = `500 12px ${FONT}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    const name = seed ? hit.node.name.replace(/\.seed\.json$/i, '') : hit.node.name
+    const name = seed ? nodeTitle(hit.node.name) : hit.node.name
     ctx.fillText(this.fitText(name, w - 16), x + w / 2, y + h - 16)
     ctx.restore()
   }
@@ -3141,7 +3145,7 @@ export class CanvasEngine {
   }
 
   /** 新建完成：刷新目录，把新文件夹带到眼前并高亮 */
-  async afterCreate(parentDir: string, newPath: string, point?: ReturnType<CanvasEngine['seedAnchor']>) {
+  async afterCreate(parentDir: string, newPath: string, point?: ReturnType<CanvasEngine['seedAnchor']>, quiet = false) {
     await this.refresh([parentDir])
     const n = await this.walkTo(newPath)
     if (!n || typeof n === 'string') return
@@ -3149,6 +3153,8 @@ export class CanvasEngine {
       await this.layoutEditor.placeSeed(n, point)
       if (!this.attached(n)) return
     }
+    // Put away while the user is already looking at something else: keep their selection and view.
+    if (quiet) return
     if (!n.entry?.seed) n.flashAt = now()
     this.select(n)
     if (this.directoryAnchor) return
@@ -3509,7 +3515,7 @@ export class CanvasEngine {
         : this.workbench && this.layoutEditor.active && folder?.entry && folder.parent?.parent
           ? '拖出父框可移到上一级，拖动中按住 Shift 仅调整位置'
         : folder?.parent ? (folder.virtual ? '拖动月份分组，只改变画布位置；双击查看内容' : '拖动标题栏或边框，移动整个文件夹；空格拖动平移画布')
-        : file && !this.previewable(file) ? file.node.name : ''
+        : file && !this.previewable(file) ? nodeTitle(file.node.name) : ''
     }
 
     on(canvas, 'pointerdown', e => {
@@ -3666,10 +3672,11 @@ export class CanvasEngine {
           if (blankClick && lastClick && !lastClick.target && now() - lastClick.t < DBL_MS &&
               Math.hypot(end.x - lastClick.x, end.y - lastClick.y) < DBL_PX) {
             lastClick = null
-            this.doubleClick(end.x, end.y)
+            this.doubleClick(end.x, end.y, { x: e.clientX, y: e.clientY })
           } else {
             lastClick = blankClick ? { t: now(), ...end, target: null } : null
             this.selectMany(this.marqueeSelection(box, end).selected)
+            this.cb.onTap?.(null, { x: e.clientX, y: e.clientY })
           }
         }
         setCursor()
@@ -3745,10 +3752,11 @@ export class CanvasEngine {
         if (lastClick && lastClick.target === target && t - lastClick.t < DBL_MS && Math.hypot(x - lastClick.x, y - lastClick.y) < DBL_PX) {
           // 双击：两次都是没移动的点击才算。不用浏览器的 dblclick，它在拖动后也会触发
           lastClick = null
-          this.doubleClick(x, y)
+          this.doubleClick(x, y, { x: e.clientX, y: e.clientY })
         } else {
           lastClick = { t, x, y, target }
           this.select(target)
+          this.cb.onTap?.(target?.entry ?? null, { x: e.clientX, y: e.clientY })
         }
       } else lastClick = null
       pan = false; press = null
@@ -3839,8 +3847,8 @@ export class CanvasEngine {
     return this.drawnLabels.find(l => x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h) ?? null
   }
 
-  /** 双击文件预览，双击文件夹飞进去 */
-  private doubleClick(x: number, y: number) {
+  /** 双击文件预览，双击文件夹飞进去，双击空白处添加节点 */
+  private doubleClick(x: number, y: number, point: { x: number; y: number }) {
     if (!this.root) return
     const f = this.hitFile(x, y)
     if (f && Math.max(f.sw, f.sh) >= FILE_HIT_PX) {
@@ -3849,6 +3857,12 @@ export class CanvasEngine {
       this.select(f.node); this.openPreview(f.node); return
     }
     const d = this.hitDir(x, y)
+    if (this.workbench && this.cb.onAdd && (!d || (d.node.expanded && !d.node.ignored)) && !this.selectionGrip(x, y) && !this.hitDirHandle(x, y, true)) {
+      // Titles, borders and folded cards still open their folder.
+      const node = d?.node ?? this.root
+      const dir = (node.virtual ? node.realDir : node)?.entry
+      if (dir) { this.cb.onAdd(dir, point); return }
+    }
     if (d) { if (d.node.ignored) { d.node.opened = true; this.ensureLoaded(d.node) } this.navigateTo(d.node) }
   }
 
@@ -4228,7 +4242,7 @@ export class CanvasEngine {
     }
     if (this.workbench) {
       const dest = d.target === this.root ? '项目根目录' : d.target && this.pathLabel(d.target)
-      this.drawMoveHint(d.nodes.size > 1 ? '已选 ' + d.nodes.size + ' 项' : d.node.name, dest ? '松开移至 ' + dest + d.via : d.reason || '拖到目标文件夹 · Esc 取消', !!dest)
+      this.drawMoveHint(d.nodes.size > 1 ? '已选 ' + d.nodes.size + ' 项' : nodeTitle(d.node.name), dest ? '松开移至 ' + dest + d.via : d.reason || '拖到目标文件夹 · Esc 取消', !!dest)
     } else this.drawDragThumbnail(d, m)
     // 悬停计时圈：满了就飞进去
     if (d.hover && isFinite(d.hoverSince) && !this.fly) {
@@ -4253,7 +4267,7 @@ export class CanvasEngine {
       // 文件夹：标题 + 条目数 + 内部小格子
       ctx.fillStyle = '#212630'; ctx.fillRect(gx, gy, gw, gh)
       ctx.fillStyle = '#e6e9ee'; ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-      ctx.fillText(this.fitText(d.node.name, gw - 44), gx + 8, gy + 7)
+      ctx.fillText(this.fitText(nodeTitle(d.node.name), gw - 44), gx + 8, gy + 7)
       ctx.fillStyle = '#8b94a3'; ctx.font = `11px ${MONO}`; ctx.textAlign = 'right'
       ctx.fillText(String(d.node.childCount), gx + gw - 8, gy + 8)
       ctx.fillStyle = '#3b4250'

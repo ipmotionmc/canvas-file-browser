@@ -150,8 +150,8 @@
 .wb :is(.seed-composer,.seed-recipe) footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px 4px; padding:0 16px 16px; border:0; }
 .wb :is(.seed-composer,.seed-recipe) footer>button { height:32px; padding:0 10px; border-radius:12px; gap:4px; font-size:13px; }
 .wb :is(.seed-composer,.seed-recipe) footer>small { margin-right:4px; }
-.wb :is(.seed-composer,.seed-recipe) footer :is(.seed-save,.seed-fork) { background:none; }
-.wb :is(.seed-composer,.seed-recipe) footer :is(.seed-save,.seed-fork):hover:not(:disabled) { background:color-mix(in srgb,var(--ink) 6%,transparent); }
+.wb :is(.seed-composer,.seed-recipe) footer .seed-save { background:none; }
+.wb :is(.seed-composer,.seed-recipe) footer .seed-save:hover:not(:disabled) { background:color-mix(in srgb,var(--ink) 6%,transparent); }
 .wb :is(.seed-composer,.seed-recipe) footer .seed-primary { padding:0 14px; border-radius:16px; background:#236858; }
 .wb :is(.seed-composer,.seed-recipe) footer .seed-send { flex:none; width:32px; padding:0; border-radius:50%; margin-left:4px; transition:opacity .15s,transform .15s; }
 .wb :is(.seed-composer,.seed-recipe) footer .seed-send:hover:not(:disabled) { opacity:.85; }
@@ -195,13 +195,6 @@
 .seed-composer:hover .seed-grip { opacity:1; }
 .seed-grip:active { cursor:grabbing; color:var(--night-green,#166451); }
 .wb .seed-grip svg { width:18px; height:14px; }
-.wb .seed-composer.collapsed {
-  inset:auto 14px 64px auto; transform:none !important; width:auto; max-width:calc(100% - 28px);
-  border-radius:22px; padding:0; overflow:hidden;
-}
-.seed-composer.collapsed form { display:none; }
-.wb .seed-composer .seed-resume { background:var(--night-green-wash,#f4fffa); padding:11px 16px; color:var(--night-green,#156552); border:0; gap:10px; }
-.seed-resume span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:140px; color:var(--night-text,#344358); }
 .wb .seed-inner button.seed-edit { background:var(--night-green-wash,#e6f5ef); color:var(--night-green,#166451); }
 .seed-edit + button { margin-left:0; }
 .seed-live-preview .seed-step { display:flex; align-items:center; flex:none; gap:4px; }
@@ -276,3 +269,16 @@
 }
 
 
+
+.wb .gen-head .gen-kind { display:flex; align-items:center; gap:5px; }
+.gen-head .gen-kind svg { width:14px; height:14px; }
+.wb .gen-head .gen-tabs { margin-left:12px; padding-left:12px; position:relative; }
+.gen-head .gen-tabs::before { content:''; position:absolute; left:0; top:12px; bottom:12px; width:1px; background:color-mix(in srgb,var(--ink) 14%,transparent); }
+.gen-head .gen-kind:has(+ .gen-tabs)::after { display:none; }
+.wb :is(.seed-composer,.seed-recipe) footer>small { font-size:12px; }
+.wb :is(.seed-composer,.seed-recipe) footer>button.seed-setup { margin-left:4px; }
+.wb .seed-existing { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0; font-size:12px; color:var(--night-muted,#627280); }
+.wb .seed-inner .seed-existing button { padding:4px 8px; font-size:12px; }
+.seed-more { flex-basis:100%; font-size:12px; color:var(--night-muted,#627280); }
+.seed-more summary { cursor:pointer; padding:4px 0; }
+.seed-more[open] { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }

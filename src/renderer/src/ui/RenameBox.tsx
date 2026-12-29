@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FOLDER_HEADER_HEIGHT } from '../canvas/folderHeader'
+import { nodeTitle } from '@core/seed'
 import { useT } from '../preferences/i18n'
 import { engine } from '../App'
 import { useUi } from './store'
@@ -19,7 +20,9 @@ function Box({ renaming, directory }: { directory: boolean; renaming: NonNullabl
   const set = useUi(s => s.set)
   const boxRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const [value, setValue] = useState(renaming.name)
+  // An unfinished node is renamed by the name on its card.
+  const suffix = renaming.name.slice(nodeTitle(renaming.name).length)
+  const [value, setValue] = useState(nodeTitle(renaming.name))
   const busy = useRef(false)
 
   // 选中名字（文件不选扩展名）
@@ -27,7 +30,7 @@ function Box({ renaming, directory }: { directory: boolean; renaming: NonNullabl
     const el = inputRef.current
     if (!el) return
     el.focus()
-    const dot = renaming.kind === 'file' ? renaming.name.lastIndexOf('.') : -1
+    const dot = renaming.kind === 'file' && !suffix ? renaming.name.lastIndexOf('.') : -1
     el.setSelectionRange(0, dot > 0 ? dot : renaming.name.length)
   }, [renaming])
 
@@ -56,7 +59,7 @@ function Box({ renaming, directory }: { directory: boolean; renaming: NonNullabl
     if (busy.current) return
     busy.current = true
     try {
-      if (await commitRename(renaming.path, value, renaming.created)) set({ renaming: null })
+      if (await commitRename(renaming.path, value.trim() && value + suffix, renaming.created)) set({ renaming: null })
       else inputRef.current?.focus()
     } finally { busy.current = false }
   }

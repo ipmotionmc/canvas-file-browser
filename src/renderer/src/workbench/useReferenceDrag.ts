@@ -8,10 +8,11 @@ import type { CanvasEngine } from '../canvas/engine'
 export function useReferenceDrag(
   canvas: CanvasEngine | null,
   panel: RefObject<HTMLElement | null>,
-  drop: (file: Entry) => void
+  drop: (file: Entry) => void,
+  tap: (file: Entry, point: { x: number; y: number }) => void
 ) {
-  const latest = useRef(drop)
-  useLayoutEffect(() => { latest.current = drop })
+  const latest = useRef({ drop, tap })
+  useLayoutEffect(() => { latest.current = { drop, tap } })
   useEffect(() => {
     const target = panel.current
     if (!canvas || !target) return
@@ -68,8 +69,8 @@ export function useReferenceDrag(
         const insert = dragged && inside(e)
         if (dragged && !insert) hoverConversation(file, e)
         finish()
-        if (insert) latest.current(file)
-        else if (!dragged) canvas.selectEntry(file)
+        if (insert) latest.current.drop(file)
+        else if (!dragged) { canvas.selectEntry(file); latest.current.tap(file, { x: e.clientX, y: e.clientY }) }
       }, events)
       window.addEventListener('pointercancel', finish, events)
       window.addEventListener('blur', finish, { signal: controller.signal })

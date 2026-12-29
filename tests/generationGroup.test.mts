@@ -23,7 +23,7 @@ test('generation groups separate retries, missing results, linked media and pend
     { seed: { kind: 'video', state: 'draft', phase: '草稿' } }
   )
   const group = generationGroup(dir, entries, undefined, 500)!
-  assert.deepEqual(group.items.map(item => item.status), ['等待重试', '未找到成品', '已关联', '生成失败', '草稿'])
+  assert.deepEqual(group.items.map(item => item.status), ['等待重试', '未找到成品', '已关联', '生成失败', '待生成'])
   assert.deepEqual([group.active, group.ready, group.issues], [1, 1, 2])
   const after = generationGroup(dir, entries.slice(1), group, 1000)!
   assert.equal(after.visibleUntil, 7000)

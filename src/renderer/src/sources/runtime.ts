@@ -12,7 +12,10 @@ export const assetUrl = (kind: 'local' | 'agent-image', path: string) => (deskto
 export const host: DirectoryHost = desktop ? window.desktop : cloud
 
 // Both runtimes share the same explicit submit action. Saving a file never submits it.
-export const seedHost: Omit<Window['desktop']['seeds'], 'snapshot'> = desktop ? window.desktop.seeds : {
+type SeedHost = Omit<Window['desktop']['seeds'], 'snapshot' | 'renew'> &
+  /** The web version keeps every attempt, so trying again opens a new node there. */
+  Partial<Pick<Window['desktop']['seeds'], 'renew'>>
+export const seedHost: SeedHost = desktop ? window.desktop.seeds : {
   jobs: (root) => rpc('projectJobs',root),
   capabilities: () => rpc('mediaCapabilities'),
   submit: (path, seed) => rpc('submitSeed', path, seed),

@@ -4,17 +4,18 @@ import { AUTO_DURATION, durationLabel, mediaModel, type MediaModel } from '@core
 import type { SeedRef } from '@core/seed'
 import { useT } from '../preferences/i18n'
 import { Popover } from '../ui/Popover'
-import { kindOf, modes, ratioLabel, ratioOf, sizeLabel, ratiosOf, referenceIssue, type Mode, type Settings } from './generation'
+import { kindOf, ratioLabel, ratioOf, sizeLabel, ratiosOf, referenceIssue, type Mode, type Settings } from './generation'
 import './generation.css'
 
-const tabs = { image: '图片', video: '视频', frames: '首尾帧', audio: '音频' } as const
+const tabs = { video: '参考生成', frames: '首尾帧' } as const
 const seconds = (tr: (text: string) => string, value: number) => value === AUTO_DURATION ? tr(durationLabel(value)) : value + ' ' + tr('秒')
 
-export function ModeTabs({ mode, refs, locked, modelOf, choose }: { mode: Mode; refs: SeedRef[]; locked: boolean; modelOf: (mode: Mode) => string; choose: (mode: Mode) => void }) {
+/** A node is an image, a video or an audio from the start. Only a video can be made in two ways. */
+export function VideoTabs({ mode, refs, model, choose }: { mode: Mode; refs: SeedRef[]; model: string; choose: (mode: Mode) => void }) {
   const tr = useT()
   return <div className="gen-tabs" role="tablist" aria-label={tr('创作方式')}>
-    {modes.map(item => {
-      const issue = item === mode ? undefined : locked && kindOf(item) !== kindOf(mode) ? '修改类型需要另存新版本' : referenceIssue(item, refs, modelOf(item))
+    {(['video', 'frames'] as const).map(item => {
+      const issue = item === mode ? undefined : referenceIssue(item, refs, model)
       return <button key={item} type="button" role="tab" aria-selected={item === mode} disabled={!!issue} title={issue && tr(issue)} onClick={() => choose(item)}>
         {tr(tabs[item])}
       </button>

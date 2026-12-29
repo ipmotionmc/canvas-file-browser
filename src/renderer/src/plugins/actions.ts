@@ -8,6 +8,7 @@ import { referenceEntry } from '../agent/actions'
 import { engine } from '../App'
 import { directorySource, host } from '../sources/runtime'
 import { dirOf, toast } from '../ui/ops'
+import { settleComposer } from '../workbench/mediaNode'
 import { useUi } from '../ui/store'
 import { markDirty, usePlugins } from './store'
 
@@ -45,7 +46,7 @@ export async function pageAction(entry: Entry, token: string, method: string, [v
 async function compose(entry: Entry, token: string, drafts: ComposedDraft[]) {
   const state = useUi.getState(), root = state.root
   if (!root) return
-  if (state.seedDraft) throw Error('请先保存或关闭正在编辑的种子')
+  if (!(await settleComposer())) throw Error('请先完成正在写的提示词')
   const dir = dirOf(entry.path)
   if (drafts.length > 1 && !usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)?.permissions.includes('project:write')) throw Error('插件没有修改项目的权限')
   const names = (await directorySource.list(dir)).map(({ name }) => ({ name })), paths = new Map<string, string>()
@@ -68,5 +69,5 @@ async function compose(entry: Entry, token: string, drafts: ComposedDraft[]) {
     useUi.getState().set({ refresh: useUi.getState().refresh + 1 })
     void engine?.refresh([dir])
   }
-  toast('已保存 ' + saved + ' 份草稿，未提交生成', { kind: 'ok', goto: last })
+  toast('已保存 ' + saved + ' 个节点，还没有生成', { kind: 'ok', goto: last })
 }
