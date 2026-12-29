@@ -30,7 +30,7 @@ import { LAYOUT_FILE } from '@core/directoryLayout'
 import { isCsv } from '@core/csvTable'
 import { engine, source } from '../App'
 import { EntryPluginIcon } from '../plugins/look'
-import { desktop } from '../sources/runtime'
+import { desktop, phone } from '../sources/runtime'
 import { fmtSize } from '../canvas/engine'
 import { useUi } from '../ui/store'
 import { contextMenu, jumpToPath, toast } from '../ui/ops'
@@ -383,7 +383,7 @@ export function Directory({ dir, positions }: { dir: Entry; positions: Map<strin
               title={e.name}
               data-index={start + i}
               aria-pressed={selected?.path === e.path}
-              onClick={() => select(e)}
+              onClick={() => phone ? open(e) : select(e)}
               onDoubleClick={() => open(e)}
             >
               {mode !== 'list' && e.seed ? (

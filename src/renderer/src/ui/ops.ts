@@ -1,7 +1,8 @@
 import { hiddenInProject } from '@core/folderVisibility'
 import { usePreferences } from '../preferences/store'
 import { upload } from '../sources/cloud'
-import { host, desktop, native } from '../sources/runtime'
+import { host, desktop, native, phone } from '../sources/runtime'
+import { pickFiles, uploadFromPhone } from '../sources/phone'
 import { entryRevision, type Entry } from '@core/types'
 import { parentPath } from '@core/fileGroup'
 import { createCanvasGroup, dissolveFolder, moveCanvasEntries, undoCanvasTransfer, redoCanvasTransfer, replaceTransferId, type CanvasTransfer } from '@core/canvasGroups'
@@ -322,10 +323,13 @@ async function fileAction(action: (current: () => boolean) => Promise<void>) {
 }
 
 export async function importFiles(dir: Entry, files: File[]) {
-  if (desktop || !files.length) return
+  if ((desktop && !phone) || !files.length) return
   await fileAction(async current => {
     try {
-      await upload(dir.path, files, (index) => {
+      if (phone) await uploadFromPhone(dir.path, files, (index, share) => {
+        if (current()) toast('正在传到电脑 ' + (files.length > 1 ? index + ' / ' + files.length + ' · ' : '') + Math.floor(share * 100) + '%')
+      })
+      else await upload(dir.path, files, (index) => {
         if (current()) toast('正在上传 ' + index + ' / ' + files.length)
       })
       if (current()) toast('已上传 ' + files.length + ' 个文件到「' + dir.name + '」', { kind: 'ok' })
@@ -413,11 +417,12 @@ export async function trash(entry: Entry) {
 export async function addAt(dir: Entry, point: { x: number; y: number }) {
   const state = useUi.getState(), active = engine
   if (!active || state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming) return
-  const id = await showCanvasMenu({ items: addMenu(creators()), ...point, mac: host.platform === 'darwin', desktop: native })
+  const id = await showCanvasMenu({ items: addMenu(creators(), phone), ...point, mac: host.platform === 'darwin', desktop: native })
   if (!id || engine !== active || useUi.getState().root !== state.root) return
   try {
     const template = FILE_TEMPLATES.find(t => 'new:' + t.id === id)
-    if (id.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path, point)
+    if (id === 'upload') await importFiles(dir, await pickFiles())
+    else if (id.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path, point)
     else if (id === 'mkdir') await newFolder(dir)
     else if (id.startsWith('plugin:')) await newPluginItem(dir, id)
     else if (template) await newFile(dir, template.id)

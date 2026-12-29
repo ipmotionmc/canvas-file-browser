@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { constants, promises as fs } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
@@ -22,6 +22,7 @@ const inside = (root: string, path: string) => {
   return rel === '' || (rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel))
 }
 
+const maxReceived = 4 * 1024 ** 3
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 /** One plain name: no folders, nothing hidden, nothing the file system reads specially. */
 const plainName = (name: unknown): name is string => typeof name === 'string' && name.length > 0 && name.length <= 120 &&
@@ -57,6 +58,39 @@ export class FileOperations {
         catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
       }
     } catch (e) { return { ok: false, error: errorText(e) } }
+  }
+
+  /** A file sent from a phone. It appears under its own name once all of it has arrived, never over another file. */
+  async receive(dir: string, name: string, data: AsyncIterable<Uint8Array>, expected?: number): Promise<string> {
+    const root = this.root()
+    if (!root) throw new Error('还没有打开素材库')
+    if (!plainName(name) || name.startsWith('.')) throw new Error('文件名无效')
+    await this.directory(root, dir)
+    const partial = join(dir, '.receiving-' + randomUUID())
+    try {
+      const file = await fs.open(partial, 'wx')
+      let size = 0
+      try {
+        for await (const chunk of data) {
+          if ((size += chunk.length) > maxReceived) throw new Error('文件不能超过 4 GB')
+          await file.write(chunk)
+        }
+      } finally { await file.close() }
+      if (expected !== undefined && size !== expected) throw new Error('上传中断，请重试')
+      if (this.root() !== root) throw new Error('项目已切换，请重试')
+      for (;;) {
+        const path = await freeName(dir, name)
+        // link fails when the name was taken meanwhile, where rename would replace that file.
+        try { await fs.link(partial, path); return path }
+        catch (e) {
+          const { code } = e as NodeJS.ErrnoException
+          if (code === 'EEXIST') continue
+          if (!['ENOTSUP', 'EPERM', 'ENOSYS', 'EOPNOTSUPP'].includes(code ?? '')) throw e
+          await fs.copyFile(partial, path, constants.COPYFILE_EXCL)
+          return path
+        }
+      }
+    } finally { await fs.rm(partial, { force: true }).catch(() => {}) }
   }
 
   /** Pictures made in the app, such as review screenshots, written into a folder under `dir`. Never over an existing file. */

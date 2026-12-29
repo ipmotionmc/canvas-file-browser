@@ -172,9 +172,20 @@ export class Workspace {
     return streamFile(req, path, MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] ?? 'application/octet-stream', stat.size)
   }
 
+  /** A file from a phone, written like one that was made here. */
+  async receive(dir: string, name: string, data: AsyncIterable<Uint8Array>, expected?: number) {
+    if (!this.inRoot(dir)) throw new Error('目标文件夹不在当前项目内')
+    const root = this.root, path = await this.files!.receive(dir, name, data, expected)
+    this.history?.edit(root, [path])
+    return path
+  }
+  /** Projects that already have conversations here, and the open one. */
+  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
+
+  private files?: FileOperations
   private registerFiles({ handle }: Registry) {
     const { media, history } = this
-    const files = new FileOperations(() => this.root, this.options.clipboard, this.options.trash)
+    const files = this.files = new FileOperations(() => this.root, this.options.clipboard, this.options.trash)
     const csv = new CsvRepository(() => this.root, this.options.assets)
     const progress = (caller: Caller) => (task: FileTaskProgress) => {
       this.fileTasks.set(caller.id, task)

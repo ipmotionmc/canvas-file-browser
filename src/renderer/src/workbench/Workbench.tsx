@@ -12,7 +12,7 @@ import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
 import { useAgent } from '../agent/store'
 import { engine, source } from '../App'
-import { desktop, native, host } from '../sources/runtime'
+import { desktop, native, host, phone } from '../sources/runtime'
 import { TopBar } from '../ui/TopBar'
 import { Toast } from '../ui/Toast'
 import { FileTask } from '../ui/FileTask'
@@ -37,12 +37,19 @@ import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
+import { PhoneRequests } from '../preferences/PhoneAccess'
+import { PhoneConnection } from './PhoneConnection'
 import { LoginDialog } from '../account/LoginDialog'
 import { Icon } from '../ui/Icon'
 import { agentBusy } from '@core/agent'
 import { UsagePage } from '../usage/UsagePage'
 import { showUsage, UsageFeed, useUsage } from '../usage/store'
 
+/** iOS throws a page away while the phone is locked. Coming back goes on where it was, not at the list. */
+function firstLook() {
+  try { if (sessionStorage.getItem('bohu.phone')) return false; sessionStorage.setItem('bohu.phone', '1') } catch { /* No storage: start at the list. */ }
+  return true
+}
 const chatShortcut = host.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
 
 function Tabs({ root, onPick, onRoot, tools, onSearch }: { onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
@@ -127,7 +134,8 @@ export function Workbench({
     rememberPaths(paths)
     saveProjectOrder(desktop, paths)
   }, [hydrated, paths, previousPaths])
-  const [narrowSide, setNarrowSide] = useState(false)
+  // A phone starts with the conversations that are already there.
+  const [narrowSide, setNarrowSide] = useState(() => phone && firstLook())
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)
   const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media'>(false)
@@ -215,6 +223,8 @@ export function Workbench({
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {native && <LoginDialog />}
+      {native && <PhoneRequests />}
+      {phone && <PhoneConnection />}
       {settings && <Settings start={settings} close={() => showSettings(false)} />}
       {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} recording={recording} /> : <CloudConversation threads={cloud} />}</div>
@@ -224,7 +234,7 @@ export function Workbench({
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
-          {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={window.desktop?.mediaSettings && (() => showSettings('media'))} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
+          {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={native ? () => showSettings('media') : undefined} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
           {preview && active && !byPlugin && (
             <div className="wb-preview">
@@ -261,7 +271,7 @@ export function Workbench({
           <button title={tr('展开侧边栏')} onClick={() => compact ? setNarrowSide(true) : changePreferences({ showSessionList: true })}>
             <PanelLeft />
           </button>
-          {desktop && view === 'conversation' && (
+          {desktop && !phone && view === 'conversation' && (
             <button title={tr('展开工作区')} onClick={() => setView('split')}>
               <PanelRight />
             </button>

@@ -8,6 +8,8 @@ export const desktop = typeof window !== 'undefined' && !!window.desktop
 /** The client window: system dialogs, Finder, trash, built-in browser, recording and updates. The local
  * browser edition has the same files and agents without these, so their entries are hidden. */
 export const native = desktop && window.desktop.shell === 'electron'
+/** A phone that the client let in. It follows the project that is open on the computer. */
+export const phone = desktop && window.desktop.shell === 'phone'
 export const assetUrl = (kind: 'local' | 'agent-image', path: string) => (desktop ? window.desktop.assets : 'cfb://') + kind + '/' + path
 export const host: DirectoryHost = desktop ? window.desktop : cloud
 

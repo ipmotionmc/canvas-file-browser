@@ -5,7 +5,10 @@ export function localTransport(): Transport {
   const client = crypto.randomUUID()
   const listeners = new Map<string, Set<(event: unknown, ...args: any[]) => void>>()
   let connected = false
+  const online = (on: boolean) => window.dispatchEvent(new CustomEvent('bohu:online', { detail: on }))
   const events = new EventSource('/api/events?client=' + client)
+  events.onopen = () => online(true)
+  events.onerror = () => online(false)
   events.onmessage = ({ data }) => {
     const { channel, args } = JSON.parse(data)
     if (channel === 'host:reload') return location.reload()

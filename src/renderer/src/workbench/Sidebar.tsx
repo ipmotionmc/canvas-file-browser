@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import type { ConversationSummary } from '@core/cloud'
-import { desktop, native, host } from '../sources/runtime'
+import { desktop, native, host, phone } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
 import { showPlugins } from '../plugins/store'
@@ -190,8 +190,11 @@ export function Sidebar({
   const choose = async (id: string | null | undefined, path = root?.path) => {
     if (!path) return onProject()
     if (switching.current) return
+    // On a phone, reading a conversation of another project leaves the computer where it is.
+    const reading = phone && path !== root?.path && typeof id === 'string'
+    if (phone && path !== root?.path && id === undefined) return fold(path, !folded.has(path))
     const state = useUi.getState()
-    if (path !== state.root?.path) {
+    if (path !== state.root?.path && !reading) {
       switching.current = true
       const opened = await openProjectPath(path, onRoot)
       switching.current = false
@@ -211,7 +214,8 @@ export function Sidebar({
   return (
     <aside className="wb-sidebar" aria-label={tr('Agent 会话列表')}>
       <div className="wb-head">
-        {(view === 'conversation' || view === 'workspace' && !root) && (
+        {phone && <strong>{tr('对话')}</strong>}
+        {!phone && (view === 'conversation' || view === 'workspace' && !root) && (
           <button title={tr('恢复三栏')} onClick={() => setView('split')}>
             <PanelRight />
           </button>
@@ -220,14 +224,14 @@ export function Sidebar({
           <PanelLeft />
         </button>
       </div>
-      <button onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
+      {!phone && <button onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
         {desktop ? <FolderOpen /> : <FolderPlus />}
-        {desktop ? tr('打开项目') : tr('新建项目')}</button>
+        {desktop ? tr('打开项目') : tr('新建项目')}</button>}
       <button onClick={() => choose(null)}>
         <SquarePen />
         {tr('新建会话')}</button>
       <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>
-      {desktop && <button onClick={showPlugins}><Puzzle/>{tr('插件')}</button>}
+      {desktop && !phone && <button onClick={showPlugins}><Puzzle/>{tr('插件')}</button>}
       {query === null ? (
         <button onClick={() => search('')}>
           <Search />
@@ -272,7 +276,7 @@ export function Sidebar({
             </div>
             {!collapsed && (rows.length > 0 || threads.loaded && !needle) && <div className="project-sessions">
               {rows.map(session => <SessionLine key={session.id} session={session}
-                active={current && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
+                active={(current || phone) && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
               {!rows.length && <p>{tr('暂无会话')}</p>}
             </div>}
           </section>
@@ -288,7 +292,7 @@ export function Sidebar({
           <button className="open-settings icon-only" aria-label={tr('设置')} title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/></button>
         </> : <>
           <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
-          {desktop && <UsageEntry settings={onSettings} />}
+          {desktop && !phone && <UsageEntry settings={onSettings} />}
         </>}
       </div>
       {!desktop && !local && (

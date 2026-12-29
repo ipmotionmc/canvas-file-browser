@@ -1,0 +1,94 @@
+/* Settings and the question on the computer. */
+.phone-pair { display:flex; align-items:center; gap:20px; margin:16px 0 20px; }
+.phone-code { flex:none; width:176px; height:176px; border-radius:12px; }
+.phone-pair>div { min-width:0; }
+.phone-pair strong { font-size:14px; font-weight:600; }
+.pref-shell .phone-pair p { margin:6px 0 12px; font-size:12.5px; }
+.phone-address { display:flex; align-items:center; gap:2px; }
+.phone-address code { overflow:hidden; text-overflow:ellipsis; font:12px/1.5 ui-monospace,Menlo,monospace; color:var(--dim); user-select:text; -webkit-user-select:text; }
+.phone-address button svg,.phone-devices button svg { width:14px; height:14px; }
+.pref-shell .phone-note { margin:18px 0 0; font-size:12px; }
+.phone-devices { list-style:none; margin:0; padding:0; }
+.phone-devices li { display:flex; align-items:center; gap:12px; padding:9px 0; font-size:13px; }
+.phone-devices li>svg { flex:none; width:17px; height:17px; color:var(--dim); }
+.phone-devices span { flex:1; min-width:0; }
+.phone-devices small { display:block; color:var(--dim); font-size:11.5px; }
+.pref-shell .phone-devices button { font-size:12px; gap:5px; color:var(--dim); }
+.wb-dialog.phone-request { width:min(340px,90vw); padding:26px 24px 20px; text-align:center; }
+.wb-dialog.phone-request[open] { align-items:center; }
+.phone-request>svg { width:30px; height:30px; color:var(--ui-accent); }
+.phone-request h2 { margin:12px 0 4px; font-size:16px; line-height:1.5; }
+.phone-request p { margin:0; color:var(--dim); font-size:13px; }
+.phone-request output { margin:14px 0 8px; font:600 42px/1.1 ui-monospace,Menlo,monospace; letter-spacing:.12em; }
+.phone-request small { color:var(--dim); font-size:11.5px; }
+.phone-request footer { display:flex; gap:10px; width:100%; margin-top:20px; }
+.phone-request footer button { flex:1; height:36px; border:1px solid var(--edge); border-radius:9px; background:none; color:var(--ink); font:500 14px var(--font-ui); cursor:pointer; }
+.phone-request footer .primary { border-color:var(--ui-solid); background:var(--ui-solid); color:#fff; }
+
+/* The phone itself. Fingers need room, and iOS zooms into any field with letters under 16px. */
+[data-shell=phone] { -webkit-text-size-adjust:100%; }
+/* As tall as what the keyboard leaves free. src/renderer/src/web.ts keeps the number, since iOS only scrolls the page. */
+[data-shell=phone] body { position:fixed; inset:0; height:auto; overflow:hidden; overscroll-behavior:none; background:var(--night-surface,#f6f7f8); }
+[data-shell=phone] #root { height:var(--phone-height,100dvh); }
+[data-shell=phone] #root { box-sizing:border-box; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+[data-shell=phone] :is(.wb,.wb-dialog,.preferences) :is(input:not([type=range],[type=checkbox]),textarea,select),
+[data-shell=phone] :is(#agent-prompt,.agent-prompt-field>*,.seed-editor .cm-scroller,.rename input,.directory-rename input) { font-size:16px !important; }
+[data-shell=phone] #stage { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+[data-shell=phone] .wb button { -webkit-tap-highlight-color:transparent; }
+[data-shell=phone] .wb-dialog { max-height:86dvh; }
+.phone-lost { position:fixed; z-index:60; left:12px; right:12px; top:calc(env(safe-area-inset-top) + 54px); display:flex; align-items:center; gap:10px; max-width:420px; margin:auto; padding:10px 14px; border-radius:12px; background:var(--ink); color:var(--panel,#fff); box-shadow:var(--float); font:500 13px/1.45 var(--font-ui); }
+.phone-lost svg { flex:none; width:18px; height:18px; }
+.phone-lost small { display:block; font-weight:400; opacity:.75; }
+.agent-foreign { display:grid; gap:10px; justify-items:center; padding:14px 18px calc(18px + env(safe-area-inset-bottom)); border-top:1px solid var(--edge); text-align:center; }
+.agent-foreign p { margin:0; color:var(--dim); font-size:13px; line-height:1.6; }
+.wb .agent-foreign button { height:40px; padding:0 20px; border:0; border-radius:20px; background:var(--ui-solid); color:#fff; font:500 14px var(--font-ui); }
+@media (max-width:690px) {
+  /* The conversations are a page of their own, not a strip beside something half covered. */
+  [data-shell=phone] .wb .wb-sidebar { width:100%; padding:0 14px calc(12px + env(safe-area-inset-bottom)); border:0; }
+  [data-shell=phone] .wb .pane-divider { display:none; }
+  [data-shell=phone] .wb .wb-sidebar button { min-height:44px; font-size:15px; }
+  [data-shell=phone] .wb .wb-sidebar .wb-session { min-height:48px; }
+  [data-shell=phone] .wb :is(.agent-panel-heading,.wb-tab-row,.wb-head,.wb-reopen) { height:52px; }
+  [data-shell=phone] .wb :is(.wb-reopen,.agent-heading-actions,.wb-head) button { min-width:40px; min-height:40px; }
+  [data-shell=phone] .wb.collapsed .wb-conversation .agent-panel-heading { padding-left:60px; padding-right:8px; }
+  [data-shell=phone] .wb .desktop-dock.agent-dock { padding-bottom:calc(8px + env(safe-area-inset-bottom)); }
+  [data-shell=phone] .wb .agent-composer .agent-tools button { min-height:36px; }
+  [data-shell=phone] .wb .agent-composer .agent-send { min-width:36px; }
+  [data-shell=phone] .wb .canvas-dock { bottom:calc(12px + env(safe-area-inset-bottom)); }
+  [data-shell=phone] .wb .canvas-dock button { min-width:34px; min-height:36px; }
+  /* A sheet at the bottom: the card stays in view above it, and the keyboard pushes it up. */
+  [data-shell=phone] .wb .seed-composer { inset:auto 0 0; width:auto; max-width:none; max-height:72dvh; transform:none !important; border-radius:18px 18px 0 0; padding-bottom:env(safe-area-inset-bottom); }
+  [data-shell=phone] .wb .seed-composer .seed-grip { display:none; }
+  [data-shell=phone] .wb .seed-node-panel { max-width:calc(100% - 20px); }
+  [data-shell=phone] .wb :is(.seed-composer,.seed-recipe) footer .seed-send { width:40px; height:40px; }
+  [data-shell=phone] .wb .gen-head .seed-cancel { padding:12px; }
+  [data-shell=phone] .canvas-menu button { height:44px; font-size:15px; }
+}
+
+/* There are no keys to press. */
+[data-shell=phone] :is(.canvas-menu kbd,.wb-sidebar>button>small) { display:none; }
+.agent-reading { display:flex; align-items:center; justify-content:center; gap:10px; padding:80px 20px; color:var(--dim); font-size:14px; }
+.wb .agent-reading button { padding:6px 12px; border:1px solid var(--edge); border-radius:8px; background:none; color:var(--ink); font:inherit; }
+@media (max-width:690px) {
+  [data-shell=phone] .wb .wb-head { justify-content:space-between; margin:0; }
+  [data-shell=phone] .wb .wb-head strong { padding-left:10px; color:var(--ink); font-size:20px; font-weight:650; }
+  [data-shell=phone] .wb #directory-bar { flex:1 1 96px; }
+  [data-shell=phone] .wb .wb-tab-row>button { min-width:36px; min-height:40px; }
+  [data-shell=phone] .wb :is(.seed-composer,.seed-recipe) footer>small { display:block; flex:1 1 100%; order:9; text-align:center; }
+  [data-shell=phone] .wb .directory .directory-entry { min-height:48px; }
+  /* A tap already opens it. */
+  [data-shell=phone] .wb .directory-enter { display:none; }
+}
+[data-shell=phone][data-keyboard] :is(.desktop-dock.agent-dock,.seed-composer) { padding-bottom:6px !important; }
+[data-shell=phone][data-keyboard] .canvas-dock { display:none; }
+@media (max-width:690px) {
+  /* One thing at a time: the project and its tools, or the open file and the way out of it. */
+  [data-shell=phone] .wb .wb-tab-row:not(:has(.wb-tab [aria-selected=true])) .wb-tabs { display:none; }
+  [data-shell=phone] .wb .wb-tab-row:has(.wb-tab [aria-selected=true]) :is(.view-choice,.tab-picker,.tab-divider,.add-node,.location-ancestors,.current span,.wb-tab:not(:has([aria-selected=true]))) { display:none; }
+  [data-shell=phone] .wb .wb-tab-row:has(.wb-tab [aria-selected=true]) #directory-bar { flex:0 0 40px; }
+  [data-shell=phone] .wb .wb-tab { max-width:none; height:38px; }
+  [data-shell=phone] .wb .wb-tab button[role=tab] { font-size:14px; padding-right:38px !important; }
+  [data-shell=phone] .wb .wb-tab button+button { width:36px; height:38px; margin:0; }
+  [data-shell=phone] .wb .wb-tab button+button svg { width:16px; height:16px; }
+  [data-shell=phone] .wb .gen-name input { text-align:right; }
+}

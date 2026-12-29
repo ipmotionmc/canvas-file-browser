@@ -109,6 +109,8 @@ export interface AgentSession {
   /** Where the activity line came from while running: the model's own thinking or its plan. */
   activityKind?: 'thinking' | 'plan'
   messages: AgentMessage[]
+  /** On a phone: known by name only, its messages have not been read. */
+  partial?: boolean
   runId?: string
   canSteer?: boolean
   queue?: QueuedPrompt[]

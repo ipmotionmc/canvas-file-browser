@@ -4,6 +4,8 @@ import type { Entry, FileClipboardState, MenuItem } from '@core/types'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { parentPath } from '@core/fileGroup'
 
+/** Only on a phone, where the photos are. */
+export const uploadItem = { id: 'upload', label: '从手机上传' }
 /** The three things a canvas is made of. Ids carry the kind after the colon. */
 export const nodeItems = [{ id: 'add:image', label: '图片' }, { id: 'add:video', label: '视频' }, { id: 'add:audio', label: '音频' }]
 export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[]; canMoveUp?: boolean; /** New items that plugins offer. */ creators?: { id: string; label: string }[] }
@@ -35,8 +37,8 @@ export function fileMenuShortcut(items: MenuItem[], key: Pick<KeyboardEvent, 'co
 }
 
 /** Double-clicking the canvas offers only what can be added there. */
-export function addMenu(creators: { id: string; label: string }[] = []): MenuItem[] {
-  return groups(nodeItems, [
+export function addMenu(creators: { id: string; label: string }[] = [], phone = false): MenuItem[] {
+  return groups(phone ? [uploadItem] : [], nodeItems, [
     { id: 'mkdir', label: '文件夹', accelerator: 'Shift+CmdOrCtrl+N' },
     { id: 'new-file', label: '文件', submenu: [...FILE_TEMPLATES.map(t => ({ id: 'new:' + t.id, label: t.label })), ...creators] },
   ])

@@ -15,7 +15,8 @@ export interface Transport {
   on(channel: string, listener: (event: unknown, ...args: any[]) => void): void
   removeListener(channel: string, listener: (event: unknown, ...args: any[]) => void): void
 }
-export interface HostInfo { platform: string; shell: 'electron' | 'browser'; assets: string; filePath?: (file: File) => string }
+/** electron: the client's window. browser: the browser edition on this computer. phone: a phone the client let in. */
+export interface HostInfo { platform: string; shell: 'electron' | 'browser' | 'phone'; assets: string; filePath?: (file: File) => string }
 
 export function createDesktopApi(ipc: Transport, { platform, shell, assets, filePath }: HostInfo) {
   return {
@@ -228,6 +229,26 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
   },
   readLayout: (path: string): Promise<LayoutSnapshot> => ipc.invoke('layout:read', path),
   saveLayouts: (writes: LayoutWrite[]): Promise<LayoutSaveResult> => ipc.invoke('layout:save', writes),
+  /** Letting phones on the same network use the open project. Only the client's window has these. */
+  phone: {
+    status: (): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:status'),
+    enable: (on: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:enable', on),
+    renew: (): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:renew'),
+    choose: (address: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:choose', address),
+    answer: (id: string, allow: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:answer', id, allow),
+    remove: (id: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:remove', id),
+    listen: (fn: (status: import('@core/phone').PhoneStatus) => void) => {
+      const handle = (_: unknown, status: import('@core/phone').PhoneStatus) => fn(status)
+      ipc.on('phone:changed', handle)
+      return () => { ipc.removeListener('phone:changed', handle) }
+    },
+  },
+  /** Another device opened a project, so this one follows. */
+  onProject: (listener: (entry: Entry) => void) => {
+    const handler = (_event: unknown, entry: Entry) => listener(entry)
+    ipc.on('project:changed', handler)
+    return () => { ipc.removeListener('project:changed', handler) }
+  },
   root: (): Promise<Entry | null> => ipc.invoke('fs:root'),
   pickRoot: (): Promise<Entry | null> => ipc.invoke('fs:pickRoot'),
   resolve: (input: string): Promise<Resolved> => ipc.invoke('fs:resolve', input),

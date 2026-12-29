@@ -132,6 +132,7 @@ export class AgentService {
     if (root) await this.deps.media?.openProject(root).catch(error => { this.warning = String(error) })
     await this.detect()
   }
+  session(id: string) { return this.sessions.get(id) }
   async openProject(root:string) {
     if (!this.readOnly) {
       for (const session of await this.repository.open(root, { discoverOnly: this.loadedProjects.has(root) })) {
