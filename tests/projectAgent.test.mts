@@ -7,6 +7,7 @@ import type { ProjectChange } from '../src/core/agent.ts'
 import { lintManifest, may, pointsOf, projectTools, requiredPermissions } from '../src/core/plugins.ts'
 import { phoneChannels } from '../src/core/phone.ts'
 import { AgentService } from '../src/main/agents/service.ts'
+import { shareSession } from '../src/main/agents/sharedSession.ts'
 import { validateInput, userPrompt } from '../src/main/agents/prompt.ts'
 import type { Caller } from '../src/main/host.ts'
 import type { MediaToolBridge } from '../src/main/media/contracts.ts'
@@ -127,6 +128,15 @@ test('a turn changes a project with its tools, asks before it deletes, and all o
   assert.equal(last().projectChange!.items[0].undone, undefined)
   assert.equal((await lines()).length, 4)
   await service.dispose()
+  // All of it is still there after a restart.
+  const again = new AgentService({ directory: join(dir, 'store'), currentRoot: () => root, emit: () => {}, detect: async () => [], undoProject: (...args) => plugins.projectUndo(...args) })
+  await again.initialize()
+  const kept = again.snapshot().sessions.find((s) => s.id === id)!
+  assert.deepEqual(kept.messages[0].context, context)
+  const changes = kept.messages.filter((m) => m.projectChange)
+  assert.deepEqual(changes[0].projectChange!.items.map((i) => i.text), ['加了 2 行', '加了 1 行'])
+  assert.ok(!JSON.stringify((await shareSession(kept)).session).includes('盒饭 40'), 'what was on the screen is not for others')
+  await again.dispose()
 })
 
 test('taking back stops where it cannot go on, and keeps how far it came', unix, async t => {

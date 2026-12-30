@@ -41,6 +41,9 @@ const message = z.object({
   images: str.regex(TOOL_IMAGE_NAME).array().max(12).optional(),
   skill: z.object({ title: str, instructions: str, id: str.optional() }).optional(),
   replyLanguage: z.enum(['en', 'zh-CN', 'zh-TW']).optional(),
+  context: z.object({ id: str, text: str, label: str.optional() }).array().max(5).optional(),
+  /** The plugin decides itself whether it still knows one of these. */
+  projectChange: z.object({ plugin: str, items: z.object({ id: str, text: str, tab: str.optional(), undone: z.literal(true).optional() }).array().max(500) }).optional(),
   browserStep: z
     .object({ kind: z.enum(['comments', 'works', 'download', 'research', 'open']), file: ref.optional() })
     .optional(),
@@ -93,7 +96,7 @@ const binding = z.object({
   // Unsent drafts stay on this device. Never deserialize permission to run.
   queue: z.array(z.object({
     id: z.uuid(), text: str, references: ref.array(),
-    skill: message.shape.skill, replyLanguage: message.shape.replyLanguage,
+    skill: message.shape.skill, replyLanguage: message.shape.replyLanguage, context: message.shape.context,
   })).optional(),
   revision: str.optional(),
 })
@@ -260,7 +263,7 @@ export class ProjectSessions {
       model: s.model,
       usedModel: s.usedModel,
       effort: s.effort,
-      queue: s.queue?.map(({ id, text, references, skill, replyLanguage }) => ({ id, text, references, skill, replyLanguage })),
+      queue: s.queue?.map(({ id, text, references, skill, replyLanguage, context }) => ({ id, text, references, skill, replyLanguage, context })),
       revision: this.revisions.get(s.id),
     }
   }

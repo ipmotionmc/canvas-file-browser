@@ -1,6 +1,6 @@
 .shots { display:grid; gap:8px; margin:8px 0 12px; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .shots[data-count="1"] { display:flex; }
-.shots[data-count="2"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.shots:is([data-count="2"],[data-count="4"]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .wb .shots button.shot, .wb .tool-steps .shots button.shot {
   position:relative; display:block; min-width:0; padding:0; margin:0; overflow:hidden; cursor:zoom-in;
   border:1px solid var(--night-line,#dfe4ea); border-radius:12px; background:var(--night-surface,#f4f6f8);

@@ -77,7 +77,8 @@ function mentioned(root: string, cwd: string, messages: AgentMessage[]) {
 
 /** Tool output can quote anything on this computer, so it stays here. Titles, results and pictures are kept. */
 function publicMessage(m: AgentMessage, roots: string[]): AgentMessage {
-  const { skill: _, ...rest } = m
+  // What was on the screen, and the way back in a project that the reader does not have.
+  const { skill: _, context: __, projectChange: ___, ...rest } = m
   const keep = m.role !== 'tool' || parseMediaJob(m.text) || m.assemblyStep || m.browserStep
   return { ...rest, text: keep ? roots.reduce((text, root) => text.replaceAll(root + '/', ''), m.text) : '' }
 }
