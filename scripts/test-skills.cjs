@@ -60,8 +60,9 @@ async function test(win) {
   await until(card('旧技能'), 'moved'); await until(card('本片风格'), 'the project\'s')
   assert.equal(await run("localStorage.getItem('workbench.personal-skills.v1')"), null); assert.ok(await run("localStorage.getItem('workbench.personal-skills.v1.moved')"))
   const [moved] = fs.readdirSync(own); assert.match(fs.readFileSync(join(own, moved, 'SKILL.md'), 'utf8'), /display-name: 旧技能[^]*先读后写/)
-  assert.equal(await run("document.querySelectorAll('.skill-card').length"), 2)
-  await shot('center')
+  assert.equal(await run("document.querySelectorAll('.skill-grid')[0].querySelectorAll('.skill-card').length"), 2)
+  assert.equal(await run("document.querySelector('.skill-section').innerText"), '可以安装'); await shot('center')
+  assert.deepEqual(fs.readdirSync(own).length, 1, 'nothing is installed by itself')
 
   // A folder that appears is there at once, and so is what changes in it. One that is wrong says why.
   put(join(own, 'hook'), { 'SKILL.md': doc('hook', '开头三秒', '第一版') }); await until(card('开头三秒'), 'found')
@@ -98,15 +99,22 @@ async function test(win) {
   await type('.skill-page form input', 'Shot list'); await type('.skill-page textarea', '列出镜头'); await shot('new'); await press(button('保存技能')); await until(card('Shot list'), 'made'); assert.ok(fs.existsSync(join(shared, 'shot-list/SKILL.md')))
   await press(card('Shot list')); assert.ok(!await run("!!document.querySelector('.skill-note')"), 'nothing to ask about one written here')
   await press(button('存为个人技能')); await until("document.querySelector('.skill-grid')", 'kept'); assert.ok(fs.existsSync(join(own, 'shot-list/SKILL.md')))
-  assert.ok(!await run("document.querySelector('.skill-page').innerText.includes('采集')"))
   await press(button('让 Agent 来写')); await until("document.querySelector('#agent-prompt').value==='帮我写一个技能：'", 'asks an agent'); assert.match(await run("document.querySelector('.agent-reference.agent-skill').innerText"), /写一个技能/)
   await send('帮我写一个技能：检查开头'); assert.ok(last().said.includes('.bohu/skills/'), 'and says where and how')
+  // One of the library: installed from its page, or right where it is wanted.
+  await open(); await press(card('成片审阅')); await until("document.querySelector('.skill-note.quiet')", 'what installing means'); await shot('library'); await press(button('安装'))
+  await until(button('加到对话'), 'installed'); assert.ok(fs.existsSync(join(own, 'film-review/SKILL.md'))); await press(button('全部技能')); await until(card('成片审阅') + "?.innerText.includes('我的技能')", 'mine now')
+  await run("document.querySelector('.skill-page [aria-label=关闭技能中心]').click()")
+  await type('#agent-prompt', '/'); await until("document.querySelector('.composer-picker [role=option]')", 'picker'); assert.ok(!await run("document.querySelector('.composer-picker').innerText.includes('分镜制作')"), 'only what is installed')
+  await type('#agent-prompt', '/分镜制'); await until("/分镜制作\\s*安装并使用/.test(document.querySelector('.composer-picker [role=option]')?.innerText)", 'looked for'); await shot('picker-install'); await key('Enter')
+  await until("/分镜制作/.test(document.querySelector('.agent-reference.agent-skill')?.innerText)", 'installed and attached'); assert.ok(fs.existsSync(join(own, 'storyboard-production/SKILL.md')))
+  await send('做三个镜头'); assert.ok(last().said.includes('media_sequence'))
   // With none at all the page says what they are for.
   for (const dir of [own, shared]) for (const name of fs.readdirSync(dir)) fs.rmSync(join(dir, name), { recursive: true })
-  await open2(); await until("document.querySelector('.skill-empty')", 'empty'); await shot('empty')
-  await run("document.querySelector('.skill-page [aria-label=关闭技能中心]').click()"); await type('#agent-prompt', '/'); await until("/还没有技能/.test(document.querySelector('.composer-picker')?.innerText)", 'none to choose'); await key('Escape'); await type('#agent-prompt', '')
-  nativeTheme.themeSource = 'dark'; await until("document.documentElement.dataset.theme==='dark'", 'dark'); await open2(); await until("document.querySelector('.skill-empty')", 'empty in the dark'); await shot('dark')
-  console.log('PASS moved, found, changed, edited, imported, asked, refused, given to the agent, project and personal, removed')
+  await open2(); await until("document.querySelector('.skill-section')&&!document.querySelector('.skill-card[data-problem]')&&/平常的任务不需要技能/.test(document.querySelector('.skill-intro').innerText)", 'none of one\'s own'); await shot('empty')
+  await run("document.querySelector('.skill-page [aria-label=关闭技能中心]').click()"); await type('#agent-prompt', '/'); await until("document.querySelectorAll('.composer-picker [role=option]').length>=10", 'the library to choose from'); await key('Escape'); await type('#agent-prompt', '')
+  nativeTheme.themeSource = 'dark'; await until("document.documentElement.dataset.theme==='dark'", 'dark'); await open2(); await until("document.querySelector('.skill-section')", 'in the dark'); await shot('dark')
+  console.log('PASS moved, found, changed, edited, imported, asked, refused, given to the agent, project and personal, installed, removed')
 }
 const fail = error => { console.error('FAIL at', step, error); app.exit(1) }
 setTimeout(() => fail(Error('Test timed out')), 90000)

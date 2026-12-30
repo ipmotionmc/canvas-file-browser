@@ -212,6 +212,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     /** Returns the skill's id. */
     save: (skill: import('@core/skills').SkillDraft): Promise<string> => ipc.invoke('skills:save', skill),
     remove: (id: string): Promise<void> => ipc.invoke('skills:remove', id),
+    /** Installs one of the library, or its present version over an installed one. Returns the installed skill's id. */
+    install: (id: string): Promise<string> => ipc.invoke('skills:install', id),
     /** Keeps a project's skill for all projects. */
     copy: (id: string): Promise<string> => ipc.invoke('skills:copy', id),
     /** Takes in what earlier versions kept in the interface. Returns the titles it could not take. */

@@ -60,3 +60,5 @@
 .wb .skill-empty .skill-icon svg { width:25px;height:25px }
 .skill-page .skill-empty p { margin:0 }
 .skill-empty .skill-actions { justify-content:center;margin-top:12px }
+.skill-page .skill-section { margin:30px 0 14px;color:var(--night-text,#263142);font:600 14px/1.5 var(--font-ui) }
+.skill-page .skill-note.quiet { background:var(--night-surface,#f1f4f6);color:var(--night-body,#48566b) }
