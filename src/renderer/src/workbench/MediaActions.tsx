@@ -9,6 +9,7 @@ import { ShotLinkButton } from '../table/ShotResults'
 import { dirOf } from '../ui/ops'
 import { sendToConversation } from './agentReference'
 import { composeMedia } from './composeMedia'
+import { Price } from './MediaPrice'
 
 export type HistoryView = 'prompt' | 'references'
 
@@ -36,6 +37,7 @@ export function MediaActions({ entry, onHistory }: { entry: Entry; onHistory: (v
           <Images /><span>{tr('参考')}</span><small>{count}</small>
         </button>
       )}
+      {entry.seedSlot?.work && !entry.seedSlot.manual && (image || video || entry.fileType === 'audio') && <Price kind={entry.fileType as 'image' | 'video' | 'audio'} work={entry.seedSlot.work} />}
       <ShotLinkButton compact dir={dirOf(entry.path)} link={entry.seedSlot?.tableSource} seedId={entry.seedSlot?.seedId} />
       {(image || video) && <i aria-hidden="true" />}
       {image && (

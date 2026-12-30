@@ -11,6 +11,8 @@ export interface MediaCapabilities {
   referenceVideo?: VideoPixelRange
   /** Models the configured gateways offer. Absent when an older service does not report them. */
   models?: string[]
+  /** What the signed-in account pays. Absent where generation is paid for with somebody's own keys. */
+  prices?: import('./mediaPrice').MediaPrices
 }
 
 export function videoSizeIssue(

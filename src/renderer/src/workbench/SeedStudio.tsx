@@ -4,6 +4,7 @@ import { AUTO_DURATION, defaultModel, mediaModel } from '@core/mediaModels'
 import { ModelButton, SettingsButton, VideoTabs } from './GenerationControls'
 import { availableModels, fit, kindOf, modeOf, parametersOf, ratioLabel, ratioOf, referenceIssue, referenceLimit, rememberedSettings, rememberSettings, seedSpec, settingsOf, type Mode } from './generation'
 import { MediaThumbnail } from './MediaThumbnail'
+import { Price, useCapabilities } from './MediaPrice'
 import { useT } from '../preferences/i18n'
 import { nodeToolsPosition } from '../canvas/selectionLayout'
 import { MediaActions, type HistoryView } from './MediaActions'
@@ -35,6 +36,8 @@ import {
 import { entryRevision, type Entry } from '@core/types'
 import {
   seedSchema,
+  seedWork,
+  generationRefs as pinnedRefs,
   kindLabel,
   nextSeedName,
   nodeName,
@@ -354,15 +357,6 @@ function PickRefs({
     </>
   )
 }
-function useCapabilities() {
-  const [caps, setCaps] = useState<import('@core/referenceVideo').MediaCapabilities>()
-  useEffect(() => {
-    const refresh = () => { void seedHost.capabilities().then(setCaps).catch(() => {}) }
-    refresh()
-    return window.desktop?.mediaSettings?.listen(refresh)
-  }, [])
-  return caps
-}
 function canSubmit(caps: ReturnType<typeof useCapabilities>, kind: Seed['kind'], refs: SeedRef[], model: string) {
   if (!mediaModel(model) || (caps?.models && !caps.models.includes(model))) return false
   return caps?.[kind] && (kind !== 'video' || !refs.length || caps.references)
@@ -552,11 +546,14 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
       if (!r.expectedHash) labels.set(prefix + r.path, '@' + referenceName(refs, i))
     })
     const slot = placement?.preview(kind, ratio)
-    active.draftReferences = { labels, target: placement && (() => placement.screen(slot)) }
+    // References taken over from a result are joined while the originals are still the same.
+    const generationRefs = pinnedRefs(refs)
+    const pinned = generationRefs && { id: '', path: dir + '/', name: '', kind: 'file' as const, size: 0, mtime: 0, generationRefs }
+    active.draftReferences = { labels, pinned, target: placement && (() => placement.screen(slot)) }
     return () => {
       active.draftReferences = undefined
     }
-  }, [expanded, canvas, root.path, refs, placement, kind, ratio])
+  }, [expanded, canvas, root.path, dir, refs, placement, kind, ratio])
   useEffect(() => {
     if (!visible || picking) return
     const target = error
@@ -955,7 +952,8 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
               <small>{tr('还没有配置生成服务')}</small>
               {setup && <button type="button" className="seed-primary seed-setup" onClick={setup}>{tr('去设置')}</button>}
             </> : <>
-              {capabilities && !ready && <small>{tr('当前模型或参考暂不可用')}</small>}
+              {capabilities && !ready ? <small>{tr('当前模型或参考暂不可用')}</small>
+                : <Price kind={kind} work={{ model: settings.model, seconds: settings.seconds, size: kind === 'audio' ? refs.some((r) => r.kind === 'video') ? 'video' : 'text' : settings.size }} />}
               <button className="seed-primary seed-send" aria-label={tr('生成')} title={tr('生成') + '（⌘ / Ctrl + Enter）'}
                 aria-busy={submitting} disabled={busy || !ready || !prompt.trim()}>
                 {submitting ? <LoaderCircle className="spin" /> : <ArrowUp />}
@@ -1104,6 +1102,7 @@ function Recipe({
       <footer>
         <span className="gen-model"><Sparkle /><span>{modelLabel(seed)}</span></span>
         <span className="gen-summary"><span>{seedSpec(seed).map((part) => tr(part)).join(' · ')}</span></span>
+        <Price kind={seed.kind} work={seedWork(seed)} />
         <button ref={returnFocus} type="button" className="seed-save"
           onClick={() =>
             void host

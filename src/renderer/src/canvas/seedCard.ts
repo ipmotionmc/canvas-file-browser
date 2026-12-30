@@ -250,22 +250,48 @@ export function paintReferenceBadge(ctx: Context, frame: Frame, label: string) {
 /** One pass of the pulse, in milliseconds. */
 export const linkPulse = 1250
 
+type Side = 'left' | 'right' | 'top' | 'bottom'
+/** The side of the card a link arrives at. None when the two lie over each other. */
+function linkSide(from: Frame, to: Frame): Side | undefined {
+  if (from.sx + from.sw < to.sx) return 'left'
+  if (to.sx + to.sw < from.sx) return 'right'
+  if (from.sy + from.sh < to.sy) return 'top'
+  if (to.sy + to.sh < from.sy) return 'bottom'
+}
+/** Where each link arrives along its side, from 0 to 1, so that several can be told apart. In the order they come from, so they don't cross. */
+export function linkEnds(sources: readonly Frame[], to: Frame): (number | undefined)[] {
+  const ends: (number | undefined)[] = sources.map(() => undefined), sides = new Map<Side, number[]>()
+  sources.forEach((from, i) => { const side = linkSide(from, to); if (side) sides.set(side, [...sides.get(side) ?? [], i]) })
+  for (const [side, list] of sides) {
+    if (list.length < 2) continue
+    const upright = side === 'left' || side === 'right', place = (f: Frame) => upright ? f.sy + f.sh / 2 : f.sx + f.sw / 2
+    list.sort((a, b) => place(sources[a]) - place(sources[b]) || a - b).forEach((i, n) => { ends[i] = (n + 1) / (list.length + 1) })
+  }
+  return ends
+}
+
 /** Join a reference to the card that uses it with one smooth curve between their edges.
  * `pulse` runs 0–1 while a point of light travels towards the card, and is absent at rest. */
-export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: readonly Frame[], color: string, pulse?: number) {
-  const right = from.sx + from.sw < to.sx
-  const down = from.sy + from.sh < to.sy
-  const horizontal = right || to.sx + to.sw < from.sx
-  if (!horizontal && !down && to.sy + to.sh >= from.sy) return
+export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: readonly Frame[], color: string, pulse?: number, end?: number) {
+  const side = linkSide(from, to)
+  if (!side) return
+  const horizontal = side === 'left' || side === 'right', right = side === 'left', down = side === 'top'
   // Offset vertical links away from the file caption.
   const ax = from.sx + from.sw * (horizontal ? (right ? 1 : 0) : 0.2)
   const ay = from.sy + from.sh * (horizontal ? 0.5 : down ? 1 : 0)
-  const bx = to.sx + to.sw * (horizontal ? (right ? 0 : 1) : 0.29)
-  const by = to.sy + to.sh * (horizontal ? 0.5 : down ? 0 : 1)
+  const bx = to.sx + to.sw * (horizontal ? (right ? 0 : 1) : end ?? 0.29)
+  const by = to.sy + to.sh * (horizontal ? end ?? 0.5 : down ? 0 : 1)
   const dx = horizontal ? (bx - ax) / 2 : 0
   const dy = horizontal ? 0 : (by - ay) / 2
+  const curve = () => { ctx.beginPath(); ctx.moveTo(ax, ay); ctx.bezierCurveTo(ax + dx, ay + dy, bx - dx, by - dy, bx, by) }
   ctx.save()
-  // A long link passes behind intervening media, never across their contents.
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
+  // A long link passes behind intervening media. A trace of it stays, so it can be followed.
+  curve()
+  ctx.globalAlpha = .28
+  ctx.stroke()
   const left = Math.min(ax, bx) - 6, top = Math.min(ay, by) - 6
   const width = Math.abs(ax - bx) + 12, height = Math.abs(ay - by) + 12
   for (const other of neighbors) {
@@ -276,13 +302,8 @@ export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: r
     ctx.rect(other.sx, other.sy, other.sw, other.sh)
     ctx.clip('evenodd')
   }
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(ax, ay)
-  ctx.bezierCurveTo(ax + dx, ay + dy, bx - dx, by - dy, bx, by)
+  curve()
   ctx.globalAlpha = 1
-  ctx.strokeStyle = color
-  ctx.lineWidth = 1.5
   ctx.stroke()
   if (pulse !== undefined) {
     // The chord and the control polygon bracket the length closely enough to place a dash.

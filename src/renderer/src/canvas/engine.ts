@@ -129,7 +129,7 @@ import { GenerationLinks } from './generationLinks'
 import { seedPlacement, type SeedPoint } from './seedPlacement'
 import { nodeTitle, projectSeeds } from '@core/seed'
 import { canPlay, overPlay, paintPlay, playButton, type PlayButton } from './playback'
-import { linkPulse, paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
+import { linkEnds, linkPulse, paintAudio, paintSeed, paintSeedLink, paintReferenceBadge } from './seedCard'
 let nextId = 1
 export class Node {
   canvasIndex?: CanvasIndex
@@ -248,6 +248,14 @@ const inside = (x: number, y: number, n: Node) => {
   return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height
 }
 
+/** What the open prompt uses. */
+interface DraftReferences {
+  labels: Map<string, string>
+  /** Used as they were for an earlier result, in the shape of that result. */
+  pinned?: Entry
+  target?: () => MediaRect | null | undefined
+}
+
 export class CanvasEngine {
   private readonly frames: DemandFrames
   readonly layoutEditor: LayoutEditor
@@ -329,9 +337,9 @@ export class CanvasEngine {
     if (this.picker !== value) { this.picker = value; this.frames.request() }
   }
   /** What the open editor refers to: a label per file, and where its own card sits on screen. */
-  private references?: { labels: Map<string, string>; target?: () => MediaRect | null | undefined }
+  private references?: DraftReferences
   get draftReferences() { return this.references }
-  set draftReferences(value: { labels: Map<string, string>; target?: () => MediaRect | null | undefined } | undefined) {
+  set draftReferences(value: DraftReferences | undefined) {
     if (this.references !== value) { this.references = value; this.frames.request() }
   }
   private referenceDrag?: (file: Entry, event: PointerEvent) => boolean
@@ -350,6 +358,7 @@ export class CanvasEngine {
   private loadedDirs = new Set<Node>()
   private appliedLayouts = new WeakMap<Node, LayoutSnapshot>()
   private loadedImages?: Map<string, Entry>
+  private loadedPaths?: Map<string, Node>
   private readonly folderMotion = new FolderMotion()
   private readonly taskChanges = new TaskChanges()
   private readonly agentMotion = new AgentMotion<Node>()
@@ -913,6 +922,7 @@ export class CanvasEngine {
     this.folderTextures.invalidate(node)
     if (this.loadedImages) this.folderTextures.coversChanged()
     this.loadedImages = undefined
+    this.loadedPaths = undefined
     const old = new Map<string, Node>()
     const byPath = new Map<string, Node>()
     for (const c of node.children ?? []) old.set(c.entry ? 'e' + c.entry.id : 'b' + c.name, c)
@@ -1242,6 +1252,7 @@ export class CanvasEngine {
     this.viewportIndexes.delete(node)
     if (this.loadedImages) this.folderTextures.coversChanged()
     this.loadedImages = undefined
+    this.loadedPaths = undefined
     node.children?.forEach(c => { if (c.kind === 'dir') this.unloadDir(c) })
     if (node.state === 'loaded') this.unloadCount++
     if (this.selected?.parent === node || [...this.multiple].some(n => n.parent === node)) this.select(null)
@@ -1934,11 +1945,30 @@ export class CanvasEngine {
   private drawLinks(from: Hit[], to: Omit<Hit, 'node'> & { node?: Node }, t: number) {
     const sources = from.filter(f => f.node !== to.node)
     const key = sources.map(f => f.node.entry?.path).sort().join('\n')
+    const ends = linkEnds(sources, to)
     if (key !== this.links.key) this.links = { key, since: t }
     const age = t - this.links.since
     const pulse = !this.motionReduced && age < linkPulse * 2 ? age % linkPulse / linkPulse : undefined
-    for (const file of sources) paintSeedLink(this.ctx, file, to, this.drawnFiles, this.colors.focus, pulse)
+    sources.forEach((file, i) => paintSeedLink(this.ctx, file, to, this.drawnFiles, this.colors.focus, pulse, ends[i]))
     if (pulse !== undefined && sources.length) this.frames.request()
+  }
+
+  /** Where a file is, on screen or off it. A folder that was not opened yet stands for what is in it. */
+  private placed = (path: string): Hit | undefined => {
+    if (!this.loadedPaths) {
+      this.loadedPaths = new Map()
+      for (const dir of this.loadedDirs) for (const child of dir.children ?? [])
+        if (child.entry) this.loadedPaths.set(child.entry.path.replaceAll('\\', '/'), child)
+    }
+    for (let at = path; at.includes('/'); at = at.slice(0, at.lastIndexOf('/'))) {
+      const node = this.loadedPaths.get(at)
+      if (!node || !this.attached(node)) continue
+      // What is drawn may be on its way to another place.
+      const drawn = this.drawnFiles.findLast(f => f.node === node)
+      if (drawn) return drawn
+      const { x, y, w, h } = this.visibleRect(node, this.screenRect(node))
+      return { node, sx: x, sy: y, sw: w, sh: h }
+    }
   }
 
   private seedCover = (path: string) => {
@@ -4740,9 +4770,10 @@ export class CanvasEngine {
       }
       if (hv && this.mouse && !this.resizeHandleAt(this.mouse.x, this.mouse.y)) this.drawFileHover(hv)
       if (this.draftReferences) {
-        const { labels, target } = this.draftReferences
+        const { labels, pinned, target } = this.draftReferences
         const card = target?.()
-        if (card) this.drawLinks(this.drawnFiles.filter(f => f.node.entry && labels.has(f.node.entry.path.replaceAll('\\', '/'))),
+        if (card) this.drawLinks([...[...labels.keys()].flatMap(path => this.placed(path) ?? []),
+          ...(pinned && this.root.entry ? this.generationLinks.find(pinned, this.placed, this.referenceRoot(this.root.entry.path), this.source) : [])],
           { sx: card.x, sy: card.y, sw: card.w, sh: card.h }, t)
         for (const file of this.drawnFiles) {
           const path = file.node.entry?.path
@@ -4755,11 +4786,11 @@ export class CanvasEngine {
       if (!this.draftReferences && !this.beginReferenceDrag && !this.pickReference &&
           (entry?.seed?.referencePaths || entry?.generationRefs) && this.root.entry) {
         const to = this.drawnFiles.findLast(f => f.node === this.selected)
-        if (to && Math.max(to.sw, to.sh) >= 145 && Math.min(to.sw, to.sh) >= 72) {
+        if (to && Math.max(to.sw, to.sh) >= 24) {
           const root = this.referenceRoot(this.root.entry.path)
-          const paths = entry.seed && new Set(entry.seed.referencePaths?.map(path => root.replaceAll('\\', '/').replace(/\/$/, '') + '/' + path))
-          this.drawLinks(paths ? this.drawnFiles.filter(f => f.node.entry && paths.has(f.node.entry.path.replaceAll('\\', '/')))
-            : this.generationLinks.find(entry, this.drawnFiles, root, this.source), to, t)
+          const paths = entry.seed?.referencePaths?.map(path => root.replaceAll('\\', '/').replace(/\/$/, '') + '/' + path)
+          this.drawLinks(entry.seed ? [...new Set(paths)].flatMap(path => this.placed(path) ?? [])
+            : this.generationLinks.find(entry, this.placed, root, this.source), to, t)
         }
       }
     }

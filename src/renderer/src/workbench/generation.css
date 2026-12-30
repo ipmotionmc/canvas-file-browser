@@ -71,6 +71,8 @@ div.ui-popover {
 .wb :is(.seed-composer,.seed-recipe) footer .gen-summary>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; line-height:18px; color:inherit; font-variant-numeric:tabular-nums; }
 .wb :is(.seed-composer,.seed-recipe) footer :is(.gen-model,.gen-summary) .lucide-chevron-down { width:12px; height:12px; opacity:.6; transition:transform .15s; }
 .wb :is(.gen-model,.gen-summary)[aria-expanded=true] .lucide-chevron-down { transform:rotate(180deg); }
+.wb .gen-price { flex:none; white-space:nowrap; font:400 13px/18px var(--font-ui); font-variant-numeric:tabular-nums; color:var(--dim); }
+.wb .seed-media-actions .gen-price { align-self:center; padding:0 8px; font-size:12px; }
 .wb .seed-recipe footer .gen-summary { display:flex; align-items:center; height:32px; }
 i.gen-ratio { display:block; flex:none; box-sizing:border-box; border:1.5px solid currentColor; border-radius:2.5px; }
 i.gen-ratio[data-auto] { border-style:dashed; border-radius:4px; }
