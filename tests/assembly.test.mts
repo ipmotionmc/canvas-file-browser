@@ -10,7 +10,8 @@ import { assemble } from '../src/main/media/assembly.ts'
 import { createMediaService } from '../src/main/media/bootstrap.ts'
 import { AgentService } from '../src/main/agents/service.ts'
 import { agentBusy } from '../src/core/agent.ts'
-import { builtins, cutPrompt, looksLikeTimeline } from '../src/core/skills.ts'
+import { cutChoices, cutPrompt, looksLikeTimeline } from '../src/core/skills.ts'
+import { officialSkills } from './officialSkills.mts'
 
 const name = "源 片'，test.mp4"
 const base = {
@@ -46,7 +47,9 @@ async function fixture(t: import('node:test').TestContext) {
 }
 
 test('local cut is opt-in, leaves table headers free, and never sends paths into the filter graph', () => {
-  assert(builtins.some((s) => s.id === 'cut'))
+  // The button beside a table and the skill start the same work.
+  assert.equal(officialSkills.find((s) => s.id === 'cut')!.instructions, cutPrompt())
+  assert.match(cutChoices('16:9', true), /16:9[^]*只检查/); assert.equal(cutChoices(), '')
   assert.match(cutPrompt('16:9', true), /只检查/)
   assert.doesNotMatch(cutPrompt('16:9', true), /checkOnly=false/)
   assert.match(cutPrompt(), /checkOnly=false/)

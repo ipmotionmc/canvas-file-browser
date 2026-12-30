@@ -70,7 +70,7 @@ export async function restingContext(executable: string, session: AgentSession, 
 }
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false, limit, shrink }: { compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink } = {}): Promise<void> {
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false, limit, shrink, folder }: { compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink; /** Files of the skill of this turn. Reading them needs no approval. */ folder?: string } = {}): Promise<void> {
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
@@ -114,6 +114,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
     settingSources: ['user', 'project', 'local'],
     // For this run only. The person's own settings of the CLI stay as they are.
     ...(limit && { settings: { autoCompactWindow: limit } }),
+    ...(folder && { additionalDirectories: [folder] }),
     permissionMode: 'default',
     includePartialMessages: true,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+(media.instructions??MEDIA_INSTRUCTIONS):'') + browserPrompt(browser) },

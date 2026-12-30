@@ -11,16 +11,16 @@ import {
 } from 'react'
 import { Check, ChevronLeft, ChevronRight, Folder, Sparkles } from 'lucide-react'
 import type { AgentReference } from '@core/agent'
-import type { Skill } from '@core/skills'
+import { ownSkill, type SkillInfo } from '@core/skills'
 import { useT } from '../preferences/i18n'
-import { applicationSkills, personalSkills } from '../workbench/skillCatalog'
+import { loadSkills, useSkills } from '../workbench/skillCatalog'
 import { FileMark } from './AgentFiles'
 import { relativeName } from './timeline'
 import { filesIn, folderAbove, matchFiles, replaceSuggestion, suggestionQuery, type SuggestionQuery } from './composerSuggestions'
 import './picker.css'
 
 /** whole: the opened folder itself, rather than a way into it. */
-type Choice = { skill: Skill; file?: never; whole?: never } | { file: AgentReference; whole?: boolean; skill?: never }
+type Choice = { skill: SkillInfo; file?: never; whole?: never } | { file: AgentReference; whole?: boolean; skill?: never }
 type Listing = { files: AgentReference[]; partial?: boolean; failed?: boolean }
 type Options = {
   input: RefObject<HTMLTextAreaElement | null>
@@ -43,12 +43,12 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   const query = current?.query, folder = current?.folder
   const cwd = query?.kind === 'file' ? local?.cwd : undefined
   const desktop = !!local
+  const all = useSkills((s) => s.list), asking = query?.kind === 'skill'
+  // Folders change without telling. What is there now shows at once, and what is new a moment later.
+  useEffect(() => { if (asking) void loadSkills().catch(() => {}) }, [asking])
   const skills = useMemo(
-    () =>
-      query?.kind === 'skill'
-        ? [...personalSkills(), ...applicationSkills.filter((s) => (desktop || !s.output) && (native || !s.capture))]
-        : [],
-    [query?.kind, desktop]
+    () => asking ? all.filter((s) => !s.problem && (ownSkill(s) || ((desktop || !s.output) && (native || !s.capture)))) : [],
+    [asking, all, desktop]
   )
 
   useEffect(() => {
@@ -94,7 +94,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
     if (cwd) return matchFiles(directory?.files ?? [], cwd, query.value).map((file) => ({ file }))
     const needle = query.value.toLowerCase()
     const matches = skills.map((skill) => {
-      const names = [skill.title, skill.id, tr(skill.title)].map((name) => name.toLowerCase())
+      const names = [skill.title, skill.slug ?? skill.id, tr(skill.title)].map((name) => name.toLowerCase())
       const rank = names.includes(needle)
         ? 0
         : names.some((name) => name.startsWith(needle))
@@ -232,12 +232,12 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
       </div>
       <div role="listbox" id={id} aria-label={label}>
         {choices.map(({ file, whole, skill }, i) => {
-          const title = file ? file.name : skill.group === '我的' ? skill.title : tr(skill.title)
+          const title = file ? file.name : ownSkill(skill) ? skill.title : tr(skill.title)
           const detail = whole
             ? tr('引用整个文件夹')
             : file
             ? relativeName(cwd!, file.path)
-            : skill.group === '我的'
+            : ownSkill(skill)
               ? skill.summary
               : tr(skill.summary)
           const used = file
@@ -264,7 +264,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
                 <FileMark path={file.path} name={file.name} />
               )}
               <span className="picker-body">
-                <strong>{title}</strong>
+                <strong>{title}{skill?.scope === 'project' && <em>{tr('项目')}</em>}</strong>
                 {detail !== title && (
                   <small dir={file && !whole ? 'rtl' : 'auto'}>
                     <bdi>{detail}</bdi>

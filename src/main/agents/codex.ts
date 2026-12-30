@@ -46,7 +46,7 @@ export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<st
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink; /** How hard to think where the conversation has no choice of its own. */ level?: string }
+export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink; /** How hard to think where the conversation has no choice of its own. */ level?: string; /** Files of the skill of this turn, which the agent may read. */ folder?: string }
 
 export function codexContext(record: CodexRecord, limit?: number, used = record.used, window = record.window): ContextUse | undefined {
   if (!used || !window) return

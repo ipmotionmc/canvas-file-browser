@@ -205,6 +205,26 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       return () => { ipc.removeListener('usage:accounts', handler) }
     },
   },
+  skills: {
+    list: (): Promise<import('@core/skills').SkillInfo[]> => ipc.invoke('skills:list'),
+    /** digest: what the user was shown. */
+    allow: (id: string, digest: string): Promise<import('@core/skills').SkillInfo[]> => ipc.invoke('skills:allow', id, digest),
+    /** Returns the skill's id. */
+    save: (skill: import('@core/skills').SkillDraft): Promise<string> => ipc.invoke('skills:save', skill),
+    remove: (id: string): Promise<void> => ipc.invoke('skills:remove', id),
+    /** Keeps a project's skill for all projects. */
+    copy: (id: string): Promise<string> => ipc.invoke('skills:copy', id),
+    /** Takes in what earlier versions kept in the interface. Returns the titles it could not take. */
+    adopt: (list: unknown[]): Promise<string[]> => ipc.invoke('skills:adopt', list),
+    /** The client window only: asks for a folder with one or several skills. Null when nothing was chosen. */
+    pick: (): Promise<{ made: string[]; failed: string[] } | null> => ipc.invoke('skills:pick'),
+    reveal: (id: string): Promise<void> => ipc.invoke('skills:reveal', id),
+    onChange: (listener: () => void) => {
+      const handler = () => listener()
+      ipc.on('skills:changed', handler)
+      return () => { ipc.removeListener('skills:changed', handler) }
+    },
+  },
   plugins: {
     list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
     look: (key: string, kind: import('@core/plugins').LookKind): Promise<Uint8Array | null> => ipc.invoke('plugins:look', key, kind),

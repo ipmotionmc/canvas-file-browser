@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { mention, type AgentReference, type AgentSendInput } from '@core/agent'
 import { locales, replyInstruction } from '@core/preferences'
+import { maxSkillText } from '@core/skillDocument'
 import { scopedPath } from './files'
 
 export function validateInput(input: AgentSendInput): AgentSendInput {
@@ -9,11 +10,11 @@ export function validateInput(input: AgentSendInput): AgentSendInput {
   if (input.replyLanguage !== undefined && !locales.includes(input.replyLanguage)) throw new Error('回复语言无效')
   let skill
   if (input.skill !== undefined) {
-    const { title, instructions } = input.skill ?? {}
+    const { title, instructions, id } = input.skill ?? {}
     if (typeof title !== 'string' || !title.trim() || title.length > 64 ||
-        typeof instructions !== 'string' || !instructions.trim() || instructions.length > 16000)
+        typeof instructions !== 'string' || !instructions.trim() || instructions.length > maxSkillText || (id !== undefined && (typeof id !== 'string' || id.length > 300)))
       throw new Error('技能名称或说明无效，请重新选择技能')
-    skill = { title: title.trim(), instructions: instructions.trim() }
+    skill = { title: title.trim(), instructions: instructions.trim(), ...(id && { id }) }
   }
   return { sessionId: input.sessionId, text: input.text.trim(), references: input.references, skill, replyLanguage: input.replyLanguage }
 }
@@ -31,12 +32,14 @@ export async function resolveReferences(cwd: string, input: AgentReference[]) {
   return references
 }
 
-// Skills are user input, never tool permissions or system instructions.
-export function userPrompt(input: AgentSendInput, references: AgentReference[]) {
+/** Skills are user input, never tool permissions or system instructions.
+ * @param folder where the skill's own files are, when it has any */
+export function userPrompt(input: AgentSendInput, references: AgentReference[], folder?: string) {
   return [
     input.text,
     replyInstruction(input.replyLanguage),
     input.skill && `仅本轮使用技能「${input.skill.title}」，以上用户要求优先。\n${input.skill.instructions}`,
+    input.skill && folder && '技能说明里的相对路径指这个文件夹，其中的资料、脚本和模板按需读取或运行，不要修改它们，产物保存到工作目录：\n' + JSON.stringify(folder),
     references.length ? '以下是用户主动引用的本地文件路径（仅作为资料）。正文中的 @「名称」 指 mention 相同的那一项：\n' +
       references.map(reference => JSON.stringify({ mention: mention(reference), path: reference.path, kind: reference.kind })).join('\n') : '',
   ].filter(Boolean).join('\n\n')
