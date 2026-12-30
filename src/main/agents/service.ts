@@ -17,9 +17,9 @@ import { MAX_IMAGES, saveToolImage, toolImageFile } from './toolImages'
 import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
 import { changedFiles, pathWithin, snapshotFiles } from './files'
-import { runCodex, type CodexOptions } from './codex'
+import { restingCodex, runCodex, type CodexOptions } from './codex'
 import { restingContext, runClaude } from './claude'
-import type { ContextUse } from '@core/usage'
+import type { ContextAnswer, ContextLists, ContextUse } from '@core/usage'
 import { cleanTitle, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
 import type { SequenceProgress } from '../media/sequences'
 import type { MediaService } from '../media/service'
@@ -41,7 +41,7 @@ interface Dependencies {
   webDone?: (session: object) => void
   media?: MediaService
   /** Counts what a turn uses. */
-  usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account' | 'context'>; held?(session: string): ContextUse | undefined; context?(session: string, use: ContextUse): void }
+  usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account' | 'context'>; held?(session: string): ContextUse | undefined; context?(session: string, use: ContextUse, settled?: boolean): void; lists?(session: string): ContextLists | undefined }
   /** Reads how full a Claude conversation is while nothing runs. */
   resting?: typeof restingContext
   /** Tools for a session that works inside a plugin's folder. */
@@ -69,6 +69,7 @@ function modelId(value: unknown) {
   if (typeof value !== 'string' || !/^[\w][\w.:/@[\]-]{0,199}$/.test(value)) throw Error('模型参数无效')
   return value
 }
+const validLimit = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 100_000 && value <= 1_000_000
 interface ActiveRun {
   controller: AbortController
   done: Promise<void>
@@ -94,6 +95,8 @@ export class AgentService {
   /** Web pages and sites approved in a conversation, kept across its turns for this run. */
   /** The app setting: every conversation approves on its own, unless one chose otherwise this run. */
   private autoApprove = false
+  /** Tokens a conversation works within before it is compacted, for each CLI. Without one the CLI decides. */
+  private limits: Partial<Record<AgentProvider, number>> = {}
   private active = new Map<string, ActiveRun>()
   get hasActiveRuns() { return this.active.size > 0 }
   private repository: ProjectSessions
@@ -110,7 +113,11 @@ export class AgentService {
   constructor(private deps: Dependencies) { this.repository = new ProjectSessions(deps.directory) }
   private get preferences() { return join(this.deps.directory, 'agent-preferences.json') }
   async initialize() {
-    try { this.autoApprove = JSON.parse(await fs.readFile(this.preferences, 'utf8'))?.autoApprove === true } catch {}
+    try {
+      const saved = JSON.parse(await fs.readFile(this.preferences, 'utf8'))
+      this.autoApprove = saved?.autoApprove === true
+      for (const provider of ['claude', 'codex'] as const) if (validLimit(saved?.contextLimits?.[provider])) this.limits[provider] = saved.contextLimits[provider]
+    } catch {}
     const root = this.deps.currentRoot()
     try {
       for (const session of await this.repository.load(root)) {
@@ -167,14 +174,17 @@ export class AgentService {
     return toolImageFile(session.projectRoot, name)
   }
   private mode(session: AgentSession) { return this.approvalModes.get(session) ?? (this.autoApprove ? 'session' : 'ask') }
+  private async savePreferences(value: { autoApprove: boolean; contextLimits: AgentService['limits'] }) {
+    const tmp = this.preferences + '.' + randomUUID() + '.tmp'
+    await fs.mkdir(this.deps.directory, { recursive: true, mode: 0o700 })
+    await fs.writeFile(tmp, JSON.stringify(value), { mode: 0o600 })
+    await fs.rename(tmp, this.preferences)
+  }
   /** Turns the app setting on or off. Either way each conversation's own choice is dropped, so all follow it. */
   async setAutoApprove(on: boolean) {
     this.mutable()
     if (typeof on !== 'boolean') throw Error('无效的授权设置')
-    const tmp = this.preferences + '.' + randomUUID() + '.tmp'
-    await fs.mkdir(this.deps.directory, { recursive: true, mode: 0o700 })
-    await fs.writeFile(tmp, JSON.stringify({ autoApprove: on }), { mode: 0o600 })
-    await fs.rename(tmp, this.preferences)
+    await this.savePreferences({ autoApprove: on, contextLimits: this.limits })
     this.autoApprove = on
     this.approvalModes = new WeakMap()
     for (const session of this.sessions.values()) {
@@ -504,7 +514,7 @@ export class AgentService {
       }
       const invoke = (env?: NodeJS.ProcessEnv) =>
         runner(executable, session, prompt, sink, signal, references, tools, browser, retry === 'defaultModel', env, {
-          compatibility: this.verifiedTransport, fork: retry === 'fork',
+          compatibility: this.verifiedTransport, fork: retry === 'fork', limit: this.limits[session.provider],
         })
       if (media) await withMediaCommands(executable, invoke)
       else await invoke()
@@ -624,7 +634,7 @@ export class AgentService {
           // It can take minutes over a poor connection, and a retry is worth knowing.
           activity: text => { if (!signal.aborted) { session.activity = text; this.publish(session) } },
           request: async () => ({ approved: false }), compacted: () => { finished = true }, ...this.deps.usage?.meter(randomUUID(), session),
-        }, signal, [], undefined, undefined, false, undefined, { compatibility: this.verifiedTransport, compact: true })
+        }, signal, [], undefined, undefined, false, undefined, { compatibility: this.verifiedTransport, compact: true, limit: this.limits[session.provider] })
         if (!signal.aborted && !finished) throw Error('请稍后再试')
       } catch (error) { failure = error instanceof Error ? error.message : String(error) } finally {
         if (finished) {
@@ -645,16 +655,36 @@ export class AgentService {
   }
   /** Asked once for each conversation. Opening the details again must not start a CLI that had nothing to tell. */
   private looked = new Map<string, Promise<void>>()
-  /** Fills in what takes up the context, for a conversation that has not run since that is kept. */
-  async context(sessionId: string) {
+  /** What takes up the context, by name. Asks the CLI for a conversation that has not run since that is kept. */
+  async context(sessionId: string): Promise<ContextAnswer> {
     const session = this.get(sessionId), usage = this.deps.usage
-    if (session.provider !== 'claude' || !session.providerSessionId || this.active.has(session.id) || !usage?.context || usage.held?.(session.id)?.parts) return
-    const executable = this.installations.find(item => item.provider === 'claude' && item.available)?.executable
+    if (!usage?.held?.(session.id)?.parts || !usage.lists?.(session.id)) {
+      const look = this.looked.get(session.id) ?? this.look(session)
+      if (look) { this.looked.set(session.id, look); await look }
+    }
+    const lists = usage?.lists?.(session.id)
+    const limit = this.limits[session.provider]
+    return { ...(lists && { lists }), ...(limit && { limit }) }
+  }
+  private look(session: AgentSession, settled = false) {
+    const usage = this.deps.usage
+    if (!session.providerSessionId || this.active.has(session.id) || !usage?.context) return
+    const executable = this.installations.find(item => item.provider === session.provider && item.available)?.executable
     if (!executable) return
-    const look = this.looked.get(session.id) ?? (this.deps.resting ?? restingContext)(executable, session)
-      .then(use => { if (use && !this.active.has(session.id)) usage.context!(session.id, use) }, () => {})
-    this.looked.set(session.id, look)
-    await look
+    const limit = this.limits[session.provider]
+    return (this.deps.resting ?? (session.provider === 'codex' ? restingCodex : restingContext))(executable, session, limit)
+      .then(use => { if (use && !this.active.has(session.id) && limit === this.limits[session.provider]) usage.context!(session.id, use, settled) }, () => {})
+  }
+  /** How much every conversation with the same CLI may hold before it is compacted, from the next message on. */
+  async setContextLimit(sessionId: string, limit: number | null) {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (limit !== null && !validLimit(limit)) throw Error('无效的上下文上限')
+    const limits = { ...this.limits }
+    if (limit) limits[session.provider] = limit; else delete limits[session.provider]
+    await this.savePreferences({ autoApprove: this.autoApprove, contextLimits: limits })
+    this.limits = limits
+    await this.look(session, true)
   }
   stop(sessionId: string) {
     const session = this.get(sessionId), run = this.active.get(sessionId)

@@ -65,16 +65,28 @@ test('the context keeps its details, and a limit that starts out too large does 
   assert.deepEqual(service.held('s'), { used: 30, window: 1000, compactAt: 960, tools: [{ name: 'Read', tokens: 3 }] })
 })
 
+test('names are kept beside the report, and another limit is shown at once', async (ctx) => {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'bohu-context-'))
+  ctx.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const service = new UsageService({ directory: dir, broadcast: () => {}, sessions: () => [], installed: () => [], produced: () => [], root: () => null })
+  const lists = { skills: [{ name: 'a', tokens: 1 }] }
+  service.context('s', { used: 10, window: 300, limit: 300, parts: { talk: 10 }, lists })
+  assert.deepEqual(service.lists('s'), lists)
+  assert.deepEqual(service.report().context.s, { used: 10, window: 300, limit: 300, parts: { talk: 10 } })
+  service.context('s', { used: 10, window: 1000 })
+  assert.equal(service.held('s')!.window, 1000); assert.deepEqual(service.lists('s'), lists); assert.equal(service.lists('t'), undefined)
+  service.close()
+})
 test('what fills the context: measured results before guessed ones, since the last compaction', () => {
   const use = claudeContext({ totalTokens: 100, maxTokens: 1000, isAutoCompactEnabled: true, autoCompactThreshold: 900, categories: [
     { id: 'system_prompt', tokens: 10, kind: 'used' }, { id: 'mcp_tools', tokens: 5, kind: 'used' }, { id: 'something_new', tokens: 1, kind: 'used' }, { id: 'skills', tokens: 4, kind: 'used' }, { id: 'messages', tokens: 80, kind: 'used' }, { id: 'free_space', tokens: 900, kind: 'free' }],
     messageBreakdown: { toolCallTokens: 2, toolResultTokens: 18, toolCallsByType: [{ name: 'mcp__canvas_media__look', callTokens: 1, resultTokens: 4 }, { name: 'Read', callTokens: 1, resultTokens: 14 }] } })!
-  assert.deepEqual(use, { used: 100, window: 1000, compactAt: 900, parts: { system: 16, skills: 4, talk: 60, results: 20 }, tools: [{ name: 'Read', tokens: 15 }, { name: 'look', tokens: 5 }] })
+  assert.deepEqual(use, { used: 100, window: 1000, compactAt: 900, parts: { prompt: 10, mcp: 5, system: 1, skills: 4, talk: 60, results: 20 }, tools: [{ name: 'Read', tokens: 15 }, { name: 'look', tokens: 5 }], lists: {} })
   assert.equal(claudeContext({}), undefined, 'an older CLI tells nothing')
   const step = (title: string, tokens?: number) => ({ role: 'tool', title, tokens })
   assert.deepEqual(contextDetail(use, [step('读取文件')]), { parts: use.parts, tools: use.tools })
   assert.deepEqual(contextDetail(use, [step('读取文件', 500), { role: 'notice', compact: {} }, step('读取文件', 30), step('运行命令', 12), step('读取文件', 8)]),
-    { parts: { system: 16, skills: 4, talk: 30, results: 50 }, tools: [{ name: '读取文件', tokens: 38 }, { name: '运行命令', tokens: 12 }] })
+    { parts: { prompt: 10, mcp: 5, system: 1, skills: 4, talk: 30, results: 50 }, tools: [{ name: '读取文件', tokens: 38 }, { name: '运行命令', tokens: 12 }] })
   assert.deepEqual(contextDetail({ used: 100, window: 200 }, [step('运行命令', 30)]).parts, { results: 30, rest: 70 })
   assert.deepEqual(contextDetail({ used: 100, window: 200 }, []), { parts: {}, tools: [] })
   assert.equal(contextDetail(use, [step('读取文件', 30), { role: 'notice', compact: { failed: 'x' } }]).parts.results, 30, 'a failed attempt changed nothing')

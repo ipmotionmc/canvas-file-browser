@@ -53,6 +53,12 @@ export function windowName({ minutes, model }: Pick<AccountWindow, 'minutes' | '
   const name = minutes === 10_080 ? en ? 'Weekly' : locale === 'zh-TW' ? '每週' : '每周' : minutes && minutes % 1440 === 0 ? minutes / 1440 + (en ? ' d' : ' 天') : minutes ? Math.round(minutes / 60) + hour : en ? 'Limit' : locale === 'zh-TW' ? '額度' : '额度'
   return model ? name + ' ' + model : name
 }
+/** "3 小时前" */
+export function agoText(at: number, now: number, locale: Locale) {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000)), say = new Intl.RelativeTimeFormat(locale, { numeric: 'always' })
+  if (!minutes) return locale === 'en' ? 'just now' : locale === 'zh-TW' ? '剛剛' : '刚刚'
+  return minutes < 60 ? say.format(-minutes, 'minute') : minutes < 1440 ? say.format(-Math.floor(minutes / 60), 'hour') : say.format(-Math.floor(minutes / 1440), 'day')
+}
 export const clock = (at: number, locale: Locale) => new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
 export function resetText(at: number | null, now: number, locale: Locale) {
   if (!at) return ''

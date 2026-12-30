@@ -42,9 +42,10 @@ export class UsageService {
   /** Details a conversation from before they were kept does not have yet. */
   context(session: string, use: ContextUse, settled = false) {
     const old = this.held(session)
-    if (old && !settled && use.window > old.window && use.model === old.model) use = { ...use, window: old.window, compactAt: old.compactAt }
+    if (old && !settled && use.window > old.window && use.model === old.model && use.limit === old.limit) use = { ...use, window: old.window, compactAt: old.compactAt }
     this.store.context(session, use); this.changed()
   }
+  lists(session: string) { return this.store.lists(session) }
   held(session: string): ContextUse | undefined { return this.store.contexts()[session] }
   /** Two months, which covers every range on offer. */
   report(now = Date.now()): UsageReport {

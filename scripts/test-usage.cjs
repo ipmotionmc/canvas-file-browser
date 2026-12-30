@@ -1,6 +1,6 @@
 // npm run build && node_modules/.bin/electron scripts/test-usage.cjs
 // Real Electron, IPC and Claude SDK. A deterministic stream-json peer replaces the model and the account.
-const { app, session: sessions } = require('electron')
+const { app, nativeTheme, session: sessions } = require('electron')
 const assert = require('node:assert/strict')
 const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -13,6 +13,7 @@ writeFileSync(left, '14')
 app.setPath('userData', profile); app.setPath('sessionData', profile)
 app.commandLine.appendSwitch('lang', 'zh-CN')
 app.dock?.hide()
+nativeTheme.themeSource = 'light'
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
 process.env.PATH = tmp + delimiter + process.env.PATH
 // Installed, newer than any other here and signed out, so the real one is not asked.
@@ -23,8 +24,12 @@ if (process.argv.includes('--version')) { console.log('2.1.352 (test)'); process
 let held = 0
 const held_file = ${JSON.stringify(join(tmp, 'held.json'))}, go = ${JSON.stringify(join(tmp, 'go'))}
 const hold = n => fs.writeFileSync(held_file, String(held = n))
-const context = () => { const total = fs.existsSync(held_file) ? +fs.readFileSync(held_file, 'utf8') : 0; return { totalTokens: total, maxTokens: 200000, rawMaxTokens: 200000, percentage: total / 2000, isAutoCompactEnabled: true, autoCompactThreshold: 167000,
-  categories: [{ id: 'system_prompt', name: 'System prompt', tokens: 3000, kind: 'used' }, { id: 'system_tools', name: 'System tools', tokens: 15000, kind: 'used' }, { id: 'skills', name: 'Skills', tokens: 2000, kind: 'used' }, { id: 'messages', name: 'Messages', tokens: total - 20000, kind: 'used' }, { id: 'free_space', name: 'Free space', tokens: 200000 - total, kind: 'free' }],
+const size = +(/autoCompactWindow\\D+(\\d+)/.exec(process.argv.join(' ')) || [])[1] || 1000000
+const context = () => { const total = fs.existsSync(held_file) ? +fs.readFileSync(held_file, 'utf8') : 0; return { totalTokens: total, maxTokens: size, rawMaxTokens: size, percentage: total / size * 100, isAutoCompactEnabled: true, autoCompactThreshold: size - 33000,
+  categories: [['system_prompt', 3000], ['system_tools', 13000], ['mcp_tools', 1000], ['mcp_instructions', 400], ['mcp_tools_deferred', 69000, 'deferred'], ['system_tools_deferred', 26900, 'deferred'], ['memory_files', 600], ['skills', 2000], ['messages', total - 20000], ['autocompact_buffer', 33000, 'buffer'], ['free_space', size - total - 33000, 'free']].map(([id, tokens, kind = 'used']) => ({ id, name: id, tokens, kind })),
+  mcpTools: [{ name: 'mcp__canvas_media__canvas_look', serverName: 'canvas_media', tokens: 1000, isLoaded: true }, ...Array.from({ length: 117 }, (_, i) => ({ name: 'mcp__claude_ai_Docs__tool_' + i, serverName: 'claude_ai_Docs', tokens: 590, isLoaded: false }))],
+  memoryFiles: [{ path: process.cwd() + '/AGENTS.md', type: 'Project', tokens: 400 }, { path: require('node:os').homedir() + '/.claude/CLAUDE.md', type: 'User', tokens: 200 }],
+  skills: { totalSkills: 2, includedSkills: 2, tokens: 2000, skillFrontmatter: [{ name: 'dataviz', source: 'bundled', tokens: 1500 }, { name: '写分镜', source: 'projectSettings', tokens: 500 }] },
   messageBreakdown: { toolCallTokens: 100, toolResultTokens: total > 40000 ? 11900 : 0, toolCallsByType: total > 40000 ? [{ name: 'Bash', callTokens: 100, resultTokens: 11900 }] : [] } } }
 const send = data => console.log(JSON.stringify(data)), totals = ${JSON.stringify(join(tmp, 'totals.json'))}
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
@@ -64,7 +69,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
  send({ type: 'system', subtype: 'init', session_id, model })
  send({ type: 'assistant', session_id, parent_tool_use_id: null, message: { id: 'a' + Date.now(), model, usage, content: [{ type: 'text', text: 'reply' }] } })
  send({ type: 'result', session_id, subtype: 'success', is_error: false, result: 'reply', queued_turn_count: 0, usage,
-   modelUsage: { [model]: { inputTokens: (old + turn) / 2 - (old ? 2000 : 1000), cacheReadInputTokens: (old + turn) / 2, cacheCreationInputTokens: 0, outputTokens: old ? 2000 : 1000, contextWindow: 200000, costUSD: 1 } } })
+   modelUsage: { [model]: { inputTokens: (old + turn) / 2 - (old ? 2000 : 1000), cacheReadInputTokens: (old + turn) / 2, cacheCreationInputTokens: 0, outputTokens: old ? 2000 : 1000, contextWindow: size, costUSD: 1 } } })
  }
 })
 `, { mode: 0o700 })
@@ -93,25 +98,52 @@ async function test(win) {
   await click('.wb-session')
 
   await say('第一轮')
-  await until(async () => await text('.context-meter') === '16%', 'the ring moves while the turn runs')
+  await until(async () => await text('.context-meter') === '3%', 'the ring moves while the turn runs')
   await click('.context-meter')
   await until(async () => /本轮结束后可以压缩/.test(await text('.context-card')), 'details while it runs')
   assert.equal(await run("document.querySelector('.context-compact').disabled"), true)
-  await click('.context-meter'); writeFileSync(join(tmp, 'go'), '')
+  await shot('context-busy'); await click('.context-meter'); writeFileSync(join(tmp, 'go'), '')
   await until(async () => /用了 12 万 Token/.test(await tip()), 'the first turn')
-  await until(async () => await text('.context-meter') === '60%', 'the ring at the end of the turn')
+  await until(async () => await text('.context-meter') === '12%', 'the ring at the end of the turn')
   // What a step gave back is written on it, once it is worth a word.
   await run("document.querySelectorAll('.tool-steps button[aria-expanded=false]').forEach(b=>b.click())")
   await until(async () => await text('.step-cost') === '1.2 万', 'tokens of the step')
   await wait(500)
   await say('第二轮')
   await until(async () => /用了 17 万 Token/.test(await tip()), 'the second turn adds only its own tokens')
-  await until(async () => await text('.context-meter') === '25%', 'the ring after the second turn')
+  await until(async () => await text('.context-meter') === '5%', 'the ring after the second turn')
   await shot('chat')
   await click('.context-meter')
   await until(async () => /工具结果/.test(await text('.context-card')), 'details')
-  assert.match(await text('.context-card'), /^上下文 25% 5 万 \/ 20 万 · 到 84% 时自动压缩 工具结果 1.2 万 Bash 1.2 万 对话内容 1.8 万 系统与工具说明 1.8 万 技能 2,000 压缩会话 .* 本会话累计 17 万 Token$/)
+  await until(() => run("document.querySelectorAll('.context-parts details').length===5"), 'the names behind it')
+  // Folded lists are not part of what is shown.
+  assert.match(await text('.context-card'), new RegExp('^上下文 已用 5% 5 万 / 100 万 自动压缩上限 .*' + ['工具结果 ?1 1.2 万 1.2%', '对话内容 1.8 万 1.8%', '系统工具 1.3 万 1.3%', 'MCP 工具 ?1 1,000 0.1%', '系统提示词 3,000 0.3%', '技能 ?2 2,000 0.2%', 'MCP 使用说明 400 <0.1%', '记忆文件 ?2 600 0.1%',
+    '自动压缩预留 3.3 万 3.3%', '剩余空间 91.7 万 91.7%', 'MCP 工具（按需加载） ?117 6.9 万 —', '系统工具（按需加载） 2.7 万 —', '压缩后聊天记录仍保留 累计 17 万 Token 压缩会话$'].join(' ')))
+  // Low enough to leave the conversation in sight, also with a long list open, and in a low window.
+  const size = () => run("(c=>{const p=c.querySelector('.context-parts'),b=c.querySelector('.context-compact').getBoundingClientRect(),r=c.getBoundingClientRect();return {height:r.height,top:r.top,button:b.bottom<=r.bottom&&b.top>=r.top,scrolls:p.scrollHeight>p.clientHeight+1}})(document.querySelector('.context-card'))")
+  const folded = await size(); assert.ok(folded.height <= 540 && folded.button && !folded.scrolls, JSON.stringify(folded))
   await shot('context')
+  await run("document.querySelector('details[data-part=memory] summary').click()")
+  await until(async () => /AGENTS.md 400 CLAUDE.md ~\/.claude 200/.test(await text('.context-parts details[open]')), 'memory files by name')
+  await run("document.querySelector('details[data-part=later] summary').click()")
+  await until(async () => /^MCP 工具（按需加载） ?117 6.9 万 — tool_0 Docs 590/.test(await text('.context-parts details[open]')), 'one list at a time')
+  const long = await size(); assert.ok(long.height <= 560 && long.button && long.scrolls, JSON.stringify(long))
+  await shot('context-list')
+  const [wide, tall] = win.getContentSize(); win.setContentSize(wide, 560)
+  await until(async () => { const low = await size(); return low.top >= 0 && low.height < 500 && low.button && low.scrolls }, 'a low window')
+  await shot('context-low'); win.setContentSize(wide, tall)
+  nativeTheme.themeSource = 'dark'
+  await until(() => run("document.documentElement.dataset.theme==='dark'"), 'dark')
+  await shot('context-dark'); nativeTheme.themeSource = 'light'
+  // A lower limit holds for the next run of the CLI, and the figures follow at once.
+  const choose = value => run(`(e=>{e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.context-choice select'))`)
+  await choose('200000')
+  await until(async () => await text('.context-meter') === '25%' && /5 万 \/ 20 万/.test(await text('.context-card')), 'a lower limit')
+  assert.equal(JSON.parse(readFileSync(join(profile, 'agent-preferences.json'), 'utf8')).contextLimits.claude, 200000)
+  await choose('')
+  await until(async () => await text('.context-meter') === '5%', 'back to the CLI\'s own')
+  await choose('200000')
+  await until(async () => await text('.context-meter') === '25%' && !await run("document.querySelector('.context-choice select').disabled"), 'and lower again')
   await click('.context-compact')
   await until(() => run("!document.querySelector('.context-card')"), 'the details get out of the way')
   await until(async () => /正在压缩会话/.test(await text('.agent-messages')), 'says that it compacts')
@@ -120,6 +152,10 @@ async function test(win) {
   assert.equal(await run("window.desktop.agent.snapshot().then(s=>s.sessions[0].status)"), 'completed')
   assert.equal(await run("!!document.querySelector('.context-card')"), false, 'and stay away')
   await shot('compacted')
+  await click('.context-meter')
+  await until(async () => /刚刚压缩过 累计 17 万 Token 压缩会话$/.test(await text('.context-card')), 'when it was compacted')
+  await shot('context-lower')
+  await click('.context-meter')
 
   // The account counts everything done with it, and warns when little is left.
   await click('.usage-entry')

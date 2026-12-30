@@ -2,7 +2,9 @@ import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk'
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
 import { claudeStep, stepActivity } from '@core/toolStep'
-import { addTokens, noTokens, pictureSize, shareTokens, type ContextUse, type ModelTokens } from '@core/usage'
+import { addTokens, noTokens, pictureSize, shareTokens, type ContextItem, type ContextLists, type ContextUse, type ModelTokens } from '@core/usage'
+import { basename } from 'node:path'
+import { folderOf } from './codexRecord'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
@@ -16,36 +18,50 @@ import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from 
 
 const count = (u: any) => ({ input: (Number(u?.input_tokens) || 0) + (Number(u?.cache_read_input_tokens) || 0) + (Number(u?.cache_creation_input_tokens) || 0), cached: Number(u?.cache_read_input_tokens) || 0, output: Number(u?.output_tokens) || 0 })
 
-const PARTS: Record<string, keyof NonNullable<ContextUse['parts']>> = { system_prompt: 'system', system_tools: 'system', mcp_tools: 'system', mcp_instructions: 'system', custom_agents: 'system', skills: 'skills', memory_files: 'memory', messages: 'talk' }
+const PARTS: Record<string, keyof NonNullable<ContextUse['parts']>> = { system_prompt: 'prompt', system_tools: 'tools', mcp_tools: 'mcp', mcp_instructions: 'notes', custom_agents: 'agents', skills: 'skills', memory_files: 'memory', messages: 'talk' }
 /** The CLI fetches the limit it works with after it started. Until then it tells the largest one the model has. */
 const settling = 10_000
-/** The CLI's own account of its context, in the few parts a person can do something about. */
-export function claudeContext(u: any): ContextUse | undefined {
+function claudeLists(u: any, cwd: string): ContextLists {
+  const list = (items: any[] | undefined, name: (item: any) => ContextItem) => (items ?? []).filter(i => i?.tokens > 0).map(name).sort((a, b) => b.tokens - a.tokens).slice(0, 300)
+  const tool = (t: any): ContextItem => ({ name: String(t.name).replace(/^mcp__(.+?)__/, ''), ...(t.serverName && { from: /^canvas_/.test(t.serverName) ? '唐伯虎' : String(t.serverName).replace(/^claude_ai_/, '').replaceAll('_', ' ') }), tokens: t.tokens })
+  const lists: ContextLists = {
+    mcp: list(u.mcpTools?.filter((t: any) => t.isLoaded !== false), tool),
+    memory: list(u.memoryFiles, f => { const from = folderOf(String(f.path), cwd); return { name: basename(String(f.path)), ...(from && { from }), tokens: f.tokens } }),
+    skills: list(u.skills?.skillFrontmatter, s => ({ name: String(s.name), ...(s.pluginName && { from: String(s.pluginName) }), tokens: s.tokens })),
+    later: list(u.mcpTools?.filter((t: any) => t.isLoaded === false), tool),
+  }
+  return Object.fromEntries(Object.entries(lists).filter(([, items]) => items?.length))
+}
+/** The CLI's own account of its context. */
+export function claudeContext(u: any, cwd = ''): ContextUse | undefined {
   if (!(u?.totalTokens > 0) || !(u.maxTokens > 0)) return
   const parts: NonNullable<ContextUse['parts']> = {}
   for (const row of u.categories ?? []) if (row.kind === 'used' && row.tokens > 0) { const part = PARTS[row.id] ?? 'system'; parts[part] = (parts[part] ?? 0) + row.tokens }
+  const outside = (kind: string, id?: string) => (u.categories ?? []).reduce((n: number, row: any) => row.kind === kind && (!id || row.id === id) ? n + (row.tokens || 0) : n, 0) as number
+  const buffer = outside('buffer'), later = { mcp: outside('deferred', 'mcp_tools_deferred'), system: outside('deferred', 'system_tools_deferred') }
   const m = u.messageBreakdown, results = Math.min(parts.talk ?? 0, (m?.toolCallTokens ?? 0) + (m?.toolResultTokens ?? 0))
   if (results) { parts.results = results; parts.talk = parts.talk! - results }
   const tools = (m?.toolCallsByType ?? []).map((t: any) => ({ name: String(t.name).replace(/^mcp__(.+?)__/, ''), tokens: (t.callTokens ?? 0) + (t.resultTokens ?? 0) }))
-    .filter((t: { tokens: number }) => t.tokens > 0).sort((a: { tokens: number }, b: { tokens: number }) => b.tokens - a.tokens).slice(0, 5)
-  return { used: u.totalTokens, window: u.maxTokens, ...(typeof u.model === 'string' && u.model && { model: u.model }), ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools }) }
+    .filter((t: { tokens: number }) => t.tokens > 0).sort((a: { tokens: number }, b: { tokens: number }) => b.tokens - a.tokens).slice(0, 20)
+  return { used: u.totalTokens, window: u.maxTokens, ...(typeof u.model === 'string' && u.model && { model: u.model }), ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools }),
+    ...(buffer > 0 && { buffer }), ...((later.mcp || later.system) && { later }), lists: claudeLists(u, cwd) }
 }
 
 /** The same for a conversation at rest. The CLI opens it, tells, and closes again: no model, no hooks, nothing written. */
-export async function restingContext(executable: string, session: AgentSession) {
+export async function restingContext(executable: string, session: AgentSession, limit?: number) {
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
   const inbox = new ClaudeInbox(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20_000)
   const run = query({ prompt: inbox.messages(), options: {
     pathToClaudeCodeExecutable: executable, cwd: session.cwd, env: cliEnvironment(executable, await executablePaths()), abortController: controller,
-    resume: session.providerSessionId, ...(session.model && { model: session.model }), settingSources: ['user', 'project', 'local'], settings: { disableAllHooks: true },
+    resume: session.providerSessionId, ...(session.model && { model: session.model }), settingSources: ['user', 'project', 'local'], settings: { disableAllHooks: true, ...(limit && { autoCompactWindow: limit }) },
     systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS }, canUseTool: async () => ({ behavior: 'deny', message: '只读取用量' }),
   } })
-  try { return claudeContext(await run.getContextUsage({ detail: 'summary' })) }
+  try { const use = claudeContext(await run.getContextUsage({ detail: 'summary' }), session.cwd); return use && { ...use, ...(limit && { limit }) } }
   finally { clearTimeout(timer); inbox.close(); run.close() }
 }
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false }: { compact?: boolean } = {}): Promise<void> {
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false, limit }: { compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number } = {}): Promise<void> {
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
@@ -87,6 +103,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
     ...(session.model && { model: session.model }),
     ...(session.effort && { effort: session.effort as EffortLevel }),
     settingSources: ['user', 'project', 'local'],
+    // For this run only. The person's own settings of the CLI stay as they are.
+    ...(limit && { settings: { autoCompactWindow: limit } }),
     permissionMode: 'default',
     includePartialMessages: true,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: WORKSPACE_INSTRUCTIONS + (media?'\n\n'+(media.instructions??MEDIA_INSTRUCTIONS):'') + browserPrompt(browser) },
@@ -117,7 +135,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
   let looking: Promise<void> | undefined, looked = false
   const started = Date.now()
   const look = (settled = false) => looking = Promise.race([
-    run.getContextUsage({ detail: 'summary' }).then(u => { const use = claudeContext(u); if (use && !signal.aborted) { looked = true; sink.context?.(use, settled) } }),
+    run.getContextUsage({ detail: 'summary' }).then(u => { const use = claudeContext(u, session.cwd); if (use && !signal.aborted) { looked = true; sink.context?.({ ...use, ...(limit && { limit }) }, settled) } }),
     // Nobody waits for long, least of all a turn that is over.
     new Promise<void>(done => setTimeout(done, 3000).unref()),
   ]).catch(() => { /* An older CLI does not tell. The total still comes with the result. */ }).finally(() => { looking = undefined })

@@ -15,8 +15,25 @@ export interface ContextUse {
   parts?: Partial<Record<ContextPart, number>>
   /** The tools whose calls and results take most of it. */
   tools?: { name: string; tokens: number }[]
+  /** The limit somebody chose for it. */
+  limit?: number
+  /** Kept free to write the summary in. */
+  buffer?: number
+  /** Tools the CLI knows by name and reads up on when it needs them. Not in the context. */
+  later?: { mcp?: number; system?: number }
+  /** The parts are worked out here, because the CLI tells only the total. */
+  estimated?: true
+  /** The names behind the parts. Kept apart from the report, which is read once a second. */
+  lists?: ContextLists
 }
-export const contextParts = ['results', 'talk', 'rest', 'system', 'skills', 'memory'] as const
+export const contextParts = ['results', 'talk', 'rest', 'tools', 'mcp', 'prompt', 'system', 'skills', 'notes', 'agents', 'memory'] as const
+export interface ContextItem { name: string; /** The server of a tool or the folder of a file. */ from?: string; tokens: number }
+export const contextLists = ['tools', 'mcp', 'memory', 'skills', 'later'] as const
+export type ContextLists = Partial<Record<typeof contextLists[number], ContextItem[]>>
+/** What there is to see and set about one conversation's context. */
+export interface ContextAnswer { lists?: ContextLists; /** Tokens to work within, for every conversation with this CLI here. Without one the CLI decides. */ limit?: number }
+/** Limits a person can choose. Claude Code takes 100,000 to 1,000,000. */
+export const contextLimits: Record<AgentProvider, readonly number[]> = { claude: [200_000, 300_000, 500_000, 700_000], codex: [100_000, 150_000, 200_000] }
 type Measured = { role: string; title?: string; tokens?: number; compact?: { failed?: string } }
 /** What fills the context. A CLI guesses what each result takes from its text, often far too little. What the steps
  * really added was measured, so it counts wherever it is known, and is all there is for a CLI that tells only the total. */
@@ -25,8 +42,8 @@ export function contextDetail(use: ContextUse, messages: readonly Measured[]) {
   while (from && (!messages[from - 1].compact || messages[from - 1].compact!.failed)) from--
   const steps = messages.slice(from).filter((m) => m.role === 'tool' && m.tokens)
   const measured = Math.min(use.used, steps.reduce((n, m) => n + m.tokens!, 0)), parts = { ...use.parts }, told = parts.results ?? 0
-  if (measured <= told || !measured) return { parts, tools: use.tools ?? [] }
-  parts.results = use.parts ? Math.min(measured, told + (parts.talk ?? 0)) : measured
+  if (!measured || (measured <= told && use.tools)) return { parts, tools: use.tools ?? [] }
+  parts.results = use.parts ? Math.max(told, Math.min(measured, told + (parts.talk ?? 0))) : measured
   if (use.parts) parts.talk = (parts.talk ?? 0) - (parts.results - told)
   else parts.rest = use.used - measured
   const tools = new Map<string, number>()
