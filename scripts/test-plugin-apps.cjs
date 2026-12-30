@@ -16,6 +16,8 @@ app.commandLine.appendSwitch('lang', 'zh-CN')
 // The pictures of the website come from here.
 nativeTheme.themeSource = 'light'
 process.env.PATH = tmp + delimiter + process.env.PATH
+// Source folders go into the home folder, which must not be the real one here.
+process.env.HOME = process.env.USERPROFILE = tmp
 const log = join(tmp, 'log.json')
 writeFileSync(join(tmp, 'codex'), `#!/usr/bin/env node
 if (process.argv.includes('--version')) { console.log('codex-cli 99.0.0'); process.exit(0) }
@@ -28,9 +30,9 @@ async function work(cwd) {
   else {
     const page = script => '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="bohu.css"><style>h1{padding:40px}</style><h1 id="t">番茄钟</h1><p id="out"></p><script src="bohu.js"></script><script>' + script + '</script>'
     seen.guide = await tool('plugin_guide', { topic: 'look' })
-    fs.writeFileSync(path.join(cwd, 'ui/index.html'), page('bohu.ready.then(() => brokenName())'))
+    fs.writeFileSync(path.join(cwd, 'plugin/ui/index.html'), page('bohu.ready.then(() => brokenName())'))
     seen.first = await tool('plugin_check', {})
-    fs.writeFileSync(path.join(cwd, 'ui/index.html'), page("bohu.ready.then(async () => { await bohu.storage.set('n', 25); out.textContent = '剩余 ' + await bohu.storage.get('n') + ' 分钟' })"))
+    fs.writeFileSync(path.join(cwd, 'plugin/ui/index.html'), page("bohu.ready.then(async () => { await bohu.storage.set('n', 25); out.textContent = '剩余 ' + await bohu.storage.get('n') + ' 分钟' })"))
     seen.second = await tool('plugin_check', {})
   }
   fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(seen))
@@ -42,7 +44,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (!method) return answers.get(id)?.(result)
   if (id === undefined) return
   if (method === 'thread/start') { seen.tools = (params.dynamicTools ?? []).map(t => t.name); seen.instructions = params.developerInstructions; send({ id, result: { thread: { id: 't' }, model: 'test' } }) }
-  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); void work(params.cwd) }
+  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); if (seen.tools.length) void work(params.cwd)
+    // Asked for a title. It has no tools and nothing to write.
+    else send({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'u', status: 'completed' } } }) }
   else send({ id, result: method === 'model/list' ? { data: [] } : {} })
 })
 `, { mode: 0o700 })
@@ -51,9 +55,11 @@ const phoneAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) Apple
 let step = 'start', phone
 async function test(win) {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
-  const until = async (work, note) => { step = note; for (let n = 0; n < 300; n++) { if (await Promise.race([Promise.resolve(work()).catch(() => false), wait(3000)])) return; await wait(50) } throw Error('Timeout: ' + note + '\n' + await run('document.body.innerText.slice(0,1500)') + '\nphone: ' + await phone?.webContents.executeJavaScript('document.body.innerText.slice(0,700)').catch(() => '')) }
+  const until = async (work, note) => { step = note; for (let n = 0; n < 300; n++) { if (await Promise.race([Promise.resolve().then(work).catch(() => false), wait(3000)])) return; await wait(50) } throw Error('Timeout: ' + note + '\n' + await run('document.body.innerText.slice(0,1500)') + '\nphone: ' + await phone?.webContents.executeJavaScript('document.body.innerText.slice(0,700)').catch(() => '')) }
   const shot = async (name, from = web) => { if (process.env.BOHU_TEST_SHOT) { await wait(600); writeFileSync(join(process.env.BOHU_TEST_SHOT, name + '.png'), (await from.capturePage(undefined, { stayHidden: true })).toPNG()) } }
-  const click = (selector) => run(`(e=>{if(!e)throw Error('nothing to click: '+${JSON.stringify(selector)});e.click()})(${selector.startsWith('(') ? selector : `document.querySelector(${JSON.stringify(selector)})`})`)
+  const press = (selector) => run(`(e=>{if(!e)throw Error('nothing to click: '+${JSON.stringify(selector)});e.click()})(${selector.startsWith('(') ? selector : `document.querySelector(${JSON.stringify(selector)})`})`)
+  /** Waits for what is drawn a moment later, such as after a reload. */
+  const click = async (selector) => { const e = selector.startsWith('(') ? selector : `document.querySelector(${JSON.stringify(selector)})`; await until(() => run(`!!(${e})`), step + ', then ' + selector); await press(selector) }
   const named = (scope, text) => `([...document.querySelectorAll(${JSON.stringify(scope)})].find(b=>b.innerText.trim()===${JSON.stringify(text)}||b.getAttribute('aria-label')===${JSON.stringify(text)}))`
   const fill = (selector, text) => run(`((e)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(selector)}))`)
   /** The visible page with this in its text. */
@@ -131,9 +137,9 @@ async function test(win) {
   await run("document.querySelector('.plugin-build').requestSubmit()")
   await until(() => run("document.querySelector('.agent-messages')?.innerText.includes('番茄钟写好了')"), 'written')
   seen = JSON.parse(readFileSync(log, 'utf8'))
-  const id = 'pomodoro'
-  assert.ok(readdirSync(own).includes(id))
-  assert.deepEqual([seen.tools, seen.cwd, seen.writable], [['plugin_check', 'plugin_guide', 'plugin_log'], join(own, id), [join(own, id)]])
+  const source = join(tmp, '唐伯虎插件', '番茄钟')
+  assert.ok(!readdirSync(own).includes('pomodoro'), 'written apart from what is installed')
+  assert.deepEqual([seen.tools, seen.cwd, seen.writable], [['plugin_check', 'plugin_guide', 'plugin_log'], source, [source]])
   assert.match(seen.instructions, /plugin_guide/)
   assert.ok(!seen.instructions.includes('SIGTERM') && !seen.instructions.includes('export default'))
   assert.match(seen.first.contentItems[0].text, /brokenName is not defined/)
@@ -143,6 +149,9 @@ async function test(win) {
   assert.ok(await run("document.querySelector('.wb').classList.contains('app-beside')&&getComputedStyle(document.querySelector('.wb-conversation')).display!=='none'"))
   assert.ok(!await run("document.querySelector('.wb-sessions').innerText.includes('番茄钟：')||document.querySelector('.wb-sessions').innerText.includes('pomodoro')"))
   assert.equal(await run("document.querySelectorAll('.wb-sessions .wb-session').length"), 1)
+  // The same for an agent that runs anywhere else: it reads files beside the source.
+  await until(() => JSON.parse(readFileSync(join(source, '.bohu/dev/check.json'), 'utf8')).ok, 'check beside the source')
+  await until(() => /open 打开界面/.test(readFileSync(join(source, '.bohu/dev/log.txt'), 'utf8')), 'log beside the source')
   await shot('6-beside')
   // Another conversation about the same plugin, and back to the first. The page beside them stays.
   choice = '新对话'
@@ -157,15 +166,60 @@ async function test(win) {
   shell.openPath = async (path) => { opened.push(path); return '' }
   await click('.result-row .result-action')
   await until(() => opened.length, 'folder of the plugin')
-  assert.deepEqual([opened, (await run('window.desktop.root()')).path], [[join(own, id)], root])
+  assert.deepEqual([opened, (await run('window.desktop.root()')).path], [[source], root])
+  // Installed, it is a second one with data of its own. Work on the source does not touch it.
+  await click('.plugin-app:not([hidden]) .plugin-install')
+  await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-install').innerText.trim()==='已安装'"), 'installed')
+  assert.deepEqual(readdirSync(join(own, 'pomodoro')).sort(), ['plugin.json', 'ui'])
+  await until(() => run("[...document.querySelectorAll('.plugin-items button')].filter(b=>b.innerText.includes('番茄钟')).length===2"), 'both are listed')
+  const pageFile = join(source, 'plugin/ui/index.html')
+  writeFileSync(pageFile, readFileSync(pageFile, 'utf8').replace('<h1 id="t">番茄钟', '<h1 id="t">番茄钟二'))
+  await until(() => inside("document.getElementById('t')?.textContent==='番茄钟二'"), 'the source runs what was saved')
+  await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-install').innerText.trim()==='更新安装'"), 'an update is offered')
+  assert.ok(!readFileSync(join(own, 'pomodoro/ui/index.html'), 'utf8').includes('番茄钟二'))
+  await run('window.confirm=()=>true;0')
+  await click('.plugin-app:not([hidden]) .plugin-install')
+  await until(() => readFileSync(join(own, 'pomodoro/ui/index.html'), 'utf8').includes('番茄钟二'), 'updated')
+  await shot('9-installed')
   await click(named('.plugin-app:not([hidden])>header button', '收起对话'))
   await until(() => run("getComputedStyle(document.querySelector('.wb-conversation')).display==='none'&&!document.querySelector('.plugin-app:not([hidden])').hidden"), 'page alone')
   await click('.wb-sessions .wb-session')
   await until(() => run("document.querySelector('.plugin-apps').hidden&&document.querySelector('.agent-messages').innerText.includes('请确认表单')"), 'the conversation of the project again')
 
+  // Any framework and build tool will do: React with Vite, arranged the way Vite does it.
+  const react = join(tmp, 'react 项目'), modules = join(__dirname, '../node_modules')
+  mkdirSync(join(react, 'src'), { recursive: true }); mkdirSync(join(react, 'public'))
+  writeFileSync(join(react, 'public/plugin.json'), JSON.stringify({ id: 'react-one', name: 'React 插件', version: '0.1.0', api: 1, app: { entry: 'index.html' } }))
+  writeFileSync(join(react, 'index.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="bohu.css"><div id="root"></div><script src="bohu.js"></script><script type="module" src="/src/main.jsx"></script>')
+  writeFileSync(join(react, 'src/style.css'), 'h1 { letter-spacing: 3px }')
+  writeFileSync(join(react, 'src/main.jsx'), `import React, { useEffect, useState } from 'react'; import { createRoot } from 'react-dom/client'; import './style.css'
+    const Later = React.lazy(() => import('./later.jsx'))
+    function App() { const [n, set] = useState(0); useEffect(() => { bohu.storage.set('n', 7).then(() => bohu.storage.get('n')).then(set) }, []); return <><h1 id="react">React {n}</h1><React.Suspense fallback="…"><Later /></React.Suspense></> }
+    createRoot(document.getElementById('root')).render(<App />)`)
+  writeFileSync(join(react, 'src/later.jsx'), `import React from 'react'; export default () => <p id="later">分包也能加载</p>`)
+  const key = await run(`window.desktop.plugins.link(${JSON.stringify(react)})`)
+  const vite = await import(require('node:url').pathToFileURL(join(modules, 'vite/dist/node/index.js')).href)
+  await vite.build({ root: react, base: './', configFile: false, logLevel: 'silent', resolve: { alias: { react: join(modules, 'react'), 'react-dom': join(modules, 'react-dom') } } })
+  await until(async () => (await run('window.desktop.plugins.list()')).find((p) => p.key === key)?.dir === join(realpathSync(react), 'dist'), 'the build is what runs')
+  await click(`([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('React 插件')))`)
+  await until(() => run("!!document.querySelector('.plugin-app:not([hidden]) .plugin-gate button.primary')"), 'question about the React plugin')
+  await click('.plugin-app:not([hidden]) .plugin-gate button.primary')
+  await until(() => inside("document.getElementById('react')?.textContent==='React 7'&&document.getElementById('later')?.textContent==='分包也能加载'&&getComputedStyle(document.getElementById('react')).letterSpacing==='3px'"), 'React runs')
+  await run(`window.desktop.plugins.enable(${JSON.stringify(key)},false)`)
+
+  // The source is an ordinary folder. As a project it has the same conversations, and its agent the same tools.
+  choice = '作为项目打开源码'
+  await click(`([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('番茄钟')&&b.innerText.includes('开发版')))`)
+  await click(named('.plugin-app:not([hidden])>header button', '更多'))
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(source)), 'source as a project')
+  await until(() => run("document.querySelector('.plugin-apps').hidden&&document.querySelectorAll('.project-sessions .wb-session').length>=2"), 'its conversations')
+  await run(`window.desktop.setRoot(${JSON.stringify(root)}).then(()=>location.reload())`)
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(root)), 'back in the project')
+
   // On a phone: listed below 更多, the same page with the same data.
   await run('window.desktop.phone.enable(true)')
-  const { link } = await run('window.desktop.phone.status()')
+  let link
+  await until(async () => (link = (await run('window.desktop.phone.status()')).link), 'address for the phone')
   phone = new BrowserWindow({ show: false, width: 390, height: 844, webPreferences: { partition: 'phone', backgroundThrottling: false } })
   const there = phone.webContents, onPhone = (code) => there.executeJavaScript(code)
   there.setUserAgent(phoneAgent)
@@ -176,7 +230,7 @@ async function test(win) {
   await run("window.desktop.phone.status().then(s=>window.desktop.phone.answer(s.requests[0].id,true))")
   await until(() => onPhone("!!document.querySelector('.phone-tabs')"), 'phone')
   await onPhone("document.querySelector('.phone-tabs [data-tab=more]').click()")
-  await until(() => onPhone("document.querySelectorAll('.phone-plugins button').length===2"), 'plugins on the phone')
+  await until(() => onPhone("document.querySelectorAll('.phone-plugins button').length===3"), 'plugins on the phone')
   await shot('7-phone-more', there)
   await onPhone("[...document.querySelectorAll('.phone-plugins button')].find(b=>b.innerText.includes('拍摄通告')).click()")
   await until(() => inside("document.querySelector('#next strong')?.textContent.includes('码头')", there), 'page on the phone')
@@ -194,9 +248,9 @@ async function test(win) {
   choice = '停止后台'
   await click(named('.plugin-app:not([hidden])>header button', '更多'))
   await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'off', 'stopped')
-  console.log('PASS found, agreed, opened, look, kept, offered, written beside, phone')
+  console.log('PASS found, agreed, opened, look, kept, offered, written from source, installed, React, source as a project, phone')
 }
-const fail = (error) => { console.error(error, '\nat: ' + step); app.exit(1) }
+const fail = (error) => { console.error(error, '\nat: ' + step); try { console.error('check.json', readFileSync(join(tmp, '唐伯虎插件/番茄钟/.bohu/dev/check.json'), 'utf8')) } catch { /* Not that far. */ }; app.exit(1) }
 setTimeout(() => fail(Error('Test timed out at: ' + step)), 150000)
 app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
 app.once('browser-window-created', (_event, win) => {

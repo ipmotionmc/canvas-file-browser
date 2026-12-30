@@ -126,8 +126,9 @@ export function Workbench({
   const wideSide = usePreferences(s => s.settings.showSessionList)
   const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
   const [previousPaths, rememberPaths] = useState(() => readProjectOrder(desktop))
-  // Conversations that write a plugin of the user are not part of any project. They show beside the plugin.
-  const talks = useMemo(() => agent.sessions.filter(s => !s.plugin), [agent.sessions])
+  // Conversations that write a plugin show beside the plugin.
+  // Its source can be opened as a project like any other folder, and then they are the conversations of that project.
+  const talks = useMemo(() => agent.sessions.filter(s => !s.plugin || s.projectRoot === root?.path || recent.includes(s.projectRoot ?? '')), [agent.sessions, root?.path, recent])
   const paths = projectOrder(previousPaths, root?.path, desktop ? recent : cloud.recentProjects,
     desktop ? talks : cloud.sessions)
   // Root and sessions hydrate separately. Saving either partial list would
@@ -150,7 +151,7 @@ export function Workbench({
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
   // Each of these pages takes the place of the conversation and the workspace.
   const plugins = usePlugins(s => s.center)
-  const app = usePlugins(s => s.app), beside = usePlugins(s => !!s.app && s.beside) && agent.back !== undefined
+  const app = usePlugins(s => s.app), beside = usePlugins(s => !!s.app && s.beside) && !!agent.sessions.find(s => s.id === agent.activeId)?.plugin
   const skills = skillCenter || usage || plugins || !!app && !beside, covered = skills || beside
   const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }); leaveApp() }
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
@@ -181,7 +182,7 @@ export function Workbench({
   useEffect(()=>{if(usage){showSkills(false);usePlugins.setState({center:false});leaveApp()}},[usage])
   useEffect(()=>{if(app||plugins)showSkills(false)},[app,plugins])
   // The conversation beside a plugin comes and goes without leaving its page.
-  useEffect(()=>{hidePages()},[root?.path,desktop?agent.back!==undefined?agent.back:agent.activeId:cloud.activeId])
+  useEffect(()=>{if(!usePlugins.getState().beside)hidePages()},[root?.path,desktop?agent.back!==undefined?agent.back:agent.activeId:cloud.activeId])
   const hide = () => {
     if (compact) setNarrowSide(false)
     else if (wideSide) changePreferences({ showSessionList: false })
@@ -285,7 +286,7 @@ export function Workbench({
           {view !== 'conversation' && !mobile && !covered && <Toast onUndo={() => void undoLatest()} />}
         </div>
       </section>
-      {desktop && <AppLayer />}
+      {desktop && <AppLayer onRoot={onRoot} />}
       {(view === 'conversation' || mobile || covered) && <Toast onUndo={() => void undoLatest()} />}
       {tabs && <PhoneTabs tab={tab} go={showTab} />}
       {desktop && <FileTask />}

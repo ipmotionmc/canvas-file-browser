@@ -40,7 +40,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (!method) return answers.get(id)?.(result)
   if (id === undefined) return
   if (method === 'thread/start') { seen.tools = (params.dynamicTools ?? []).map(t => t.name); seen.instructions = params.developerInstructions; send({ id, result: { thread: { id: 't' }, model: 'test' } }) }
-  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); void build(params.cwd) }
+  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); if (seen.tools.length) void build(params.cwd)
+    // Asked for a title. It has no tools and nothing to write.
+    else send({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'u', status: 'completed' } } }) }
   else send({ id, result: method === 'model/list' ? { data: [] } : {} })
 })
 `, { mode: 0o700 })

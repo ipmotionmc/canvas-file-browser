@@ -232,8 +232,15 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     checked: (id: string, result: { errors: string[]; text: string; ready: boolean; over?: number }): Promise<void> => ipc.invoke('plugins:checked', id, result),
     plain: (path: string, plain: boolean): Promise<void> => ipc.invoke('plugins:plain', path, plain),
     create: (dir: string, key: string, view: string): Promise<string> => ipc.invoke('plugins:create', dir, key, view),
-    /** app: a page of its own for the user, instead of one that opens files of this project. */
-    develop: (name: string, id: string, app?: boolean): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id, app),
+    /** place: where to make the source folder of a page of its own. Without it the plugin opens files of this project. */
+    develop: (name: string, id: string, place?: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id, ...(place ? [place] : [])),
+    /** Copies what runs from a source folder to the installed plugins. Returns the key it has there. */
+    install: (key: string): Promise<string> => ipc.invoke('plugins:install', key),
+    /** Where source folders go unless the user chooses another place. */
+    home: (): Promise<string> => ipc.invoke('plugins:home'),
+    /** Lists a source folder that is already there. */
+    link: (source: string): Promise<string> => ipc.invoke('plugins:link', source),
+    pickPlace: (): Promise<string | null> => ipc.invoke('plugins:pickPlace'),
     onStatus: (listener: (status: Record<string, import('@core/plugins').PluginStatus>) => void) => {
       const handler = (_event: unknown, status: Record<string, import('@core/plugins').PluginStatus>) => listener(status)
       ipc.on('plugins:status', handler)

@@ -80,5 +80,12 @@
 .skill-page .plugin-ways input { grid-row:span 2; align-self:start; margin:3px 0 0; padding:0; accent-color:var(--ui-accent,#167c5f); }
 .plugin-ways small { color:var(--night-muted,#7b8594); font-size:12px; line-height:1.55; font-weight:400; }
 .skill-page form.plugin-build label>small { color:var(--night-muted,#7b8594); font-size:12px; line-height:1.55; font-weight:400; }
-.skill-page input.plugin-folder { font-family:var(--font-mono); font-size:13px; }
-.skill-page input.plugin-folder[aria-invalid=true] { border-color:var(--night-warm,#a8481f); }
+.plugin-app>header .plugin-dev { margin-left:8px; padding:1px 7px; border-radius:5px; background:var(--ui-wash,#e6f3ee); color:var(--ui-accent,#167c5f); font-size:11px; font-style:normal; font-weight:500; }
+.plugin-app>header button.plugin-install:not(:disabled) { background:var(--ui-solid,#197665); color:#fff; margin-inline:4px; }
+.plugin-app>header button.plugin-install:not(:disabled):hover { background:var(--ui-solid,#197665); color:#fff; filter:brightness(1.1); }
+.plugin-app>header button.plugin-install:disabled { cursor:default; background:none; }
+.plugin-start { display:flex; flex-wrap:wrap; gap:8px; }
+.plugin-place { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; margin-top:-6px; color:var(--night-muted,#7b8594); font-size:12px; }
+.plugin-place code { overflow-wrap:anywhere; font-family:var(--font-mono); color:var(--night-body,#48566b); }
+.skill-page .plugin-place button { flex:none; padding:5px 10px; font-size:12px; background:var(--night-inset,#ebf0f1); }
+.plugin-path { overflow-wrap:anywhere; user-select:text; }

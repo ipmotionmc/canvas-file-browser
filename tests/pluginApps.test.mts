@@ -51,7 +51,7 @@ test('a page of its own is described in the manifest, and mistakes are named', (
 })
 
 test('a folder that appears is found, asks first, and opens without any project', async t => {
-  const { userData, call, find, on, sent, service, open, root } = await setup(t)
+  const { userData, call, find, on, sent, service, open, root, trashed } = await setup(t)
   assert.match(await fs.readFile(join(userData, 'plugins/README.md'), 'utf8'), /# 唐伯虎插件[\s\S]*# 后台程序[\s\S]*## 放在哪/)
   await put(join(userData, 'plugins/clock'), files())
   await until(() => sent.some((s) => s[0] === 'plugins:changed' && (s[1] as string[]).includes('user:clock')), 'the new folder was not noticed')
@@ -81,6 +81,13 @@ test('a folder that appears is found, asks first, and opens without any project'
   assert.ok(service.isOpen(page.token))
   await call('plugins:enable', key, false)
   assert.ok(!service.isOpen(page.token), 'turning it off ends its pages')
+  // Gone, and what was agreed to does not hold for the next one of that name.
+  await on('clock')
+  await call('plugins:remove', key)
+  assert.deepEqual(trashed, [join(userData, 'plugins/clock')])
+  await put(join(userData, 'plugins/clock'), files())
+  await call('plugins:list')
+  assert.equal((await find('clock')).state, 'off')
 })
 
 test('a plugin inside a project cannot put a page into the sidebar', async t => {
@@ -186,7 +193,7 @@ test('activity counts repeats, survives a restart and stays small', async t => {
 })
 
 test('an ordinary conversation hears one line about plugins, and the rest is read piece by piece where one is written', async t => {
-  const { service, call, sent, userData, find, trashed } = await setup(t)
+  const { base, service, call, sent, userData, find } = await setup(t)
   const { plugin_new, ...rest } = service.offerTool()
   assert.deepEqual(rest, {})
   assert.ok(plugin_new.description.length < 260 && !/plugin\.json|bohu\./.test(plugin_new.description))
@@ -195,12 +202,13 @@ test('an ordinary conversation hears one line about plugins, and the rest is rea
   await assert.rejects(plugin_new.call({ name: '', wish: 'x' }))
   assert.equal((await call('plugins:list')).length, 0, 'the tool itself makes nothing')
 
-  const { key, dir } = await call('plugins:develop', '番茄钟', 'pomodoro', true)
-  assert.equal(dir, join(userData, 'plugins/pomodoro'))
-  assert.deepEqual([(await find('pomodoro')).state, (await find('pomodoro')).dev], ['on', true])
+  // Asked in a folder with the source of a plugin, it has all it needs, and only there.
+  const { key, dir } = await call('plugins:develop', '番茄钟', 'pomodoro', join(base, '我的插件'))
+  assert.equal(dir, join(base, '我的插件/番茄钟'))
+  assert.deepEqual([(await find('pomodoro')).state, (await find('pomodoro')).scope], ['on', 'dev'])
   assert.equal(service.workshop(dir), 'pomodoro')
-  for (const other of [userData, join(dir, 'ui'), join(userData, 'plugins'), join(userData, 'plugins', '.x')]) assert.equal(service.workshop(other), undefined, other)
-  const tools = service.bridge(dir)!
+  for (const other of [base, join(dir, 'plugin'), join(userData, 'plugins'), join(userData, 'plugins/pomodoro')]) assert.equal(service.workshop(other), undefined, other)
+  const tools = service.bridge(join(dir, 'plugin'))!
   assert.deepEqual(Object.keys(tools.tools), ['plugin_check', 'plugin_guide', 'plugin_log'])
   assert.ok(tools.instructions.includes(appStart) && !tools.instructions.includes(appTopics.backend.text))
   assert.ok(appStart.length < appManual.length * .7, 'most of it waits until it is needed')
@@ -208,25 +216,98 @@ test('an ordinary conversation hears one line about plugins, and the rest is rea
   await assert.rejects(tools.tools.plugin_guide.call({ topic: 'x' }))
   assert.match((await tools.tools.plugin_log.call({})).text, /还没有记录/)
   // New permissions need an answer, also for one that is written here.
-  await put(dir, files({ ...manifest, id: 'pomodoro', main: 'main.mjs' }, { 'main.mjs': counting }))
+  await put(join(dir, 'plugin'), files({ ...manifest, id: 'pomodoro', main: 'main.mjs' }, { 'main.mjs': counting }))
   assert.match((await tools.tools.plugin_check.call({})).text, /需要用户/)
   await call('plugins:enable', key, true, ['backend'])
   // A check has data of its own, which is gone afterwards.
+  sent.length = 0
   const checked = tools.tools.plugin_check.call({}), [, id, page] = await until(() => sent.find((s) => s[0] === 'plugins:check')) as [string, string, PluginPage]
   assert.equal(page.app, true)
   await call('plugins:checked', id, { errors: ['x is not defined'], text: '界面', ready: true, over: 40 })
   const result = JSON.parse((await checked).text)
-  assert.deepEqual(result.problems, ['x is not defined', '手机宽度（375 像素）下横向溢出 40 像素'])
-  assert.match(result.notes.join(), /界面[\s\S]*hello from start/)
-  assert.ok(!(await fs.readdir(join(userData, 'plugin-data')).catch(() => [])).includes('pomodoro'))
-  assert.ok(!(await fs.readdir(join(userData, 'plugin-runtime'))).some((n) => n.startsWith('check-')))
+  assert.deepEqual(result.problems, ['x is not defined'])
+  assert.match(result.notes.join(), /界面[\s\S]*溢出 40 像素[\s\S]*hello from start/)
+  assert.deepEqual((await fs.readdir(join(userData, 'plugin-data')).catch(() => [])), [])
   assert.ok(!(await call('plugins:activity', key)).some((l: any) => l.kind !== 'allow'), 'a check is not something the user did')
-  // Gone, and what was agreed to does not hold for the next one of that name.
-  await call('plugins:remove', key)
-  assert.deepEqual(trashed, [dir])
-  await put(dir, files({ ...manifest, id: 'pomodoro' }))
-  await call('plugins:list')
-  assert.deepEqual([(await find('pomodoro')).state, (await find('pomodoro')).dev], ['off', undefined])
+})
+
+test('from source to installed: checked after every save, logged beside the source, and apart from what is in use', async t => {
+  const { base, root, userData, call, sent, find, me, open } = await setup(t)
+  const { key, dir } = await call('plugins:develop', '拍摄: 通告', 'shoot', join(base, '源码')), list = () => call('plugins:list'), left = (name: string) => fs.readFile(join(dir, '.bohu/dev', name), 'utf8').catch(() => '')
+  assert.equal(dir, join(base, '源码/拍摄  通告'), 'any name that a folder can have')
+  assert.equal((await call('plugins:develop', '拍摄: 通告', 'shoot-2', join(base, '源码'))).dir, dir + ' 2')
+  for (const file of ['AGENTS.md', 'CLAUDE.md', 'plugin/plugin.json', '.bohu/dev/guide.md', '.bohu/dev/.gitignore']) assert.ok((await fs.stat(join(dir, file))).isFile(), file)
+  assert.ok((await fs.readFile(join(dir, 'AGENTS.md'), 'utf8')).length < 1200, 'the guide is only read by those who need it')
+  // Whoever saves gets an answer in a file, without any tool of this application.
+  const answer = async (errors: string[]) => { const [, id] = await until(() => sent.find((s) => s[0] === 'plugins:check' && (s[2] as PluginPage).key === key)) as string[]; sent.length = 0; await call('plugins:checked', id, { errors, text: 'x', ready: true }) }
+  sent.length = 0
+  await put(join(dir, 'plugin'), files({ ...manifest, id: 'shoot' }, { 'index.html': 'one' }))
+  await answer(['boom'])
+  const first = JSON.parse(await until(async () => await left('check.json')))
+  assert.deepEqual([first.ok, first.problems], [false, ['boom']])
+  await put(join(dir, 'plugin'), { 'index.html': 'two' })
+  await answer([])
+  assert.ok(await until(async () => JSON.parse(await left('check.json')).ok))
+  // Used while it is written. Its log and data are those of the source.
+  const page: PluginPage = await call('plugins:openApp', key), ask = (p: PluginPage, method: string, ...args: unknown[]) => call('plugins:call', p.token, method, args)
+  await ask(page, 'files.write', 'a.txt', 'try', null)
+  await ask(page, 'log.write', '第一次试用')
+  assert.match(await until(async () => { const text = await left('log.txt'); return /第一次试用/.test(text) && text }) as string, /open 打开界面\n[\s\S]*write 写入 a\.txt\n[\s\S]*log 第一次试用\n$/)
+
+  // Installed: a copy of what runs, with empty data and without another question.
+  const installed = await call('plugins:install', key), at = (id: string, scope: string) => async () => (await list()).find((p: any) => p.id === id && p.scope === scope)
+  assert.equal(installed, 'user:shoot')
+  const mine = at('shoot', 'user'), dev = at('shoot', 'dev')
+  assert.deepEqual([(await mine()).state, (await mine()).content === (await dev()).content], ['on', true])
+  assert.deepEqual((await fs.readdir(join(userData, 'plugins/shoot'))).sort(), ['index.html', 'plugin.json', 'ui'])
+  assert.deepEqual((await fs.readdir(join(userData, 'plugins'))).sort(), ['README.md', 'shoot'])
+  const real: PluginPage = await call('plugins:openApp', installed)
+  assert.deepEqual(await ask(real, 'files.list'), [])
+  await ask(real, 'files.write', 'mine.txt', 'keep', null)
+  // Work goes on, and what is in use does not notice until it is installed again.
+  await put(join(dir, 'plugin'), { 'index.html': 'three' })
+  await list()
+  assert.equal(await fs.readFile(join(userData, 'plugins/shoot/index.html'), 'utf8'), 'two')
+  assert.notEqual((await mine()).content, (await dev()).content)
+  await call('plugins:install', key)
+  assert.equal(await fs.readFile(join(userData, 'plugins/shoot/index.html'), 'utf8'), 'three')
+  assert.equal(await fs.readFile(join(userData, 'plugin-data/shoot/files/mine.txt'), 'utf8'), 'keep')
+  assert.deepEqual([await fs.readdir(join(userData, 'plugin-data/shoot/files')), await fs.readdir(join(userData, 'plugin-data/shoot.dev/files'))], [['mine.txt'], ['a.txt']])
+  // Broken source stays in the list with the reason, and cannot replace the good one.
+  await put(join(dir, 'plugin'), { 'plugin.json': '{' })
+  assert.match((await list()).find((p: any) => p.key === key).problems.join(), /JSON/)
+  await assert.rejects(call('plugins:install', key), /能正常运行后/)
+  assert.equal((await mine()).state, 'on')
+  // Leaving the list touches neither the source nor the installed one.
+  await call('plugins:enable', key, false)
+  assert.equal(await dev(), undefined)
+  assert.ok((await fs.stat(join(dir, 'plugin'))).isDirectory())
+  assert.equal((await mine()).state, 'on')
+  // Opened as a project it is offered again, and asks like any other.
+  await put(join(dir, 'plugin'), files({ ...manifest, id: 'shoot' }))
+  await open(dir)
+  assert.deepEqual([(await dev()).state, (await dev()).source], ['off', dir])
+  await open(root)
+  assert.equal(await dev(), undefined)
+  void me; void find
+})
+
+test('a source folder may be arranged in any way, and one that is there already can be opened', async t => {
+  const { base, call, root, open, userData } = await setup(t), json = (more: object = {}) => ({ 'plugin.json': JSON.stringify({ ...manifest, ...more }), 'index.html': 'x' })
+  const where = async (name: string, all: Record<string, string>) => { const dir = join(base, name); await put(dir, all); const key = await call('plugins:link', dir), p = (await call('plugins:list')).find((p: any) => p.key === key); return { ...p, at: p.dir.slice(dir.length + 1) } }
+  const under = (path: string, all: Record<string, string>) => Object.fromEntries(Object.entries(all).map(([k, v]) => [path + '/' + k, v]))
+  assert.deepEqual((({ at, state, id }) => [at, state, id])(await where('根目录', json())), ['', 'off', 'clock'])
+  assert.equal((await where('vite', { ...under('public', json()), ...under('dist', json()), 'package.json': '{}', 'node_modules/x/plugin.json': '{}' })).at, 'dist', 'what was built comes first')
+  assert.equal((await where('自己的结构', under('打包/结果', json()))).at, join('打包', '结果'))
+  assert.equal((await where('mono', { ...under('packages/a/src', json()), ...under('packages/a/dist', json()) })).at, join('packages', 'a', 'dist'))
+  const empty = await where('还没写', { 'notes.md': '想法' })
+  assert.deepEqual([empty.state, /还没有 plugin\.json/.test(empty.problems.join())], ['invalid', true])
+  await assert.rejects(call('plugins:link', join(userData, 'plugins')), /安装目录/)
+  await assert.rejects(call('plugins:link', 'relative'), /请选择/)
+  // Other applications have a plugin.json too.
+  await put(root, { 'plugin.json': '{"name":"something else"}' })
+  await open(root)
+  assert.ok(!(await call('plugins:list')).some((p: any) => p.source === root))
 })
 
 test('the page follows theme, skin, language and size, and old pages still get what they know', async () => {

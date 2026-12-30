@@ -1,8 +1,9 @@
 import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { appCall, appManual, appStart, appTopics, createSuffix, lintManifest, matchesName, pluginCalls, pluginGuide, pluginId, requiredPermissions, type AppTopic, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView, type LookKind } from '@core/plugins'
+import { appCall, appManual, appStart, appTopics, createSuffix, lintManifest, matchesName, pluginCalls, pluginGuide, pluginId, requiredPermissions, type AppTopic, type PluginActivity, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView, type LookKind } from '@core/plugins'
 import { compareEntries } from '@core/directoryUpdates'
 import { seedStatusLabel } from '@core/seed'
 import { entryRevision, fileTypeOf, IGNORED_DIRS, type Entry } from '@core/types'
@@ -21,7 +22,7 @@ import { PluginFiles } from './files'
 import { pageLibrary, runner } from './page'
 import { PluginProcess, type ProcessOptions } from './process'
 import { PluginCloud, type CloudOptions, type ShippedPlugin } from './cloud'
-import { PluginStore, type ActivePlugin, type OfficialPlugin } from './store'
+import { PluginStore, devFolder, devKey, type ActivePlugin, type OfficialPlugin } from './store'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -30,6 +31,8 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.avif': 'image/avif', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml',
 }
 export interface CheckResult { problems: string[]; notes: string[] }
+/** What is tried out while a plugin is written stays apart from what the user keeps in the installed one. */
+export const dataOf = (plugin: { id: string; scope: string }) => plugin.id + (plugin.scope === 'dev' ? '.dev' : '')
 const markOf = (file: string) => fs.stat(file).then((s) => s.mtimeMs + ':' + s.size, () => '')
 interface Grant { plugin: ActivePlugin; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; /** Files the page saved a moment ago, as it left them. */ saved: Map<string, string>; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true; /** A page of its own. It belongs to no project, and `run` holds the process all of its pages share. */ app?: { run?: AppRun; data: string }; phone?: boolean }
 
@@ -80,10 +83,10 @@ export class PluginService {
       const id = channel + String(value ?? '')
       if (!told.has(id)) told.set(id, setTimeout(() => { told.delete(id); options.broadcast(channel, value ?? this.apps.status()) }, 200).unref())
     }
-    this.activity = new PluginActivities(join(options.userData, 'plugin-activity'), (key) => tell('plugins:activity', key))
+    this.activity = new PluginActivities(join(options.userData, 'plugin-activity'), (key) => { tell('plugins:activity', key); this.mirror(key) })
     this.apps = new AppRuns({
       process: async (plugin, on) => {
-        const data = await this.dataDir(plugin.id)
+        const data = await this.dataDir(dataOf(plugin))
         return this.makeProcess(plugin, { data, target: await this.filesDir(data), idleMs: plugin.manifest.app?.background ? 0 : undefined, onEvent: on.event, onLog: on.log, onState: on.state })
       },
       event: (run, name, value) => { for (const token of run.pages) this.grants.get(token)?.caller?.send('plugins:event', token, name, value) },
@@ -103,12 +106,13 @@ export class PluginService {
     this.store = new PluginStore(userData, () => this.official, (keys) => {
       // A page keeps the files it was opened with only in memory. Reopen it with the new version.
       for (const grant of this.grants.values()) if (keys.includes(grant.plugin.key)) void grant.process?.stop()
-      for (const run of this.apps.sync(this.store.active())) for (const token of run.pages) this.revoke(token)
+      for (const run of this.apps.sync(this.store.running())) for (const token of run.pages) this.revoke(token)
       this.options.broadcast('plugins:changed', keys)
+      for (const key of keys) this.examine(key)
     })
     await this.store.start()
     // Any agent that works in this folder finds out how it is done, not only the ones started here.
-    await atomicFile(join(this.store.own, 'README.md'), appManual + '\n## 放在哪\n\n每个插件一个文件夹，名称与编号相同，放在这个 README 旁边。客户端会立即发现，用户在「插件」里确认后运行。\n').catch(() => {})
+    await atomicFile(join(this.store.own, 'README.md'), appManual + '\n## 放在哪\n\n这里是安装目录，每个插件一个文件夹，名称与编号相同。客户端会立即发现，用户在「插件」里确认后运行。\n\n开发时不要直接改这里：在自己的源码目录里写，plugin.json 和页面放在它的 plugin/ 里（或由构建生成到 dist/）。用唐伯虎打开源码目录，在侧边栏启用开发版，满意后点「安装」。\n').catch(() => {})
     if (this.options.cloud) {
       this.cloud = new PluginCloud(join(runtime, 'cloud'), this.options.cloud, shipped, (id) => this.store.agreed(id), () => this.settle())
       await this.cloud.start()
@@ -118,6 +122,9 @@ export class PluginService {
     }
     this.register(registry)
     await this.store.scan(this.options.root())
+    this.started = true
+    // The guide belongs to this version of the application.
+    for (const source of this.store.sources()) void this.leave(source, 'guide.md', appManual).catch(() => {})
   }
   /** What came with the application. One without a valid manifest is still listed, with its problems. */
   private async shipped(dir: string): Promise<ShippedPlugin[]> {
@@ -280,10 +287,12 @@ export class PluginService {
   async openApp(caller: Caller | undefined, key: string, { phone = false, trial }: { phone?: boolean; trial?: string } = {}): Promise<PluginOpen> {
     if (!key.startsWith('builtin:')) await this.store.scan()
     else await this.switching
-    const plugin = this.enabled(key), { app } = plugin.manifest
+    const plugin = this.store.running().find((p) => p.key === key)
+    if (!plugin) throw Error('插件未启用')
+    const { app } = plugin.manifest
     if (!app) throw Error('插件没有独立界面')
     if (phone && app.phone === false) throw Error('这个插件只适合在电脑上使用')
-    const data = trial ?? await this.dataDir(plugin.id), target = await fs.realpath(await this.filesDir(data)), run = trial ? undefined : this.apps.get(key)
+    const data = trial ?? await this.dataDir(dataOf(plugin)), target = await fs.realpath(await this.filesDir(data)), run = trial ? undefined : this.apps.get(key)
     if (!trial && !run) throw Error('插件未启用')
     const token = randomBytes(24).toString('hex'), title = plugin.manifest.name
     const grant: Grant = { plugin, view: { id: 'app', title, entry: app.entry }, path: target, caller, root: '', stop: new AbortController(), wrote: 0, saved: new Map(), others: new Map(), app: { run, data }, phone,
@@ -396,7 +405,7 @@ export class PluginService {
     if (grant.caller && (!grant.app || grant.app.run)) this.activity.note(grant.plugin.key, kind, text, { ms, phone: grant.phone })
   }
   /** The folder with the settings of a plugin. */
-  private keeps(grant: Grant) { return grant.app?.data ?? this.dataDir(grant.plugin.id) }
+  private keeps(grant: Grant) { return grant.app?.data ?? this.dataDir(dataOf(grant.plugin)) }
   private async wrote(grant: Grant, path: string) {
     grant.wrote = Date.now()
     grant.saved.set(path, await markOf(path))
@@ -485,7 +494,7 @@ export class PluginService {
     if (!plugin.manifest.main) throw Error('插件没有后台程序')
     if (grant.app?.run) return grant.app.run.process()
     if (grant.process) return grant.process
-    const made = await this.makeProcess(plugin, { data: grant.app?.data ?? await this.dataDir(plugin.id), target: grant.path, ...(!grant.app && { project: grant.root }),
+    const made = await this.makeProcess(plugin, { data: grant.app?.data ?? await this.dataDir(dataOf(plugin)), target: grant.path, ...(!grant.app && { project: grant.root }),
       onLog: (line) => this.note(grant, 'log', line),
       onEvent: (name, value) => {
         grant.wrote = 0
@@ -669,6 +678,40 @@ export class PluginService {
     finally { if (made) await fs.rm(made, { recursive: true, force: true }) }
   }
 
+  // ---- For whoever writes a plugin, in this application or anywhere else ----
+
+  private pending = new Map<string, NodeJS.Timeout>()
+  private started = false
+  private later(id: string, ms: number, work: () => Promise<unknown>) {
+    clearTimeout(this.pending.get(id))
+    this.pending.set(id, setTimeout(() => { this.pending.delete(id); void work().catch((error) => console.warn('[plugins] dev', error instanceof Error ? error.message : error)) }, ms).unref())
+  }
+  /** A file for agents, in a folder that keeps itself out of Git and out of the plugin. */
+  private async leave(source: string, name: string, text: string) {
+    const dir = devFolder(source)
+    // The source may have been moved away, and must not come back as an empty folder.
+    if (!(await fs.stat(source).catch(() => null))?.isDirectory()) return
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(join(dir, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
+    await atomicFile(join(dir, name), text)
+  }
+  /** The activity of a plugin that runs from its source is also there to be read as a file. */
+  private mirror(key: string) {
+    const source = key.startsWith('dev:') && this.store?.get(key)?.source
+    if (source) this.later('log ' + key, 400, async () => this.leave(source, 'log.txt', activityText(await this.activity.list(key))))
+  }
+  /** After every change, once the writing pauses: is it all right? The answer waits beside the source. */
+  private examine(key: string) {
+    const source = key.startsWith('dev:') && this.store.get(key)?.source
+    // At the start nothing has changed, and there is no window yet to try it in.
+    if (!this.started || !source || !this.store.sources().includes(source)) return
+    this.later('check ' + key, 1200, async () => {
+      const digest = this.store.get(key)?.digest, result = await this.check(key)
+      // Changed again meanwhile: the next look is already on its way.
+      if (this.store.get(key)?.digest === digest) await this.leave(source, 'check.json', JSON.stringify({ ok: !result.problems.length && this.store.get(key)?.state === 'on', at: new Date().toLocaleString('sv'), ...result }, null, 2) + '\n')
+    })
+  }
+
   /** Has a window load the page out of sight. Null when there is no window. */
   private async tryPage(page: PluginOpen) {
     const id = randomUUID()
@@ -703,7 +746,7 @@ export class PluginService {
         if (!outcome.ready) problems.push('页面没有引入 bohu.js，或在加载时中断')
         problems.push(...new Set(outcome.errors))
         notes.push(outcome.text.trim() ? '页面显示的文字（节选）：' + outcome.text.slice(0, 600) : '页面没有显示任何文字，请确认不是空白。')
-        if (app!.phone !== false && outcome.over && outcome.over > 1) problems.push(`手机宽度（375 像素）下横向溢出 ${outcome.over} 像素`)
+        if (app!.phone !== false && outcome.over && outcome.over > 1) notes.push(`手机宽度（375 像素）下横向溢出 ${outcome.over} 像素。要在手机上用时请处理。`)
       }
       if (main && grant.process?.log.length) notes.push('后台输出（节选）：' + grant.process.log.slice(-10).join('\n').slice(0, 800))
       if (!look?.icon) notes.push('还没有图标，侧边栏会显示通用图标。')
@@ -718,12 +761,12 @@ export class PluginService {
     }
   }
 
-  /** The id of the plugin of the user that lives in this folder. A conversation there belongs to no project. */
-  workshop(dir: string) { return this.store && dirname(dir) === this.store.own && pluginId.safeParse(basename(dir)).success ? basename(dir) : undefined }
+  /** The id of the plugin whose source this folder is. A conversation there goes on whatever project is open. */
+  workshop(dir: string) { return this.store?.sources().includes(dir) ? this.store.get(devKey(dir))?.id ?? basename(dir) : undefined }
   /** Tools for a conversation that works inside a plugin's folder. */
   bridge(cwd: string) {
-    const root = this.options.root(), own = this.store?.list().find((p) => p.scope === 'user' && (p.dir === cwd || pathWithin(p.dir, cwd)))
-    if (own) return this.appBridge(own.key, own.id)
+    const root = this.options.root(), own = this.store?.list().find((p) => p.source && this.store.sources().includes(p.source) && pathWithin(p.source, cwd))
+    if (own) return this.appBridge(own.key, own.source!)
     const plugin = root && this.store?.list().find((p) => p.scope === 'project' && p.dev && (p.dir === cwd || pathWithin(p.dir, cwd)))
     if (!plugin) return
     const input = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('A file or folder in the project to open, relative to the project root. Leave out for an empty one.') })
@@ -743,11 +786,11 @@ export class PluginService {
   }
 
   /** Little to begin with. The rest is one call away and only read by a plugin that needs it. */
-  private appBridge(key: string, id: string): HostedTools {
+  private appBridge(key: string, source: string): HostedTools {
     const topics = Object.keys(appTopics) as [AppTopic, ...AppTopic[]]
     const none = z.strictObject({}), topic = z.strictObject({ topic: z.enum(topics) }), sample = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('Only for a plugin that also opens files: one in the project, relative to its root.') })
     return {
-      instructions: `你正在开发唐伯虎插件「${id}」。当前目录就是插件文件夹，只修改这里的文件。用户在旁边看着它的界面，保存后自动更新。先做出能用的最小版本，再按要求完善。\n\n${appStart}`,
+      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户在旁边看着开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。安装由用户自己点，不要改动安装目录。\n\n${appStart}`,
       tools: {
         plugin_check: {
           description: 'Validate plugin.json, open the page at computer and phone width with empty data and start the backend. Returns problems, script errors and the visible text. Run it after every change.',
@@ -757,7 +800,7 @@ export class PluginService {
         plugin_guide: { description: 'Read one topic of the plugin guide, only when this plugin needs it.', schema: topic, call: async (args) => ({ success: true, text: appTopics[topic.parse(args).topic].text }) },
         plugin_log: {
           description: 'What this plugin really did for the user lately: opened, called, printed and failed. Read it when the user reports a problem.', schema: none,
-          call: async () => ({ success: true, text: (await this.activity.list(key)).slice(-80).map((l) => `${new Date(l.at).toLocaleString('sv')} ${l.kind}${l.phone ? ' (手机)' : ''} ${l.text}${l.ms === undefined ? '' : ` ${l.ms}ms`}${l.n ? ` ×${l.n}` : ''}`).join('\n').slice(-12_000) || '还没有记录' }),
+          call: async () => ({ success: true, text: activityText((await this.activity.list(key)).slice(-80)).slice(-12_000) || '还没有记录' }),
         },
       },
     }
@@ -836,7 +879,8 @@ export class PluginService {
     handle('plugins:list', () => store.scan(this.options.root()))
     handle('plugins:look', (_, key: string, kind: LookKind) => store.look(key, kind).catch(() => null))
     handle('plugins:enable', async (_, key: string, on: boolean, seen?: string[]) => {
-      const list = await store.enable(key, !!on, Array.isArray(seen) ? seen : [])
+      const list = await store.enable(key, !!on, Array.isArray(seen) ? seen : []), { source } = store.get(key) ?? {}
+      if (on && source) await this.leave(source, 'guide.md', appManual).catch(() => {})
       this.activity.note(key, 'allow', on ? '已启用' : '已停用')
       return list
     })
@@ -890,10 +934,25 @@ export class PluginService {
       if (view.files) await fs.writeFile(path, '', { flag: 'wx' }); else await fs.mkdir(path)
       return path
     })
-    handle('plugins:develop', async (_, name: string, id: string, app?: boolean) => {
+    handle('plugins:install', async (_, key: string) => {
+      const plugin = store.get(key)
+      // On Windows a running program keeps its files.
+      if (plugin) await this.apps.get('user:' + plugin.id)?.stop()
+      const installed = await store.install(key), version = store.get(key)?.manifest?.version
+      this.activity.note(key, 'allow', '已安装 ' + version)
+      this.activity.note(installed, 'allow', '已安装 ' + version)
+      await store.scan()
+      return installed
+    })
+    handle('plugins:home', () => join(homedir(), '唐伯虎插件'))
+    handle('plugins:link', async (_, source: string) => { if (typeof source !== 'string' || !isAbsolute(source)) throw Error('请选择文件夹'); const key = await store.link(source); await this.leave(source, 'guide.md', appManual); return key })
+    // An absolute place makes a source folder there. Without one it is a plugin for files of this project.
+    handle('plugins:develop', async (_, name: string, id: string, place?: string) => {
+      if (place !== undefined && (typeof place !== 'string' || !isAbsolute(place))) throw Error('请选择源码目录的位置')
       const title = z.string().trim().min(1).max(40).parse(name)
-      const plugin = await store.develop(id, app ? appStarter(id, title) : starter(id, title), app ? 'user' : 'project').catch((error) => { throw error.code === 'EEXIST' ? Error('已有同名插件') : error })
-      return { key: plugin.key, dir: plugin.dir }
+      const plugin = await store.develop(id, place ? appStarter(id, title) : starter(id, title), place ? { place, name: title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || id } : undefined).catch((error) => { throw error.code === 'EEXIST' ? Error('已有同名插件') : error })
+      if (plugin.source) await this.leave(plugin.source, 'guide.md', appManual)
+      return { key: plugin.key, dir: plugin.source ?? plugin.dir }
     })
   }
   private known(key: string) { if (typeof key !== 'string' || !this.store.get(key)) throw Error('插件不存在，请刷新') }
@@ -909,6 +968,7 @@ export class PluginService {
     this.store?.dispose()
     const stopping = [...this.grants.values()].map((g) => g.process?.close())
     for (const token of [...this.grants.keys()]) this.revoke(token)
+    for (const timer of this.pending.values()) clearTimeout(timer)
     await Promise.all([...stopping, this.apps.close()])
     await this.activity.flush()
   }
@@ -939,10 +999,27 @@ const starter = (id: string, name: string): Record<string, string> => ({
 </script>
 `,
 })
+const activityText = (list: PluginActivity[]) => list.map((l) => `${new Date(l.at).toLocaleString('sv')} ${l.kind}${l.phone ? ' (手机)' : ''} ${l.text}${l.ms === undefined ? '' : ` ${l.ms}ms`}${l.n ? ` ×${l.n}` : ''}\n`).join('')
+
+const sourceRules = '目录怎么安排、用什么语言、框架和构建工具都可以。唯一的约定是：plugin.json 所在的文件夹就是会运行和安装的部分，页面、后台程序和它们用到的文件都要在里面。需要构建时把结果写到 plugin/、dist/、build/ 或 out/，它们优先于其他位置，node_modules 留在外面。'
+/** For agents that do not run in this application. It is short, since the client's own already knows all this. */
+const agentsFile = (name: string) => `# ${name}
+
+这是一个唐伯虎插件的源码目录。
+
+- ${sourceRules}
+- 写法见 .bohu/dev/guide.md，由唐伯虎生成。如果你有 plugin_guide 工具，用它按需查阅，不用读这个文件。
+- 唐伯虎运行时，保存后开发版自动更新，并自动检查，约三秒后结果写在 .bohu/dev/check.json。ok 为 true 才算完成。
+- 界面和后台的输出、报错、调用记录在 .bohu/dev/log.txt，最新的在最后。
+- 开发版的数据和安装后的数据是分开的。安装由用户在唐伯虎里点「安装」，不要自己复制文件。
+`
 /** It already shows something in the sidebar while the conversation begins. */
 const appStarter = (id: string, name: string): Record<string, string> => ({
-  'plugin.json': JSON.stringify({ id, name, version: '0.1.0', api: 1, app: { entry: 'ui/index.html' } }, null, 2) + '\n',
-  'ui/index.html': `<!doctype html>
+  'AGENTS.md': agentsFile(name),
+  'CLAUDE.md': '@AGENTS.md\n',
+  '.gitignore': 'node_modules/\n.DS_Store\n.canvas/\n',
+  'plugin/plugin.json': JSON.stringify({ id, name, version: '0.1.0', api: 1, app: { entry: 'ui/index.html' } }, null, 2) + '\n',
+  'plugin/ui/index.html': `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
@@ -950,7 +1027,7 @@ const appStarter = (id: string, name: string): Record<string, string> => ({
   h1 { margin: 0; color: var(--text); font-size: 18px; font-weight: 600; }
 </style>
 <h1></h1>
-<p>正在编写，完成后会显示在这里。</p>
+<p>从这里开始。保存后会自动更新。</p>
 <script src="bohu.js"></script>
 <script>bohu.ready.then(({ target }) => { document.querySelector('h1').textContent = target.name })</script>
 `,

@@ -30,8 +30,8 @@ export function SidebarPlugins({ opened }: { /** A drawer goes away once somethi
     </div>
     {open && <div className="plugin-items" role="group" aria-label={tr('插件界面')}>
       {items.map((plugin) => {
-        const now = status[plugin.key], name = pluginName(plugin, locale), writing = sessions.find((s) => s.plugin === plugin.id && agentBusy(s.status))
-        const note = plugin.state === 'invalid' ? '有问题' : plugin.state !== 'on' ? '待确认' : writing ? writing.status === 'waiting' ? '等你确认' : '编写中' : ''
+        const now = status[plugin.key], name = pluginName(plugin, locale), writing = plugin.scope === 'dev' && sessions.find((s) => s.projectRoot === plugin.source && agentBusy(s.status))
+        const note = plugin.state === 'invalid' ? '有问题' : plugin.state !== 'on' ? '待确认' : writing ? writing.status === 'waiting' ? '等你确认' : '编写中' : plugin.scope === 'dev' ? '开发版' : ''
         const alive = now?.backend === 'running' || apps.includes(plugin.key), down = now?.backend === 'failed'
         return <button type="button" key={plugin.key} style={tintOf(plugin)} data-off={plugin.state !== 'on' || undefined} aria-current={app === plugin.key || undefined}
           title={[name, down && tr('后台已停止')].filter(Boolean).join('\n')} onClick={() => { showApp(plugin.key); opened() }}>

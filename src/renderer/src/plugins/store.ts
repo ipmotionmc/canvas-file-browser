@@ -28,6 +28,12 @@ export const usePlugins = create<{
   beside: boolean
 }>(() => ({ list: [], plain: new Set(), dirty: new Set(), center: false, status: {}, apps: [], beside: false }))
 export interface Wish { name: string; wish: string; folder?: string }
+/** Copies what runs from the source to the installed plugins, and tells its key there. */
+export async function installPlugin(plugin: PluginInfo) {
+  const key = await window.desktop.plugins.install(plugin.key)
+  await refreshPlugins()
+  return key
+}
 
 export function showPlugins(detail?: string) {
   leaveApp()
@@ -39,7 +45,7 @@ export const offerPlugin = (build: Wish = { name: '', wish: '' }) => { showPlugi
 const KEEP = 5
 export const appId = (key: string) => 'app:' + key
 /** Pages of their own: below 插件 in the sidebar, and on phones. Also ones that wait for the user's agreement. */
-export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.manifest?.app && p.scope !== 'project')
+export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.scope === 'dev' || p.manifest?.app && p.scope !== 'project')
 export const pluginName = (plugin: PluginInfo, locale: Locale) => plugin.manifest ? localized(plugin.manifest, locale).name : plugin.id
 export function showApp(key: string, beside = false) {
   if (!beside) leaveWorkshop()
@@ -68,8 +74,13 @@ export async function startWriting(dir: string, text: string) {
   agent.setView('split')
   if (text) agent.upsert(await window.desktop.agent.send({ sessionId: session.id, text, references: [] }))
 }
+/** Where a plugin is written. */
+const home = (plugin: PluginInfo) => plugin.source ?? plugin.dir
+/** The one that runs from its source, for a plugin that was installed from there. */
+export const sourceOf = (list: PluginInfo[], plugin: PluginInfo) => plugin.scope === 'user' ? list.find((p) => p.scope === 'dev' && p.id === plugin.id) : undefined
+export const installedOf = (list: PluginInfo[], plugin: PluginInfo) => list.find((p) => p.scope === 'user' && p.id === plugin.id)
 /** Conversations about a plugin, the latest first. Improving one can take several. */
-export const writings = (sessions: AgentSession[], plugin: PluginInfo) => sessions.filter((s) => s.cwd === plugin.dir).sort((a, b) => b.updatedAt - a.updatedAt)
+export const writings = (sessions: AgentSession[], plugin: PluginInfo) => sessions.filter((s) => s.cwd === home(plugin) || !!plugin.source && s.projectRoot === plugin.source).sort((a, b) => b.updatedAt - a.updatedAt)
 /**
  * Goes on with a conversation about it. Only plugins written here have one.
  * @param id one of them, or null for a new one. Without it the latest.
@@ -78,8 +89,8 @@ export async function keepWriting(plugin: PluginInfo, id?: string | null) {
   const agent = useAgent.getState(), all = writings(agent.sessions, plugin)
   // One that nobody wrote into yet is as good as new.
   const session = id === null ? all.find((s) => !s.messages.length && !s.partial) : id ? all.find((s) => s.id === id) : all[0]
-  if (session) { agent.select(session.id); agent.setView('split') } else await startWriting(plugin.dir, '')
-  if (plugin.manifest?.app && plugin.scope === 'user') showApp(plugin.key, true)
+  if (session) { agent.select(session.id); agent.setView('split') } else await startWriting(home(plugin), '')
+  if (plugin.scope === 'dev') showApp(plugin.key, true)
   else usePlugins.setState({ center: false })
 }
 export async function enablePlugin(plugin: PluginInfo, on: boolean) {
@@ -99,9 +110,10 @@ export const pluginView = (entry: Entry | undefined, plain: ReadonlySet<string>)
 export async function refreshPlugins() {
   if (!desktop) return
   const list = await window.desktop.plugins.list()
+  const before = new Map(usePlugins.getState().list.map((p) => [p.key, p.state]))
   usePlugins.setState({ list })
-  // Turned off or gone: there is nothing left to show.
-  for (const key of usePlugins.getState().apps) if (!list.some((p) => p.key === key && p.state !== 'off')) closeApp(key)
+  // Turned off just now, or gone: there is nothing left to show. One that was never on is being asked about.
+  for (const key of usePlugins.getState().apps) { const now = list.find((p) => p.key === key); if (!now || now.state === 'off' && before.get(key) === 'on') closeApp(key) }
 }
 /** What the "new" menus offer in addition to ordinary files. */
 export const creators = () => usePlugins.getState().list.flatMap((p) => p.state === 'on' && p.manifest

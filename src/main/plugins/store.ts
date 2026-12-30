@@ -1,8 +1,9 @@
 import { watch, promises as fs, type FSWatcher } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { isLook, lintManifest, lookLimits, platformNames, pluginId, requiredPermissions, type LookKind, type PluginInfo, type PluginManifest, type PluginPermission, type PluginScope } from '@core/plugins'
+import { freeName } from '../localSource'
 import { atomicFile } from '../projectStorage'
 
 const MAX_FILES = 2000, MAX_BYTES = 100 * 1024 * 1024
@@ -16,6 +17,8 @@ const saved = z.object({
   disabled: z.string().array(),
   /** Items the user chose to see the ordinary way. */
   plain: z.string().array(),
+  /** Folders with the source of plugins that run from there. */
+  sources: z.string().array().default([]),
 })
 export interface LoadedPlugin extends PluginInfo { digest: string }
 export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
@@ -36,7 +39,7 @@ export async function contents(dir: string): Promise<Contents> {
       else if (item.isFile()) {
         bytes += (await fs.stat(path)).size
         files.push(path)
-        if (files.length > MAX_FILES || bytes > MAX_BYTES) throw Error('插件过大，最多 2000 个文件、100 MB')
+        if (files.length > MAX_FILES || bytes > MAX_BYTES) throw Error('插件过大，最多 2000 个文件、100 MB。把要运行的文件放进单独的文件夹，例如 plugin 或 dist，node_modules 留在外面')
       } else throw Error('插件不能包含链接：' + relative(dir, path))
     }
   }
@@ -46,13 +49,36 @@ export async function contents(dir: string): Promise<Contents> {
   return { digest: hash.digest('hex'), files: new Set(files.map((f) => relative(dir, f).split(sep).join('/'))) }
 }
 
+const OUTPUTS = ['plugin', 'dist', 'build', 'out', '']
+/**
+ * The part of a source folder that runs: wherever its plugin.json is. How the rest is arranged is up to whoever
+ * writes it. What a build made comes before what it was made from.
+ */
+async function output(source: string) {
+  const has = (dir: string) => fs.stat(join(dir, 'plugin.json')).then((s) => s.isFile(), () => false)
+  for (const name of OUTPUTS) if (await has(join(source, name))) return join(source, name)
+  let level = [source]
+  for (let depth = 0; depth < 3 && level.length; depth++) {
+    const next: string[] = []
+    for (const dir of level) for (const item of await fs.readdir(dir, { withFileTypes: true }).catch(() => []))
+      if (item.isDirectory() && !item.name.startsWith('.') && item.name !== 'node_modules' && next.length < 200) next.push(join(dir, item.name))
+    // A package can have one of these outputs of its own.
+    for (const dir of [...next].sort((a, b) => Number(OUTPUTS.includes(basename(b))) - Number(OUTPUTS.includes(basename(a))))) if (await has(dir)) return dir
+    level = next
+  }
+}
+export const devKey = (source: string) => 'dev:' + createHash('sha256').update(source).digest('hex').slice(0, 16)
+/** Where the client leaves what an agent wants to know while it works, whichever agent it is. */
+export const devFolder = (source: string) => join(source, '.bohu', 'dev')
+
 /** Finds plugins and remembers which ones the user allowed. Nothing in a project can enable itself. */
 export class PluginStore {
   private plugins = new Map<string, LoadedPlugin>()
-  private state: z.infer<typeof saved> = { version: 1, enabled: {}, disabled: [], plain: [] }
+  private state: z.infer<typeof saved> = { version: 1, enabled: {}, disabled: [], plain: [], sources: [] }
   private shipped = new Map<string, Promise<Contents>>()
   private watchers: FSWatcher[] = []
   private timer?: NodeJS.Timeout
+  private again?: NodeJS.Timeout
   private root: string | null = null
   private file: string
   private tail: Promise<unknown> = Promise.resolve()
@@ -70,10 +96,10 @@ export class PluginStore {
   private save() { return fs.mkdir(this.userData, { recursive: true }).then(() => atomicFile(this.file, JSON.stringify(this.state, null, 2))) }
 
   private key = (scope: PluginScope, id: string) => scope === 'project' ? 'project:' + createHash('sha256').update(this.root!).digest('hex').slice(0, 16) + ':' + id : scope + ':' + id
-  private async read(scope: PluginScope, dir: string, official?: OfficialPlugin): Promise<LoadedPlugin> {
-    const id = official?.id ?? basename(dir), key = this.key(scope, id)
-    const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[], ...(official?.update && { update: official.update }) }
-    if (!pluginId.safeParse(id).success) return { ...base, state: 'invalid', problems: ['文件夹名称需与插件编号一致，只用小写字母、数字和短横线'] }
+  private async read(scope: PluginScope, dir: string, official?: OfficialPlugin, source?: { dir: string; id: string }): Promise<LoadedPlugin> {
+    const id = official?.id ?? source?.id ?? basename(dir), key = source ? devKey(source.dir) : this.key(scope, id)
+    const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[], ...(official?.update && { update: official.update }), ...(source && { source: source.dir, dev: true }) }
+    if (!source && !pluginId.safeParse(id).success) return { ...base, state: 'invalid', problems: ['文件夹名称需与插件编号一致，只用小写字母、数字和短横线'] }
     try {
       // Ours was unpacked or checked against its signed digest at the start and stays as it is.
       const known = official ? this.shipped.get(dir) ?? (official.contents ? Promise.resolve(official.contents) : contents(dir)) : contents(dir)
@@ -88,17 +114,28 @@ export class PluginStore {
         if (path && bytes) problems.push(...(bytes.length > lookLimits[kind] ? [`look.${kind}：图片最大 ${lookLimits[kind] / 1024} KB`] : !isLook(path, bytes) ? [`look.${kind}：${path} 不是有效的图片`] : []))
       }
       if (manifest?.platforms && !manifest.platforms.includes(process.platform as 'darwin')) problems.push('platforms：这个插件只支持 ' + manifest.platforms.map((p) => platformNames[p]).join('、'))
-      if (manifest?.app && scope === 'project') problems.push('app：独立界面不属于项目，请把插件放到「' + this.own + '」')
-      if (manifest && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
-      if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: this.state.enabled[key]?.dev }
+      if (manifest?.app && scope === 'project') problems.push('app：独立界面不属于项目，请安装到「' + this.own + '」，或在单独的源码目录里开发')
+      if (manifest && !source && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
+      if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: !!source || this.state.enabled[key]?.dev }
       const permissions = requiredPermissions(manifest), allowed = this.state.enabled[key]
       const state = scope === 'builtin' ? this.state.disabled.includes(key) ? 'off' as const : 'on' as const
         : !allowed ? 'off' as const
           // A plugin being written here changes all the time. New permissions still need an answer.
           : permissions.every((p) => allowed.permissions.includes(p)) && (allowed.dev || allowed.digest === digest) ? 'on' as const : 'changed' as const
-      return { ...base, digest, manifest, permissions, state, problems: [], dev: allowed?.dev }
+      return { ...base, digest, manifest, permissions, state, problems: [], dev: !!source || allowed?.dev }
     } catch (error) { return { ...base, state: 'invalid', problems: [(error as Error).message] } }
   }
+
+  /** @param known the user already lets it run from there. Otherwise it is only offered when it says that it is one. */
+  private async readSource(source: string, known: boolean): Promise<LoadedPlugin | undefined> {
+    const dir = await output(source)
+    if (!dir) return known ? { key: devKey(source), id: basename(source), scope: 'dev', dir: source, source, dev: true, digest: '', permissions: [], state: 'invalid', problems: ['源码目录里还没有 plugin.json。写好或构建出来后会自动显示'] } : undefined
+    const raw = await fs.readFile(join(dir, 'plugin.json'), 'utf8').then((text) => JSON.parse(text)).catch(() => undefined)
+    // Other applications have a file of this name too.
+    if (!known && !(raw?.api === 1 && raw.app)) return
+    return this.read('dev', dir, undefined, { dir: source, id: pluginId.safeParse(raw?.id).success ? raw.id : basename(source) })
+  }
+  sources() { return this.state.sources }
 
   /** Later places win, so a project can pin its own version of a plugin. */
   scan(to?: string | null) {
@@ -114,22 +151,33 @@ export class PluginStore {
         const names = await fs.readdir(place, { withFileTypes: true }).catch(() => [])
         for (const item of names) if (item.isDirectory() && !item.name.startsWith('.')) { const p = await this.read(scope, join(place, item.name)); found.set(p.key, p) }
       }
+      const here = root && await fs.realpath(root).catch(() => null)
+      for (const source of new Set([...this.state.sources, ...(here ? [here] : [])])) { const p = await this.readSource(source, this.state.sources.includes(source)); if (p) found.set(p.key, p) }
       const before = this.plugins
       this.plugins = found
       const sign = (p?: LoadedPlugin) => p && [p.digest, p.state, p.problems.join(), p.update?.version].join()
       const keys = [...new Set([...before.keys(), ...found.keys()])].filter((key) => sign(before.get(key)) !== sign(found.get(key)))
-      if (moved || !this.watchers.length) this.watch(places.flatMap(([, place]) => place ?? []))
+      if (moved || !this.watchers.length) this.rewatch()
       if (keys.length) this.onChange(keys)
       return this.list()
     })
   }
-  private watch(places: string[]) {
+  private rewatch() {
     for (const watcher of this.watchers.splice(0)) watcher.close()
+    this.watch([this.own, ...(this.root ? [projectPlugins(this.root)] : [])])
+    // Dependencies and sources change all the time. Only what runs, or a build that may make it, is of interest.
+    this.watch(this.state.sources, (parts) => !parts.includes('node_modules'))
+    // A new watch misses what happens in its first moments, so look once more when it surely runs.
+    clearTimeout(this.again)
+    this.again = setTimeout(() => void this.scan().catch(() => {}), 1500).unref()
+  }
+  private watch(places: string[], wanted: (parts: string[]) => boolean = () => true) {
     for (const place of places) {
       try {
         const watcher = watch(place, { recursive: true, persistent: false }, (_, file) => {
           // Hidden folders hold the conversations about a plugin, not the plugin.
-          if (file?.split(/[/\\]/).some((s) => s.startsWith('.'))) return
+          const parts = file?.split(/[/\\]/) ?? []
+          if (parts.some((s) => s.startsWith('.')) || !wanted(parts)) return
           clearTimeout(this.timer)
           this.timer = setTimeout(() => void this.scan().catch(() => {}), 250)
         })
@@ -138,9 +186,8 @@ export class PluginStore {
       } catch { /* The folder does not exist yet. Creating a plugin scans again. */ }
     }
   }
-  private rewatch() { this.watch([this.own, ...(this.root ? [projectPlugins(this.root)] : [])]) }
 
-  list(): PluginInfo[] { return [...this.plugins.values()].map(({ digest: _, ...info }) => info) }
+  list(): PluginInfo[] { return [...this.plugins.values()].map(({ digest, ...info }) => ({ ...info, content: digest.slice(0, 12) })) }
   get(key: string) { return this.plugins.get(key) }
   /** Shown before a plugin is allowed to run, so its picture is checked again and nothing else is handed out. */
   async look(key: string, kind: LookKind) {
@@ -152,10 +199,12 @@ export class PluginStore {
     const bytes = await fs.readFile(file)
     return isLook(path, bytes) ? bytes : null
   }
+  /** Everything the user lets run. An installed plugin and its source run side by side. */
+  running(): ActivePlugin[] { return [...this.plugins.values()].filter((p): p is ActivePlugin => p.state === 'on' && !!p.manifest) }
   /** Enabled plugins, the most specific place first. A disabled copy does not hide an enabled one. */
   active(): ActivePlugin[] {
-    const order: PluginScope[] = ['project', 'user', 'builtin'], ids = new Set<string>()
-    return [...this.plugins.values()].filter((p): p is ActivePlugin => p.state === 'on' && !!p.manifest)
+    const order: PluginScope[] = ['project', 'dev', 'user', 'builtin'], ids = new Set<string>()
+    return this.running()
       .sort((a, b) => order.indexOf(a.scope) - order.indexOf(b.scope))
       .filter((p) => !ids.has(p.id) && ids.add(p.id))
   }
@@ -165,14 +214,33 @@ export class PluginStore {
     await this.scan()
     const plugin = this.plugins.get(key)
     if (!plugin) throw Error('插件不存在，请刷新')
+    if (plugin.source && !on) return this.unlink(plugin.source)
     if (on && plugin.state === 'invalid') throw Error('插件有问题，暂时不能启用')
     if (on && plugin.scope !== 'builtin' && !plugin.permissions.every((p) => seen.includes(p))) throw Error('插件权限已变化，请重新确认')
     await this.queue(async () => {
       if (plugin.scope === 'builtin') this.state.disabled = [...this.state.disabled.filter((k) => k !== key), ...(on ? [] : [key])]
       else if (on) this.state.enabled[key] = { permissions: plugin.permissions, digest: plugin.digest, ...(plugin.dev && { dev: true }) }
       else delete this.state.enabled[key]
+      if (plugin.source && !this.state.sources.includes(plugin.source)) this.state.sources.push(plugin.source)
       await this.save()
     })
+    if (plugin.source) this.rewatch()
+    return this.scan()
+  }
+  /** A folder the user chose. It is listed from now on, and runs once they agreed to what it wants. */
+  async link(source: string) {
+    source = await fs.realpath(source)
+    if (!(await fs.stat(source)).isDirectory()) throw Error('请选择文件夹')
+    if (source === this.own || dirname(source) === this.own) throw Error('这里是安装目录，请选择源码所在的文件夹')
+    await this.queue(async () => { if (!this.state.sources.includes(source)) this.state.sources.push(source); await this.save() })
+    this.rewatch()
+    await this.scan()
+    return devKey(source)
+  }
+  /** Its source stays where it is. */
+  private async unlink(source: string) {
+    await this.queue(async () => { this.state.sources = this.state.sources.filter((s) => s !== source); delete this.state.enabled[devKey(source)]; await this.save() })
+    this.rewatch()
     return this.scan()
   }
   /** Permissions of our plugins beyond those of the copy in the application, agreed to when an update asked for them. */
@@ -184,21 +252,45 @@ export class PluginStore {
     })
   }
   /** Written on this computer, so edits do not ask again. It starts without any permission. */
-  async develop(id: string, files: Record<string, string>, scope: 'project' | 'user' = 'project') {
-    if (!this.root && scope === 'project') throw Error('请先打开项目')
+  async develop(id: string, files: Record<string, string>, source?: { place: string; name: string }) {
+    if (!this.root && !source) throw Error('请先打开项目')
     pluginId.parse(id)
-    const dir = join(scope === 'user' ? this.own : projectPlugins(this.root!), id)
+    if (source) await fs.mkdir(source.place, { recursive: true })
+    // Any name will do for a source folder. Only what is installed goes by the id.
+    const dir = source ? await freeName(await fs.realpath(source.place), source.name) : join(projectPlugins(this.root!), id)
     await fs.mkdir(dirname(dir), { recursive: true })
     await fs.mkdir(dir)
     for (const [path, text] of Object.entries(files)) {
       await fs.mkdir(dirname(join(dir, path)), { recursive: true })
       await fs.writeFile(join(dir, path), text, { flag: 'wx' })
     }
-    const key = this.key(scope, id)
-    await this.queue(async () => { this.state.enabled[key] = { permissions: [], digest: '', dev: true }; await this.save() })
+    const key = source ? devKey(dir) : this.key('project', id)
+    await this.queue(async () => { this.state.enabled[key] = { permissions: [], digest: '', dev: true }; if (source) this.state.sources.push(dir); await this.save() })
     this.rewatch()
     await this.scan()
     return this.plugins.get(key)!
+  }
+  /**
+   * Puts a copy of what runs now where plugins of the user are. It replaces the one that was there, whose data stays.
+   * The user agreed to these permissions while it was written, and to this content by asking for it.
+   */
+  async install(key: string) {
+    await this.scan()
+    const plugin = this.plugins.get(key)
+    if (!plugin?.source || plugin.state !== 'on') throw Error('开发版能正常运行后才能安装')
+    return this.queue(async () => {
+      const { files, digest } = await contents(plugin.dir), fresh = join(this.own, '.new-' + randomUUID()), old = join(this.own, '.old-' + randomUUID()), to = join(this.own, plugin.id)
+      if (digest !== plugin.digest) throw Error('文件刚刚有变化，请重试')
+      try {
+        for (const file of files) { await fs.mkdir(dirname(join(fresh, file)), { recursive: true }); await fs.copyFile(join(plugin.dir, file), join(fresh, file)) }
+        // Whole or not at all: what was there is only gone once the new one is in place.
+        const had = await fs.rename(to, old).then(() => true, (error) => { if (error.code === 'ENOENT') return false; throw error })
+        try { await fs.rename(fresh, to) } catch (error) { if (had) await fs.rename(old, to); throw error }
+        this.state.enabled['user:' + plugin.id] = { permissions: plugin.permissions, digest }
+        await this.save()
+      } finally { for (const dir of [fresh, old]) await fs.rm(dir, { recursive: true, force: true }).catch(() => {}) }
+      return 'user:' + plugin.id
+    })
   }
   /** Its folder is gone, so what was agreed to must not hold for a new one with the same name. */
   async forget(key: string) {
@@ -212,5 +304,5 @@ export class PluginStore {
       await this.save()
     })
   }
-  dispose() { clearTimeout(this.timer); for (const watcher of this.watchers.splice(0)) watcher.close() }
+  dispose() { clearTimeout(this.timer); clearTimeout(this.again); for (const watcher of this.watchers.splice(0)) watcher.close() }
 }

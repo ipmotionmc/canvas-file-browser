@@ -88,7 +88,8 @@ export function isLook(path: string, bytes: Uint8Array) {
 }
 export type PluginManifest = z.infer<typeof pluginManifest>
 export type PluginView = PluginManifest['views'][number]
-export type PluginScope = 'builtin' | 'user' | 'project'
+/** dev: runs from the folder with its source. What was installed from there is a plugin of its own, with data of its own. */
+export type PluginScope = 'builtin' | 'user' | 'project' | 'dev'
 
 /** Carried by a file, or by a folder that a plugin presents as one item. */
 export interface EntryPlugin { key: string; view: string; name: string; folder?: true; picture?: true; version: string }
@@ -101,6 +102,10 @@ export interface PluginInfo {
   /** changed: enabled before, but its content or permissions are different now. */
   state: 'on' | 'off' | 'changed' | 'invalid'
   dev?: boolean
+  /** Changes with its files. Tells whether the installed one is the same. */
+  content?: string
+  /** The folder it is written in. `dir` is the part of it that runs. */
+  source?: string
   manifest?: PluginManifest
   permissions: PluginPermission[]
   problems: string[]
@@ -298,7 +303,7 @@ export default {
  */
 const appGuide = `# 唐伯虎插件：独立界面
 
-插件是一个文件夹：plugin.json 加一个 HTML 页面，不需要构建。它挂在侧边栏「插件」下面，点开占满右侧，手机上也能打开。它属于用户，和项目无关。直接写原生 HTML、CSS、JavaScript，需要的库放进文件夹，不能从网络加载脚本。
+插件是一个文件夹：plugin.json 加一个 HTML 页面。它挂在侧边栏「插件」下面，点开占满右侧，手机上也能打开。它属于用户，和项目无关。界面做成什么样由用户决定，可以直接写 HTML、CSS、JavaScript，也可以用任何框架和构建工具，构建结果用相对路径引用文件。脚本要放在插件里，不能从网络加载。
 
 ## plugin.json
 
@@ -317,9 +322,9 @@ const appGuide = `# 唐伯虎插件：独立界面
 
 const { device } = await bohu.ready   // "computer" | "phone"
 
-外观和语言由应用决定，用户随时会改，页面要跟着变：
+用户没有特别说时，外观和语言跟随应用，他们随时会改。想要自己的风格就自由发挥，下面这些都可以不用：
 - 在自己的样式前引入 <link rel="stylesheet" href="bohu.css">，按钮、输入框、表格就和应用一致。主要按钮写 class="primary"，卡片写 class="card"。
-- 颜色、圆角、字体只用变量：${Object.keys(lookTokens).map((t) => '--' + t).join(' ')}。不要写死颜色，也不要按皮肤名称写样式。
+- 跟随应用的颜色、圆角、字体变量：${Object.keys(lookTokens).map((t) => '--' + t).join(' ')}。用了它们，换主题和皮肤时不用再改。
 - 文字写成 bohu.t({ "zh-CN": "保存", "zh-TW": "儲存", en: "Save" })，按当前语言返回一种。只有一种语言时直接写字符串。
 - bohu.look 是当前的 { theme, locale, skin, motion, tokens }。变量会自动更新；用画布绘图或文字用了 bohu.t 时，在 bohu.on('look', 重画) 里更新。
 
@@ -331,10 +336,10 @@ ${Object.values(pluginCalls).filter((c) => 'app' in c).map((c) => '- bohu.' + c.
 
 files 的路径相对于这个插件自己的数据文件夹，第一次打开时是空的。读取不存在的文件会抛错。
 
-## 要求
+## 注意
 
 - 空数据、读取失败和断线都要有看得懂的提示。
-- 适配手机宽度和深色主题，按钮可用键盘操作，触摸目标不小于 40 像素。
+- 按钮可用键盘操作。要在手机上用时适配窄屏，触摸目标不小于 40 像素。
 - 不使用 alert、confirm、prompt、localStorage、cookie，它们在隔离环境里不可用。选择文件用 <input type="file">。
 - 每次修改后调用 plugin_check，直到没有问题。页面会自动重新载入，用户就在旁边看着。
 
@@ -402,7 +407,7 @@ export default {
 
 同一个页面在手机浏览器里打开，宽约 375 像素，数据和后台都在电脑上。
 
-- 用单列布局，内容不要横向溢出，plugin_check 会按手机宽度检查。底部操作留出 env(safe-area-inset-bottom)。
+- 内容不要横向溢出，plugin_check 会提示手机宽度下的情况。底部操作留出 env(safe-area-inset-bottom)。
 - 输入框字号不小于 16 像素，否则 iOS 会放大页面。不要依赖悬停和右键。
 - 页面顶部已有返回和标题，不用再写一条标题栏。
 - 锁屏或离开网络时调用会失败，提示后允许重试，不要丢掉输入。

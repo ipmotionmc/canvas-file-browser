@@ -98,4 +98,4 @@
 .plugin-sample input { margin:0 7px 0 0; vertical-align:-2px; }
 @container (max-width:480px) { .plugin-detail dl { grid-template-columns:1fr; gap:4px; } .plugin-detail dd { margin-bottom:12px; } .plugin-title { flex-wrap:wrap; } }
 /* The top of a page is its toolbar. */
-.wb:has(.plugin-page:not([hidden])) .toast { top:auto; bottom:40px; }
+.wb:has(.plugin-page:not([hidden]),.plugin-apps:not([hidden])) .toast { top:auto; bottom:40px; }

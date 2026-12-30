@@ -147,6 +147,10 @@ function registerNative(workspace: Workspace) {
     if (entry) phone.broadcast('project:changed', entry)
     return entry
   })
+  ipcMain.handle('plugins:pickPlace', async event => {
+    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择文件夹', buttonLabel: '选择' })
+    return picked.canceled ? null : picked.filePaths[0] ?? null
+  })
   registry.handle('clip:write', (_, text: string) => clipboard.writeText(String(text)))
   // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
   ipcMain.handle('menu:popup', (event, items: MenuItem[], x: number, y: number) => new Promise<string | null>(done => {

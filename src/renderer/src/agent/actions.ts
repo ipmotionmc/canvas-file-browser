@@ -100,7 +100,7 @@ export async function viewAgentFile(change: AgentFileChange) {
 /** Files of a plugin are on no canvas. Looking for one must not open its folder as the project. */
 export function outsideProjects() {
   const { sessions, activeId } = useAgent.getState(), session = sessions.find(s => s.id === activeId)
-  if (!session?.plugin) return false
+  if (!session?.plugin || session.projectRoot === useUi.getState().root?.path) return false
   if (native) void window.desktop.agent.openDirectory({ project: session.cwd }).catch(() => {})
   else toast('插件的文件不在画布上', { kind: 'bad' })
   return true

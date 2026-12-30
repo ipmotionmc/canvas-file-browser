@@ -114,7 +114,7 @@ export const useAgent = create<AgentUi>((set, get) => ({
     // A phone also reads conversations of other projects. Going on with one means opening its project first.
     if (activeId && !own && !chosen?.plugin && !(phone && chosen)) return
     if (!activeId || own) save('agent-active:' + projectRoot, activeId ?? '')
-    set({ activeId, back: chosen?.plugin ? back === undefined ? now : back : undefined, error: null, pendingDirectory: null, newApproval: 'ask' })
+    set({ activeId, back: chosen?.plugin && !own ? back === undefined ? now : back : undefined, error: null, pendingDirectory: null, newApproval: 'ask' })
   },
   restoreDraft: (id, draft) => {
     const current = get().drafts[id]

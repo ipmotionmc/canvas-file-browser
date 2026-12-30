@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AppWindow, ArrowLeft, Hammer, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, FolderOpen, Hammer, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { localized } from '@core/pluginLook'
-import { permissionLabels, pluginId, type PluginInfo } from '@core/plugins'
+import { permissionLabels, type PluginInfo } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { native } from '../sources/runtime'
@@ -16,7 +16,8 @@ import { closeApp, enablePlugin, keepWriting, offerPlugin, pluginName, refreshPl
 import '../workbench/skills.css'
 import './plugins.css'
 
-const scopes = { builtin: '内置', user: '个人', project: '当前项目' } as const
+const scopes = { builtin: '内置', user: '个人', project: '当前项目', dev: '开发版' } as const
+const placeKey = 'plugin-source-place'
 
 /** What a plugin opens, in words a person can check. */
 function opens(plugin: PluginInfo) {
@@ -54,6 +55,12 @@ export function PluginCenter() {
   const resume = (plugin: PluginInfo) => {
     void keepWriting(plugin).catch((e) => fail(message(e)))
   }
+  /** Whatever is there already, made with whatever tools. */
+  const open = async () => {
+    const source = await window.desktop.plugins.pickPlace()
+    if (!source) return
+    try { const key = await window.desktop.plugins.link(source); await refreshPlugins(); showApp(key) } catch (e) { fail(message(e)) }
+  }
   const remove = async (plugin: PluginInfo) => {
     if (!confirm(tr('把「{name}」移到废纸篓吗？它保存的数据会保留。').replace('{name}', nameOf(plugin)))) return
     try { closeApp(plugin.key); usePlugins.setState({ list: await window.desktop.plugins.remove(plugin.key), detail: undefined }) } catch (e) { fail(message(e)) }
@@ -73,10 +80,10 @@ export function PluginCenter() {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
-          <button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button>
+          <div className="plugin-start">{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
         </div>
         <div className="skill-filter">
           {(['全部', '内置', '我的'] as const).map((g) => <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>)}
@@ -90,7 +97,7 @@ export function PluginCenter() {
             <div className="plugin-card-body">
               <div className="plugin-card-head"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
                 <button className="plugin-open" onClick={() => select(plugin.key)}>{nameOf(plugin)}</button>
-                <small>{plugin.dev ? tr('开发中') : plugin.scope === 'builtin' ? '' : tr(scopes[plugin.scope])}</small>
+                <small>{plugin.scope === 'dev' ? tr('开发版') : plugin.dev ? tr('开发中') : plugin.scope === 'builtin' ? '' : tr(scopes[plugin.scope])}</small>
                 {plugin.state !== 'invalid' && <Switch plugin={plugin} toggle={() => toggle(plugin)} />}</div>
               {bad ? <p className="plugin-alert"><TriangleAlert />{plugin.state === 'changed' ? tr('内容或权限已变化，需要重新确认才能运行。') : plugin.problems[0]}</p> : <p>{aboutOf(plugin)}</p>}
               <Kinds list={opens(plugin)} most={3} />
@@ -112,13 +119,13 @@ function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
   return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{tr(kind)}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
 }
 
-function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, remove }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; remove: () => void }) {
+function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; remove: () => void; unlink: () => void }) {
   const [updating, setUpdating] = useState(false)
   const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app
   return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
     <Art plugin={plugin} />
     <div className="plugin-title"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
-      <div><h1>{nameOf(plugin)}</h1><small>{[tr(scopes[plugin.scope]), plugin.manifest?.version, plugin.dev && tr('开发中')].filter(Boolean).join(' · ')}</small></div>
+      <div><h1>{nameOf(plugin)}</h1><small>{[tr(scopes[plugin.scope]), plugin.manifest?.version, plugin.dev && plugin.scope !== 'dev' && tr('开发中')].filter(Boolean).join(' · ')}</small></div>
       {app && plugin.state === 'on' && <button className="primary" onClick={() => showApp(plugin.key)}><AppWindow />{tr('打开')}</button>}
       {plugin.dev && <button onClick={resume}><Hammer />{tr('继续开发')}</button>}
       {plugin.state !== 'invalid' && !asking && <Switch plugin={plugin} toggle={toggle} />}</div>
@@ -135,11 +142,13 @@ function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, re
       <div><button onClick={() => ask(false)}>{tr('取消')}</button><button className="primary" onClick={enable}>{tr('启用')}</button></div>
     </div>}
     <dl>
+      {plugin.source && <><dt>{tr('源码目录')}</dt><dd className="plugin-path">{plugin.source}</dd></>}
       {!!kinds.length && <><dt>{tr('打开')}</dt><dd><Kinds list={kinds} /></dd></>}
       {!!made.length && <><dt>{tr('可以新建')}</dt><dd>{made.join('、')}</dd></>}
       <dt>{tr('权限')}</dt><dd><Permissions plugin={plugin} /></dd>
     </dl>
     {(app || plugin.scope !== 'builtin') && <Activity plugin={plugin} />}
+    {plugin.scope === 'dev' && <button className="plugin-remove" onClick={unlink}>{tr('从列表移除，保留源码')}</button>}
     {plugin.scope === 'user' && native && <button className="plugin-remove" onClick={remove}><Trash2 />{tr('删除插件')}</button>}
   </article>
 }
@@ -161,39 +170,45 @@ function Art({ plugin }: { plugin: PluginInfo }) {
 function Build({ tr, from, done }: { tr: (text: string) => string; from: Wish; done: () => void }) {
   const root = useUi((s) => s.root), selected = useUi(workspaceReference)
   const [name, setName] = useState(from.name), [wish, setWish] = useState(from.wish), [sample, useSample] = useState(true), [files, open] = useState(false)
-  // A name in Latin letters is one for the folder too. For any other there is a plain one until somebody has a better idea.
-  const [spare] = useState(() => 'plugin-' + crypto.randomUUID().slice(0, 4)), [typed, setFolder] = useState(from.folder)
-  const word = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-$/, '')
-  const folder = typed ?? (/^[a-z]/.test(word) && word.length > 1 ? word : spare), fits = pluginId.safeParse(folder).success
+  // Source folders are ordinary folders of the user. The last place is offered again.
+  const [place, setPlace] = useState(() => { try { return localStorage.getItem(placeKey) ?? '' } catch { return '' } })
+  useEffect(() => { if (!place) void window.desktop.plugins.home().then(setPlace, () => {}) }, [])
+  const choose = async () => { const picked = await window.desktop.plugins.pickPlace(); if (picked) { setPlace(picked); try { localStorage.setItem(placeKey, picked) } catch { /* For this time only. */ } } }
+  const slash = place.includes('\\') ? '\\' : '/'
+  // Only the installed plugin goes by this, so nobody has to think of one.
+  const [spare] = useState(() => from.folder ?? 'plugin-' + crypto.randomUUID().slice(0, 6))
+  const word = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-$/, ''), id = !from.folder && /^[a-z]/.test(word) && word.length > 1 ? word : spare
   const [busy, setBusy] = useState(false), [error, fail] = useState('')
   const path = root && selected && selected.path !== root.path ? selected.path.slice(root.path.length + 1).replaceAll('\\', '/') : ''
   const submit = async () => {
     setBusy(true)
     fail('')
     try {
+      const words = wish.trim()
       const { provider, installations } = useAgent.getState()
-      if (!installations.some((i) => i.provider === provider && i.available)) throw Error(tr('还没有可用的 {name}，请先在设置里连接。').replace('{name}', AGENT_LABELS[provider]))
-      const { dir, key } = await window.desktop.plugins.develop(name.trim(), folder, !files)
+      if (words && !installations.some((i) => i.provider === provider && i.available)) throw Error(tr('还没有可用的 {name}，请先在设置里连接。').replace('{name}', AGENT_LABELS[provider]))
+      const { dir, key } = await window.desktop.plugins.develop(name.trim(), id, files ? undefined : place)
+      await refreshPlugins()
+      if (!words) return showApp(key)
       // The page is there while it is written, beside the conversation.
       const writing = startWriting(dir, [`开发插件「${name.trim()}」：${wish.trim()}`, files && path && sample ? `样例：${path}（相对项目根目录）` : ''].filter(Boolean).join('\n\n'))
       await writing
       if (files) done(); else showApp(key, true)
     } catch (e) { fail(message(e)) } finally { setBusy(false) }
   }
-  return <form className="plugin-build" onSubmit={(e) => { e.preventDefault(); if (!busy && name.trim() && wish.trim() && fits && (root || !files)) void submit() }}>
+  return <form className="plugin-build" onSubmit={(e) => { e.preventDefault(); if (!busy && name.trim() && (files ? root && wish.trim() : place)) void submit() }}>
     <h1>{tr('让 Agent 写一个')}</h1>
-    <p>{tr('说清楚要做什么。Agent 会在单独的对话里写好并自己检查，需要权限时再问你。')}</p>
+    <p>{tr('说说想要什么，越随意越好。Agent 在源码目录里写，你边用边改，满意了再安装。')}</p>
     <fieldset className="plugin-ways">
       <label><input type="radio" name="kind" checked={!files} onChange={() => open(false)} />{tr('独立界面')}<small>{tr('挂在侧边栏「插件」下面，和项目无关，手机上也能打开')}</small></label>
       <label><input type="radio" name="kind" checked={files} onChange={() => open(true)} />{tr('打开某类文件')}<small>{tr(root ? '用自己的方式显示和编辑当前项目里的文件' : '需要先打开项目')}</small></label>
     </fieldset>
     <label>{tr('名称')}<input autoFocus value={name} maxLength={40} placeholder={tr(files ? '例如：分镜看板' : '例如：拍摄报价单')} onChange={(e) => setName(e.target.value)} /></label>
-    <label>{tr('文件夹')}<input className="plugin-folder" value={folder} maxLength={40} spellCheck={false} autoCapitalize="off" aria-invalid={!fits} onChange={(e) => setFolder(e.target.value.toLowerCase().replace(/[\s_]+/g, '-'))} />
-      <small>{tr(fits ? files ? '建在项目的 .bohu/plugins 里，代码都在这个文件夹' : '建在用户数据的 plugins 里，代码都在这个文件夹，可以从插件的菜单打开' : '只能用小写字母、数字和短横线，至少 2 位')}</small></label>
-    <label>{tr('要求')}<textarea value={wish} rows={7} maxLength={4000} placeholder={tr(files ? '它打开什么文件或文件夹，怎样显示，能做哪些修改' : '它做什么，需要记录哪些内容，要不要联网或在后台运行')} onChange={(e) => setWish(e.target.value)} /></label>
+    {!files && place && <div className="plugin-place"><span>{tr('源码目录')}</span><code>{place + slash + (name.trim() || '…')}</code>{native && <button type="button" onClick={() => void choose()}>{tr('更改位置')}</button>}</div>}
+    <label>{tr('要求')}<textarea value={wish} rows={7} maxLength={4000} placeholder={tr(files ? '它打开什么文件或文件夹，怎样显示，能做哪些修改' : '它做什么，需要记录哪些内容，要不要联网或在后台运行')} onChange={(e) => setWish(e.target.value)} />{!files && <small>{tr('可以不填，先建一个空白的自己写')}</small>}</label>
     <footer>
       {files && path && <label className="plugin-sample"><input type="checkbox" checked={sample} onChange={(e) => useSample(e.target.checked)} />{tr('用选中的内容作样例')} · {path.split('/').at(-1)}</label>}
-      <button type="submit" className="primary" disabled={busy || !name.trim() || !wish.trim() || !fits || files && !root}>{busy ? <LoaderCircle className="step-spin" /> : tr('开始构建')}</button>
+      <button type="submit" className="primary" disabled={busy || !name.trim() || (files ? !root || !wish.trim() : !place)}>{busy ? <LoaderCircle className="step-spin" /> : tr(files || wish.trim() ? '开始构建' : '建好，我自己写')}</button>
     </footer>
     {error && <p role="alert" className="plugin-alert">{error}</p>}
   </form>
