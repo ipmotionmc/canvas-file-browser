@@ -502,13 +502,14 @@ export class AgentService {
         if (session.status === 'running') sink.activity(state === 'running' ? '正在' + title.split(' · ')[0] : '正在处理画布结果')
       } })
       const tools = building ? hostedTools(building) : withTools(withTools(media, this.deps.pluginTools?.(session.cwd, signal) ?? {}), canvas || {}, canvas ? CANVAS_INSTRUCTIONS : '')
-      const browser: AgentBrowser | undefined = this.deps.browser && !building ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
+      const browser: AgentBrowser | undefined = this.deps.browser && (!building || building.browser) ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
         if (step.state === 'failed') browserError = step.text
         else if (step.state === 'completed' && step.browserStep?.file) browserError = undefined
         upsert(id, { role: 'tool', ...step })
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
       if (browser && this.deps.web) {
+        if (building) browser.general = true
         browser.web = webBridge(this.deps.web, session.cwd, signal, session, (id, { title = '操作网页', text, state, step, image, file }) => {
           // A saved file keeps its own row, with buttons to open it and find it on the canvas.
           if (file) upsert(id, { role: 'tool', title, text, state, browserStep: { kind: 'download', file: { ...file, kind: 'file' } } })

@@ -304,6 +304,53 @@ test('from source to installed: checked after every save, logged beside the sour
   void me; void find
 })
 
+test('any browser can open what is written, with the same data, and nobody else gets anything', async t => {
+  const main = `export default { methods: { twice: (n, { emit }) => { emit('done', n * 2); return n * 2 } } }`
+  const { base, call, service, userData } = await setup(t), { key, dir } = await call('plugins:develop', '浏览器', 'browse', join(base, 's'))
+  await put(join(dir, 'plugin'), files({ ...manifest, id: 'browse', name: '浏览器', main: 'main.mjs' }, { 'main.mjs': main, 'index.html': 'one' }))
+  await call('plugins:list'); await call('plugins:enable', key, true, ['backend'])
+  const url: string = await call('plugins:devUrl', key), at = new URL(url)
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{24}\/$/)
+  assert.ok(service.bridge(dir)!.instructions.includes(url) && service.bridge(dir)!.browser)
+  // The page, in the look asked for.
+  const page = await fetch(url + '?theme=dark'), own = page.url.slice(0, page.url.indexOf('/ui/') + 1), look = JSON.parse(new URL(page.url).searchParams.get('look')!)
+  assert.deepEqual([page.status, await page.text(), look.theme, Object.keys(look.tokens).length], [200, 'one', 'dark', Object.keys(lookTokens).length])
+  assert.match(page.headers.get('Content-Security-Policy')!, /sandbox allow-downloads allow-scripts[^;]*; frame-ancestors 'none'$/)
+  assert.doesNotMatch(page.headers.get('Content-Security-Policy')!, /allow-same-origin/)
+  const ask = async (method: string, ...args: unknown[]) => (await fetch(own + 'call', { method: 'POST', body: JSON.stringify({ method, args }) })).json()
+  const events = await fetch(own + 'events'), reader = events.body!.getReader(), heard: any[] = []
+  void (async () => { for (;;) { const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true })); if (done) return; for (const [, data] of new TextDecoder().decode(value).matchAll(/data: (.+)/g)) heard.push(JSON.parse(data)) } })()
+  assert.deepEqual(await ask('backend.call', 'twice', 4), { value: 8 })
+  assert.ok(await until(() => heard.find((h) => h.event === 'done' && h.value === 8)))
+  assert.deepEqual(Object.keys((await ask('files.write', 'x.txt', 'hi', null)).value), ['revision'])
+  assert.equal(await fs.readFile(join(userData, 'plugin-data/browse.dev/files/x.txt'), 'utf8'), 'hi')
+  assert.equal(await (await fetch(own + 'file/x.txt')).text(), 'hi')
+  assert.match((await ask('project.media')).error, /独立界面不能使用/)
+  assert.match((await ask('files.read', '../storage.json')).error, /路径无效/)
+  // Everything else on this computer, and every other plugin, stays out of reach.
+  for (const path of ['/', '/' + 'a'.repeat(24) + '/', at.pathname.slice(0, -1) + '0/']) assert.equal((await fetch(at.origin + path)).status, 404, path)
+  const { request } = await import('node:http')
+  assert.equal(await new Promise((done) => request({ host: '127.0.0.1', port: at.port, path: at.pathname, headers: { host: 'evil.test:' + at.port } }, (r) => { r.resume(); done(r.statusCode) }).end()), 404, 'another name for this computer')
+  // A window that changes its look, and a save, reach it too.
+  const next = { ...look, skin: 'midnight' }
+  await call('plugins:looks', { now: next, light: next, dark: next })
+  assert.ok(await until(() => heard.find((h) => h.event === 'look' && h.value.skin === 'midnight')))
+  await put(join(dir, 'plugin'), { 'index.html': 'two' }); await call('plugins:list')
+  assert.ok(await until(() => heard.find((h) => h.reload)))
+  assert.equal(await (await fetch(page.url)).text(), 'two', 'an old address leads to the new version')
+  await put(join(dir, 'plugin'), { 'plugin.json': '{' }); await call('plugins:list')
+  const broken = await fetch(url)
+  assert.deepEqual([broken.status, broken.headers.get('refresh')], [503, '2'])
+  // Only for what is written here, and the same address after a restart.
+  await put(join(userData, 'plugins/clock'), files()); await call('plugins:list')
+  assert.equal(await call('plugins:devUrl', 'user:clock'), null)
+  const secret = at.pathname
+  await service.dispose()
+  const again = new PluginService((service as any).options); await again.start({ handle: () => {} })
+  t.after(() => again.dispose())
+  assert.equal(new URL((again as any).dev.url(key)).pathname, secret)
+})
+
 test('a source folder may be arranged in any way, and one that is there already can be opened', async t => {
   const { base, call, root, open, userData } = await setup(t), json = (more: object = {}) => ({ 'plugin.json': JSON.stringify({ ...manifest, ...more }), 'index.html': 'x' })
   const where = async (name: string, all: Record<string, string>) => { const dir = join(base, name); await put(dir, all); const key = await call('plugins:link', dir), p = (await call('plugins:list')).find((p: any) => p.key === key); return { ...p, at: p.dir.slice(dir.length + 1) } }

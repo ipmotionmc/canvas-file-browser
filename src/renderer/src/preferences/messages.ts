@@ -732,6 +732,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "从列表移除，保留源码": ["Remove from the list, keep the source", "從列表移除，保留原始碼"],
   "可以不填，先建一个空白的自己写": ["Leave it out to start with a blank one", "可以不填，先建一個空白的自己寫"],
   "把源码作为项目打开，在里面和 Agent 一起改": ["Opens the source as a project, to change it with the agent", "把原始碼作為專案開啟，在裡面和 Agent 一起改"],
+  "在内置浏览器里打开": ["Open in the built-in browser", "在內建瀏覽器裡開啟"],
   "写一个插件": ["Write a plugin", "寫一個外掛"],
   "折叠插件": ["Fold plugins", "折疊外掛"],
   "展开插件": ["Unfold plugins", "展開外掛"],

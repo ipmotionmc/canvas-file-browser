@@ -52,7 +52,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
       { id: 'reload', label: tr('重新载入') },
       ...(mobile ? [{ id: 'log', label: tr('活动记录') }] : []),
       ...(!phone && plugin.manifest?.main && plugin.state === 'on' ? [{ id: 'restart', label: tr(running ? '重启后台' : '启动后台') }, ...(running ? [{ id: 'stop', label: tr('停止后台') }] : [])] : []),
-      ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'folder', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), { id: 'about', label: tr('详情与权限') }] : []),
+      ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'folder', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), ...(dev && native && plugin.state === 'on' ? [{ id: 'browser', label: tr('在内置浏览器里打开') }] : []), { id: 'about', label: tr('详情与权限') }] : []),
     ]
     const id = await host.popupMenu(items, left, bottom)
     if (id === 'reload') reload.current?.()
@@ -60,6 +60,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
     if (id === 'restart') act(window.desktop.plugins.backend(plugin.key, true))
     if (id === 'stop') act(window.desktop.plugins.backend(plugin.key, false))
     if (id === 'folder') act(window.desktop.agent.openDirectory({ project: plugin.source ?? plugin.dir }))
+    if (id === 'browser') act(window.desktop.plugins.devUrl(plugin.key).then(async (url) => { if (url) await window.desktop.browser.run({ kind: 'open', url }) }))
     if (id === 'about') showPlugins(plugin.key)
   }
   return <section className="plugin-app" hidden={!visible} aria-label={name} style={tintOf(plugin)}>

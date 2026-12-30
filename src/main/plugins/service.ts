@@ -13,9 +13,10 @@ import { pathWithin } from '../pathWithin'
 import { streamFile } from '../streamFile'
 import type { HostedTools } from '../agents/hostedTools'
 import type { Broadcast, Caller, Registry } from '../host'
-import { pageSheet } from '@core/pluginLook'
+import { hostLook, pageSheet, type HostLook } from '@core/pluginLook'
 import { presetProblem } from '@core/draftPreset'
 import { PluginActivities } from './activity'
+import { devServer } from './devServer'
 import { AppRuns, type AppRun } from './apps'
 import { Companion } from './companion'
 import { PluginFiles } from './files'
@@ -76,6 +77,13 @@ export class PluginService {
   private checks = new Map<string, (result: { errors: string[]; text: string; ready: boolean; over?: number }) => void>()
   private runnerFile = ''
   private activity: PluginActivities
+  /** As the window last said, or what a new client looks like. */
+  private looks = { now: hostLook({ settings: {}, locale: 'zh-CN' }, false), light: hostLook({ settings: {}, locale: 'zh-CN' }, false), dark: hostLook({ settings: {}, locale: 'zh-CN' }, true) }
+  private dev = devServer({
+    open: (caller, key) => this.openApp(caller, key), close: (token) => this.revoke(token), call: (caller, token, method, args) => this.call(caller, token, method as PluginCall, args),
+    report: (caller, token, text) => this.note(this.use(caller, token), 'error', text.slice(0, 2000)), serve: (req, rest) => this.serve(req, rest),
+    look: (theme) => JSON.stringify(theme === 'dark' || theme === 'light' ? this.looks[theme] : this.looks.now),
+  })
   private apps: AppRuns
   private callers = new WeakSet<Caller>()
   constructor(private options: PluginOptions) {
@@ -109,6 +117,7 @@ export class PluginService {
       // A page keeps the files it was opened with only in memory. Reopen it with the new version.
       for (const grant of this.grants.values()) if (keys.includes(grant.plugin.key)) void grant.process?.stop()
       for (const run of this.apps.sync(this.store.running())) for (const token of run.pages) this.revoke(token)
+      this.dev.changed(keys)
       this.options.broadcast('plugins:changed', keys)
       for (const key of keys) this.examine(key)
     })
@@ -125,6 +134,7 @@ export class PluginService {
     this.register(registry)
     await this.store.scan(this.options.root())
     this.started = true
+    if (this.store.sources().length) await this.serveDev()
     // The guide belongs to this version of the application.
     for (const source of this.store.sources()) void this.leave(source, 'guide.md', appManual).catch(() => {})
   }
@@ -690,6 +700,13 @@ export class PluginService {
     finally { if (made) await fs.rm(made, { recursive: true, force: true }) }
   }
 
+  /** Without it everything else still works. */
+  private serveDev() { return this.dev.start(async () => {
+    const file = join(this.options.userData, 'plugin-runtime', 'dev.key')
+    const known = await fs.readFile(file, 'utf8').catch(() => ''), seed = /^[a-f0-9]{64}$/.test(known) ? known : randomBytes(32).toString('hex')
+    if (seed !== known) await atomicFile(file, seed)
+    return seed
+  }).catch((error) => console.warn('[plugins] no address for plugins that are written', error)) }
   // ---- For whoever writes a plugin, in this application or anywhere else ----
 
   private pending = new Map<string, NodeJS.Timeout>()
@@ -720,7 +737,7 @@ export class PluginService {
     this.later('check ' + key, 1200, async () => {
       const digest = this.store.get(key)?.digest, result = await this.check(key)
       // Changed again meanwhile: the next look is already on its way.
-      if (this.store.get(key)?.digest === digest) await this.leave(source, 'check.json', JSON.stringify({ ok: !result.problems.length && this.store.get(key)?.state === 'on', at: new Date().toLocaleString('sv'), ...result }, null, 2) + '\n')
+      if (this.store.get(key)?.digest === digest) await this.leave(source, 'check.json', JSON.stringify({ ok: !result.problems.length && this.store.get(key)?.state === 'on', at: new Date().toLocaleString('sv'), url: this.dev.url(key), ...result }, null, 2) + '\n')
     })
   }
 
@@ -800,7 +817,8 @@ export class PluginService {
     const topics = Object.keys(appTopics) as [AppTopic, ...AppTopic[]]
     const none = z.strictObject({}), topic = z.strictObject({ topic: z.enum(topics) }), sample = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('Only for a plugin that also opens files: one in the project, relative to its root.') })
     return {
-      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户随时会从侧边栏打开开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。安装由用户自己点，不要改动安装目录。\n\n${appStart}`,
+      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户随时会从侧边栏打开开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。安装由用户自己点，不要改动安装目录。${this.dev.url(key) ? `\n\n开发版的地址是 ${this.dev.url(key)} 。用 workspace_browser 打开它，截图看画面，点一点、填一填，像用户那样用一遍，它和侧边栏里的开发版共用数据和后台。用 viewport 375×812 看手机宽度，地址后加 ?theme=dark 看深色主题，用 logs 看控制台。保存后页面自动更新。界面有变化时先看过画面再告诉用户做好了。` : ''}\n\n${appStart}`,
+      browser: true,
       tools: {
         plugin_check: {
           description: 'Validate plugin.json, open the page at computer and phone width with empty data and start the backend. Returns problems, script errors and the visible text. Run it after every change.',
@@ -890,7 +908,7 @@ export class PluginService {
     handle('plugins:look', (_, key: string, kind: LookKind) => store.look(key, kind).catch(() => null))
     handle('plugins:enable', async (_, key: string, on: boolean, seen?: string[]) => {
       const list = await store.enable(key, !!on, Array.isArray(seen) ? seen : []), { source } = store.get(key) ?? {}
-      if (on && source) await this.leave(source, 'guide.md', appManual).catch(() => {})
+      if (on && source) { await this.serveDev(); await this.leave(source, 'guide.md', appManual).catch(() => {}) }
       this.activity.note(key, 'allow', on ? '已启用' : '已停用')
       return list
     })
@@ -954,6 +972,12 @@ export class PluginService {
       await store.scan()
       return installed
     })
+    handle('plugins:looks', (_, looks: Record<'now' | 'light' | 'dark', HostLook>) => {
+      if (!looks?.now?.tokens || !looks.light?.tokens || !looks.dark?.tokens) return
+      this.looks = looks
+      this.dev.look(looks.now)
+    })
+    handle('plugins:devUrl', async (_, key: string) => { this.known(key); if (!store.get(key)?.source) return null; await this.serveDev(); return this.dev.url(key) ?? null })
     handle('plugins:home', () => join(homedir(), '唐伯虎插件'))
     handle('plugins:link', async (_, source: string) => { if (typeof source !== 'string' || !isAbsolute(source)) throw Error('请选择文件夹'); const key = await store.link(source); await this.leave(source, 'guide.md', appManual); return key })
     // An absolute place makes a source folder there. Without one it is a plugin for files of this project.
@@ -961,7 +985,7 @@ export class PluginService {
       if (place !== undefined && (typeof place !== 'string' || !isAbsolute(place))) throw Error('请选择源码目录的位置')
       const title = z.string().trim().min(1).max(40).parse(name)
       const plugin = await store.develop(id, place ? appStarter(id, title) : starter(id, title), place ? { place, name: title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || id } : undefined).catch((error) => { throw error.code === 'EEXIST' ? Error('已有同名插件') : error })
-      if (plugin.source) await this.leave(plugin.source, 'guide.md', appManual)
+      if (plugin.source) { await this.serveDev(); await this.leave(plugin.source, 'guide.md', appManual) }
       return { key: plugin.key, dir: plugin.source ?? plugin.dir }
     })
   }
@@ -979,6 +1003,7 @@ export class PluginService {
     const stopping = [...this.grants.values()].map((g) => g.process?.close())
     for (const token of [...this.grants.keys()]) this.revoke(token)
     for (const timer of this.pending.values()) clearTimeout(timer)
+    this.dev.close()
     await Promise.all([...stopping, this.apps.close()])
     await this.activity.flush()
   }
@@ -1020,6 +1045,7 @@ const agentsFile = (name: string) => `# ${name}
 - ${sourceRules}
 - 写法见 .bohu/dev/guide.md，由唐伯虎生成。如果你有 plugin_guide 工具，用它按需查阅，不用读这个文件。
 - 唐伯虎运行时，保存后开发版自动更新，并自动检查，约三秒后结果写在 .bohu/dev/check.json。ok 为 true 才算完成。
+- check.json 里的 url 是开发版的本机地址，可以用浏览器打开、截图、点击和调试，加 ?theme=dark 看深色主题。界面有变化时先看过画面。
 - 界面和后台的输出、报错、调用记录在 .bohu/dev/log.txt，最新的在最后。
 - 开发版的数据和安装后的数据是分开的。安装由用户在唐伯虎里点「安装」，不要自己复制文件。
 `

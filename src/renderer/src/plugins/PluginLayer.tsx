@@ -8,7 +8,9 @@ import { jumpToPath } from '../ui/ops'
 import { pageAction } from './actions'
 import { useUi } from '../ui/store'
 import { engine } from '../App'
-import { hiddenPage } from './bridge'
+import { usePreferences } from '../preferences/store'
+import { phone } from '../sources/runtime'
+import { hiddenPage, pageLook } from './bridge'
 import { EntryPluginIcon, forgetLooks } from './look'
 import { offerPlugin, pluginView, refreshPlugins, showApp, showPlain, showPlugins, usePlugins } from './store'
 import { usePage } from './usePage'
@@ -120,10 +122,14 @@ export function usePluginHost() {
     })
     // A conversation works on an item the user can watch.
     const show = window.desktop.plugins.onShow((entry) => useUi.getState().open([entry], 0))
+    // A plugin that is written can also be open in a browser, which knows nothing of this window.
+    const looks = () => { if (!phone) void window.desktop.plugins.looks({ now: pageLook(), light: pageLook(false), dark: pageLook(true) }).catch(() => {}) }
+    looks()
+    const look = usePreferences.subscribe(looks)
     // Pages of their own and what runs behind them.
     const know = (status: Record<string, PluginStatus>) => usePlugins.setState({ status })
     void window.desktop.plugins.status().then(know, () => {})
     const status = window.desktop.plugins.onStatus(know), offer = window.desktop.plugins.onOffer(offerPlugin), reveal = window.desktop.plugins.onReveal((key) => showApp(key))
-    return () => { changed(); check(); show(); status(); offer(); reveal() }
+    return () => { changed(); check(); show(); status(); offer(); reveal(); look() }
   }, [])
 }

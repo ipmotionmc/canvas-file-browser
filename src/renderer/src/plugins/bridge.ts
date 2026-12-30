@@ -1,17 +1,12 @@
-import type { HostLook } from '@core/pluginLook'
+import { hostLook, type HostLook } from '@core/pluginLook'
 import { appCall, pluginCalls, type PluginPage } from '@core/plugins'
-import { contrast } from '@core/skins'
 import { phone } from '../sources/runtime'
 import { usePreferences } from '../preferences/store'
 
 /** The page draws with these, so it follows the theme, the skin and the language of the workbench. */
-export function pageLook(): HostLook {
-  const { dark, palette, locale, settings } = usePreferences.getState(), { sidebar, panel, ink, muted, line, accent, inset, hover } = palette.ui
-  const { fontFamily } = getComputedStyle(document.documentElement), font = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fontFamily
-  return { theme: dark ? 'dark' : 'light', locale, skin: palette.id, motion: settings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduce' : 'full', tokens: {
-    bg: sidebar, panel, inset, hover, text: ink, muted, line, accent, 'on-accent': contrast('#ffffff', accent) >= contrast('#14201c', accent) ? '#ffffff' : '#14201c', danger: dark ? '#e58a63' : '#b4491f',
-    radius: '14px', 'radius-small': '9px', shadow: dark ? '0 10px 34px #0007' : '0 10px 34px #25395c1f', font: font('--font-ui'), 'font-mono': font('--font-mono'), 'text-size': settings.textSize + 'px',
-  } }
+export function pageLook(dark = usePreferences.getState().dark): HostLook {
+  const { locale, settings } = usePreferences.getState(), style = getComputedStyle(document.documentElement), font = (name: string) => style.getPropertyValue(name).trim() || style.fontFamily
+  return hostLook({ settings, locale, reduce: settings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches, font: font('--font-ui'), mono: font('--font-mono') }, dark)
 }
 export function pageAddress(page: PluginPage) {
   return page.base + 'ui/' + page.page.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(pageLook()) })

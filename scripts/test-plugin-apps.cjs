@@ -34,6 +34,14 @@ async function work(cwd) {
     seen.first = await tool('plugin_check', {})
     fs.writeFileSync(path.join(cwd, 'plugin/ui/index.html'), page("bohu.ready.then(async () => { await bohu.storage.set('n', 25); out.textContent = '剩余 ' + await bohu.storage.get('n') + ' 分钟' })"))
     seen.second = await tool('plugin_check', {})
+    // It looks for itself, in the browser that is there already.
+    const url = /http:\\/\\/127\\.0\\.0\\.1:\\d+\\/[a-f0-9]{24}\\//.exec(seen.instructions)[0]
+    seen.opened = await tool('workspace_browser', { action: 'open', url })
+    seen.wait = await tool('workspace_browser', { action: 'wait', text: '剩余 25 分钟', ms: 8000 })
+    seen.picture = await tool('workspace_browser', { action: 'screenshot' })
+    seen.phone = await tool('workspace_browser', { action: 'viewport', width: 375, height: 812 })
+    seen.logs = await tool('workspace_browser', { action: 'logs' })
+    seen.close = await tool('workspace_browser', { action: 'close' })
   }
   fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(seen))
   send({ method: 'item/completed', params: { threadId: 't', item: { type: 'agentMessage', id: 'm', text: seen.offer ? '请确认表单。' : '番茄钟写好了。' } } })
@@ -139,11 +147,15 @@ async function test(win) {
   seen = JSON.parse(readFileSync(log, 'utf8'))
   const source = join(tmp, '唐伯虎插件', '番茄钟')
   assert.ok(!readdirSync(own).includes('pomodoro'), 'written apart from what is installed')
-  assert.deepEqual([seen.tools, seen.cwd, seen.writable], [['plugin_check', 'plugin_guide', 'plugin_log'], source, [source]])
+  assert.deepEqual([seen.tools, seen.cwd, seen.writable], [['plugin_check', 'plugin_guide', 'plugin_log', 'workspace_browser'], source, [source]])
   assert.match(seen.instructions, /plugin_guide/)
   assert.ok(!seen.instructions.includes('SIGTERM') && !seen.instructions.includes('export default'))
   assert.match(seen.first.contentItems[0].text, /brokenName is not defined/)
   assert.equal(seen.second.success, true, seen.second.contentItems[0].text)
+  assert.equal(seen.wait.success, true, JSON.stringify([seen.opened, seen.wait, seen.logs]).slice(0, 2000))
+  assert.equal(seen.picture.contentItems[1]?.type, 'inputImage')
+  if (process.env.BOHU_TEST_SHOT) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'agent-sees.jpg'), Buffer.from(seen.picture.contentItems[1].imageUrl.split(',')[1], 'base64'))
+  assert.doesNotMatch(seen.logs.contentItems[0].text, /Refused|TypeError|violates/)
   // Its folder is the open project now, with the conversation and the files in it. The plugin itself is in the sidebar.
   await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(source)), 'the source is the project')
   await until(() => run("getComputedStyle(document.querySelector('.wb-space')).display!=='none'&&document.querySelector('.plugin-apps').hidden"), 'workspace of the source')

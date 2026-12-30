@@ -104,11 +104,7 @@ export const pageLibrary = `(() => {
       await api.agent.answer(id, { value: await methods[method](input, { cwd }) })
     } catch (error) { await api.agent.answer(id, { error: String(error && error.message || error).slice(0, 4000) }) }
   }); return api.agent.ready() }
-  addEventListener('message', event => {
-    if (event.source !== parent || port || !event.data || event.data.bohu !== 'connect') return
-    port = event.ports[0]
-    port.onmessage = ({ data }) => {
-      if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined, over: Math.max(0, root.scrollWidth - innerWidth) })
+  const hear = data => {
       if (data.id) {
         const entry = waiting.get(data.id)
         waiting.delete(data.id)
@@ -124,6 +120,35 @@ export const pageLibrary = `(() => {
       }
       if (!listeners.has(data.event)) missed.set(data.event, data.value)
       for (const listener of listeners.get(data.event) || []) listener(data.value)
+  }
+  // Opened by itself in a browser while it is written: the same calls, answered over the address it came from.
+  if (parent === window) {
+    const own = location.href.slice(0, location.href.indexOf('/ui/') + 1)
+    const send = body => fetch(own + 'call', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json())
+    const ui = {
+      'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
+      'ui.dirty': () => {}, 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
+      'ui.export': path => { const link = document.createElement('a'); link.href = api.url(path); link.download = path.split('/').pop(); link.click() },
+    }
+    port = { postMessage: async message => {
+      if (message.error) return void send({ error: message.error }).catch(() => {})
+      if (!message.id) return
+      try { hear(ui[message.method] ? { id: message.id, value: await ui[message.method](...message.args) ?? null } : { id: message.id, ...await send(message) }) }
+      catch (error) { hear({ id: message.id, error: '唐伯虎没有响应' }) }
+    } }
+    const events = new EventSource(own + 'events')
+    events.onmessage = ({ data }) => { const message = JSON.parse(data); if (message.reload) location.replace(new URL('../', own).href + (look.theme === 'dark' ? '?theme=dark' : '')); else hear(message) }
+    window.bohu = api
+    for (const message of queue.splice(0)) port.postMessage(message)
+    finish({ target: { name: params.get('name') || document.title, folder: true }, theme: look.theme, locale: look.locale, readonly: false, device: innerWidth <= 690 ? 'phone' : 'computer' })
+    return
+  }
+  addEventListener('message', event => {
+    if (event.source !== parent || port || !event.data || event.data.bohu !== 'connect') return
+    port = event.ports[0]
+    port.onmessage = ({ data }) => {
+      if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined, over: Math.max(0, root.scrollWidth - innerWidth) })
+      hear(data)
     }
     for (const message of queue.splice(0)) port.postMessage(message)
     finish(event.data.context)

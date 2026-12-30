@@ -240,6 +240,10 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     home: (): Promise<string> => ipc.invoke('plugins:home'),
     /** Lists a source folder that is already there. */
     link: (source: string): Promise<string> => ipc.invoke('plugins:link', source),
+    /** How pages look now, and would in the other theme. */
+    looks: (looks: Record<'now' | 'light' | 'dark', import('@core/pluginLook').HostLook>): Promise<void> => ipc.invoke('plugins:looks', looks),
+    /** Where any browser on this computer can open one that is being written. */
+    devUrl: (key: string): Promise<string | null> => ipc.invoke('plugins:devUrl', key),
     pickPlace: (): Promise<string | null> => ipc.invoke('plugins:pickPlace'),
     onStatus: (listener: (status: Record<string, import('@core/plugins').PluginStatus>) => void) => {
       const handler = (_event: unknown, status: Record<string, import('@core/plugins').PluginStatus>) => listener(status)

@@ -1,4 +1,5 @@
 import type { Locale } from './preferences'
+import { contrast, resolveSkin, type Appearance } from './skins'
 
 /**
  * What a plugin page is told about the application around it. This is the only channel for it: a new skin changes
@@ -22,6 +23,17 @@ export const lookTokens = {
   font: '界面字体', 'font-mono': '等宽字体', 'text-size': '正文字号，跟随用户的设置',
 } as const
 export type LookToken = keyof typeof lookTokens
+export interface LookSource { settings: Partial<Appearance> & { textSize?: number }; locale: Locale; reduce?: boolean; font?: string; mono?: string }
+/** The one place where the application's appearance becomes what pages are told. */
+export function hostLook({ settings, locale, reduce, font, mono }: LookSource, dark: boolean): HostLook {
+  const { id, ui } = resolveSkin(settings, dark)
+  return { theme: dark ? 'dark' : 'light', locale, skin: id, motion: reduce ? 'reduce' : 'full', tokens: {
+    bg: ui.sidebar, panel: ui.panel, inset: ui.inset, hover: ui.hover, text: ui.ink, muted: ui.muted, line: ui.line, accent: ui.accent,
+    'on-accent': contrast('#ffffff', ui.accent) >= contrast('#14201c', ui.accent) ? '#ffffff' : '#14201c', danger: dark ? '#e58a63' : '#b4491f',
+    radius: '14px', 'radius-small': '9px', shadow: dark ? '0 10px 34px #0007' : '0 10px 34px #25395c1f',
+    font: font || 'system-ui, sans-serif', 'font-mono': mono || 'ui-monospace, Menlo, Consolas, monospace', 'text-size': (settings.textSize ?? 14) + 'px',
+  } }
+}
 /** Pages had these before there was more. They stay stronger than the page's own values, the rest gives way to them. */
 export const firstTokens: readonly LookToken[] = ['bg', 'panel', 'text', 'muted', 'line', 'accent', 'danger']
 
