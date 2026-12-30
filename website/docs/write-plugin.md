@@ -1,0 +1,136 @@
+---
+title: 编写插件
+description: 插件的文件结构、plugin.json 字段、页面接口和后台程序，附一个可以运行的例子。
+order: 9
+---
+
+一个插件是一个文件夹，至少包含 `plugin.json` 和一个 HTML 页面。不需要构建，直接写 HTML、CSS 和 JavaScript。不能从网络加载脚本，用到的库请放进文件夹。
+
+写好后放到 `项目/.bohu/plugins/<编号>`，再到「插件」里启用，见[使用插件](plugins.md)。
+
+## 最小的例子
+
+文件夹名称要和编号一致：
+
+```
+shots/
+├── plugin.json
+└── ui/
+    └── index.html
+```
+
+`plugin.json`：
+
+```json
+{
+  "id": "shots",
+  "name": "镜头列表",
+  "version": "0.1.0",
+  "api": 1,
+  "views": [
+    { "id": "main", "title": "镜头", "entry": "ui/index.html", "files": ["*.shots"], "create": "镜头列表" }
+  ]
+}
+```
+
+`ui/index.html`：
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 14px/1.6 system-ui; }
+</style>
+<ul id="list"></ul>
+<script src="bohu.js"></script>
+<script>
+  async function show() {
+    await bohu.ready
+    const { text } = await bohu.files.read()
+    document.getElementById('list').replaceChildren(...text.split('\n').filter(Boolean).map(line => {
+      const item = document.createElement('li')
+      item.textContent = line
+      return item
+    }))
+  }
+  show()
+  bohu.on('change', show)
+</script>
+```
+
+`bohu.js` 由唐伯虎提供，不要自己创建。
+
+## plugin.json 字段
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 2 到 40 位小写字母、数字和短横线，与文件夹同名 |
+| `name` | 是 | 显示的名称 |
+| `version` | 是 | 形如 `0.1.0` |
+| `api` | 是 | 固定为 `1` |
+| `description` | 否 | 一句话说明 |
+| `views` | 二选一 | 界面。和 `presets` 至少要有一项 |
+| `presets` | 二选一 | 为其他插件提供数据，例如多维表格的取材预设 |
+| `look` | 否 | 图标、配图和颜色：`{ "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }` |
+| `permissions` | 否 | 需要的权限，只写确实用到的 |
+| `main` | 否 | 后台程序，形如 `main.mjs` |
+
+`views` 里每一项的字段：
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id`、`title` | 是 | 编号和标题 |
+| `entry` | 是 | HTML 页面的路径 |
+| `files` | 三选一 | 按文件名匹配，例如 `["*.srt"]` |
+| `folders` | 三选一 | 把匹配的文件夹当成一个整体，例如 `["*.cut"]` |
+| `folderWith` | 三选一 | 包含这个文件的文件夹当成一个整体 |
+| `thumbnail` | 否 | `{ "entry": "ui/thumb.html" }` 用页面绘制；文件夹还可以用 `{ "file": "cover.jpg" }` |
+| `create` | 否 | 在新建菜单里增加一项。新文件是空的，页面要能处理 |
+| `readonly` | 否 | `true` 表示只能查看 |
+
+## 页面接口
+
+先等待 `await bohu.ready`，它返回 `{ target, theme, locale, readonly }`。路径相对于打开的文件夹。有 `project:read` 权限时，可以用 `project:素材/a.mp4` 访问项目里的其他文件。
+
+<!-- plugin-calls -->
+
+另外还有：
+
+| 接口 | 说明 |
+| --- | --- |
+| `bohu.url(path?)` | 文件地址，可用于图片、视频、音频和 `fetch` |
+| `bohu.thumb(path, 尺寸)` | 图片或视频的小图地址 |
+| `bohu.save(path, blob, 进度回调)` | 写入任意大小的文件，例如导出的视频 |
+| `bohu.thumbnail(canvas 或 SVG)` | 在缩略图页面里调用，10 秒内完成 |
+| `bohu.on('change', fn)` | 当前文件被别处修改，应重新读取 |
+| `bohu.on('theme', fn)` | 深浅主题切换 |
+
+颜色使用 CSS 变量 `--bg`、`--panel`、`--text`、`--muted`、`--line`、`--accent`、`--danger`，会随主题变化。
+
+## 后台程序
+
+只有页面做不到的事才需要后台，例如调用 FFmpeg。它在独立进程里运行：
+
+```js
+export default {
+  methods: {
+    async export({ name }, { target, project, data, emit, signal }) {
+      emit('progress', 0.5)
+      return { ok: true }
+    },
+  },
+}
+```
+
+- 页面用 `bohu.backend.call('export', { name })` 调用，用 `bohu.on('progress', fn)` 接收进度。
+- `target` 是打开的文件或文件夹，`data` 是插件自己的可写目录，`signal` 在页面关闭时中止。
+- 只能读写 `target`、`data` 和获准的项目目录。
+- 空闲 1 分钟后会结束，不要把状态只放在内存里。
+- 有 `process` 权限时，可以用环境变量 `BOHU_FFMPEG` 和 `BOHU_FFPROBE`。
+
+## 检查清单
+
+- 能处理空文件、格式错误和读取失败，不丢弃用户原有的内容。
+- 写入时传入读取得到的 `revision`，避免覆盖别处的修改。
+- 适配窄窗口和深色主题，按钮可以用键盘操作。
+- 不使用 `alert`、`confirm`、`prompt`、`localStorage` 和 cookie，它们在插件里不可用。

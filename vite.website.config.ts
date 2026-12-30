@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
+import { siteDocs } from './scripts/siteDocs'
 
 // `--mode live` builds the home page for www.shinghan.com/canvas/. The replays shown there were built and uploaded
 // on their own and are not in this repository, so that build only names them (website/live-cases.json) and leaves
@@ -26,7 +27,7 @@ export default defineConfig(({ mode }) => {
   const proxy = { '/canvas/api': 'http://127.0.0.1:8781', ...(live && liveFiles) }
   return {
     resolve: { alias: { '@core': resolve(__dirname, 'src/core') } },
-    root: resolve(__dirname, 'website'), base: './', plugins: [react(), live && unlisted],
+    root: resolve(__dirname, 'website'), base: './', plugins: [react(), siteDocs(), live && unlisted],
     ...(live && {
       publicDir: false as const,
       define: {
@@ -43,6 +44,7 @@ export default defineConfig(({ mode }) => {
         gallery: resolve(__dirname, 'website/index.html'),
         download: resolve(__dirname, 'website/download/index.html'),
         account: resolve(__dirname, 'website/account/index.html'),
+        docs: resolve(__dirname, 'website/docs/index.html'),
       } },
     },
   }
