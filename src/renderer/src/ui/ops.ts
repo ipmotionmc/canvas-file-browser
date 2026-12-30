@@ -446,12 +446,11 @@ export async function trash(entry: Entry) {
 export async function addAt(dir: Entry, point: { x: number; y: number }) {
   const state = useUi.getState(), active = engine
   if (!active || state.fileBusy || (state.fileTask && !taskFinished(state.fileTask)) || state.renaming) return
-  const id = await showCanvasMenu({ items: addMenu(creators(), phone, active.layoutEditor.active && !active.layoutEditor.interacting), title: dir.name, ...point, mac: host.platform === 'darwin', desktop: native })
+  const id = await showCanvasMenu({ items: addMenu(creators(), phone), title: dir.name, ...point, mac: host.platform === 'darwin', desktop: native })
   if (!id || engine !== active || useUi.getState().root !== state.root) return
   try {
     const template = FILE_TEMPLATES.find(t => 'new:' + t.id === id)
     if (id === 'upload') await importFiles(dir, await pickFiles())
-    else if (id.startsWith('note:')) active.addNote(id === 'note:text' ? 'text' : 'section', dir.path, point)
     else if (id.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path, point)
     else if (id === 'mkdir') await newFolder(dir)
     else if (id.startsWith('plugin:')) await newPluginItem(dir, id)
@@ -481,11 +480,6 @@ export async function contextMenu(ctx: FileMenuContext) {
     }
     if (id.startsWith('add:'))
       return await addNode(id.slice(4) as NodeKind, ctx.dir.path, !ctx.target && state.mode === 'canvas' ? { x: ctx.x, y: ctx.y } : undefined)
-    if (id === 'note:around') return active.addSection()
-    if (id.startsWith('note:')) {
-      if (state.mode !== 'canvas') useUi.getState().set({ mode: 'canvas' })
-      return active.addNote(id === 'note:text' ? 'text' : 'section', ctx.dir.path, !ctx.target && state.mode === 'canvas' ? { x: ctx.x, y: ctx.y } : undefined)
-    }
     if (['details','arrange','gallery','compact'].includes(id)) useUi.getState().set({mode:'canvas'})
     switch (id) {
       case 'plugin-plain': case 'plugin-show':

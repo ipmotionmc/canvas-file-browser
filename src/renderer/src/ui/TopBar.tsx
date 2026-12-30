@@ -5,7 +5,7 @@ import { engine } from '../App'
 import { useUi } from './store'
 import { PathBar } from './PathBar'
 import { newFolder, newFile, newPluginItem, toast, importFiles } from './ops'
-import { nodeItems, noteItems, uploadItem } from './fileMenu'
+import { nodeItems, uploadItem } from './fileMenu'
 import { pickFiles } from '../sources/phone'
 import { addNode, type NodeKind } from '../workbench/mediaNode'
 import { creators } from '../plugins/store'
@@ -102,7 +102,6 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
         { type: 'separator' },
         ...(phone ? [{ id: uploadItem.id, label: tr(uploadItem.label) }, { type: 'separator' as const }] : []),
         ...nodeItems.map(item => ({ ...item, label: tr(item.label) })),
-        ...(layoutEdit.active ? [{ type: 'separator' as const }, ...noteItems.map(item => ({ ...item, label: tr(item.label) }))] : []),
         { type: 'separator' },
         { id: 'folder', label: tr('文件夹'), accelerator: 'Shift+CmdOrCtrl+N' },
         ...(isMobile() ? [] : [{ type: 'separator' as const }]),
@@ -115,10 +114,6 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
       if (id && (preview || browsing)) set({ preview: null })
       if (id === 'upload') await importFiles(dir, await pickFiles())
       else if (id?.startsWith('add:')) await addNode(id.slice(4) as NodeKind, dir.path)
-      else if (id?.startsWith('note:')) {
-        if (view !== 'canvas') set({ mode: 'canvas' })
-        active?.addNote(id === 'note:text' ? 'text' : 'section', dir.path)
-      }
       else if (id === 'folder') await newFolder(dir)
       else if (id?.startsWith('plugin:')) await newPluginItem(dir, id)
       else {

@@ -17,7 +17,6 @@ import {
   type GroupHost,
   type Member,
 } from './fileGroup'
-import { leavingWith, shiftNote, splitNotes, type CanvasNotes } from './canvasNotes'
 import { projectSeeds } from './seed'
 import { applyPatch, diffLayout } from './layoutPatch'
 import type { Entry } from './types'
@@ -78,20 +77,6 @@ async function prepare(host: Host, changes: Change[], reverse = false) {
 
 const itemScale = (item: LayoutItem) => item.scale ?? item.width / 1000
 
-const visible = (item: LayoutItem) => ({ x: item.x + (item.originX ?? 0) * itemScale(item), y: item.y + (item.originY ?? 0) * itemScale(item), w: item.width, h: item.height })
-/** Remarks on what leaves a folder go with it, and so does an area that would be left empty. */
-export function takeNotes(view: DirectoryLayout, names: string[]): [stay: CanvasNotes | undefined, go: CanvasNotes | undefined] {
-  if (!view.notes) return [undefined, undefined]
-  const gone = new Set(names), boxes = (wanted: boolean) => Object.entries(view.items).filter(([name]) => gone.has(name) === wanted).map(([, item]) => visible(item))
-  return splitNotes(view.notes, leavingWith(view.notes, boxes(true), boxes(false)))
-}
-const mapNotes = (notes: CanvasNotes, f: number, dx: number, dy: number) => Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, shiftNote(n, f, dx, dy)]))
-export const withNotes = <T extends DirectoryLayout>(view: T, notes: CanvasNotes | undefined): T => {
-  const { notes: _, ...rest } = view
-  return { ...rest, ...(notes && Object.keys(notes).length && { notes }) } as T
-}
-export { mapNotes }
-
 /** Convert a child's local transform to its parent's coordinates without
  * incorporating the frame origin twice when left/top edges have expanded. */
 export function liftItem(frame: LayoutItem, child: LayoutItem): LayoutItem {
@@ -132,24 +117,15 @@ export function enclose(
     z = Math.max(z, item.z ?? 0)
     delete items[entry.name]
   }
-  const [stay, go] = takeNotes(view, selected.map(e => e.name))
-  // An area reaches further than what is in it.
-  for (const note of Object.values(go ?? {})) {
-    x = Math.min(x, note.x - margin.side)
-    y = Math.min(y, note.y - margin.side)
-    right = Math.max(right, note.x + note.width + margin.side)
-    bottom = Math.max(bottom, note.y + note.height + margin.side)
-  }
   const width = Math.max(240, right - x),
     height = Math.max(160, bottom - y)
   for (const e of selected) {
     const item = view.items[e.name]
     nested.items[e.name] = { ...item, x: item.x - x, y: item.y - y }
   }
-  if (go) nested.notes = mapNotes(go, 1, -x, -y)
   nested.canvas = { width, height }
   items[folder.name] = { id: folder.id, x, y, width, height, scale: 1, z }
-  return { parent: withNotes({ ...view, items }, stay), nested }
+  return { parent: { ...view, items }, nested }
 }
 
 export async function createCanvasGroup(
@@ -204,9 +180,8 @@ export async function dissolveFolder(
     if (Object.hasOwn(items, entry.name)) throw Error('上级目录存在同名文件，未移动任何项目')
     items[entry.name] = liftItem(frame, item)
   }
-  const lifted = mapNotes(child.view.notes ?? {}, itemScale(frame), frame.x, frame.y)
   const changes: Change[] = [
-    { path: parent.path, before: parent.snapshot.document, after: withNotes({ ...parent.view, items }, { ...parent.view.notes, ...lifted }) },
+    { path: parent.path, before: parent.snapshot.document, after: { ...parent.view, items } },
     { path: child.path, before: child.snapshot.document, after: null },
   ]
   const commit = await prepare(host, changes)

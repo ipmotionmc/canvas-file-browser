@@ -2,11 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { CanvasActivity, CanvasActor, CanvasOp, CanvasPicture, CanvasRequest, CanvasState } from '@core/canvasOps'
-import { arrangeFolder, blocksOf, eraseNotes, lostSections, overlapping, placeItems, withLayout, writeSection, writeText, type CanvasFolder, type Named, type Placement, type Words } from '@core/canvasArrange'
+import { arrangeFolder, clustersOf, overlapping, placeItems, withLayout, type CanvasFolder, type Placement } from '@core/canvasArrange'
 import { createCanvasGroup, dissolveFolder, moveCanvasEntries, replaceTransferId, undoCanvasTransfer, type CanvasTransfer, type DirectoryView } from '@core/canvasGroups'
 import { emptyLayout, type DirectoryLayout, type LayoutItem, type LayoutSaveResult, type LayoutSnapshot, type LayoutWrite } from '@core/directoryLayout'
 import { applyPatch, diffLayout, invertPatch, type LayoutPatch } from '@core/layoutPatch'
-import { noteIdOf, noteName, type CanvasNote } from '@core/canvasNotes'
 import { projectSeeds } from '@core/seed'
 import type { DirectoryChange, Entry, MoveResult } from '@core/types'
 import type { Broadcast, Registry } from '../host'
@@ -25,16 +24,12 @@ export interface CanvasFiles {
 export interface CanvasOptions { root(): string | null; broadcast: Broadcast; files: CanvasFiles }
 
 export type CanvasStep =
-  | { action: 'arrange'; path: string; clusters?: Named[]; by?: 'name' | 'time' | 'type'; columns?: number }
-  /** Notes are named like files of their folder, by `noteName`. */
+  | { action: 'arrange'; path: string; clusters?: string[][]; by?: 'name' | 'time' | 'type'; columns?: number }
   | { action: 'place'; items: string[]; to: Omit<Placement, 'beside'> & { beside?: string } }
   | { action: 'group'; items: string[]; name: string }
   | { action: 'move'; items: string[]; to: string }
   | { action: 'ungroup'; path: string }
   | { action: 'rename'; path: string; name: string }
-  /** Words on the canvas. No file changes. */
-  | { action: 'section' | 'text'; path: string; items?: string[]; words: Words }
-  | { action: 'erase'; path: string; notes: string[] }
 
 type Undo =
   | { kind: 'layout'; path: string; patch: LayoutPatch }
@@ -47,16 +42,7 @@ const USER: CanvasActor = { kind: 'user', id: 'user', name: '用户' }
 const NO_WINDOW = '画布没有打开'
 const BATCHES = 60
 const pause = (ms: number) => new Promise(done => setTimeout(done, ms))
-const LAYOUT_ONLY = ['arrange', 'place', 'section', 'text', 'erase']
-const short = (text: string) => '「' + (text.length > 16 ? text.slice(0, 15) + '…' : text).replace(/\n/g, ' ') + '」'
 const ok = (result: MoveResult) => { if (!result.ok) throw Error(result.error); return result.path }
-
-/** What the user did to words on the canvas, for the agents. */
-function userWrote(patch: LayoutPatch) {
-  const [{ before, after }] = patch, text = (place: typeof before) => short(String((place as CanvasNote | null)?.text ?? ''))
-  if (patch.length > 1) return `调整了 ${patch.length} 处画布文字`
-  return !before ? `写了${text(after)}` : !after ? `删除了文字${text(before)}` : (before as CanvasNote).text !== (after as CanvasNote).text ? `把文字${text(before)}改成${text(after)}` : `调整了文字${text(after)}`
-}
 
 /**
  * Everything that changes a project's canvas passes here: what the user drags in any window and what agents do.
@@ -217,10 +203,8 @@ export class CanvasService {
   async save(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
     const root = this.project(), result = await mergeProjectLayouts(writes)
     if (!result.ok) return result
-    const paths = writes.flatMap(w => w.document && w.patch ? w.patch.flatMap(({ at }) => at[0] === 'items' ? [join(w.path, at[1])] : at[0] === 'notes' ? [join(w.path, noteName(at[1]))] : at[0] === 'groups' && at[2] ? [join(w.path, at[2])] : []) : [])
-    const words = writes.flatMap(w => w.document && w.patch ? w.patch.filter(({ at }) => at[0] === 'notes') : [])
-    const text = words.length && words.length === paths.length ? userWrote(words) : `调整了 ${paths.length === 1 ? '「' + basename(paths[0]) + '」' : paths.length + ' 项'}的位置或大小`
-    if (paths.length) await this.record(root, { type: 'layout', paths, text, batch: randomUUID(), actor: USER })
+    const paths = writes.flatMap(w => w.document && w.patch ? w.patch.flatMap(({ at }) => at[0] === 'items' ? [join(w.path, at[1])] : at[0] === 'groups' && at[2] ? [join(w.path, at[2])] : []) : [])
+    if (paths.length) await this.record(root, { type: 'layout', paths, text: `调整了 ${paths.length === 1 ? '「' + basename(paths[0]) + '」' : paths.length + ' 项'}的位置或大小`, batch: randomUUID(), actor: USER })
     // The window that saved has this version already and skips the message.
     setTimeout(() => this.changed(root, writes.map(w => w.path), { layouts: result.snapshots.map(({ path, snapshot }) => ({ path, revision: snapshot.revision })) }), 150).unref()
     return result
@@ -286,24 +270,22 @@ export class CanvasService {
   }
 
   private async step(root: string, actor: CanvasActor, step: CanvasStep, batch: Batch, signal: AbortSignal): Promise<{ text: string; type: CanvasOp['type']; paths: string[]; folders: string[]; covers?: [string, string][]; grew?: boolean }> {
-    const at = (paths: string[], text: string) => this.announce({ actor, state: 'working', paths, text, ...(!LAYOUT_ONLY.includes(step.action) && { files: true as const }) })
+    const at = (paths: string[], text: string) => this.announce({ actor, state: 'working', paths, text, ...(step.action !== 'arrange' && step.action !== 'place' && { files: true as const }) })
     if (step.action === 'arrange') {
       at([step.path], '整理布局')
       await this.current(root, actor, p => dirname(p) === step.path)
       const folder = await this.folder(step.path, true, signal)
       if (folder.view.grouping) throw Error('这个文件夹文件太多，画布已按月份分组。先把文件移到子文件夹，再整理')
       if (!folder.items.length) throw Error('文件夹是空的')
-      const next = arrangeFolder(folder, blocksOf(folder, step.clusters ?? [], step.by), step.columns), lost = lostSections(folder.view, next)
+      const next = arrangeFolder(folder, clustersOf(folder, step.clusters ?? [], step.by), step.columns)
       await this.commit(folder, next, batch)
       const grew = !folder.root && Math.max(...withLayout(folder, next).map(i => i.y + i.h)) > folder.frame.y + folder.frame.h
-      return { type: 'layout', text: `整理了「${basename(step.path)}」的布局` + (lost.length ? '，去掉了空出来的分区' + lost.map(short).join('') : ''), paths: [...folder.items.map(i => i.name), ...Object.keys(next.notes ?? {}).map(noteName)].map(name => join(step.path, name)), folders: [step.path], grew }
+      return { type: 'layout', text: `整理了「${basename(step.path)}」的布局`, paths: folder.items.map(i => join(step.path, i.name)), folders: [step.path], grew }
     }
     if (step.action === 'place') {
       const dir = this.parent(step.items)
       at(step.items, '摆放')
-      // An area takes along whatever is in it.
-      const areas = step.items.some(p => noteIdOf(basename(p)))
-      await this.current(root, actor, p => step.items.includes(p) || (areas && dirname(p) === dir))
+      await this.current(root, actor, p => step.items.includes(p))
       const folder = await this.folder(dir, false, signal)
       if (folder.view.grouping) throw Error('这个文件夹按月份分组显示，不能单独摆放')
       if (folder.guessed) throw Error('画布没有打开，还不知道其他文件的位置。可以用 arrange 整理整个文件夹，或请用户打开画布')
@@ -311,26 +293,6 @@ export class CanvasService {
       await this.commit(folder, next, batch)
       const covers = overlapping(withLayout(folder, next), 200).filter(pair => pair.filter(name => names.includes(name)).length === 1).slice(0, 12)
       return { type: 'layout', text: `摆放了${this.names(step.items)}`, paths: step.items, folders: [dir], covers }
-    }
-    if (step.action === 'section' || step.action === 'text' || step.action === 'erase') {
-      const items = 'items' in step ? step.items ?? [] : []
-      const ids = step.action === 'erase' ? step.notes : step.words.note ? [step.words.note] : []
-      const touched = [...items, ...ids.map(id => join(step.path, id))]
-      at(touched.length ? touched : [step.path], step.action === 'erase' ? '删除文字' : step.action === 'section' ? '划分区' : '写文字')
-      await this.current(root, actor, p => touched.includes(p))
-      const folder = await this.folder(step.path, items.length > 0, signal)
-      if (folder.view.grouping) throw Error('这个文件夹按月份分组显示，不能加文字。先把文件移到子文件夹')
-      if (step.action !== 'erase' && folder.guessed) throw Error('画布没有打开，还不知道其他文件的位置，请用户打开画布后再试')
-      if (step.action === 'erase') {
-        const words = ids.map(id => folder.view.notes?.[noteIdOf(id) ?? '']?.text ?? '')
-        await this.commit(folder, eraseNotes(folder, ids), batch)
-        return { type: 'note', text: ids.length === 1 ? `删除了文字${short(words[0])}` : `删除了 ${ids.length} 条文字`, paths: touched, folders: [step.path] }
-      }
-      const { next, id } = step.action === 'section' ? writeSection(folder, step.words, items.map(p => basename(p))) : writeText(folder, step.words)
-      await this.commit(folder, next, batch)
-      const note = next.notes![id], covers = step.action === 'text' && step.words.beside
-        ? folder.items.filter(i => i.x < note.x + note.width && i.x + i.w > note.x && i.y < note.y + note.height && i.y + i.h > note.y).map((i): [string, string] => [noteName(id), i.name]) : []
-      return { type: 'note', text: (step.words.note ? '修改了' : '添加了') + (step.action === 'section' ? '分区' : '文字') + short(note.text), paths: [join(step.path, noteName(id)), ...items], folders: [step.path], covers }
     }
     if (step.action === 'group') {
       const dir = this.parent(step.items)
@@ -376,7 +338,6 @@ export class CanvasService {
       batch.undo.push({ kind: 'transfer', transfer })
       return { type: 'ungroup', text: `解散了文件夹「${entry.name}」`, paths: [step.path, ...transfer.members.map(m => m.path)], folders: [dir, step.path] }
     }
-    if (step.action !== 'rename') throw Error('未知的步骤')
     at([step.path], '重命名')
     await this.current(root, actor, p => p === step.path)
     const to = await this.rename(step.path, step.name)
@@ -384,7 +345,7 @@ export class CanvasService {
     return { type: 'rename', text: `把「${basename(step.path)}」改名为「${basename(to)}」`, paths: [step.path, to], folders: [dirname(step.path)] }
   }
 
-  private names(paths: string[]) { return paths.length === 1 ? noteIdOf(basename(paths[0])) ? '一处文字' : `「${basename(paths[0])}」` : ` ${paths.length} 项` }
+  private names(paths: string[]) { return paths.length === 1 ? `「${basename(paths[0])}」` : ` ${paths.length} 项` }
   private parent(paths: string[]) {
     const dir = dirname(paths[0])
     if (paths.some(p => dirname(p) !== dir)) throw Error('这些项目不在同一个文件夹里，请分开操作')

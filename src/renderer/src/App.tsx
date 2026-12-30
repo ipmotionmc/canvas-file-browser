@@ -27,7 +27,6 @@ import { CodeView } from './ui/CodeView'
 import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast, readyToFollow } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
-import { NoteTools } from './ui/NoteTools'
 import { connectCanvas } from './agentCanvas/connect'
 import { AgentCursors } from './agentCanvas/AgentCursors'
 
@@ -81,7 +80,6 @@ export function App() {
       onAdd: (dir, point) => { void addAt(dir, point) },
       onAgentDrag: hoverConversation,
       onMultiSelect: multiSelection => set({ multiSelection }),
-      onNote: note => set({ note }),
       onSelect: selected => set({ selected, inspectorOpen: !!selected && selected.path === useUi.getState().selected?.path && useUi.getState().inspectorOpen }),
       onEntryChange: (previous, current) => {
         const preview = useUi.getState().preview
@@ -227,7 +225,6 @@ export function App() {
       )}
       <CodeView />
       <RenameBox />
-      <NoteTools />
       {native && <UpdateNotice />}
     </Workbench>
   )

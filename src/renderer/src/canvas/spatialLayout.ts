@@ -6,9 +6,6 @@ export interface SpatialNode {
   pos: { x: number; y: number }; s: number; width: number; height: number
   originX?: number; originY?: number; z?: number
   parent: SpatialNode | null; children: SpatialNode[] | null
-  /** Words on the canvas. A folder reaches around them as well. */
-  notes?: SpatialNode[]
-  isNote?: boolean
 }
 export interface Geometry { x: number; y: number; width: number; height: number; scale: number; originX?: number; originY?: number; z?: number }
 export const geometry = (n: SpatialNode): Geometry => ({ x: n.pos.x, y: n.pos.y, width: n.width * n.s, height: n.height * n.s, scale: n.s, originX: n.originX ?? 0, originY: n.originY ?? 0, z: n.z ?? 0 })
@@ -19,7 +16,7 @@ export function assignGeometry(n: SpatialNode, r: Geometry) {
 }
 export function snapshotGeometry(root: SpatialNode): Map<SpatialNode, Geometry> {
   const result = new Map<SpatialNode, Geometry>()
-  const visit = (n: SpatialNode) => { result.set(n, geometry(n)); n.children?.forEach(visit); n.notes?.forEach(visit) }
+  const visit = (n: SpatialNode) => { result.set(n, geometry(n)); n.children?.forEach(visit) }
   visit(root); return result
 }
 // Pointer moves and frame resizes can only affect these nodes and the containing frames.
@@ -67,22 +64,18 @@ export function placeNear(point: { x: number; y: number }, width: number, height
 
 // Origins may move past zero. The original default frame is not part of the artwork.
 const minWidth = 240, minHeight = 160
-/** Notes have no title above them that would need room. */
-const NOTE_PAD = 12
 interface Bounds { x: number; y: number; right: number; bottom: number }
 export function contentBounds(n: SpatialNode) {
-  return boundsOf(contents(n))
+  return boundsOf(n.children ?? [])
 }
-const contents = (n: SpatialNode) => n.notes?.length ? [...n.children ?? [], ...n.notes] : n.children ?? []
 function boundsOf(children: SpatialNode[], base?: Bounds | null) {
   if (!children.length) return base ?? null
   let x = base?.x ?? Infinity, y = base?.y ?? Infinity
   let right = base?.right ?? -Infinity, bottom = base?.bottom ?? -Infinity
   for (const child of children) {
     const box = frameBox(child)
-    x = Math.min(x, box.x - (child.isNote ? NOTE_PAD : PAD)); y = Math.min(y, box.y - (child.isNote ? NOTE_PAD : HEAD))
-    const pad = child.isNote ? NOTE_PAD : PAD
-    right = Math.max(right, box.x + box.width + pad); bottom = Math.max(bottom, box.y + box.height + pad)
+    x = Math.min(x, box.x - PAD); y = Math.min(y, box.y - HEAD)
+    right = Math.max(right, box.x + box.width + PAD); bottom = Math.max(bottom, box.y + box.height + PAD)
   }
   return { x, y, right, bottom }
 }
@@ -154,7 +147,7 @@ export function dragExpansion(node: SpatialNode, peers: SpatialNode[]) {
   let moving = peers
   for (let frame = node.parent; frame; frame = frame.parent) {
     const selected = new Set(moving)
-    const fixed = boundsOf(contents(frame).filter(child => !selected.has(child)))
+    const fixed = boundsOf((frame.children ?? []).filter(child => !selected.has(child)))
     chain.push({ frame, moving, fixed })
     moving = [frame]
   }
@@ -252,8 +245,6 @@ export function applyDirectoryLayout(children: LayoutChild[], fallback: Layout, 
     }
     const placed = saved.map(frameBox)
     let bottom = HEAD
-    // New files do not land in an area that somebody has titled.
-    for (const note of Object.values(document.notes ?? {})) bottom = Math.max(bottom, note.y + note.height + PAD)
     for (const p of placed) bottom = Math.max(bottom, p.y + p.height + PAD)
     // A bulk import into a hand-arranged folder cannot use month buckets.
     // Pack only the incoming items below the saved bounds, in stable order.

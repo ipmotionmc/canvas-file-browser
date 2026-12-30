@@ -8,8 +8,6 @@ import { parentPath } from '@core/fileGroup'
 export const uploadItem = { id: 'upload', label: '从手机上传' }
 /** The three things a canvas is made of. Ids carry the kind after the colon. */
 export const nodeItems = [{ id: 'add:image', label: '图片' }, { id: 'add:video', label: '视频' }, { id: 'add:audio', label: '音频' }]
-/** Words on the canvas itself. They are no files. */
-export const noteItems = [{ id: 'note:text', label: '文字' }, { id: 'note:section', label: '分区' }]
 export interface FileMenuContext { x: number; y: number; target: Entry | null; dir: Entry; isRoot: boolean; selection?: Entry[]; canMoveUp?: boolean; /** New items that plugins offer. */ creators?: { id: string; label: string }[] }
 
 type Action = Exclude<MenuItem, { type: 'separator' }>
@@ -39,8 +37,8 @@ export function fileMenuShortcut(items: MenuItem[], key: Pick<KeyboardEvent, 'co
 }
 
 /** Double-clicking the canvas offers only what can be added there. */
-export function addMenu(creators: { id: string; label: string }[] = [], phone = false, canWrite = false): MenuItem[] {
-  return groups(phone ? [uploadItem] : [], nodeItems, canWrite ? noteItems : [], [
+export function addMenu(creators: { id: string; label: string }[] = [], phone = false): MenuItem[] {
+  return groups(phone ? [uploadItem] : [], nodeItems, [
     { id: 'mkdir', label: '文件夹', accelerator: 'Shift+CmdOrCtrl+N' },
     { id: 'new-file', label: '文件', submenu: [...FILE_TEMPLATES.map(t => ({ id: 'new:' + t.id, label: t.label })), ...creators] },
   ])
@@ -56,8 +54,6 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     return groups([
       { id: 'group', label: same ? translate(locale, '打组为新文件夹') + (locale === 'en' ? ' (' + selected.length + ')' : '（' + selected.length + ' ' + translate(locale, '项') + '）') : '请选择同一目录下的项目', enabled: same, accelerator: 'CmdOrCtrl+G' },
     ], canArrange && same ? [
-      { id: 'note:around', label: '加分区标题' },
-    ] : [], canArrange && same ? [
       { id: 'align-left', label: '左对齐' }, { id: 'align-top', label: '顶部对齐' },
       { id: 'align-horizontal', label: '水平等距' }, { id: 'align-vertical', label: '垂直等距' },
     ] : [], [{ id: 'clear-selection', label: '取消多选' }])
@@ -92,7 +88,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
   return groups(
     file ? [{ id: 'preview', label: target?.plugin ? '打开' : '预览', accelerator: 'Space' }, ...(target?.plugin?.folder ? [{ id: 'plugin-plain', label: '作为普通文件夹浏览' }] : []), ...(!native ? [{ id: 'open', label: '下载文件' }] : [])] :
       [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }, ...(target.plainFolder ? [{ id: 'plugin-show', label: '用插件显示' }] : [])] : []),
-        ...nodeItems.map(item => ({ ...item, label: '添加' + item.label })), ...(canArrange ? noteItems.map(item => ({ ...item, label: '添加' + item.label })) : []), { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
+        ...nodeItems.map(item => ({ ...item, label: '添加' + item.label })), { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
     [...primary, ...agent],
     [...(editable ? [
       ...(!file && ctx.canMoveUp ? [{ id: 'move-up', label: '移出到上一级' }] : []),

@@ -227,19 +227,6 @@ async function test(win) {
   assert.ok(told.changedByOthers.some(c => c.by === '用户' && /撤销/.test(c.did)), JSON.stringify(told.changedByOthers))
   assert.equal(told.image, undefined)
 
-  // Titles and remarks: the agent sorts without moving a file, and its own picture shows what it wrote.
-  const boards = await use('a', 'canvas_edit', { steps: [
-    { action: 'arrange', path: '素材', titles: ['人物', '场景', '道具'], clusters: ['人物', '场景', '道具'].map(kind => names.filter(n => n.startsWith(kind)).map(n => n + '.png')) },
-    { action: 'text', text: '灯塔是唯一的暖光', path: '素材', beside: '素材/场景-灯塔.png', side: 'below', color: 'yellow' }] })
-  assert.ok(boards.ok, JSON.stringify(boards))
-  assert.equal(readdirSync(join(root, '素材')).filter(n => n.endsWith('.png')).length, 8)
-  await shot('5-titled')
-  const titled = await use('a', 'canvas_look', { path: '素材' })
-  picture(titled, 'agent-titled')
-  assert.deepEqual(titled.notes.filter(n => n.kind === 'section').map(n => [n.text, n.inside.length]), [['人物', 3], ['场景', 3], ['道具', 2]])
-  assert.ok((await use('a', 'canvas_edit', { steps: [{ action: 'undo' }] })).ok)
-  assert.equal((await use('a', 'canvas_look', { path: '素材', picture: false })).notes, undefined)
-
   await ask('a', { end: true })
   await until('!' + cursor('甲'), 'cursor leaves with its agent')
   assert.ok(await run('!!' + cursor('乙')))

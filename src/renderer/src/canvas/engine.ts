@@ -1,6 +1,6 @@
 import { defaultBoard, resolveSkin } from '@core/skins'
 import { DemandFrames, unseenFrames } from './demandFrames'
-import { arrangeFolder as arrangeInAreas, blocksOf, type CanvasFolder } from '@core/canvasArrange'
+import type { CanvasFolder } from '@core/canvasArrange'
 import type { CanvasPicture } from '@core/canvasOps'
 import { ViewportIndex } from './viewportIndex'
 import { overviewThreshold, type CanvasBucket, type CanvasIndex } from '@core/canvasDirectory'
@@ -25,8 +25,6 @@ import { planAssetRows, planFolderColumns } from './adaptiveLayout'
 import { planSmallFolder } from './smallFolderLayout'
 import { notePreview } from './notePreview'
 import { FolderMotion } from './folderMotion'
-import { isNote, noteNodes, NoteNode, paintSection, paintText, type NoteHit } from './notes'
-import { fitNote, headOf, INSET, LINE, NOTE_LIMITS, noteIdOf, freeColor, sectionAround, sectionOf, sizeFor, type CanvasNote } from '@core/canvasNotes'
 import { AgentMotion } from './agentMotion'
 import { paintFolderSurface } from './folderSurface'
 import { groupTitle, paintGroupTitle, type GroupTitle } from './groupTitle'
@@ -41,7 +39,7 @@ import type { CanvasScene } from '@core/canvasScene'
 import { missingLayout, emptyLayout, LAYOUT_FILE, type LayoutSnapshot } from '@core/directoryLayout'
 import { frameHandles, resizeCursor } from './resizeHandles'
 import { LayoutEditor, type LayoutEditState } from './layoutEditor'
-import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum, geometry, type FolderShape, type ResizeEdge } from './spatialLayout'
+import { applyDirectoryLayout, expandFrame, bubbleLayout, frameBox, paintOrder, contentMinimum, geometry, type FolderShape } from './spatialLayout'
 import { entryRevision, isPicture, isTextual, type DirectorySnapshot, type DirectoryChange, type Entry, type FileSource, type FileType } from '@core/types'
 import { W0, H0, PAD, HEAD, GAP, PORTRAIT_RATIO, uniformGrid, planMap, planGroupRows, planWorkbench, spanFor, type Layout } from './layout'
 import { planGallery, planPortraitColumn, planPortraitRows } from './galleryLayout'
@@ -93,8 +91,6 @@ export interface NavigationState { canReturnToOrigin: boolean; canBack: boolean;
 
 export type FileAccent = { kind: 'added' | 'modified'; amount: number; glow: number }
 
-export interface NoteState { id: string; /** The folder it is in. */ dir: string; kind: CanvasNote['kind']; text: string; color?: string; editing: boolean; draft: boolean }
-
 export interface Callbacks {
   /** Only direct input and user navigation animation; never loading, resize or host playback. */
   onCameraInput?(): void
@@ -109,8 +105,6 @@ export interface Callbacks {
   taskActive?(project: string, directory: string): boolean
   onAgentDrag?(entry: Entry | null, event?: PointerEvent, selection?: Entry[]): boolean
   onMultiSelect?(entries: Entry[]): void
-  /** The area or text that is selected, and whether its words are being typed. */
-  onNote?(note: NoteState | null): void
   onEntryChange?(previous: Entry, current: Entry | null): void
   /** 拖拽放下：把 file 移到 dest。由界面层调用数据源执行，完成后回调 afterMove */
   onMove(file: Entry, dest: Entry, point?: { x: number; y: number }, entries?: Entry[]): void
@@ -154,8 +148,6 @@ export class Node {
   resultAt?: number
   mediaSize: { revision: string; width: number; height: number } | null = null
   children: Node[] | null = null
-  /** Titles of areas and free text in this folder. */
-  notes?: NoteNode[]
   state: State = 'unloaded'
   expanded = false; lastSeen = 0; loadedAt = 0
   childCount = 0; bucketCount = 0
@@ -360,7 +352,7 @@ export class CanvasEngine {
   private loadedImages?: Map<string, Entry>
   private readonly folderMotion = new FolderMotion()
   private readonly taskChanges = new TaskChanges()
-  private readonly agentMotion = new AgentMotion<Node | NoteNode>()
+  private readonly agentMotion = new AgentMotion<Node>()
   /** Folders that an agent is about to change, and until when that is expected. */
   private agentFolders = new Map<string, { actor: string; until: number }>()
   private readonly generationLinks = new GenerationLinks(() => this.frames.request())
@@ -375,10 +367,6 @@ export class CanvasEngine {
   private fly: { node: Node; from: Cam; to: { ox: number; oy: number; z: number }; t0: number; dur: number; zoomStep: boolean; spotlight?: Node[] } | null = null
   private selected: Node | null = null
   private multiple = new Set<Node>()
-  private drawnNotes: NoteHit[] = []
-  private selectedNote: NoteNode | null = null
-  private hoverNote: NoteNode | null = null
-  private typing = false
   private selectedEntries: Entry[] = []
   private marquee?: Marquee<Node>
   private multiFrame?: MediaRect & { member: Node }
@@ -717,10 +705,6 @@ export class CanvasEngine {
           titles = true
           limit = Math.min(limit, this.fitZ(child) * .94 / child.s)
         } else if (isPicture(child.fileType)) captions = true
-      }
-      for (const note of node.notes ?? []) {
-        x = Math.min(x, note.pos.x); y = Math.min(y, note.pos.y)
-        right = Math.max(right, note.pos.x + note.width); bottom = Math.max(bottom, note.pos.y + note.height)
       }
       if (right > x && bottom > y) return projectOverview({ x, y, w: right - x, h: bottom - y },
         this.VW, this.VH, this.bottomInset, titles, captions, limit, this.viewInsets)
@@ -1095,7 +1079,6 @@ export class CanvasEngine {
       const groupItems = node.virtual ? node.parent?.layoutSnapshot.document?.grouping?.groups[node.name]?.items : undefined
       const document = node.virtual ? (groupItems ? { ...emptyLayout(), items: groupItems } : null) : node.layoutSnapshot.document
       applyDirectoryLayout(node.children, node.layout, document)
-      if (!node.virtual) node.notes = noteNodes(node, node.bucketCount ? undefined : document?.notes, now())
       node.children.forEach(visit)
       if (expandFrame(node)) {
         bubbleLayout(node)
@@ -1162,7 +1145,6 @@ export class CanvasEngine {
       if (this.layoutEditor.interacting) { this.queueRefresh(dirPaths); return true }
       if (changed) {
         this.reflowLayouts()
-        this.checkNote()
         showAgent?.()
         if (success && !this.motionReduced) settle?.(now())
       }
@@ -1547,7 +1529,7 @@ export class CanvasEngine {
         ctx.globalAlpha = alpha
       }
       if (node.state !== 'loaded' || detail === 0 || !node.children?.length) {
-        if (sw >= 68 && sh >= 48 && (node.state === 'error' || (node.children?.length === 0 && !node.notes))) {
+        if (sw >= 68 && sh >= 48 && (node.state === 'error' || node.children?.length === 0)) {
           ctx.fillStyle = node.state === 'error' ? this.colors.warning : this.colors.secondary
           ctx.font = '10px ' + FONT
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
@@ -1578,7 +1560,7 @@ export class CanvasEngine {
     }
 
     node.lastSeen = this.frameNo
-    if (node.children!.length === 0 && !node.notes) {
+    if (node.children!.length === 0) {
       ctx.fillStyle = '#5c6573'; ctx.font = `${Math.max(12, Math.min(28, sw * 0.03))}px ${FONT}`
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       if (!this.workbench || node.parent) ctx.fillText(this.language === 'en' ? 'Empty folder' : this.language === 'zh-TW' ? '空資料夾' : '空文件夹', sx + sw / 2, sy + sh / 2)
@@ -1591,8 +1573,6 @@ export class CanvasEngine {
     const firstCaption = this.captions.length, firstHit = this.drawnStack.length
     const filesBefore = this.drawnFiles.length, dirsBefore = this.drawnDirs.length
     const liveAlpha = alpha * fade * (1 - (1 - detail) ** 2)
-    const notesBefore = this.drawnNotes.length
-    if (node.notes) this.drawNotes(node, ox, oy, z, liveAlpha, true)
     const stacked = this.drawStacks(node, ox, oy, z, liveAlpha)
     const visible = this.viewportIndex(node)?.candidates(
       ox - (VW / 2 + 1) / z, oy - (VH / 2 + 23) / z, ox + (VW / 2 + 1) / z, oy + (VH / 2 + 1) / z
@@ -1618,159 +1598,12 @@ export class CanvasEngine {
       this.drawnDirs.length = dirsBefore
       this.captions.length = firstCaption
     } else if (this.captions.length > firstCaption) this.drawCaptions(firstCaption, firstHit)
-    if (node.notes) this.drawNotes(node, ox, oy, z, liveAlpha, false)
-    if (!node.expanded) this.drawnNotes.length = notesBefore
     // Chrome is drawn after this group's contents, before later siblings: no click-through.
     this.drawFolderHeader(node, sx, sy, sw, sh, alpha, title)
   }
 
-  private drawNotes(dir: Node, ox: number, oy: number, z: number, alpha: number, sections: boolean) {
-    const { ctx, VW, VH } = this
-    // Areas inside of others are drawn on top of them.
-    const nodes = dir.notes!.filter(n => n.section === sections)
-    if (sections && nodes.length > 1) nodes.sort((a, b) => b.width * b.height - a.width * a.height)
-    ctx.save()
-    for (const node of nodes) {
-      const at = (this.agentMotion.size ? this.agentMotion.at(node, this.lastT) : undefined) ?? { x: node.pos.x, y: node.pos.y, w: node.width * node.s, h: node.height * node.s }
-      const box = { x: (at.x - ox) * z + VW / 2, y: (at.y - oy) * z + VH / 2, w: at.w * z, h: at.h * z }
-      if (box.x > VW + 8 || box.y > VH + 24 || box.x + box.w < -8 || box.y + box.h < -8) continue
-      const age = this.motionReduced ? 1 : Math.min(1, (this.lastT - node.bornAt) / 280)
-      if (age < 1) this.frames.request()
-      ctx.globalAlpha = alpha * Math.max(0, age)
-      const active = this.selectedNote === node, state = { active, hovered: this.hoverNote === node, editing: active && this.typing }
-      const scale = z * at.w / (node.width * node.s)
-      let grip = box
-      if (sections) grip = paintSection(ctx, node, box, scale, FONT, (text, w) => this.fitText(text, w), this.colors, state)
-      else paintText(ctx, node, box, scale, FONT, this.colors, { ...state, over: !!dir.children?.length && !!this.childAt(dir, at.x + at.w / 2, at.y + at.h / 2) })
-      this.drawnNotes.push({ node, box, grip, order: this.drawnStack.length })
-    }
-    ctx.restore()
-  }
-  /** Text is taken anywhere, an area by its title or its border. What lies on top of either comes first. */
-  private noteAt(x: number, y: number): NoteNode | null {
-    if (!this.workbench || !this.layoutEditor.active) return null
-    const within = (r: MediaRect, by = 0) => x >= r.x - by && x <= r.x + r.w + by && y >= r.y - by && y <= r.y + r.h + by
-    return this.drawnNotes.findLast(({ node, box, grip, order }) =>
-      (within(grip) || (node.section && within(box, 4) && !within(box, -5))) &&
-      !this.drawnStack.some((d, i) => i >= order && x >= d.sx && x <= d.sx + d.sw && y >= d.sy && y <= d.sy + d.sh))?.node ?? null
-  }
-
-  private publishNote() {
-    const n = this.selectedNote
-    this.frames.request()
-    this.cb.onNote?.(n && { id: n.id, dir: n.parent.entry?.path ?? '', kind: n.note.kind, text: n.saved.text, color: n.note.color, editing: this.typing, draft: n.draft })
-  }
-  private selectNote(node: NoteNode | null, typing = false) {
-    if (node) this.select(null)
-    if (this.selectedNote === node && this.typing === typing) return
-    this.selectedNote = node; this.typing = !!node && typing
-    this.publishNote()
-  }
-  /** After a refresh: it may be gone or look different. */
-  private checkNote() {
-    const n = this.selectedNote
-    if (!n) return
-    // Whoever is typing goes on, even if somebody else has just removed it.
-    if (!this.typing && !n.parent.notes?.includes(n)) this.selectNote(null)
-    else this.publishNote()
-  }
-  /** The selected area or text on screen, for the field and the tools that lie over it. */
-  noteView() {
-    const n = this.selectedNote
-    if (!n || !this.attached(n.parent)) return null
-    const c = this.camInFrame(this.cam, n.parent), z = c.z
-    const box = { x: (n.pos.x - c.ox) * z + this.VW / 2, y: (n.pos.y - c.oy) * z + this.VH / 2, w: n.width * z, h: n.height * z }
-    return { ...box, px: n.note.size * z, band: headOf(n.note.size) * z, width: this.VW, height: this.VH - this.bottomInset, moving: !!this.layoutEditor.gesture?.moved }
-  }
-  private noteDir(path: string) {
-    const dir = this.findLoaded(path)
-    if (!dir || dir.kind !== 'dir' || dir.state !== 'loaded' || !this.layoutEditor.active) { this.cb.onNotice('请先打开这个文件夹'); return }
-    if (dir.layoutSnapshot.error) { this.cb.onNotice(dir.layoutSnapshot.error); return }
-    if (dir.bucketCount || dir.canvasIndex) { this.cb.onNotice('这个文件夹按月份分组显示，暂时不能添加文字'); return }
-    return dir
-  }
-  /** As large as the folder's other words, unless that could not be read at this zoom. */
-  private noteSize(dir: Node, kind: CanvasNote['kind'], z: number) {
-    const usual = sizeFor(dir === this.root ? W0 : dir.width, kind), px = usual * z
-    return px >= 11 && px <= 30 ? usual : (kind === 'section' ? 16 : 14) / z
-  }
-  /** Nothing is saved until the words are there. */
-  addNote(kind: CanvasNote['kind'], path: string, client?: { x: number; y: number }) {
-    const dir = this.noteDir(path)
-    if (!dir || this.layoutEditor.interacting) return
-    const c = this.camInFrame(this.cam, dir), rect = this.canvas.getBoundingClientRect(), z = c.z, size = this.noteSize(dir, kind, z)
-    const x = client ? c.ox + (client.x - rect.left - this.VW / 2) / z : c.ox, y = client ? c.oy + (client.y - rect.top - this.VH / 2) / z : c.oy
-    this.draftNote(dir, kind === 'text' ? fitNote({ kind, text: '', x: x - INSET.x * size, y: y - (INSET.y + LINE / 2) * size, width: 1, height: 1, size, auto: true })
-      : { kind, text: '', x, y, width: Math.max(size * 12, 340 / z), height: Math.max(size * 8, 220 / z), size, color: this.nextColor(dir) })
-  }
-  private nextColor(dir: Node) { return freeColor(Object.fromEntries((dir.notes ?? []).map(n => [n.id, n.note]))) }
-  /** An area around what is selected. If there is one already, its title is edited. */
-  addSection() {
-    const nodes = this.multiple.size ? [...this.multiple] : this.selected ? [this.selected] : [], parent = nodes[0]?.parent
-    if (!parent?.entry || nodes.some(n => n.parent !== parent)) { this.cb.onNotice('请在同一层级选择项目'); return }
-    const dir = this.noteDir(parent.entry.path)
-    if (!dir || this.layoutEditor.interacting) return
-    const notes = Object.fromEntries((dir.notes ?? []).map(n => [n.id, n.note])), boxes = nodes.map(n => this.seenRect(n)), homes = new Set(boxes.map(b => sectionOf(notes, b)))
-    const home = homes.size === 1 && dir.notes?.find(n => homes.has(n.id))
-    if (home && dir.children!.filter(c => sectionOf(notes, this.seenRect(c)) === home.id).length === nodes.length) return this.selectNote(home, true)
-    const size = this.noteSize(dir, 'section', this.camInFrame(this.cam, dir).z)
-    this.draftNote(dir, { kind: 'section', text: '', size, color: this.nextColor(dir), ...sectionAround(boxes, size) })
-  }
-  private draftNote(dir: Node, note: CanvasNote) {
-    const node = NoteNode.fresh(dir, note)
-    dir.notes = [...dir.notes ?? [], node]
-    this.selectNote(node, true)
-  }
-  editNote() { if (this.selectedNote && !this.layoutEditor.interacting) this.selectNote(this.selectedNote, true) }
-  /** Text grows while it is typed. */
-  typeNote(text: string) {
-    const n = this.selectedNote
-    if (!n || !this.typing || n.section) return
-    n.set(fitNote({ ...n.saved, text }))
-    this.frames.request()
-  }
-  /** Nothing means the words stay as they were. Text without words is removed. */
-  async finishNote(text: string | null) {
-    const n = this.selectedNote
-    if (!n || !this.typing) return
-    const dir = n.parent, words = n.section ? text?.replace(/\s+/g, ' ').trim().slice(0, NOTE_LIMITS.title) : text?.replace(/\r/g, '').replace(/\s+$/, '').slice(0, NOTE_LIMITS.text)
-    this.typing = false
-    n.set(n.saved)
-    const without = () => { const rest = dir.notes?.filter(o => o !== n); dir.notes = rest?.length ? rest : undefined }
-    const lost = !dir.notes?.includes(n), fresh = n.draft || lost
-    if (fresh) without()
-    if (words === undefined || (fresh && !words) || (n.section && !words) || (!fresh && words === n.saved.text)) {
-      if (fresh) this.selectNote(null); else this.publishNote()
-      return
-    }
-    if (!words) return this.removeNote()
-    const saved = await this.layoutEditor.write(dir, () => {
-      n.draft = false
-      n.set(fitNote({ ...n.saved, text: words }))
-      if (fresh) dir.notes = [...dir.notes ?? [], n]
-    })
-    if (!saved && fresh) this.selectNote(null); else this.checkNote()
-  }
-  async changeNote(change: { color?: string | null; larger?: boolean }) {
-    const n = this.selectedNote
-    if (!n || n.draft || this.typing) return
-    await this.layoutEditor.write(n.parent, () => {
-      const { color, ...note } = n.note, size = change.larger === undefined ? note.size : note.size * (change.larger ? 1.25 : .8), next = change.color === undefined ? color : change.color
-      const grow = n.section ? headOf(size) - headOf(note.size) : 0
-      n.set(fitNote({ ...note, size, ...(next && { color: next }), ...(n.section ? { y: note.y - grow, height: note.height + grow } : !note.auto ? { width: note.width * size / note.size } : {}) } as CanvasNote))
-    })
-    this.checkNote()
-  }
-  async removeNote() {
-    const n = this.selectedNote
-    if (!n || n.draft) return
-    this.selectNote(null)
-    await this.layoutEditor.write(n.parent, () => { const rest = n.parent.notes?.filter(o => o !== n); n.parent.notes = rest?.length ? rest : undefined })
-  }
-
   /** What is seen of an item in its folder's units: the picture itself, or the frame. */
-  private seenRect(node: Node | NoteNode): MediaRect {
-    if (isNote(node)) return { x: node.pos.x, y: node.pos.y, w: node.width * node.s, h: node.height * node.s }
+  private seenRect(node: Node): MediaRect {
     const box = frameBox(node), frame = { x: box.x, y: box.y, w: box.width, h: box.height }
     return node.kind === 'file' ? this.visibleRect(node, frame) : frame
   }
@@ -1791,21 +1624,21 @@ export class CanvasEngine {
   }
   private watchAgent(dirs: Iterable<Node>) {
     if (!this.agentFolders.size || this.motionReduced || this.suspended || document.hidden) return
-    const before: { dir: Node; actor: string; places: Map<Node | NoteNode, { rect: MediaRect; x: number; y: number; s: number }> }[] = []
+    const before: { dir: Node; actor: string; places: Map<Node, { rect: MediaRect; x: number; y: number; s: number }> }[] = []
     for (const dir of dirs) {
       const expected = dir.entry && this.agentFolders.get(dir.entry.path)
       if (!expected) continue
       if (expected.until < now()) { this.agentFolders.delete(dir.entry!.path); continue }
-      if (dir.expanded && dir.children && dir.children.length < 256) before.push({ dir, actor: expected.actor, places: new Map([...dir.children, ...dir.notes ?? []].map(c => [c, { rect: this.seenRect(c), x: c.pos.x, y: c.pos.y, s: c.s }])) })
+      if (dir.expanded && dir.children && dir.children.length < 256) before.push({ dir, actor: expected.actor, places: new Map(dir.children.map(c => [c, { rect: this.seenRect(c), x: c.pos.x, y: c.pos.y, s: c.s }])) })
     }
     return before.length ? () => {
       const time = now()
       for (const { dir, actor, places } of before) {
         if (!this.attached(dir)) continue
-        this.agentMotion.start(actor, [...dir.children ?? [], ...dir.notes ?? []].flatMap(node => {
+        this.agentMotion.start(actor, (dir.children ?? []).flatMap(node => {
           const old = places.get(node)
           // A folder that only grew around its contents was not touched. Its frame has a motion of its own.
-          if (!old || (!isNote(node) && node.kind === 'dir' && old.x === node.pos.x && old.y === node.pos.y && old.s === node.s)) return []
+          if (!old || (node.kind === 'dir' && old.x === node.pos.x && old.y === node.pos.y && old.s === node.s)) return []
           return [{ node, from: old.rect, to: this.seenRect(node) }]
         }), time, this.camInFrame(this.cam, dir).z)
       }
@@ -2957,14 +2790,13 @@ export class CanvasEngine {
     return frame
   }
 
-  private createAlignment(moving: (Node | NoteNode)[]) {
+  private createAlignment(moving: Node[]) {
     const parent = moving[0].parent
     if (!this.workbench || !this.snapToNodes || !parent?.children) return
     const { ox, oy, z } = this.camInFrame(this.cam, parent)
     const w = this.VW / z, h = this.VH / z
-    const selected = new Set<unknown>(moving)
-    const bounds = (node: Node | NoteNode) => {
-      if (isNote(node)) return this.seenRect(node)
+    const selected = new Set(moving)
+    const bounds = (node: Node) => {
       const box = frameBox(node)
       const frame = { x: box.x, y: box.y, w: box.width, h: box.height }
       return node.kind === 'dir' ? { ...frame, folder: true } : this.visibleRect(node, frame)
@@ -2972,11 +2804,8 @@ export class CanvasEngine {
     const box = selectionBounds(moving.map(bounds))
     const usable = (r: MediaRect) => Math.max(r.w, r.h) * z >= 28
     if (!usable(box)) return
-    // What is inside an area moves along with it and is no place to align to.
-    const own = this.layoutEditor.gesture?.riders
-    own?.forEach(n => selected.add(n))
     const targets = parent.children.filter(n => !selected.has(n) && !this.stackedFiles.has(n)).map(bounds).filter(usable)
-    const gutter = moving.every(n => !isNote(n) && n.kind === 'dir') ? folderGutter(this.fitZ(parent)) : undefined
+    const gutter = moving.every(n => n.kind === 'dir') ? folderGutter(this.fitZ(parent)) : undefined
     if (targets.length) return new DragAlignment(box, targets, z, { x: ox - w / 2, y: oy - h / 2, w, h }, gutter)
   }
 
@@ -3470,7 +3299,7 @@ export class CanvasEngine {
     const root = this.root?.entry?.path
     if (!root || !this.VW || !this.VH) return null
     const held = actor && this.agentMotion.size ? this.agentMotion.held(actor, now()) : undefined
-    if (held?.node.parent && this.attached(held.node.parent)) {
+    if (held?.node.parent && this.attached(held.node)) {
       const c = this.camInFrame(this.cam, held.node.parent), r = held.rect, at = held.corner ? 1 : .6
       return { x: (r.x + r.w * at - c.ox) * c.z + this.VW / 2, y: (r.y + r.h * at - c.oy) * c.z + this.VH / 2, width: this.VW, height: this.VH, key: held.key }
     }
@@ -3478,13 +3307,6 @@ export class CanvasEngine {
     for (const path of paths.slice(0, 40)) {
       // Inside a folder that has not been opened, the folder is what can be pointed at.
       for (let at = path; under(root, at) && at !== root; at = at.replace(/[/\\][^/\\]+$/, '')) {
-        const id = noteIdOf(at.replace(/^.*[/\\]/, ''))
-        const note = id && this.findLoaded(at.replace(/[/\\][^/\\]+$/, ''))?.notes?.find(n => n.id === id)
-        if (note) {
-          const c = this.camInFrame(this.cam, note.parent)
-          boxes.push({ x: (note.pos.x - c.ox) * c.z + this.VW / 2, y: (note.pos.y - c.oy) * c.z + this.VH / 2, w: note.width * c.z, h: (note.section ? headOf(note.note.size) : note.height) * c.z })
-          break
-        }
         const node = this.findLoaded(at)
         if (node) { boxes.push(this.visibleRect(node, this.screenRect(node))); break }
       }
@@ -3660,7 +3482,6 @@ export class CanvasEngine {
 
   // ---------- 选中与预览 ----------
   private selectMany(nodes: Set<Node>) {
-    if (this.selectedNote) this.selectNote(null)
     this.frames.request()
     this.multiFrame = undefined
     if (nodes.size < 2) { this.select(nodes.values().next().value ?? null); return }
@@ -3671,7 +3492,6 @@ export class CanvasEngine {
     this.cb.onMultiSelect?.(this.selectedEntries)
   }
   private select(node: Node | null) {
-    if (this.selectedNote) this.selectNote(null)
     this.frames.request()
     this.multiFrame = undefined
     if (this.multiple.size) { this.multiple.clear(); this.selectedEntries = []; this.cb.onMultiSelect?.([]) }
@@ -3885,13 +3705,6 @@ export class CanvasEngine {
     // pan：按在空白处（或按着空格）平移；press：按在文件或文件夹把手上，还没决定是点击还是拖
     let pan = false, press: Node | null = null, lastPinch = 0, moved = 0
     let gripPress = false
-    let notePress: NoteNode | null = null, lastNote: { node: NoteNode; t: number } | null = null
-    /** The second click on the same words is for writing. */
-    const tapNote = (node: NoteNode) => {
-      const twice = lastNote?.node === node && now() - lastNote.t < DBL_MS
-      lastNote = twice ? null : { node, t: now() }
-      this.selectNote(node, twice)
-    }
     let actionPress: { node: Node; action: FolderAction | 'stack' | 'play'; stack?: OverviewStack<Node> } | null = null
     let lpTimer = 0                                            // 长按拿起文件夹
     let lastClick: { t: number; x: number; y: number; target: Node | null } | null = null
@@ -3920,17 +3733,14 @@ export class CanvasEngine {
       for (const direction of ['width', 'height', 'both', 'reverse']) canvas.classList.toggle(`resizing-${direction}`, axis === direction)
       const action = !(this.spaceHeld || this.handTool) && this.mouse ? this.hitAction(this.mouse.x, this.mouse.y) : null
       const hover = !action && !axis && !gesture && !this.drag && !this.spaceHeld && !this.handTool && this.mouse
-      const word = hover ? this.noteAt(hover.x, hover.y) : null
-      if (word !== this.hoverNote) { this.hoverNote = word; this.frames.request() }
-      const file = hover && !word ? this.hitFile(hover.x, hover.y) : null
-      const grip = !!word || hover && !file && this.selectionGrip(hover.x, hover.y)
+      const file = hover ? this.hitFile(hover.x, hover.y) : null
+      const grip = hover && !file && this.selectionGrip(hover.x, hover.y)
       canvas.classList.toggle('selection-move', !!grip)
       const folder = hover && !file && !grip ? this.hitDirHandle(hover.x, hover.y) : null
       canvas.classList.toggle('folder-grab', !this.workbench && !!folder?.parent)
       canvas.classList.toggle('folder-move', this.workbench && !!folder?.parent)
       canvas.classList.toggle('header-action', !!action && !this.layoutEditor.interacting && !this.drag && !axis)
-      canvas.title = axis ? this.selectedNote ? '' : '拖动调整文件夹边界，内容保持原位'
-        : word ? word.section ? '拖动整个分区，双击修改标题' : '拖动文字，双击修改'
+      canvas.title = axis ? '拖动调整文件夹边界，内容保持原位'
         : grip ? '拖动整个选区'
         : action?.action === 'play' ? '播放 ' + action.node.name
         : action?.action === 'stack' ? ''
@@ -3970,27 +3780,14 @@ export class CanvasEngine {
         }
       }
       if (this.focus) this.unfocus()
-      // Leaving the field saves what was typed.
-      if (this.typing) { (document.activeElement as HTMLElement | null)?.blur(); if (this.layoutEditor.busy) return }
       try { canvas.setPointerCapture(e.pointerId) } catch { /* 指针已失效 */ }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
       if (pointers.size === 1) {
         moved = 0; this.fly = null; gripPress = false
         const { x, y } = rel(e)
         const resize = !(this.spaceHeld || this.handTool) && this.layoutEditor.active ? this.resizeHandleAt(x, y) : null
-        const additive = e.shiftKey || e.metaKey || e.ctrlKey
-        const words = resize ? isNote(resize.node) ? resize.node : null : this.spaceHeld || this.handTool || additive || this.pickReference ? null : this.noteAt(x, y)
-        // A finger moves the canvas until something is selected.
-        if (words && (e.pointerType !== 'touch' || words === this.selectedNote)) {
-          if (words !== this.selectedNote) this.selectNote(words)
-          this.cam = this.camInFrame(this.cam, words.parent)
-          press = null; pan = false; lastClick = null; actionPress = null
-          this.mouse = { x, y }
-          if (this.layoutEditor.begin(words as unknown as Node, resize?.edge ?? false, x, y, this.cam.z)) notePress = words
-          setCursor()
-          return
-        }
         const f = this.spaceHeld || this.handTool || resize ? null : this.hitFile(x, y)
+        const additive = e.shiftKey || e.metaKey || e.ctrlKey
         const grip = !f && !resize && !additive && !this.spaceHeld && !this.handTool && this.selectionGrip(x, y)
         // Selecting never writes a layout or starts a file move.
         if (!resize && !grip && this.workbench && !this.spaceHeld && !this.handTool && e.pointerType !== 'touch' && !this.pickReference) {
@@ -4009,7 +3806,7 @@ export class CanvasEngine {
           this.mouse = { x, y }; setCursor(); return
         }
         const d = this.spaceHeld || this.handTool || f || resize ? null : this.hitDirHandle(x, y)
-        if (resize) { press = resize.node as Node; pan = false }
+        if (resize) { press = resize.node; pan = false }
         else if (grip) { press = grip; gripPress = true; pan = false }
         // One finger moves the canvas, also over pictures. Only what is already selected moves instead.
         else if (e.pointerType === 'touch' && this.workbench && (f?.node ?? d) && (f?.node ?? d) !== this.selected) { press = null; pan = true; this.motion.beginPan(now()) }
@@ -4061,7 +3858,7 @@ export class CanvasEngine {
         lastClick = null
         moved = DRAG_START_PX
         // 第二根手指：放弃拖动，转成捏合
-        clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); press = null; notePress = null; actionPress = null; pan = false
+        clearHold(); this.cancelDrag(); this.layoutEditor.cancel(); press = null; actionPress = null; pan = false
         const [a, b] = [...pointers.values()]; lastPinch = Math.hypot(a.x - b.x, a.y - b.y)
       }
       setCursor()
@@ -4075,9 +3872,8 @@ export class CanvasEngine {
       const dx = e.clientX - p.x, dy = e.clientY - p.y
       p.x = e.clientX; p.y = e.clientY
       // A shaky tap may cross many pixels in total without ever leaving the click target.
-      if (actionPress || press || notePress) moved = Math.max(moved, Math.hypot(e.clientX - p.startX, e.clientY - p.startY))
+      if (actionPress || press) moved = Math.max(moved, Math.hypot(e.clientX - p.startX, e.clientY - p.startY))
       if (actionPress) return
-      if (notePress) { this.layoutEditor.move(this.mouse.x, this.mouse.y, e.shiftKey); setCursor(); return }
       if (pointers.size === 1 && press) {
         if (moved > DRAG_START_PX && press.entry && !this.layoutEditor.gesture?.resize &&
             this.cb.onAgentDrag?.(press.entry, e, this.agentSelection(press))) {
@@ -4120,16 +3916,6 @@ export class CanvasEngine {
         pan = pointers.size === 1
         lastClick = null
         moved = DRAG_START_PX
-        setCursor()
-        return
-      }
-      if (notePress) {
-        const node = notePress, resized = !!this.layoutEditor.gesture?.resize, { x, y } = rel(e)
-        notePress = null
-        if (e.type === 'pointerup' && moved >= DRAG_START_PX) this.layoutEditor.move(x, y, e.shiftKey)
-        const dragged = this.layoutEditor.gesture?.moved
-        void this.layoutEditor.end(e.type !== 'pointerup')
-        if (e.type === 'pointerup' && !dragged && !resized) tapNote(node)
         setCursor()
         return
       }
@@ -4220,8 +4006,6 @@ export class CanvasEngine {
         lastClick = null
       } else if (!this.handTool && !this.spaceHeld && moved < DRAG_START_PX && e.type === 'pointerup') {
         const { x, y } = rel(e), t = now()
-        const words = e.pointerType === 'touch' && !press && this.noteAt(x, y)
-        if (words) { tapNote(words); pan = false; lastClick = null; setCursor(); return }
         const file = press ? null : this.hitFile(x, y)
         const target = press ?? (file ? Math.max(file.sw, file.sh) >= FILE_HIT_PX ? file.node : null : this.hitDirHandle(x, y))
         if (lastClick && lastClick.target === target && t - lastClick.t < DBL_MS && Math.hypot(x - lastClick.x, y - lastClick.y) < DBL_PX) {
@@ -4261,8 +4045,6 @@ export class CanvasEngine {
       this.motion.cancel()
       if (!this.root || this.drag || this.layoutEditor.interacting) return
       const { x, y } = rel({ clientX, clientY })
-      const words = this.noteAt(x, y)
-      if (words) { this.selectNote(words); return }
       const f = this.hitFile(x, y)
       let target: Node | null, dir: Node
       if (f && Math.max(f.sw, f.sh) >= FILE_HIT_PX) { target = f.node; dir = f.node.realDir! }
@@ -4303,8 +4085,7 @@ export class CanvasEngine {
         this.cb.onAgentDrag?.(null)
         actionPress = null
         if (this.marquee) { this.marquee = undefined; pointers.clear(); setCursor() }
-        else if (this.layoutEditor.gesture) { this.layoutEditor.cancel(); press = null; notePress = null; pan = false; setCursor() }
-        else if (this.selectedNote) this.selectNote(null)
+        else if (this.layoutEditor.gesture) { this.layoutEditor.cancel(); press = null; pan = false; setCursor() }
         else if (this.drag) { this.cancelDragAndReturn(); press = null; setCursor() }
         else if (this.focus) this.closeReader()
         else if (this.selected || this.multiple.size) this.select(null); else this.up()
@@ -4316,9 +4097,7 @@ export class CanvasEngine {
         // 空格：按住拖动是平移；单按一下（没拖）松开时预览
         e.preventDefault()
         if (!e.repeat) { this.spaceHeld = true; this.spaceUsed = false; setCursor() }
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && this.selectedNote) { e.preventDefault(); void this.removeNote() }
-      else if (e.key === 'Enter' && this.selectedNote) { e.preventDefault(); this.editNote() }
-      else if (e.key === 'Enter') { if (this.selected) { e.preventDefault(); this.openPreview() } }
+      } else if (e.key === 'Enter') { if (this.selected) { e.preventDefault(); this.openPreview() } }
     })
     on(window, 'keyup', e => {
       if (this.spaceHeld || this.layoutEditor.gesture) this.frames.request()
@@ -4327,7 +4106,7 @@ export class CanvasEngine {
       this.spaceHeld = false; setCursor()
       if (!this.spaceUsed && this.keyboardEnabled && this.selected) this.openPreview()
     })
-    on(window, 'blur', () => { this.motion.cancel(); this.wheelGesture.reset(); this.cb.onAgentDrag?.(null); this.marquee = undefined; this.spaceHeld = false; clearHold(); release(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; notePress = null; actionPress = null; pan = false; setCursor() })
+    on(window, 'blur', () => { this.motion.cancel(); this.wheelGesture.reset(); this.cb.onAgentDrag?.(null); this.marquee = undefined; this.spaceHeld = false; clearHold(); release(); this.cancelDrag(); this.layoutEditor.cancel(); pointers.clear(); press = null; actionPress = null; pan = false; setCursor() })
   }
 
   private hitLabel(x: number, y: number) {
@@ -4385,20 +4164,10 @@ export class CanvasEngine {
     if (!(await this.load(n)) || root !== this.root || !this.attached(n) || this.layoutEditor.interacting) return
     if (!this.layoutEditor.active) { this.cb.onNotice('切换到「自由摆放」即可整理布局。'); return }
     this.cam = this.camInFrame(this.cam, n.parent ?? n)
-    if (n.notes) return this.arrangeWithNotes(n, true)
     // Reserve a readable toolbar at the current zoom without resizing any child.
     const scale = this.screenRect(n).w / n.width
     const gap = n.children?.some(child => child.kind === 'dir') ? folderGutter(scale).y : Math.max(GAP, 26 / scale)
     await this.layoutEditor.arrange(n, Math.max(HEAD, (FOLDER_HEADER_HEIGHT + 12) / scale), gap)
-  }
-
-  /** Titled areas stay together, with their title above them. */
-  private async arrangeWithNotes(dir: Node, keep: boolean) {
-    try {
-      const folder = await this.folderPlaces(dir.entry!.path, !keep)
-      if (!this.attached(dir) || folder.view.grouping) return
-      await this.layoutEditor.apply(dir, arrangeInAreas(folder, blocksOf(folder, []), undefined, keep), (dir, layout) => noteNodes(dir, layout.notes, now()))
-    } catch (error) { this.cb.onNotice(error instanceof Error ? error.message : '整理失败，请重试') }
   }
 
   async galleryFolder(path: string) {
@@ -4406,7 +4175,6 @@ export class CanvasEngine {
     if (!n || n.virtual || n.kind !== 'dir' || this.galleryPreparing || this.layoutEditor.interacting) return
     if (!(await this.load(n)) || root !== this.root || !this.attached(n) || this.layoutEditor.interacting) return
     if (!this.layoutEditor.active) { this.cb.onNotice('切换到「自由摆放」即可排列图片墙。'); return }
-    if (n.notes?.some(note => note.section)) return this.arrangeWithNotes(n, false)
     const files = n.children!.filter(c => c.kind === 'file')
     if (!files.length) { this.cb.onNotice('进入含有图片或视频的目录后，可以排列图片墙。'); return }
     const revision = n.layoutSnapshot.revision, children = n.children
@@ -4432,12 +4200,7 @@ export class CanvasEngine {
     } finally { this.galleryPreparing = false }
   }
 
-  private resizeHandles(): { edge: ResizeEdge; x: number; y: number; node: Node | NoteNode }[] {
-    const note = this.selectedNote
-    if (note) {
-      const view = this.typing ? null : this.noteView()
-      return view ? frameHandles(view).filter(h => note.section || h.edge === 'e' || h.edge === 'w' ? true : false).concat(note.section || view.h >= 80 || view.w < 40 ? [] : [{ edge: 'e', x: view.x + view.w, y: view.y + view.h / 2 }]).map(h => ({ ...h, node: note })) : []
-    }
+  private resizeHandles() {
     const n = this.selected
     if (n && this.workbench && n.kind === 'file' && n.parent && ['image', 'video'].includes(n.entry?.fileType ?? '') && this.multiple.size < 2)
       return frameHandles(this.visibleRect(n, this.screenRect(n))).filter(handle => handle.edge.length === 2).map(handle => ({ ...handle, node: n }))
@@ -4449,7 +4212,6 @@ export class CanvasEngine {
     // Leave the rest of the border available for moving the group by its frame.
     const handle = handles.find(h => Math.abs(x - h.x) <= 10 && Math.abs(y - h.y) <= 10)
     if (!handle) return null
-    if (isNote(handle.node)) return handle
     const top = this.hitTop(x, y)
     if (top?.header && top.node !== handle.node && CanvasEngine.contains(handle.node, top.node)) return null
     const action = this.hitAction(x, y)?.action
@@ -4898,7 +4660,7 @@ export class CanvasEngine {
     this.overviewImages = 0
     this.folderTextures.beginFrame(this.motionReduced ? undefined : this.lastT)
     this.stackedFiles.clear(); this.stackCovers = 0; this.stackedOverview = false
-    this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []; this.drawnStack = []; this.drawnNotes = []
+    this.drawnCount = 0; this.drawnDirs = []; this.drawnFiles = []; this.drawnLabels = []; this.drawnStack = []
     // 聚焦中的代码格子缩小到画不出代码了，就退出聚焦；飞行被打断则放弃等待聚焦
     if (this.focus && this.screenRect(this.focus).w < CODE_PX) this.unfocus()
     if (this.pendingFocus && !this.fly) this.pendingFocus = null
@@ -5034,7 +4796,7 @@ export class CanvasEngine {
         generation,
         contentDirection: this.contentDirection(c, t),
         stackedOverview: this.stackedOverview,
-        emptyProject: this.root.state === 'loaded' && !this.root.children?.length && !this.root.notes,
+        emptyProject: this.root.state === 'loaded' && !this.root.children?.length,
         fps, drawn: this.drawnCount, loaded: this.loadedDirs.size, unloaded: this.unloadCount,
         depth: path.length - 1, thumbs: this.thumbs.size,
         count: path[path.length - 1].childCount,

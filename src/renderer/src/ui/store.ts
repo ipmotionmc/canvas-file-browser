@@ -2,7 +2,7 @@ import type { LayoutEditState } from '../canvas/layoutEditor'
 import { create } from 'zustand'
 import type { Entry } from '@core/types'
 import type { FileTaskProgress } from '@core/fileTask'
-import type { CanvasEngine, NavigationState, NoteState, Stats } from '../canvas/engine'
+import type { CanvasEngine, NavigationState, Stats } from '../canvas/engine'
 import type { SeedInput } from '@core/seedSelection'
 import type { Seed, ShotLink } from '@core/seed'
 
@@ -41,8 +41,6 @@ interface UiState {
   navigation: NavigationState
   selected: Entry | null
   multiSelection: Entry[]
-  /** The area or text selected on the canvas. */
-  note: NoteState | null
   inspectorOpen: boolean
   preview: { files: Entry[]; index: number; shotFocus?: ShotFocus; restored?: boolean } | null
   pathEditing: string | null     // 路径输入框打开时的初始内容
@@ -66,7 +64,7 @@ export function workspaceReference(state: Pick<UiState, 'browser' | 'preview' | 
 export const useUi = create<UiState>(set => ({
   canvasPanel: null, seedDraft: null,
   layoutEdit: { active: false, busy: false, status: '', canUndo: false, canRedo: false },
-  root: null, crumbs: [], stats: null, selected: null, multiSelection: [], note: null, inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
+  root: null, crumbs: [], stats: null, selected: null, multiSelection: [], inspectorOpen: false, preview: null, pathEditing: null, pathMode: 'go', toast: null, renaming: null, codeFocus: null,
   navigation: { canBack: false, canReturnToOrigin: false, canForward: false, moving: false, dir: null },
   pathJumping: false, canUndoFiles: false, canRedoFiles: false, fileBusy: false, fileTask: null,
   browser: 'closed', mode: 'canvas', tabs: [], editingTab: null, refresh: 0,
@@ -81,7 +79,7 @@ export const useUi = create<UiState>(set => ({
   set: p => set(state => ({
     ...(state.browser === 'visible' && p.browser !== 'visible' && ('preview' in p || p.renaming || p.root) ? { browser:'background' as const } : {}),
     ...(p.fileBusy === false || 'renaming' in p && p.renaming === null ? { refresh: state.refresh+1 } : {}),
-    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], editingTab: null, mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], note: null, seedDraft: null, toast: null } : {}),
+    ...(p.root && (p.root.path !== state.root?.path || p.root.id !== state.root?.id) ? { tabs: [], editingTab: null, mode: 'canvas' as const, preview: null, stats: null, selected: null, multiSelection: [], seedDraft: null, toast: null } : {}),
     ...(p.renaming ? { preview: null } : {}),
     ...p
   })),

@@ -1,5 +1,4 @@
 import type { CanvasActivity, CanvasPicture, CanvasRequest, CanvasState } from '@core/canvasOps'
-import { noteIdOf, noteName } from '@core/canvasNotes'
 import { parentPath } from '@core/fileGroup'
 import { projectSeeds } from '@core/seed'
 import { isPicture, type FileSource } from '@core/types'
@@ -9,7 +8,7 @@ import { CanvasEngine, type Callbacks } from '../canvas/engine'
 import { usePreferences } from '../preferences/store'
 import { translate } from '../preferences/translate'
 import { phone } from '../sources/runtime'
-import { baseOf, toast } from '../ui/ops'
+import { toast } from '../ui/ops'
 import { useUi } from '../ui/store'
 import { showActivity } from './cursors'
 
@@ -87,7 +86,7 @@ function state(): CanvasState {
   const preview = ui.preview?.files[ui.preview.index]?.path ?? ui.codeFocus?.path
   const selected = ui.multiSelection.length ? ui.multiSelection : ui.selected ? [ui.selected] : []
   return {
-    viewing: engine?.currentDir()?.path ?? null, selected: ui.note && !ui.note.draft ? [ui.note.dir.replace(/[/\\]$/, '') + (ui.note.dir.includes('\\') ? '\\' : '/') + noteName(ui.note.id)] : selected.map(e => e.path), ...(preview && { preview }),
+    viewing: engine?.currentDir()?.path ?? null, selected: selected.map(e => e.path), ...(preview && { preview }),
     surface: hidden ? 'hidden' : ui.browser === 'visible' ? 'browser' : preview ? 'preview' : ui.mode === 'canvas' ? 'canvas' : 'list',
   }
 }
@@ -113,9 +112,7 @@ function report() {
   finishedWork = []
   if (!last) return
   engine?.reframe()
-  const agents = new Set(work.map(w => w.actor.id)), all = [...new Set(work.flatMap(w => w.paths))], parents = [...new Set(all.map(parentPath))]
-  // Words on the canvas are shown by going to their folder.
-  const paths = all.filter(p => noteIdOf(baseOf(p)) === undefined)
+  const agents = new Set(work.map(w => w.actor.id)), paths = [...new Set(work.flatMap(w => w.paths))], parents = [...new Set(paths.map(parentPath))]
   const name = last.actor.name || 'Agent'
   const text = work.length === 1 ? name + ' · ' + last.text : agents.size === 1 ? `${name} · 完成了 ${work.length} 次整理` : `${agents.size} 个会话完成了 ${work.length} 次整理`
   toast(text, { kind: work.some(w => w.state !== 'done') ? 'bad' : 'ok', batches: work.map(w => w.batch), folders: parents,

@@ -1,5 +1,3 @@
-import { checkNotes, type CanvasNotes } from './canvasNotes'
-
 /** Portable, directory-relative layout contract shared by the filesystem and canvas. */
 export const LAYOUT_FORMAT = 'canvas-file-browser/layout'
 export const LAYOUT_FILE = 'layout.json'
@@ -20,8 +18,6 @@ export interface DirectoryLayout {
   version: 1
   canvas?: { x?: number; y?: number; width: number; height: number }
   items: Record<string, LayoutItem>
-  /** Titles of areas and free text, by id. Older versions keep them without showing them. */
-  notes?: CanvasNotes
   /** View-only month buckets; names are labels, never filesystem paths. */
   grouping?: { mode: 'month'; groups: Record<string, GroupLayout>; [key: string]: unknown }
   [key: string]: unknown
@@ -82,7 +78,6 @@ export function parseDirectoryLayout(value: unknown): DirectoryLayout {
     }
   }
   checkItems(value.items)
-  checkNotes(value.notes)
   if (value.grouping !== undefined) {
     if (!object(value.grouping) || value.grouping.mode !== 'month' || !object(value.grouping.groups)) throw new Error('自动分组布局无效。')
     checkItems(value.grouping.groups, true)

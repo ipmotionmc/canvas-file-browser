@@ -7,7 +7,7 @@ export interface CanvasOp {
   actor: CanvasActor
   /** Steps that were made together and are undone together. */
   batch: string
-  type: 'layout' | 'note' | 'move' | 'group' | 'ungroup' | 'rename' | 'trash' | 'undo'
+  type: 'layout' | 'move' | 'group' | 'ungroup' | 'rename' | 'trash' | 'undo'
   /** What it was about: the items that changed place, or files with their new names. */
   paths: string[]
   text: string

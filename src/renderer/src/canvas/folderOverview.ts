@@ -3,7 +3,6 @@ import { assetRadius } from './assetSurface'
 import { isCsv } from '@core/csvTable'
 import { entryRevision, isPicture, isTextual, type Entry } from '@core/types'
 import type { Node } from './engine'
-import { paintSectionFrame } from './notes'
 import { mediaBounds, type MediaRect } from './mediaGeometry'
 import { paintFolderSurface } from './folderSurface'
 import { paintOverviewTile, paintRegionPreview } from './overviewTiles'
@@ -177,7 +176,6 @@ export function paintFolderOverview(
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, Math.min(12, w * .075, h * .1))
   ctx.clip()
-  for (const note of node.notes ?? []) if (note.section) paintSectionFrame(ctx, { x: x + (note.pos.x - node.originX) * sx, y: y + (note.pos.y - node.originY) * sy, w: note.width * sx, h: note.height * sy }, note.note.color, colors)
   if (node.children) {
     for (const child of paintOrder(node.children)) {
       const b = frameBox(child)
