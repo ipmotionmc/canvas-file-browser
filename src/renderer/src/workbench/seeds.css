@@ -128,7 +128,9 @@
 .seed-picker-head { display:flex; }
 .wb .seed-picker .seed-picker-head button:last-child:not(:first-child) { width:auto; }
 .wb .seed-composer:has(.seed-picker-row [aria-pressed=true]) { inset:auto auto 66px 50%; transform:translateX(-50%) !important; }
-.seed-composer:has(.seed-picker-row [aria-pressed=true]) :is(.seed-form>:not(.seed-fields), .seed-fields>:not(.seed-picker-row)) { display:none; }
+/* In two steps, see workspaceHeader.css. */
+.seed-composer:has(.seed-picker-row [aria-pressed=true]) { --seed-picking:1; }
+@container style(--seed-picking:1) { .wb .seed-composer :is(.seed-form>:not(.seed-fields), .seed-fields>:not(.seed-picker-row)) { display:none; } }
 .wb .seed-composer:has(.seed-picker-row [aria-pressed=true]) .seed-picker-row { padding:0; }
 .wb-content:has(.seed-picker-row [aria-pressed=true]) #stage { cursor:crosshair; }
 

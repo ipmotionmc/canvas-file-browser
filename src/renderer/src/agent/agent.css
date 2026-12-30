@@ -73,6 +73,8 @@
 
 .agent-composer form { display:flex; align-items:flex-end; gap:10px; }
 #agent-prompt { min-height:42px; max-height:140px; line-height:1.7; flex:1; min-width:0; resize:none; font:12px/1.7 var(--font-ui); color:#d3e0cb; padding:0; border:0; outline:none; background:none; -webkit-user-select:text; user-select:text; scrollbar-width:thin; }
+/* Grows with its text without a script that measures the page. */
+.desktop-dock #agent-prompt { field-sizing:content; }
 #agent-prompt::placeholder { color:#6e8662; }
 /* Mentioned files are painted behind the prompt's own text, in a layer laid out exactly like the textarea. */
 .agent-prompt-field { position:relative; flex:1; min-width:0; display:flex; }

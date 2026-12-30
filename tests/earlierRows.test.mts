@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pageStart } from '../src/renderer/src/agent/earlierRows.ts'
+import { pageStart, trimmedStart } from '../src/renderer/src/agent/earlierRows.ts'
 import type { TimelineRow } from '../src/renderer/src/agent/timeline.ts'
 
 const row = (role: 'user' | 'assistant', i: number, steering = false) =>
@@ -15,4 +15,13 @@ test('a page starts with a nearby question, always moves back, and reaches the f
   assert.equal(pageStart(rows.slice(0, 30), 30), 0)
   // A follow-up sent during a turn is not a question of its own, and a long answer cannot be searched forever.
   assert.equal(pageStart(rows.map((_, i) => row(i ? 'user' : 'assistant', i, true)), 200), 160)
+})
+
+test('a conversation that stays open keeps only its latest part, and short growth moves nothing', () => {
+  const rows = Array.from({ length: 700 }, (_, i) => row(i % 15 ? 'assistant' : 'user', i))
+  assert.equal(trimmedStart(rows.slice(0, 120), 0), 0)
+  let start = 0, most = 0
+  for (let n = 1; n <= rows.length; n++) { start = trimmedStart(rows.slice(0, n), start); most = Math.max(most, n - start) }
+  assert.equal(most, 120)
+  assert.ok(start > 580)
 })
