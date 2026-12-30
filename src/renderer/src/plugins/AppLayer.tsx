@@ -6,6 +6,8 @@ import { goBack, useMobile } from '../mobile/nav'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { host, native, phone } from '../sources/runtime'
+import { showPopup } from '../ui/CanvasMenu'
+import { confirmed } from '../ui/confirm'
 import { toast } from '../ui/ops'
 import { Activity } from './Activity'
 import { PluginIcon, tintOf } from './look'
@@ -36,8 +38,8 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
   const [asking, ask] = useState(false)
   const [log, showLog] = useState(false), reload = useRef<() => void>(undefined)
   const name = pluginName(plugin, locale), status = usePlugins((s) => s.status[plugin.key])
-  const close = () => {
-    if (usePlugins.getState().dirty.has(appId(plugin.key)) && !confirm(tr('插件中有未保存的修改，仍要关闭吗？') + '\n' + name)) return
+  const close = async () => {
+    if (usePlugins.getState().dirty.has(appId(plugin.key)) && !await confirmed({ title: tr('插件中有未保存的修改，仍要关闭吗？'), detail: name, action: tr('关闭') })) return
     if (mobile) goBack()
     closeApp(plugin.key)
   }
@@ -46,19 +48,19 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
     const { left, bottom } = event.currentTarget.getBoundingClientRect()
     const running = status?.backend === 'running' || status?.backend === 'waiting'
     const items: MenuItem[] = [
-      { id: 'reload', label: tr('重新载入') },
-      ...(mobile ? [{ id: 'log', label: tr('活动记录') }] : []),
-      ...(!phone && may(plugin, 'backend') && plugin.state === 'on' ? [{ id: 'restart', label: tr(running ? '重启后台' : '启动后台') }, ...(running ? [{ id: 'stop', label: tr('停止后台') }] : [])] : []),
-      ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'folder', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), ...(dev && native && plugin.state === 'on' ? [{ id: 'browser', label: tr('在内置浏览器里打开') }] : []), { id: 'about', label: tr('详情与权限') }] : []),
+      { id: 'refresh', label: tr('重新载入') },
+      ...(mobile ? [{ id: 'history', label: tr('活动记录') }] : []),
+      ...(!phone && may(plugin, 'backend') && plugin.state === 'on' ? [{ id: 'resume', label: tr(running ? '重启后台' : '启动后台') }, ...(running ? [{ id: 'others', label: tr('停止后台') }] : [])] : []),
+      ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'enter', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), ...(dev && native && plugin.state === 'on' ? [{ id: 'browser', label: tr('在内置浏览器里打开') }] : []), { id: 'details', label: tr('详情与权限') }] : []),
     ]
-    const id = await host.popupMenu(items, left, bottom)
-    if (id === 'reload') reload.current?.()
-    if (id === 'log') showLog(true)
-    if (id === 'restart') act(window.desktop.plugins.backend(plugin.key, true))
-    if (id === 'stop') act(window.desktop.plugins.backend(plugin.key, false))
-    if (id === 'folder') act(window.desktop.agent.openDirectory({ project: plugin.source ?? plugin.dir }))
+    const id = await showPopup(items, left, bottom, { title: name, label: '插件操作' })
+    if (id === 'refresh') reload.current?.()
+    if (id === 'history') showLog(true)
+    if (id === 'resume') act(window.desktop.plugins.backend(plugin.key, true))
+    if (id === 'others') act(window.desktop.plugins.backend(plugin.key, false))
+    if (id === 'enter') act(window.desktop.agent.openDirectory({ project: plugin.source ?? plugin.dir }))
     if (id === 'browser') act(window.desktop.plugins.devUrl(plugin.key).then(async (url) => { if (url) await window.desktop.browser.run({ kind: 'open', url }) }))
-    if (id === 'about') showPlugins(plugin.key)
+    if (id === 'details') showPlugins(plugin.key)
   }
   return <section className="plugin-app" hidden={!visible} aria-label={name} style={tintOf(plugin)}>
     {mobile ? <header className="phone-bar"><button type="button" className="phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button><div><h2>{name}</h2></div>
@@ -69,7 +71,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
         {dev && !phone && <button type="button" className="plugin-install" aria-pressed={asking} disabled={plugin.state !== 'on' || same} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => ask(!asking)}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
-        <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={close}><X /></button>
+        <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => void close()}><X /></button>
       </header>}
     <div className="plugin-app-body">
       {/* What nobody saved yet is still on the page, so it goes only once that is done. */}

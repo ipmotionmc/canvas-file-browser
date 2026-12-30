@@ -24,6 +24,8 @@ writeFileSync(join(root, '旧片.cut', 'timeline.json'), JSON.stringify({ versio
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
 
 let step = ''
+// The view menu, and the list in it.
+const listView = "(async()=>{document.querySelector('.view-choice').click();for(let i=0;i<80;i++){const b=document.querySelector('.canvas-menu [data-command=list]');if(b)return b.click();await new Promise(r=>setTimeout(r,25))}})()"
 async function test(win) {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
   const until = async (work, note, tries = 400) => { step = note; for (let n = 0; n < tries; n++) { if (await Promise.race([work(), wait(3000)])) return; await wait(50) } throw Error('Timeout: ' + note) }
@@ -37,7 +39,7 @@ async function test(win) {
     await run(`window.desktop.list(${JSON.stringify(root)}).then(l=>l.find(e=>e.name===${JSON.stringify(name)})).then(e=>e)`)
     const tab = `[...document.querySelectorAll('.wb-tab [role=tab]')].find(t=>t.getAttribute('aria-label')===${JSON.stringify(name)})`, item = `document.querySelector('.directory button.directory-entry[title="${name}"]')`
     if (await run('!!' + tab)) await run(tab + '.click()')
-    else { if (!await run("!!document.querySelector('.directory')")) await run("document.querySelector('.view-choice').click()"); await until(() => run('!!' + item), 'listed ' + name); await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))") }
+    else { if (!await run("!!document.querySelector('.directory')")) await run(listView); await until(() => run('!!' + item), 'listed ' + name); await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))") }
     await until(() => run(`document.querySelector('.plugin-page:not([hidden])')?.getAttribute('aria-label').endsWith(${JSON.stringify(name)}) ?? false`), 'opened ' + name)
     await until(() => at('!!globalThis.bohuCut?.ready').catch(() => false), 'editor for ' + name)
   }
@@ -67,7 +69,6 @@ async function test(win) {
   const saved = (name) => { try { return JSON.parse(readFileSync(join(root, name, 'project.json'), 'utf8')) } catch { return null } }
 
   await until(() => run("!!document.querySelector('.view-choice') && !!document.querySelector('#stage')"), 'workbench')
-  require('electron').Menu.prototype.popup = function ({ callback }) { this.items.find((i) => /^(List|列表)/.test(i.label))?.click(); callback?.() }
   await until(async () => (await run('window.desktop.plugins.list()')).some((p) => p.id === 'cut' && p.state === 'on'), 'plugin')
   assert.deepEqual((await run('window.desktop.plugins.list()')).find((p) => p.id === 'cut').permissions, ['project:read'])
 

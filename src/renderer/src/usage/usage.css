@@ -137,10 +137,8 @@ div.ui-popover.context-card { width:340px; padding:14px 16px 12px; font-size:13p
 .context-card [data-part=free] { --part:var(--part-free) !important }
 .context-bar i,.context-parts i { background:var(--part) }
 .context-limit { display:flex; align-items:center; justify-content:space-between; font-size:13px }
-.context-choice { position:relative; display:inline-flex; align-items:center }
-.wb .context-card .context-choice select { appearance:none; margin:-4px -8px -4px 0; padding:4px 27px 4px 9px; border:0; border-radius:7px; background:none; color:var(--ui-ink); font:500 13px var(--font-ui); text-align:right; cursor:pointer }
-.wb .context-card .context-choice select:hover:enabled { background:var(--ui-hover) }
-.context-choice svg { position:absolute; right:-1px; width:14px; height:14px; color:var(--ui-muted); pointer-events:none }
+.wb .context-card button.context-choice { gap:4px; margin:-4px -8px -4px 0; padding:4px 8px; border-color:transparent; background:none; color:var(--ui-ink); font:500 13px var(--font-ui) }
+.wb .context-card button.context-choice:is(:hover,[aria-expanded=true]):enabled { background:var(--ui-hover) }
 .context-card p { margin:3px 0 0; color:var(--ui-muted); font-size:12px; line-height:1.5 }
 /* Only the parts scroll. What it is, how full it is and the way to make room stay in place. */
 div.context-card:popover-open:not(.ui-sheet) { display:flex; flex-direction:column; overflow:hidden }

@@ -86,7 +86,7 @@ async function run() {
     )
   }
   const menu = async (label) => {
-    const item = `Array.from(document.querySelectorAll('.cloud-menu button')).find(b=>b.textContent.trim()==='${label}')`
+    const item = `Array.from(document.querySelectorAll('.canvas-menu button')).find(b=>b.textContent.trim()==='${label}')`
     await until('!!' + item)
     await evaluate(item + '.click()')
   }
@@ -208,7 +208,7 @@ async function run() {
   } catch (error) {
     console.log(
       await evaluate(
-        `[document.querySelector('.wb-space')?.innerText.slice(0,350),document.querySelector('.cloud-menu')?.innerText]`
+        `[document.querySelector('.wb-space')?.innerText.slice(0,350),document.querySelector('.canvas-menu')?.innerText]`
       )
     )
     throw error

@@ -1,7 +1,7 @@
 // npm run build && node_modules/.bin/electron scripts/test-plugin-apps.cjs
 // Pages of their own, which belong to no project: found, agreed to, opened, kept, written by an agent and used on a phone.
 // A deterministic Codex app-server replaces the model; windows, sandboxed pages, processes and the phone's server are real.
-const { app, nativeTheme, BrowserWindow, Menu, webContents } = require('electron')
+const { app, nativeTheme, BrowserWindow, webContents } = require('electron')
 const assert = require('node:assert/strict')
 const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -72,8 +72,6 @@ async function test(win) {
   const fill = (selector, text) => run(`((e)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(selector)}))`)
   /** The visible page with this in its text. */
   const inside = async (code, contents = web) => { for (const f of contents.mainFrame.framesInSubtree) if (f !== contents.mainFrame && /\/ui\//.test(f.url)) { const v = await Promise.race([f.executeJavaScript(code).catch(() => undefined), wait(800)]); if (v) return v } }
-  let choice = ''
-  Menu.prototype.popup = function ({ callback }) { this.items.find((i) => i.label === choice)?.click(); callback?.() }
 
   // Nothing is installed. The row unfolds, and offers to write one.
   await until(() => run("!!document.querySelector('.plugin-line .plugin-fold')"), 'sidebar')
@@ -227,7 +225,13 @@ async function test(win) {
   assert.deepEqual(await run(`[...document.querySelectorAll('[data-point="network"] li')].map(l=>l.dataset.key).sort()`), ['builtin:webpage', devKey, 'user:pomodoro'].sort())
   assert.ok(await run(`${row('background', 'user:shifts')}.ariaChecked==='true'`))
   await shot('10-permissions')
+  // Its page is still there behind this, with work nobody saved.
+  await inside("document.getElementById('t')&&bohu.ui.dirty(true).then(()=>1)")
   await click('(' + row('network', devKey) + ')')
+  await until(() => run("!!document.querySelector('.confirm-dialog')"), 'asked about unsaved work')
+  await shot('10-unsaved')
+  assert.equal(await run(`${row('network', devKey)}.ariaChecked`), 'true')
+  await click('.confirm-dialog .confirm-go')
   await until(() => run(`${row('network', devKey)}.ariaChecked==='false'`), 'switched off')
   await click('(' + row('backend', 'user:shifts') + ')')
   await until(() => run(`${row('background', 'user:shifts')}.disabled&&document.querySelector('[data-point=background]').innerText.includes('需要先打开')`), 'nothing left to run in the background')
@@ -307,8 +311,10 @@ async function test(win) {
   await until(() => onPhone("!!document.querySelector('.phone-tabs')&&document.querySelector('.plugin-apps').hidden"), 'back on the phone')
 
   // Ended by the person: the process stops, the page says so in its activity.
-  choice = '停止后台'
   await click(named('.plugin-app:not([hidden])>header button', '更多'))
+  await until(() => run("document.querySelectorAll('.canvas-menu [role=menuitem]').length>=4"), 'menu')
+  await shot('12-menu')
+  await click("([...document.querySelectorAll('.canvas-menu [role=menuitem]')].find(b=>b.textContent==='停止后台'))")
   await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'off', 'stopped')
   console.log('PASS found, agreed, opened, look, kept, offered, written in its source project, installed, permissions, no way out, React, phone')
 }

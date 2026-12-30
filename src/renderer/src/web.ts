@@ -1,5 +1,4 @@
 import { createDesktopApi } from '../../preload/api'
-import { popupMenu } from './sources/cloud'
 import { phoneAgent } from './sources/phoneAgent'
 import { localTransport } from './sources/localTransport'
 
@@ -65,8 +64,6 @@ async function start() {
   window.desktop = {
     ...api,
     ...(phone && { agent: phoneAgent(api.agent, transport) }),
-    // On a phone every menu comes from the bottom. Its module looks for this API, so it is loaded when first needed.
-    popupMenu: phone ? async (items, x, y) => (await import('./ui/CanvasMenu')).showPopup(items, x, y) : popupMenu,
     copyText,
     open: async path => {
       const link = document.createElement('a')

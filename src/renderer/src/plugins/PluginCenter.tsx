@@ -9,6 +9,7 @@ import { native } from '../sources/runtime'
 import { AGENT_LABELS } from '@core/agent'
 import { useAgent } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
+import { confirmed } from '../ui/confirm'
 import { engine } from '../App'
 import { PluginIcon, tintOf, useLook } from './look'
 import { Activity } from './Activity'
@@ -65,7 +66,7 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
     try { const key = await window.desktop.plugins.link(source); await refreshPlugins(); showApp(key) } catch (e) { fail(message(e)) }
   }
   const remove = async (plugin: PluginInfo) => {
-    if (!confirm(tr('把「{name}」移到废纸篓吗？它的数据会另外保留，从同一份源码重新安装时恢复。').replace('{name}', nameOf(plugin)))) return
+    if (!await confirmed({ title: tr('把「{name}」移到废纸篓吗？').replace('{name}', nameOf(plugin)), detail: tr('它的数据会另外保留，从同一份源码重新安装时恢复。'), action: tr('移到废纸篓') })) return
     try { closeApp(plugin.key); usePlugins.setState({ list: await window.desktop.plugins.remove(plugin.key), detail: undefined }) } catch (e) { fail(message(e)) }
   }
   // What did not come with the application is shown in full before it runs.

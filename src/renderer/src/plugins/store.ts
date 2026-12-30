@@ -4,6 +4,7 @@ import { createSuffix, may } from '@core/plugins'
 import { localized } from '@core/pluginLook'
 import type { Locale } from '@core/preferences'
 import { newModel, useAgent } from '../agent/store'
+import { confirmed } from '../ui/confirm'
 import { openProjectPath } from '../ui/ops'
 import type { Entry } from '@core/types'
 import { desktop } from '../sources/runtime'
@@ -97,7 +98,7 @@ export const pageOwners = new Map<string, string>()
 /** Its pages are loaded again with what is left, so unsaved work on them is asked about first. */
 export async function permitPlugin(plugin: PluginInfo, point: PluginPoint, on: boolean, tr: (text: string) => string) {
   const unsaved = on || point === 'notify' || point === 'background' ? [] : [...usePlugins.getState().dirty].filter((id) => pageOwners.get(id) === plugin.key)
-  if (unsaved.length && !confirm(tr('插件中有未保存的修改，关掉权限会重新载入它。仍要继续吗？'))) return
+  if (unsaved.length && !await confirmed({ title: tr('插件中有未保存的修改，仍要关掉这项权限吗？'), detail: tr('关掉后插件会重新载入，未保存的内容会丢失。'), action: tr('关掉') })) return
   for (const id of unsaved) markDirty(id, false)
   usePlugins.setState({ list: await window.desktop.plugins.permit(plugin.key, point, on) })
 }

@@ -184,7 +184,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
   }, [entry.path, tab])
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (inOpenSelect(event) || event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer,.cloud-menu-layer'))
+      if (inOpenSelect(event) || event.key !== 'Escape' || event.isComposing || (event.target as HTMLElement)?.closest?.('.seed-composer,.canvas-menu-layer'))
         return
       event.preventDefault()
       event.stopImmediatePropagation()

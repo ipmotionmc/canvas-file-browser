@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react'
 
 /** What must stay in front of the page: modal dialogs, and panels, menus and previews outside the page flow. */
-const ABOVE = 'dialog:modal, :popover-open, .agent-image-peek'
+const ABOVE = 'dialog:modal, :popover-open, .canvas-menu, .agent-image-peek'
 /** A page that is slow to draw must not keep the panel covered. */
 const PATIENCE = 300
 

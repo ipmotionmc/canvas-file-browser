@@ -23,9 +23,10 @@ import type { ConversationSummary } from '@core/cloud'
 import { desktop, native, host, phone } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
+import { showPopup } from '../ui/CanvasMenu'
 import { turn, useMobile } from '../mobile/nav'
 import { SidebarPlugins } from '../plugins/SidebarPlugins'
-import type { Entry } from '@core/types'
+import type { Entry, MenuItem } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
 import { useAgent } from '../agent/store'
@@ -71,6 +72,15 @@ function TitleField({ title, save, done }: { title: string; save: (title: string
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish() }
     }} />
 }
+/** The menu of a row in the list. The row stays marked meanwhile, so it is clear what the menu is about. */
+async function rowMenu(event: React.MouseEvent, title: string, label: string, items: MenuItem[]) {
+  event.preventDefault()
+  const row = event.currentTarget as HTMLElement
+  row.dataset.menu = ''
+  try { return await showPopup(items, event.clientX, event.clientY, { title, label }) }
+  finally { delete row.dataset.menu }
+}
+
 function SessionLine({ session, active, choose }: {
   session: ThreadResult
   active: boolean
@@ -99,17 +109,14 @@ function SessionLine({ session, active, choose }: {
     : status === 'failed' ? <CircleAlert aria-hidden /> : status === 'stopped' ? <Pause aria-hidden /> : null
   const accessible = [title, session.excerpt, detail, stamp].filter(Boolean)
   const menu = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault()
     try {
-      const action = await window.desktop.popupMenu(
-        [{ id: 'rename', label: tr('重命名') }, { id: 'folder', label: tr('打开工作目录') }, { id: 'show', label: tr('显示会话文件') }], event.clientX, event.clientY
-      )
+      const action = await rowMenu(event, title, '会话操作', [{ id: 'rename', label: tr('重命名') }, { type: 'separator' }, { id: 'enter', label: tr('打开工作目录') }, { id: 'reveal', label: tr('显示会话文件') }])
       if (action === 'rename') setEditing(true)
-      if (action === 'folder') {
+      if (action === 'enter') {
         await window.desktop.agent.openDirectory({ sessionId: session.id })
           .catch(() => toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }))
       }
-      if (action === 'show') await window.desktop.agent.revealSession(session.id)
+      if (action === 'reveal') await window.desktop.agent.revealSession(session.id)
     } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
   }
   if (editing) return <div className="wb-session" data-state={status} data-editing aria-pressed={active}>
@@ -175,12 +182,11 @@ export function Sidebar({
   const first = groups[0]?.rows[0]
   const [folded, setFolded] = useState<Set<string>>(() => new Set())
   const projectMenu = async (event: React.MouseEvent, project: string) => {
-    event.preventDefault()
     try {
       const label = tr(host.platform === 'darwin' ? '在 Finder 中打开' : '在资源管理器中打开')
-      const action = await window.desktop.popupMenu([...(native ? [{ id: 'open', label }] : []), { id: 'copy', label: tr('复制路径') }], event.clientX, event.clientY)
-      if (action === 'open') await window.desktop.agent.openDirectory({ project })
-      if (action === 'copy') await window.desktop.copyText(project).then(
+      const action = await rowMenu(event, project.split(/[\\/]/).at(-1)!, '项目操作', [...(native ? [{ id: 'enter', label }] : []), { id: 'copy-path', label: tr('复制路径') }])
+      if (action === 'enter') await window.desktop.agent.openDirectory({ project })
+      if (action === 'copy-path') await window.desktop.copyText(project).then(
         () => toast(tr('已复制路径'), { kind: 'ok' }),
         () => toast(tr('复制失败'), { kind: 'bad' })
       )

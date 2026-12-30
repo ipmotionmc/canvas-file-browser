@@ -1,4 +1,5 @@
 import { useT } from '../preferences/i18n'
+import { showPopup } from '../ui/CanvasMenu'
 import { History, Square, Save, FileOutput } from 'lucide-react'
 import { useStore } from 'zustand'
 import type { MenuItem } from '@core/types'
@@ -37,9 +38,9 @@ export function RecordingControls({
   const unsaved = !!status.error && !status.path
 
   const choose = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    const { left, top } = event.currentTarget.getBoundingClientRect()
+    const { left, bottom } = event.currentTarget.getBoundingClientRect()
     const menu = recordingMenu(controller, tr)
-    await menu.run(await window.desktop.popupMenu(menu.items, Math.round(left), Math.round(top)))
+    await menu.run(await showPopup(menu.items, Math.round(left), Math.round(bottom + 5)))
   }
   return (
     <div className="recording-controls">
