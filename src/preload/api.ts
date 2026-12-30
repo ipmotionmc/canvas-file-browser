@@ -210,6 +210,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     look: (key: string, kind: import('@core/plugins').LookKind): Promise<Uint8Array | null> => ipc.invoke('plugins:look', key, kind),
     /** seen: the permissions the user was shown. */
     enable: (key: string, on: boolean, seen?: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:enable', key, on, seen),
+    /** Takes a newer version that asks for more. seen: the additional permissions the user was shown. */
+    update: (key: string, seen: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:update', key, seen),
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
     /** A page of its own, which belongs to no project. */
     openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),

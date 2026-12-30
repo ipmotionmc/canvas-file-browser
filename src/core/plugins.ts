@@ -59,6 +59,8 @@ export const pluginManifest = z.strictObject({
   }).optional(),
   /** Its name and description in other languages of the interface. */
   locales: z.strictObject({ en: named.optional(), 'zh-CN': named.optional(), 'zh-TW': named.optional() }).optional(),
+  /** Systems it works on. Only for one that brings or starts programs of a system. */
+  platforms: z.enum(['darwin', 'win32', 'linux']).array().min(1).optional(),
   api: z.literal(PLUGIN_API),
   views: view.array().max(10).default([]),
   /** A page of its own below 插件 in the sidebar. It belongs to the user and to no project. */
@@ -102,6 +104,8 @@ export interface PluginInfo {
   manifest?: PluginManifest
   permissions: PluginPermission[]
   problems: string[]
+  /** A newer version from the cloud that waits for an answer, because it wants these permissions in addition. */
+  update?: { version: string; permissions: PluginPermission[] }
 }
 /** An opened page. The address works until the page is closed. */
 export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true }
@@ -122,6 +126,7 @@ export function matchesName(pattern: string, name: string) {
 /** The extension a new item gets, or undefined when the view only recognizes existing ones. */
 export const createSuffix = (v: PluginView) => (v.folders ?? v.files)?.map((g) => /^\*(\.[^*?]+)$/.exec(g)?.[1]).find(Boolean)
 
+export const platformNames = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' } as const
 /**
  * Every problem at once and in words, for the plugin list and for an agent writing one.
  * @param exists whether a path exists inside the plugin
@@ -367,6 +372,13 @@ export default {
 
 代码保存后进程会自动重启。Node 自带的 fetch、fs、http 都能用，没有 npm 依赖时最可靠。监听端口时用 0，让系统分配。
 要运行 ffmpeg 等本机程序，再申请 permissions: ["process"]，此时有环境变量 BOHU_FFMPEG、BOHU_FFPROBE。
+
+同一份代码要在 macOS 和 Windows 上都能运行：
+- 路径用 node:path 的 join，不要手写 / 或 ~，用户目录用 node:os 的 homedir()。读取文本时兼容 \\r\\n。
+- 启动程序用 spawn(程序, [参数])，不要拼接 shell 命令，也不要假定有 sh、curl、open。确实不同的地方按 process.platform（"darwin"、"win32"）分别处理。
+- 不要使用需要编译的 npm 包。必须自带程序时，每个系统各放一份。
+- 收尾写在 signal 的 abort 里，约有 0.3 秒，不要监听 SIGTERM，Windows 上收不到。
+- 只能支持一个系统时，在 plugin.json 写 "platforms": ["darwin"]，其他系统上会说明原因，不会启动。
 ` },
   data: { about: '数据：存什么、放在哪、多台设备同步、导入和导出', text: `# 数据
 

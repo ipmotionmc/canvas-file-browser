@@ -127,6 +127,11 @@ export class PluginProcess {
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill())
       else try { process.kill(-child.pid, signal) } catch { child.kill(signal) }
     }
+    // Windows knows no signal that a process could answer, so it is told, and ended only when it does not leave.
+    if (process.platform === 'win32') {
+      if (child.connected) child.send({ stop: true }, () => {})
+      return void setTimeout(() => end('SIGKILL'), 1000).unref()
+    }
     end('SIGTERM')
     setTimeout(() => end('SIGKILL'), 2000).unref()
   }

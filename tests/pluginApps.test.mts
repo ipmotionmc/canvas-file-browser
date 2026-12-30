@@ -292,3 +292,23 @@ test('the conversation that writes a plugin needs no project, and an ordinary on
   assert.doesNotMatch(await fs.readFile(await again.sessionFile(session.id), 'utf8'), /"plugin"/)
   await again.dispose()
 })
+
+test('a plugin for another system says so instead of starting, and an end is told where no signal exists', async t => {
+  const other = process.platform === 'win32' ? 'darwin' : 'win32'
+  const { find, on } = await setup(t, { clock: files({ ...manifest, platforms: [other] }), here: files({ ...manifest, id: 'here', platforms: [process.platform] }) })
+  assert.match((await find('clock')).problems.join(), other === 'win32' ? /只支持 Windows/ : /只支持 macOS/)
+  await assert.rejects(on('clock'), /有问题/)
+  await on('here')
+  assert.equal((await find('here')).state, 'on')
+  // What Windows does: a message instead of a signal.
+  const { fork } = await import('node:child_process'), { runner } = await import('../src/main/plugins/page.ts')
+  const base = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'plugin-end-')))
+  t.after(() => fs.rm(base, { recursive: true, force: true }))
+  await put(base, { 'runner.mjs': runner, 'main.mjs': `import fs from 'node:fs'\nexport default { start: ({ files, signal }) => signal.addEventListener('abort', () => fs.writeFileSync(files + '/ended', '1')) }` })
+  const child = fork(join(base, 'runner.mjs'), [JSON.stringify({ main: join(base, 'main.mjs'), context: { files: base } })], { detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] })
+  await new Promise((done) => child.once('message', done))
+  await wait(50)
+  child.send({ stop: true })
+  assert.equal(await new Promise((done) => child.once('exit', done)), 0)
+  assert.equal(await fs.readFile(join(base, 'ended'), 'utf8'), '1')
+})

@@ -78,6 +78,7 @@ shots/
 | `look` | 否 | 图标、配图和颜色：`{ "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }` |
 | `permissions` | 否 | 需要的权限，只写确实用到的 |
 | `main` | 否 | 后台程序，形如 `main.mjs` |
+| `platforms` | 否 | 只支持部分系统时填写，例如 `["darwin"]`。可选 `darwin`（macOS）、`win32`（Windows）、`linux` |
 
 `views` 里每一项的字段：
 

@@ -21,6 +21,8 @@ import { registerRecordingIpc } from './recording/ipc'
 import { registerNativeAgentIpc } from './agents/nativeIpc'
 
 import { configureProfile } from './profile'
+import { version } from '../../package.json'
+import { pluginPublicKey } from './plugins/catalog'
 import type { UpdateStore } from './updates/store'
 import { installOnStart, registerUpdates } from './updates/service'
 import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
@@ -236,7 +238,9 @@ async function startWorkspace() {
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
     userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
+    plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
+      // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
+      cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),
     openExternal: url => shell.openExternal(url),
     media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),

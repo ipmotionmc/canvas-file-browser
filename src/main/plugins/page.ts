@@ -150,7 +150,9 @@ try {
   methods = plugin && plugin.methods || typeof begin === 'function' && {}
   if (!methods || typeof methods !== 'object') throw Error('main 需要 export default { methods: { … } }')
 } catch (error) { send({ fatal: text(error) }); process.exitCode = 1; setTimeout(() => process.exit(1), 50) }
-process.on('message', async ({ id, method, params, cancel }) => {
+const end = () => { ending.abort(); setTimeout(() => process.exit(0), 300) }
+process.on('message', async ({ id, method, params, cancel, stop }) => {
+  if (stop) return end()
   if (cancel) return running.get(cancel)?.abort()
   const control = new AbortController()
   running.set(id, control)
@@ -164,7 +166,7 @@ process.on('message', async ({ id, method, params, cancel }) => {
 if (methods) send({ ready: Object.keys(methods) })
 if (methods && typeof begin === 'function') {
   // It gets a moment to put away what it holds. The host does not wait longer than two seconds.
-  process.on('SIGTERM', () => { ending.abort(); setTimeout(() => process.exit(0), 300) })
+  process.on('SIGTERM', end)
   await begin.call(null, { ...context, signal: ending.signal, emit: (name, value) => send({ event: String(name), value }) })
 }
 `

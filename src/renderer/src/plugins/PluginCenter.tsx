@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AppWindow, ArrowLeft, Hammer, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { localized } from '@core/pluginLook'
-import { pluginId, type PluginInfo } from '@core/plugins'
+import { permissionLabels, pluginId, type PluginInfo } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { native } from '../sources/runtime'
@@ -47,6 +47,10 @@ export function PluginCenter() {
       void engine?.refreshLoaded()
     } catch (e) { fail(message(e)) }
   }
+  const update = async (plugin: PluginInfo) => {
+    fail('')
+    try { usePlugins.setState({ list: await window.desktop.plugins.update(plugin.key, plugin.update!.permissions) }) } catch (e) { fail(message(e)) }
+  }
   const resume = (plugin: PluginInfo) => {
     void keepWriting(plugin).catch((e) => fail(message(e)))
   }
@@ -69,7 +73,7 @@ export function PluginCenter() {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} resume={() => resume(active)} remove={() => void remove(active)} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
           <button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button>
@@ -108,7 +112,8 @@ function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
   return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{tr(kind)}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
 }
 
-function Detail({ plugin, asking, ask, error, toggle, enable, resume, remove }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; resume: () => void; remove: () => void }) {
+function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, remove }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; remove: () => void }) {
+  const [updating, setUpdating] = useState(false)
   const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app
   return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
     <Art plugin={plugin} />
@@ -121,6 +126,10 @@ function Detail({ plugin, asking, ask, error, toggle, enable, resume, remove }: 
     {error && <p role="alert" className="plugin-alert">{error}</p>}
     {plugin.state === 'changed' && <p className="plugin-alert"><TriangleAlert />{tr('内容或权限已变化，需要重新确认才能运行。')}</p>}
     {plugin.problems.map((text) => <p key={text} className="plugin-alert"><TriangleAlert />{text}</p>)}
+    {plugin.update && <div className="plugin-consent">
+      <p>{tr('新版本') + ' ' + plugin.update.version + ' · ' + tr('需要新的权限') + '：' + plugin.update.permissions.map((p) => tr(permissionLabels[p])).join('、')}</p>
+      <div><button className="primary" disabled={updating} onClick={() => { setUpdating(true); void update().finally(() => setUpdating(false)) }}>{updating && <LoaderCircle className="step-spin" />}{tr('同意并更新')}</button></div>
+    </div>}
     {asking && <div className="plugin-consent">
       <p>{tr('启用后，它会获得下面列出的权限。只启用来源可信的插件，内容变化后会再次询问。')}</p>
       <div><button onClick={() => ask(false)}>{tr('取消')}</button><button className="primary" onClick={enable}>{tr('启用')}</button></div>
