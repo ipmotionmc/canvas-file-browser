@@ -88,6 +88,8 @@ export interface PluginInfo {
   manifest?: PluginManifest
   permissions: PluginPermission[]
   problems: string[]
+  /** A newer version from the cloud that waits for an answer, because it wants these permissions in addition. */
+  update?: { version: string; permissions: PluginPermission[] }
 }
 /** An opened page. The address works until the page is closed. */
 export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string }

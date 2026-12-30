@@ -20,8 +20,12 @@ const saved = z.object({
 export interface LoadedPlugin extends PluginInfo { digest: string }
 export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
 
+export interface Contents { digest: string; files: Set<string> }
+/** Where a plugin of ours runs from: the copy in the application, or a newer one from the cloud. Both are trusted alike. */
+export interface OfficialPlugin { id: string; dir: string; contents?: Contents; update?: PluginInfo['update'] }
+
 /** Regular files only: a link could point at anything on this computer. */
-async function contents(dir: string) {
+export async function contents(dir: string): Promise<Contents> {
   const files: string[] = []
   let bytes = 0
   async function walk(at: string) {
@@ -46,13 +50,13 @@ async function contents(dir: string) {
 export class PluginStore {
   private plugins = new Map<string, LoadedPlugin>()
   private state: z.infer<typeof saved> = { version: 1, enabled: {}, disabled: [], plain: [] }
-  private shipped = new Map<string, ReturnType<typeof contents>>()
+  private shipped = new Map<string, Promise<Contents>>()
   private watchers: FSWatcher[] = []
   private timer?: NodeJS.Timeout
   private root: string | null = null
   private file: string
   private tail: Promise<unknown> = Promise.resolve()
-  constructor(readonly userData: string, private builtin: string | undefined, private onChange: (keys: string[]) => void) { this.file = join(userData, 'plugins.json') }
+  constructor(readonly userData: string, private builtin: () => OfficialPlugin[], private onChange: (keys: string[]) => void) { this.file = join(userData, 'plugins.json') }
 
   async start() {
     try { this.state = saved.parse(JSON.parse(await fs.readFile(this.file, 'utf8'))) }
@@ -62,14 +66,14 @@ export class PluginStore {
   private save() { return fs.mkdir(this.userData, { recursive: true }).then(() => atomicFile(this.file, JSON.stringify(this.state, null, 2))) }
 
   private key = (scope: PluginScope, id: string) => scope === 'project' ? 'project:' + createHash('sha256').update(this.root!).digest('hex').slice(0, 16) + ':' + id : scope + ':' + id
-  private async read(scope: PluginScope, dir: string): Promise<LoadedPlugin> {
-    const id = basename(dir), key = this.key(scope, id)
-    const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[] }
+  private async read(scope: PluginScope, dir: string, official?: OfficialPlugin): Promise<LoadedPlugin> {
+    const id = official?.id ?? basename(dir), key = this.key(scope, id)
+    const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[], ...(official?.update && { update: official.update }) }
     if (!pluginId.safeParse(id).success) return { ...base, state: 'invalid', problems: ['文件夹名称需与插件编号一致，只用小写字母、数字和短横线'] }
     try {
-      // What came with the application was unpacked at the start and stays as it is.
-      const known = scope === 'builtin' ? this.shipped.get(dir) ?? contents(dir) : contents(dir)
-      if (scope === 'builtin') this.shipped.set(dir, known)
+      // Ours was unpacked or checked against its signed digest at the start and stays as it is.
+      const known = official ? this.shipped.get(dir) ?? (official.contents ? Promise.resolve(official.contents) : contents(dir)) : contents(dir)
+      if (official) this.shipped.set(dir, known)
       const { digest, files } = await known
       if (!files.has('plugin.json')) return { ...base, state: 'invalid', problems: ['缺少 plugin.json'] }
       let raw: unknown
@@ -91,12 +95,14 @@ export class PluginStore {
   }
 
   /** Later places win, so a project can pin its own version of a plugin. */
-  scan(root = this.root) {
+  scan(to?: string | null) {
     return this.queue(async () => {
-      const moved = root !== this.root
+      // Read here: a move to another project may be ahead in the queue.
+      const root = to === undefined ? this.root : to, moved = root !== this.root
       this.root = root
       const found = new Map<string, LoadedPlugin>()
-      const places: [PluginScope, string | undefined][] = [['builtin', this.builtin], ['user', join(this.userData, 'plugins')], ['project', root ? projectPlugins(root) : undefined]]
+      for (const official of this.builtin()) { const p = await this.read('builtin', official.dir, official); found.set(p.key, p) }
+      const places: [PluginScope, string | undefined][] = [['user', join(this.userData, 'plugins')], ['project', root ? projectPlugins(root) : undefined]]
       for (const [scope, place] of places) {
         if (!place) continue
         const names = await fs.readdir(place, { withFileTypes: true }).catch(() => [])
@@ -104,9 +110,9 @@ export class PluginStore {
       }
       const before = this.plugins
       this.plugins = found
-      const sign = (p?: LoadedPlugin) => p && [p.digest, p.state, p.problems.join()].join()
+      const sign = (p?: LoadedPlugin) => p && [p.digest, p.state, p.problems.join(), p.update?.version].join()
       const keys = [...new Set([...before.keys(), ...found.keys()])].filter((key) => sign(before.get(key)) !== sign(found.get(key)))
-      if (moved || !this.watchers.length) this.watch(places.slice(1).flatMap(([, place]) => place ?? []))
+      if (moved || !this.watchers.length) this.watch(places.flatMap(([, place]) => place ?? []))
       if (keys.length) this.onChange(keys)
       return this.list()
     })
@@ -160,6 +166,14 @@ export class PluginStore {
       await this.save()
     })
     return this.scan()
+  }
+  /** Permissions of our plugins beyond those of the copy in the application, agreed to when an update asked for them. */
+  agreed(id: string) { return this.state.enabled['builtin:' + id]?.permissions ?? [] }
+  agree(id: string, permissions: string[]) {
+    return this.queue(async () => {
+      this.state.enabled['builtin:' + id] = { permissions: [...new Set([...this.agreed(id), ...permissions])], digest: '' }
+      await this.save()
+    })
   }
   /** Written on this computer, so edits do not ask again. It starts without any permission. */
   async develop(id: string, files: Record<string, string>) {

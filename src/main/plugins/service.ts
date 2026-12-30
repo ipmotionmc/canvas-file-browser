@@ -2,7 +2,7 @@ import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { createSuffix, matchesName, pluginCalls, pluginGuide, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView, type LookKind } from '@core/plugins'
+import { createSuffix, lintManifest, matchesName, pluginCalls, pluginGuide, requiredPermissions, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginView, type LookKind } from '@core/plugins'
 import { compareEntries } from '@core/directoryUpdates'
 import { seedStatusLabel } from '@core/seed'
 import { entryRevision, fileTypeOf, IGNORED_DIRS, type Entry } from '@core/types'
@@ -17,7 +17,8 @@ import { Companion } from './companion'
 import { PluginFiles } from './files'
 import { pageLibrary, runner } from './page'
 import { PluginProcess } from './process'
-import { PluginStore, type ActivePlugin } from './store'
+import { PluginCloud, type CloudOptions, type ShippedPlugin } from './cloud'
+import { PluginStore, type ActivePlugin, type OfficialPlugin } from './store'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -33,6 +34,8 @@ export interface PluginOptions {
   userData: string
   /** Plugins shipped with the application. They are copied out, since a process cannot start inside an archive. */
   builtin?: string
+  /** Lets newer versions of them come from the cloud. Without it only the copies in the application are used. */
+  cloud?: CloudOptions
   /** Address of one opened page, ending with a slash. A host of its own gives the page a process of its own. */
   pages(token: string): string
   /** Address of a page that gets an origin. It must not be the one of the application. Without this, no page gets one. */
@@ -54,6 +57,10 @@ addEventListener('click',e=>{const a=!e.defaultPrevented&&e.target.closest?.('a[
 
 export class PluginService {
   store!: PluginStore
+  private cloud?: PluginCloud
+  /** Where our own plugins run from. It changes only while none of a plugin's pages is open. */
+  private official: OfficialPlugin[] = []
+  private switching?: Promise<unknown>
   private grants = new Map<string, Grant>()
   private answers = new Map<string, (result: { value?: unknown; error?: string }) => void>()
   private checks = new Map<string, (result: { errors: string[]; text: string; ready: boolean }) => void>()
@@ -67,14 +74,41 @@ export class PluginService {
     await fs.mkdir(runtime, { recursive: true, mode: 0o700 })
     this.runnerFile = join(runtime, 'runner-' + createHash('sha256').update(runner).digest('hex').slice(0, 12) + '.mjs')
     await atomicFile(this.runnerFile, runner)
-    this.store = new PluginStore(userData, builtin && await this.unpack(builtin, join(runtime, 'builtin')).catch((error) => { console.warn('Built-in plugins unavailable', error); return undefined }), (keys) => {
+    const shipped = builtin ? await this.unpack(builtin, join(runtime, 'builtin')).then((dir) => this.shipped(dir)).catch((error) => { console.warn('Built-in plugins unavailable', error); return [] }) : []
+    this.official = shipped
+    this.store = new PluginStore(userData, () => this.official, (keys) => {
       // A page keeps the files it was opened with only in memory. Reopen it with the new version.
       for (const grant of this.grants.values()) if (keys.includes(grant.plugin.key)) void grant.process?.stop()
       this.options.broadcast('plugins:changed', keys)
     })
     await this.store.start()
+    if (this.options.cloud) {
+      this.cloud = new PluginCloud(join(runtime, 'cloud'), this.options.cloud, shipped, (id) => this.store.agreed(id), () => this.settle())
+      await this.cloud.start()
+      this.official = this.cloud.choose()
+      void this.cloud.tidy()
+      this.cloud.schedule()
+    }
     this.register(registry)
     await this.store.scan(this.options.root())
+  }
+  /** What came with the application. One without a valid manifest is still listed, with its problems. */
+  private async shipped(dir: string): Promise<ShippedPlugin[]> {
+    const items = (await fs.readdir(dir, { withFileTypes: true })).filter((item) => item.isDirectory() && !item.name.startsWith('.'))
+    return Promise.all(items.map(async ({ name }) => {
+      const manifest = await fs.readFile(join(dir, name, 'plugin.json'), 'utf8').then((text) => lintManifest(JSON.parse(text), () => true).manifest).catch(() => undefined)
+      return { id: name, dir: join(dir, name), version: manifest?.version ?? '0.0.0', permissions: manifest ? requiredPermissions(manifest) : [] }
+    }))
+  }
+  /** Moves to the best versions here. A plugin with an open page waits until the page is closed, so nobody's work is reloaded. */
+  private settle() {
+    if (!this.cloud) return
+    const open = new Set([...this.grants.values()].map((g) => g.plugin.key)), before = new Map(this.official.map((p) => [p.id, p]))
+    const next = this.cloud.choose().map((p) => open.has('builtin:' + p.id) ? { ...before.get(p.id)!, update: p.update } : p)
+    if (next.every((p) => before.get(p.id)?.dir === p.dir && before.get(p.id)?.update?.version === p.update?.version)) return
+    this.official = next
+    const scan: Promise<unknown> = this.store.scan().catch(() => {}).finally(() => { if (this.switching === scan) this.switching = undefined })
+    this.switching = scan
   }
   private async unpack(from: string, to: string) {
     await fs.rm(to, { recursive: true, force: true })
@@ -194,6 +228,7 @@ export class PluginService {
   async open(caller: Caller | undefined, key: string, viewId: string, path: string, hidden = false): Promise<PluginOpen> {
     // The files may have changed since the last look, and agreement covers exact content.
     if (!key.startsWith('builtin:')) await this.store.scan()
+    else await this.switching
     const plugin = this.enabled(key), view = plugin.manifest.views.find((v) => v.id === viewId)
     if (!view) throw Error('插件没有这个视图')
     const { token, folder } = await this.grant(plugin, view, path, caller, hidden)
@@ -217,6 +252,7 @@ export class PluginService {
     for (const { watcher } of grant.others.values()) watcher.close()
     void grant.process?.close()
     if (this.originOf(grant.plugin, grant.view)) this.options.forget?.(token)
+    if (grant.plugin.scope === 'builtin') this.settle()
   }
   private use(caller: Caller, token: string) {
     const grant = this.grants.get(token)
@@ -615,6 +651,17 @@ export class PluginService {
     handle('plugins:list', () => store.scan(this.options.root()))
     handle('plugins:look', (_, key: string, kind: LookKind) => store.look(key, kind).catch(() => null))
     handle('plugins:enable', (_, key: string, on: boolean, seen?: string[]) => store.enable(key, !!on, Array.isArray(seen) ? seen : []))
+    // The user agreed to what a waiting version asks for in addition.
+    handle('plugins:update', async (_, key: string, seen: string[]) => {
+      const plugin = store.get(key), update = plugin?.update
+      if (!this.cloud || !update) throw Error('没有等待确认的新版本，请刷新')
+      if (!Array.isArray(seen) || !update.permissions.every((p) => seen.includes(p))) throw Error('插件权限已变化，请重新确认')
+      await store.agree(plugin.id, update.permissions)
+      this.settle()
+      await this.cloud.update(plugin.id)
+      await this.switching
+      return store.list()
+    })
     handle('plugins:open', (caller, key: string, view: string, path: string) => this.open(caller, key, view, path))
     handle('plugins:close', (caller, token: string) => { if (this.grants.get(token)?.caller === caller) this.revoke(token) })
     handle('plugins:call', (caller, token: string, method: PluginCall, args: unknown[]) => this.call(caller, token, method, args))
@@ -649,6 +696,8 @@ export class PluginService {
   }
 
   async dispose() {
+    this.cloud?.dispose()
+    this.cloud = undefined
     this.store?.dispose()
     const stopping = [...this.grants.values()].map((g) => g.process?.close())
     for (const token of [...this.grants.keys()]) this.revoke(token)
