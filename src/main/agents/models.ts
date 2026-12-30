@@ -10,19 +10,20 @@ import { StdioRpc } from './transport'
 
 const TIMEOUT = 15_000
 
-/** The configured model wins over the catalog's own recommendation: it is what an untouched turn runs. */
+/** What is configured wins over the catalog's own recommendation: it is what an untouched turn runs. The configured level goes for every model. */
 export async function codexModels(rpc: Pick<StdioRpc, 'call'>): Promise<AgentModel[]> {
+  const config = await rpc.call('config/read', { includeLayers: false }, 5000).then(r => r?.config, () => undefined)
+  const configured = config?.model, level = effortValue(config?.model_reasoning_effort)
   const models: AgentModel[] = []
   let recommended: string | undefined
   for await (const item of codexCatalog(rpc)) {
     if (item.isDefault) recommended ??= item.model
     const efforts = (Array.isArray(item.supportedReasoningEfforts) ? item.supportedReasoningEfforts : [])
       .map(option => effortValue(option?.reasoningEffort)).filter((e): e is string => !!e)
-    const defaultEffort = effortValue(item.defaultReasoningEffort)
+    const defaultEffort = efforts.length ? level ?? effortValue(item.defaultReasoningEffort) : undefined
     if (!models.some(m => m.id === item.model)) models.push({ id: item.model, label: item.displayName?.trim() || item.model,
       ...(efforts.length && { efforts }), ...(defaultEffort && { defaultEffort }) })
   }
-  const configured = await rpc.call('config/read', { includeLayers: false }, 5000).then(r => r?.config?.model, () => undefined)
   const id = typeof configured === 'string' && configured ? configured : recommended
   if (id && !models.some(m => m.id === id)) models.unshift({ id, label: id })
   return models.map(m => m.id === id ? { ...m, isDefault: true } : m)
@@ -47,6 +48,27 @@ function claudeEfforts(row: ClaudeRow): Pick<AgentModel, 'efforts'> {
   if (row.supportsEffort === false) return {}
   const efforts = (row.supportedEffortLevels ?? []).map(effortValue).filter((e): e is string => !!e)
   return efforts.length ? { efforts } : {}
+}
+
+interface ClaudeSettings { applyFlagSettings(settings: { model: string }): Promise<unknown>; getSettings?: () => Promise<any> }
+/** Each model has a level of its own, which the person's settings can change. The CLI tells it for the model it would run,
+ * so it is given one after the other, in this process only. A level nobody told stays unknown. */
+export async function claudeDefaults(run: ClaudeSettings, models: AgentModel[]): Promise<AgentModel[]> {
+  const levels = new Map<string, string>()
+  let timer: NodeJS.Timeout | undefined
+  const ask = async () => {
+    for (const model of models) {
+      if (!model.efforts) continue
+      const id = model.id === 'default' ? model.resolved : model.id
+      if (!id) continue
+      await run.applyFlagSettings({ model: id })
+      const applied = (await run.getSettings?.())?.applied, level = effortValue(applied?.effort)
+      if (level && (applied.model === id || applied.model === model.resolved)) levels.set(model.id, level)
+    }
+  }
+  await Promise.race([ask().catch(() => { /* An older CLI does not tell. */ }), new Promise<void>(done => { timer = setTimeout(done, 3000) })])
+  clearTimeout(timer)
+  return models.map(m => levels.has(m.id) ? { ...m, defaultEffort: levels.get(m.id) } : m)
 }
 
 /** The 唐伯虎 gateway's model reports no levels. These three are what every reasoning model takes. */
@@ -77,7 +99,7 @@ async function readClaude(executable: string, env: NodeJS.ProcessEnv) {
     // Not in the SDK's public types yet; the alias row covers CLIs without it.
     const settings = await (run as { getSettings?: () => Promise<any> }).getSettings?.().catch(() => undefined)
     const applied = settings?.applied?.model
-    return claudeModels(rows, typeof applied === 'string' && applied ? applied : undefined)
+    return claudeDefaults(run as unknown as ClaudeSettings, claudeModels(rows, typeof applied === 'string' && applied ? applied : undefined))
   }
   try {
     return await Promise.race([read(), new Promise<never>((_, reject) => {
