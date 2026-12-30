@@ -222,11 +222,17 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
     /** seen: what the user was shown and agreed to. */
     installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
+    /** Looks for newer versions now. */
+    checkOffers: (): Promise<void> => ipc.invoke('plugins:checkOffers'),
     onOffers: (listener: () => void) => {
       const handler = () => listener()
       ipc.on('plugins:offersChanged', handler)
       return () => { ipc.removeListener('plugins:offersChanged', handler) }
     },
+    /** What enabled plugins can open as projects of their own. */
+    projectKinds: (): Promise<import('@core/plugins').ProjectKind[]> => ipc.invoke('plugins:projectKinds'),
+    /** The page for the project that is open. It ends with the project. */
+    openProject: (phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openProject', phone),
     status: (): Promise<Record<string, import('@core/plugins').PluginStatus>> => ipc.invoke('plugins:status'),
     activity: (key: string): Promise<import('@core/plugins').PluginActivity[]> => ipc.invoke('plugins:activity', key),
     clearActivity: (key: string): Promise<void> => ipc.invoke('plugins:clearActivity', key),

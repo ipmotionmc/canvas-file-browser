@@ -15,6 +15,8 @@
 | 新建菜单 | `views[].create` | 新建剪辑工程 |
 | 自己的图标、配图和颜色 | `look` | 见下文 |
 | 后台逻辑 | `main` | 调用 FFmpeg 导出 |
+| 自带的本机程序 | `server` | 多维表格的服务，见下文 |
+| 让一种文件夹成为项目，由插件的界面打开 | `projects` | 多维表格，见[插件提供的项目](plugin-projects.md) |
 | 让对话操作打开的内容 | `views[].agent` | 剪辑台：按要求剪片。目前只对内置插件开放 |
 
 剪辑工程这样的文件夹在画布、网格和列表里显示为一项，双击在标签页中打开。需要看里面的文件时，点「作为普通文件夹浏览」，之后可从右键菜单切回来。
@@ -54,6 +56,25 @@
 - 后台用 `notify` 弹系统通知，由 `PluginOptions.notify` 显示，不需要 `process` 权限，每分钟最多三条。
 
 **对话不受影响。** 普通对话只多一个 `plugin_new` 工具和一行说明，用户要求写插件时，它打开填好的表单，不读取任何说明。编写插件的对话开始时只有必要的部分，后台、数据、联网、手机、外观各是一篇，用 `plugin_guide` 按需读取。`plugin_check` 用空数据在电脑和手机宽度下各打开一次，`plugin_log` 读取活动记录。`用户数据/plugins/README.md` 是完整说明，供其他 Agent 工具使用，每次启动时更新。
+
+## 本机程序
+
+`server` 带来一个编译好的程序，`app`、`views` 和 `projects` 的页面都能用。约定写在[插件提供的项目](plugin-projects.md)，写程序时照着它做。给 Agent 的说明是 `appTopics.server`。
+
+```
+页面 → bohu.server.url()/socket() → gateway.ts（或手机服务、浏览器版、开发版的地址）→ 程序
+```
+
+- 一个插件一个进程，由 [server.ts](../src/main/plugins/server.ts) 启动、重启和结束。替换旧版本时，等旧进程退出后才启动新的，它可能还占着数据库。
+- 页面的一次性地址决定它属于哪个项目。转发时去掉页面写的 `X-Bohu-*`、`Cookie`、`Authorization`、`Origin` 和 `Referer`，再加上宿主自己的头。程序返回的 `Set-Cookie`、跨域头和安全策略也不会到浏览器，因为在手机上那是应用自己的地址。
+- 双向都是流，不缓存，不限大小。页面关闭、切换项目或关掉权限时，还开着的请求和 WebSocket 立即断开。
+- 程序没有运行时返回 503 和 `{ "error": 原因 }`。用户在插件里停止后，页面的请求不会把它带起来，重新打开页面或点「启动后台」才会。
+- 可写目录是 `用户数据/plugin-data/<来源和编号>/server`，和 `files`、`storage` 分开。
+- 状态和 `main` 合成一条，在 `plugins:status` 里，`plugins:backend` 同时作用于两者。
+- `plugin_check` 用空文件夹另外启动一份，不碰正在使用的那个。
+- 只认 `run` 里写明的文件，复制时只给它们加上可执行权限。整个包仍然不能超过 100 MB，多个系统的程序较大时请分开打包。
+
+带程序的插件不随客户端打包，由用户安装，见[插件提供的项目](plugin-projects.md)。
 
 ## 主题、语言和皮肤
 
@@ -163,12 +184,12 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 
 | 权限点 | 怎么申请 | 关掉以后 |
 | --- | --- | --- |
-| `files` 打开项目里的文件 | 写了 `views` | 文件用普通方式显示 |
+| `files` 打开项目里的文件 | 写了 `views` 或 `projects` | 文件和项目用普通方式显示 |
 | `project:read`、`project:write` | `permissions` | 只剩打开的那个文件。关掉读取时，修改也一起关掉 |
 | `network` | `permissions` | 页面不能联网，也不能在浏览器里打开网页 |
-| `backend` | 写了 `main` | 后台不启动，`process` 和 `background` 随之无效 |
-| `process` | `permissions` | 后台不能启动其他程序 |
-| `background` | 写了 `app.background` | 后台只在页面用到时运行 |
+| `backend` | 写了 `main` | 后台不启动，它的 `process` 和 `background` 随之无效 |
+| `process` | `permissions`，或写了 `server` | 后台不能启动其他程序，本机程序不启动 |
+| `background` | 写了 `app.background` 或 `server.keep` | 后台和本机程序只在页面用到时运行 |
 | `notify` | 写了 `app` | 通知不显示，活动记录里会写明 |
 
 - 「插件」页的「权限」按权限点列出用到它的插件，每个都能单独关掉，内置插件也一样。详情里有同样的开关。只能在电脑上操作。
@@ -186,6 +207,8 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 **独立来源。** 后台线程里的编解码和 WebGPU 只对有来源的页面开放。写了 `origin` 的内置插件会得到一个只用一次的来源，和应用不同：客户端里是这个页面自己的地址，关闭后清除它存下的数据；浏览器版里是另一个本机端口。它仍然只能用上面的消息接口，不能联网，也碰不到工作台。项目和个人插件写了也不生效。
 
 **后台。** 有 `main` 的插件在第一次调用时启动 Node 进程，每个打开的文件或文件夹一个。关闭标签、切换项目或空闲 1 分钟后结束，它启动的程序一并结束。1 分钟内崩溃 3 次会暂停启动。进程由 Node 权限模型限制，只能读写打开的内容、自己的数据目录和获准的项目目录，环境变量中不含密钥。
+
+**本机程序。** 它和用户有一样的权限，不受目录限制，所以归入 `process`，每次改动都要确认，项目里的插件不能带来它。它的密钥每次启动都不同，页面不知道，也就不能绕过宿主直接访问它。环境变量只有系统需要的几个和用户目录，不含密钥。
 
 **同意。** 项目和个人插件要用户看过权限和会打开的文件后才能运行。内容或权限变化后需要重新确认。在这台电脑上编写的除外：它们新增权限或会打开的文件时才询问，但能运行本机程序的每次改动都要确认，因为 Agent 改代码时不会逐条询问。插件不能包含链接。
 
@@ -209,12 +232,14 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | [src/main/plugins/files.ts](../src/main/plugins/files.ts) | 页面访问磁盘的唯一入口 |
 | [src/main/plugins/process.ts](../src/main/plugins/process.ts) | 后台进程的启动、限制和回收 |
 | [src/main/plugins/apps.ts](../src/main/plugins/apps.ts) | 独立界面共用的进程、常驻和重启 |
+| [src/main/plugins/server.ts](../src/main/plugins/server.ts) | 本机程序的启动、就绪、重启和结束 |
+| [src/main/plugins/gateway.ts](../src/main/plugins/gateway.ts) | 把页面的请求转发给本机程序，手机服务、浏览器版和开发版共用 |
 | [src/main/plugins/activity.ts](../src/main/plugins/activity.ts) | 活动记录 |
 | [src/main/plugins/devServer.ts](../src/main/plugins/devServer.ts) | 开发版的本机地址 |
 | [src/core/pluginLook.ts](../src/core/pluginLook.ts) | 外观数据、变量和 `bohu.css` |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
-验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`tests/pluginRights.test.mts`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugin-cloud.cjs`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
+验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`tests/pluginRights.test.mts`、`tests/pluginServer.test.mts`、`scripts/test-plugin-server.cjs`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugin-cloud.cjs`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
 
 ## 目前没有
 

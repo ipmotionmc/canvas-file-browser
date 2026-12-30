@@ -31,6 +31,7 @@ import { RecordingService } from './recording/service'
 import { streamFile } from './streamFile'
 import { binary } from './media/ffmpeg'
 import type { CloudOptions } from './plugins/cloud'
+import type { Offered } from './plugins/offers'
 import { PluginService } from './plugins/service'
 import { UsageService } from './usage/service'
 import type { BrowserTask } from './douyin/agent'
@@ -63,7 +64,7 @@ export interface WorkspaceOptions {
   /** Where a new project goes unless the user chooses another place. */
   documents?: string
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
-  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
+  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
 }
 
 /** Everything behind the interface that does not need a native window. */
@@ -96,7 +97,7 @@ export class Workspace {
       },
     })
     this.plugins = new PluginService({
-      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
+      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast, usesProject: (plugin) => this.projects.uses(plugin),
       tools: async () => {
         const [BOHU_FFMPEG, BOHU_FFPROBE] = await Promise.all([binary('ffmpeg').catch(() => ''), binary('ffprobe').catch(() => '')])
         return { BOHU_FFMPEG, BOHU_FFPROBE }

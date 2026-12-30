@@ -32,7 +32,7 @@ export const phoneChannels: ReadonlySet<string> = new Set([
   'agent:snapshot', 'agent:detect', 'agent:create', 'agent:models', 'agent:setModel', 'agent:setEffort', 'agent:rename', 'agent:send', 'agent:followUp',
   'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
   'plugins:list', 'plugins:look', 'plugins:open', 'plugins:close', 'plugins:call', 'plugins:resolve', 'plugins:picture', 'plugins:keepPicture', 'plugins:plain', 'plugins:create',
-  'plugins:openApp', 'plugins:status', 'plugins:activity', 'plugins:report',
+  'plugins:openApp', 'plugins:projectKinds', 'plugins:openProject', 'plugins:status', 'plugins:activity', 'plugins:report',
   'projects:list', 'usage:read', 'runtime:status',
 ])
 /** Events a phone hears. The rest is about windows, accounts and tools of the computer. */

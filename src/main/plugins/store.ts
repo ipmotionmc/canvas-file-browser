@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { newer } from '@core/macRelease'
-import { isLook, lintManifest, lookLimits, may, opensOf, permissionPoints, platformNames, pointsOf, pluginId, requiredPermissions, type LookKind, type PluginInfo, type PluginManifest, type PluginPermission, type PluginPoint, type PluginScope } from '@core/plugins'
+import { isLook, lintManifest, lookLimits, may, opensOf, permissionPoints, platformNames, pointsOf, pluginId, requiredPermissions, serverTargets, type LookKind, type PluginInfo, type PluginManifest, type PluginPermission, type PluginPoint, type PluginScope, type ServerTarget } from '@core/plugins'
 import { freeName } from '../localSource'
 import { atomicFile } from '../projectStorage'
 
@@ -44,9 +44,10 @@ export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
 /** What runs is the plugin without what the user switched off, so nothing after this has to think of it. */
 function granted(plugin: ActivePlugin): ActivePlugin {
   if (!plugin.denied.length) return plugin
-  const { manifest, permissions } = plugin, { main, app, views, ...rest } = manifest
+  const { manifest, permissions } = plugin, { main, app, views, projects, server, ...rest } = manifest
   return { ...plugin, permissions: permissions.filter((p) => may(plugin, p)), opens: may(plugin, 'files') ? plugin.opens : [],
-    manifest: { ...rest, views: may(plugin, 'files') ? views : [], ...(main && may(plugin, 'backend') && { main }), ...(app && { app: { ...app, background: may(plugin, 'background') ? app.background : undefined } }) } }
+    manifest: { ...rest, views: may(plugin, 'files') ? views : [], ...(projects && may(plugin, 'files') && { projects }), ...(main && may(plugin, 'backend') && { main }),
+      ...(app && { app: { ...app, background: may(plugin, 'background') && may(plugin, 'backend') ? app.background : undefined } }), ...(server && may(plugin, 'process') && { server: { ...server, keep: !!server.keep && may(plugin, 'background') } }) } }
 }
 
 export interface Contents { digest: string; files: Set<string> }
@@ -79,15 +80,20 @@ export async function contents(dir: string): Promise<Contents> {
 }
 /** Copies what the digest names and nothing else. The bytes that are checked are the ones that are written. */
 export async function copyExact(dir: string, to: string, digest: string) {
-  const hash = createHash('sha256')
+  const hash = createHash('sha256'), names = new Set<string>()
   await fs.mkdir(to, { recursive: true, mode: 0o700 })
   for (const { path, name } of await listed(dir)) {
     const data = await fs.readFile(path)
     hash.update(name + '\0').update(createHash('sha256').update(data).digest())
     await fs.mkdir(dirname(join(to, name)), { recursive: true })
     await fs.writeFile(join(to, name), data)
+    names.add(name)
   }
   if (hash.digest('hex') !== digest) throw Error('文件刚刚有变化，请重试')
+  if (!names.has('plugin.json')) return
+  // The programs named in it have to start. Nothing else may.
+  const { manifest } = lintManifest(JSON.parse(await fs.readFile(join(to, 'plugin.json'), 'utf8')), () => true)
+  for (const path of Object.values(manifest?.server?.run ?? {})) if (names.has(path)) await fs.chmod(join(to, path), 0o755)
 }
 
 const OUTPUTS = ['plugin', 'dist', 'build', 'out', '']
@@ -167,6 +173,9 @@ export class PluginStore {
       }
       if (manifest?.platforms && !manifest.platforms.includes(process.platform as 'darwin')) problems.push('platforms：这个插件只支持 ' + manifest.platforms.map((p) => platformNames[p]).join('、'))
       if (manifest?.requires && this.version && newer(manifest.requires, this.version)) problems.push('requires：需要唐伯虎 ' + manifest.requires + ' 或更新版本，请先更新客户端')
+      const target = process.platform + '-' + process.arch as ServerTarget, programs = Object.entries(manifest?.server?.run ?? {}).filter(([, path]) => files.has(path)).map(([on]) => serverTargets[on as ServerTarget])
+      if (programs.length && !files.has(manifest!.server!.run[target] ?? '')) problems.push(`server：没有能在这台电脑上运行的程序（${serverTargets[target] ?? target}），这个包只支持 ${programs.join('、')}`)
+      for (const [field, what] of [['projects', '新的项目类型'], ['server', '本机程序']] as const) if (manifest?.[field] && scope === 'project') problems.push(`${field}：随项目共享的插件不能带来${what}，请安装到「${this.own}」，或在单独的源码目录里开发`)
       if (manifest?.app && scope === 'project') problems.push('app：独立界面不属于项目，请安装到「' + this.own + '」，或在单独的源码目录里开发')
       if (manifest && !source && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
       if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: !!source || this.state.enabled[key]?.dev }
@@ -192,7 +201,7 @@ export class PluginStore {
     if (!dir) return known ? { key: devKey(source), id: basename(source), scope: 'dev', dir: source, source, dev: true, digest: '', data: this.dataName('dev', '', devKey(source)), permissions: [], opens: [], denied: [], state: 'invalid', problems: ['源码目录里还没有 plugin.json。写好或构建出来后会自动显示'] } : undefined
     const raw = await fs.readFile(join(dir, 'plugin.json'), 'utf8').then((text) => JSON.parse(text)).catch(() => undefined)
     // Other applications have a file of this name too.
-    if (!known && !(raw?.api === 1 && raw.app)) return
+    if (!known && !(raw?.api === 1 && (raw.app || raw.projects))) return
     return this.read('dev', dir, undefined, { dir: source, id: pluginId.safeParse(raw?.id).success ? raw.id : basename(source) })
   }
   sources() { return this.more.sources }
@@ -263,9 +272,9 @@ export class PluginStore {
   /** Everything the user lets run. An installed plugin and its source run side by side. */
   running(): ActivePlugin[] { return [...this.plugins.values()].filter((p): p is ActivePlugin => p.state === 'on' && !!p.manifest).map(granted) }
   /** Enabled plugins, the most specific place first. A disabled copy does not hide an enabled one. */
-  active(): ActivePlugin[] {
+  active(wanted: (plugin: ActivePlugin) => boolean = () => true): ActivePlugin[] {
     const order: PluginScope[] = ['project', 'dev', 'user', 'builtin'], ids = new Set<string>()
-    return this.running()
+    return this.running().filter(wanted)
       .sort((a, b) => order.indexOf(a.scope) - order.indexOf(b.scope))
       .filter((p) => !ids.has(p.id) && ids.add(p.id))
   }
@@ -356,18 +365,27 @@ export class PluginStore {
     await this.scan()
     const plugin = this.plugins.get(key)
     if (!plugin?.source || plugin.state !== 'on') throw Error('开发版能正常运行后才能安装')
+    return this.put(plugin.id, key, plugin.dir, plugin)
+  }
+  /**
+   * A copy of exactly these files becomes the installed plugin, with the rights the user agreed to for them.
+   * @param from where it comes from. Installed from there again, it finds the data it had.
+   */
+  put(id: string, from: string, dir: string, { digest, permissions, opens, denied = [] }: { digest: string; permissions: PluginPermission[]; opens: string[]; denied?: PluginPoint[] }) {
     return this.queue(async () => {
-      const fresh = join(this.own, '.new-' + randomUUID()), old = join(this.own, '.old-' + randomUUID()), to = join(this.own, plugin.id), target = 'user:' + plugin.id
+      const fresh = join(this.own, '.new-' + randomUUID()), old = join(this.own, '.old-' + randomUUID()), to = join(this.own, id), target = 'user:' + id
       try {
-        await copyExact(plugin.dir, fresh, plugin.digest)
+        await copyExact(dir, fresh, digest)
         // Whole or not at all: what was there is only gone once the new one is in place.
         const had = await fs.rename(to, old).then(() => true, (error) => { if (error.code === 'ENOENT') return false; throw error })
         try { await fs.rename(fresh, to) } catch (error) { if (had) await fs.rename(old, to); throw error }
-        const before = this.state.enabled[target] || this.more.grants[target]?.data ? this.dataName('user', plugin.id, target) : undefined, kept = this.more.kept[key]
+        const before = this.state.enabled[target] || this.more.grants[target]?.data ? this.dataName('user', id, target) : undefined, kept = this.more.kept[from]
         // Removed and installed again from the same source: it finds what it had.
-        if (!before && kept) { delete this.more.kept[key]; await fs.rename(join(this.userData, 'plugin-data', kept), join(this.userData, 'plugin-data', 'user.' + plugin.id)).catch(() => {}) }
-        this.more.grants[target] = { data: before ?? 'user.' + plugin.id, opens: plugin.opens, from: key, denied: [...new Set([...this.denied(target), ...plugin.denied])] }
-        this.state.enabled[target] = { permissions: plugin.permissions, digest: plugin.digest }
+        if (!before && kept) { delete this.more.kept[from]; await fs.rename(join(this.userData, 'plugin-data', kept), join(this.userData, 'plugin-data', 'user.' + id)).catch(() => {}) }
+        // One that is switched off stays off through an update.
+        const off = had && this.more.grants[target]?.from === from && !this.state.enabled[target] && from.startsWith('offer:')
+        this.more.grants[target] = { data: before ?? 'user.' + id, opens, from, denied: [...new Set([...this.denied(target), ...denied])] }
+        if (!off) this.state.enabled[target] = { permissions, digest }
         await this.save()
       } finally { for (const dir of [fresh, old]) await fs.rm(dir, { recursive: true, force: true }).catch(() => {}) }
       return target

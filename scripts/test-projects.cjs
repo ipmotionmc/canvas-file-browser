@@ -2,7 +2,9 @@
 // Projects from one place: made where the user wants them, listed by what they are, and shown by the canvas or by a plugin.
 const { app, nativeTheme, dialog, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
-const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { createServer } = require('node:http')
+const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -11,7 +13,28 @@ const profile = join(tmp, 'profile'), first = join(tmp, '灯塔短片'), place =
 for (const dir of [own, first, place]) mkdirSync(dir, { recursive: true })
 writeFileSync(join(first, '剧本.md'), '# 开场')
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root: first }))
-cpSync(join(__dirname, '../tests/fixtures/ledger'), join(own, 'ledger'), { recursive: true })
+
+// Published the way a repository of its own does it: packed for this system, signed with a key of its own.
+const cdn = join(tmp, 'cdn'), platform = process.platform + '-' + process.arch
+mkdirSync(cdn)
+const publish = (version) => {
+  const dir = join(tmp, 'build', version)
+  cpSync(join(__dirname, '../tests/fixtures/flow'), dir, { recursive: true })
+  writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')), version }))
+  return execFileSync('node', ['--experimental-transform-types', '--import', './tests/register.mjs', '--input-type=module', '-e', `
+    import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto'
+    import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+    const { pack } = await import('./scripts/release/pluginPackage.mjs'), { contents } = await import('./src/main/plugins/store.ts')
+    const [cdn, dir, version, platform] = process.argv.slice(-4), file = cdn + '/../key.pem', data = pack(dir, 'flow')
+    if (!existsSync(file)) writeFileSync(file, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }))
+    const key = createPrivateKey(readFileSync(file)), before = existsSync(cdn + '/index.json') ? JSON.parse(readFileSync(cdn + '/index.json', 'utf8')) : { serial: 0, releases: [] }
+    writeFileSync(cdn + '/' + version + '-' + platform + '.tgz', data)
+    const list = { kind: 'bohu-plugin', id: 'flow', serial: before.serial + 1, releases: [{ version, app: '0.1.0', permissions: [], opens: ['*.ledger'], platforms: { [platform]: { size: data.length, sha256: createHash('sha256').update(data).digest('hex'), content: (await contents(dir)).digest } } }, ...before.releases] }
+    writeFileSync(cdn + '/index.json', JSON.stringify({ ...list, signature: sign(null, Buffer.from(JSON.stringify(list)), key).toString('base64') }))
+    process.stdout.write(createPublicKey(key).export({ type: 'spki', format: 'pem' }))`, cdn, dir, version, platform], { cwd: join(__dirname, '..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+}
+const publicKey = publish('0.1.0'), asked = []
+const server = createServer((req, res) => { const name = req.url.split('?')[0].slice(1), file = join(cdn, name); asked.push(name); if (existsSync(file)) res.end(readFileSync(file)); else res.writeHead(404).end() })
 app.setPath('userData', profile); app.setPath('sessionData', profile); app.setPath('documents', tmp); app.dock?.hide()
 app.commandLine.appendSwitch('lang', 'zh-CN')
 nativeTheme.themeSource = 'light'
@@ -37,13 +60,18 @@ async function test(win) {
   assert.equal(await run("document.querySelector('.open-project').innerText.trim()"), '新建项目')
   assert.ok(!await run("[...document.querySelectorAll('.wb-sidebar>button')].some(b=>b.innerText.trim()==='新建会话')"))
   assert.ok(await run("getComputedStyle(document.querySelector('[data-current=true] .project-add')).opacity==='1'"))
-  await until(() => run("[...document.querySelectorAll('.plugin-line')].length===1&&window.desktop.plugins.list().then(l=>l.some(p=>p.id==='ledger'))"), 'plugin found')
-  // A plugin that nobody agreed to offers nothing.
+  // The plugin is not here yet. It says what it will be able to do, and is fetched only after that.
   await click('.open-project')
   await until(() => run("!!document.querySelector('.new-project[open]')"), 'form')
-  assert.equal(await run("!!document.querySelector('.project-kinds')"), false)
+  await until(() => run("document.querySelector('.project-kinds')?.innerText.includes('先安装插件')"), 'offered')
+  await click("(document.querySelectorAll('.new-project [name=project-kind]')[1])")
+  await until(() => run("document.querySelector('.offer-consent')?.innerText.includes('*.ledger')"), 'what it asks for')
+  assert.ok(!asked.some((name) => name.endsWith('.tgz')))
+  await shot('p0-offer')
+  await click('.offer-consent button.primary')
+  await until(() => run("!document.querySelector('.offer-consent')&&document.querySelectorAll('.new-project [name=project-kind]').length===2&&document.querySelectorAll('.new-project [name=project-kind]')[1].checked"), 'installed and chosen')
+  assert.ok(existsSync(join(own, 'flow/plugin.json')))
   await click(named('.new-project button', '关闭'))
-  await run("window.desktop.plugins.list().then(l=>l.find(p=>p.id==='ledger')).then(p=>window.desktop.plugins.enable(p.key,true,p.permissions,{opens:p.opens}))")
   await shot('p1-sidebar')
 
   // An ordinary one, in a place the user chose.
@@ -58,16 +86,18 @@ async function test(win) {
   assert.ok(existsSync(join(place, '海岛日记')))
   await until(() => run("!document.querySelector('.new-project')"), 'form is gone')
   const usual = await view()
+  assert.equal(await run("!!document.querySelector('.wb-content>.plugin-note')"), false, 'an ordinary project misses nothing')
 
   // One of the plugin: its page is the project.
   await click('.open-project')
   await click("(document.querySelectorAll('.new-project [name=project-kind]')[1])")
   await fill('.new-project input:not([type=radio])', '拍摄流水')
   await shot('p2-form')
+  assert.ok(await run("(f=>f.scrollWidth<=f.clientWidth)(document.querySelector('.new-project form'))"), 'a long place does not push the form apart')
   assert.equal(await run("document.querySelector('.project-place code').innerText"), join(place, '拍摄流水'), 'the last place is offered again')
   await click('.new-project button.primary')
   await until(() => inside("document.querySelector('h1').textContent==='拍摄流水'"), 'page')
-  assert.deepEqual(JSON.parse(readFileSync(join(place, '拍摄流水/.bohu/project.json'), 'utf8')), { version: 1, plugin: 'ledger', kind: 'book', file: '拍摄流水.ledger' })
+  assert.deepEqual(JSON.parse(readFileSync(join(place, '拍摄流水/.bohu/project.json'), 'utf8')), { version: 1, plugin: 'flow', kind: 'book', file: '拍摄流水.ledger' })
   await until(async () => await view() === 'workspace', 'nothing beside it')
   assert.ok(await run("!!document.querySelector('[data-current=true] .project-kind')"), 'the list shows what it is')
   await inside("(document.querySelector('input').value='盒饭 40',document.querySelector('form').requestSubmit(),1)")
@@ -133,13 +163,26 @@ async function test(win) {
   await until(() => inside("document.querySelector('li')?.textContent==='车费 12'", there), 'the page on the phone')
   await shot('p6-phone', there)
   assert.deepEqual((await onPhone("window.desktop.projects.list([],[]).then(l=>l.map(i=>i.path.split('/').at(-1)))")).sort(), ['拍摄流水', '旧账'], 'a phone sees what it may open')
-  for (const call of ["create('/tmp','x')", "remove('/tmp')", "adopt('/tmp/x','ledger/book')"]) await assert.rejects(onPhone('window.desktop.projects.' + call), /请在电脑上操作/, call)
+  for (const call of ["create('/tmp','x')", "remove('/tmp')", "adopt('/tmp/x','flow/book')"]) await assert.rejects(onPhone('window.desktop.projects.' + call), /请在电脑上操作/, call)
+
+  // A new version waits until its page is closed, on every device.
+  publish('0.2.0')
+  await run('window.desktop.plugins.checkOffers()')
+  const version = () => JSON.parse(readFileSync(join(own, 'flow/plugin.json'), 'utf8')).version
+  await wait(500)
+  assert.equal(version(), '0.1.0')
+  phone.destroy()
+  await run('window.desktop.phone.enable(false)')
+  await open('灯塔短片')
+  await until(() => version() === '0.2.0', 'updated once nobody uses it')
+  await open('旧账')
+  await until(() => inside("document.querySelector('li')?.textContent==='车费 12'"), 'the new version opens it')
 
   // Without the plugin it is a folder, and says what is missing.
-  await run("window.desktop.plugins.enable('user:ledger',false)")
+  await run("window.desktop.plugins.enable('user:flow',false)")
   await until(() => run("!document.querySelector('.project-page')&&document.querySelector('.wb-content>.plugin-note')?.innerText.includes('流水账')"), 'without the plugin')
   await shot('p7-missing')
-  console.log('PASS new, place, plugin page, files, conversation, from a file, list, phone, without the plugin')
+  console.log('PASS install, new, place, plugin page, files, conversation, from a file, list, phone, update, without the plugin')
 }
 const fail = (error) => { console.error('FAIL at: ' + step, error); app.exit(1) }
 setTimeout(() => fail(Error('Test timed out')), 150000)
@@ -149,4 +192,7 @@ app.once('browser-window-created', (_event, win) => {
   win.webContents.setBackgroundThrottling(false)
   win.webContents.once('did-finish-load', () => test(win).then(() => app.exit(0), fail))
 })
-require('../out/main/index.js')
+server.listen(0, '127.0.0.1', () => {
+  process.env.BOHU_PLUGIN_OFFERS = JSON.stringify([{ id: 'flow', name: '流水账', about: '一个项目就是一本账', color: '#b0692b', project: '流水账', origin: `http://127.0.0.1:${server.address().port}/`, publicKey }])
+  require('../out/main/index.js')
+})

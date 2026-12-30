@@ -2,10 +2,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import type { Entry } from '@core/types'
+import type { ProjectItem } from '@core/projects'
 import type { AgentEvent, AgentSession, AgentSnapshot } from '@core/agent'
 import { phoneConversations } from './conversations'
 import { deviceName, phoneChannels, phoneEvents, privateAddress } from '@core/phone'
-import { bytes, guard, httpHost, json, send, type Serve, type Tab } from '../httpHost'
+import { bytes, guard, httpHost, json, refuse, send, type Serve, type Tab } from '../httpHost'
+import type { Forward } from '../plugins/gateway'
 import { rememberDays, type PhoneDevices } from './devices'
 import { pairPage } from './pairPage'
 
@@ -14,6 +16,7 @@ export interface PhoneServerOptions {
   platform: string
   serve: Serve
   pluginOpen(token: string): boolean
+  forward?: Forward
   /** The application's own page and its assets. Null when there is no such file. */
   page(path: string): Promise<{ type: string; data: Uint8Array } | null>
   /** Scripts written into the page itself, which only the development server needs. */
@@ -44,7 +47,7 @@ const quiet: Record<string, unknown> = { 'history:active': false, 'usage:account
  * Everything but the pairing page needs a pass, and a pass opens only what phoneChannels names. */
 export function phoneServer(o: PhoneServerOptions) {
   const pluginBase = /^cfb:\/\/plugin-([a-f0-9]+)\/$/
-  const host = httpHost({ serve: o.serve, pluginOpen: o.pluginOpen, compress: true, call: async (channel, args, caller, run) => {
+  const host = httpHost({ serve: o.serve, pluginOpen: o.pluginOpen, forward: o.forward, device: 'phone', compress: true, call: async (channel, args, caller, run) => {
     if (channel in quiet) return quiet[channel]
     if (channel === 'phone:conversation' || channel === 'project:settled') return run()
     if (!phoneChannels.has(channel)) throw Error('请在电脑上操作')
@@ -60,10 +63,13 @@ export function phoneServer(o: PhoneServerOptions) {
     if (written && !await o.inside(written) && !o.knows(written)) return channel === 'fs:complete' ? { base: written, items: [] } : { path: written, exists: false, inRoot: false, hidden: false }
     // Whoever asks here is a phone, whatever it says.
     if (channel === 'plugins:openApp') args[1] = true
+    if (channel === 'plugins:openProject') args[0] = true
     const value = await run()
+    // Only the ones it may open, not everything the user has.
+    if (channel === 'projects:list') return (value as ProjectItem[]).filter((item) => o.knows(item.path))
     if (channel === 'agent:snapshot') return { ...value as AgentSnapshot, sessions: (value as AgentSnapshot).sessions.map(talks.head) }
     if (channel === 'agent:send') return talks.head(value as AgentSession)
-    if (channel !== 'plugins:open' && channel !== 'plugins:openApp' && channel !== 'plugins:picture') return value
+    if (channel !== 'plugins:open' && channel !== 'plugins:openApp' && channel !== 'plugins:openProject' && channel !== 'plugins:picture') return value
     // Plugin pages come from here as well, under their one-time address.
     const page = value as { base?: string; origin?: boolean } | null
     const token = page?.base && pluginBase.exec(page.base)?.[1]
@@ -84,14 +90,20 @@ export function phoneServer(o: PhoneServerOptions) {
       tab.send('project:settle', id)
     })))
   }
+  /** Where the request came in, when it came from this network. */
+  const near = ({ socket: { localAddress = '', localPort, remoteAddress = '' } }: IncomingMessage) => {
+    const local = localAddress.replace(/^::ffff:/, '')
+    return privateAddress(remoteAddress) && privateAddress(local) ? { local, remoteAddress, name: local + ':' + localPort } : undefined
+  }
+  // The exact address defeats DNS rebinding; the origin defeats requests from other pages the phone has open.
+  const trusted = ({ headers: { host, origin } }: IncomingMessage, name: string, plugin: boolean) => host === name && (!origin || origin === 'http://' + name || plugin && origin === 'null')
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
     guard(res)
     try {
-      const { localAddress = '', localPort, remoteAddress = '' } = req.socket, local = localAddress.replace(/^::ffff:/, '')
-      if (!privateAddress(remoteAddress) || !privateAddress(local)) return void req.socket.destroy()
-      // The exact address defeats DNS rebinding; the origin defeats requests from other pages the phone has open.
-      const name = local + ':' + localPort, plugin = /^\/plugin\//.test(req.url ?? '')
-      if (req.headers.host !== name || (req.headers.origin && req.headers.origin !== 'http://' + name && !(plugin && req.headers.origin === 'null'))) return json(res, { error: '请求来源无效' }, 403)
+      const from = near(req)
+      if (!from) return void req.socket.destroy()
+      const { local, remoteAddress, name } = from, plugin = /^\/plugin\//.test(req.url ?? '')
+      if (!trusted(req, name, plugin)) return json(res, { error: '请求来源无效' }, 403)
       const url = new URL(req.url ?? '/', 'http://' + name)
       // A long upload may take as long as it needs, as long as something arrives.
       if (req.method === 'POST') req.setTimeout(idleMs, () => req.destroy()).once('end', () => req.setTimeout(0))
@@ -142,7 +154,10 @@ export function phoneServer(o: PhoneServerOptions) {
       json(res, { error: error instanceof Error ? error.message : String(error) }, 500)
     }
   }
-  const server = createServer({ requestTimeout: 0, headersTimeout: 30_000 }, answer)
+  const server = createServer({ requestTimeout: 0, headersTimeout: 30_000 }, answer).on('upgrade', (req, socket, head) => {
+    const from = near(req)
+    if (!from) socket.destroy(); else if (trusted(req, from.name, true)) host.upgrade(req, socket, head); else refuse(socket, '403 Forbidden')
+  })
   return {
     server, registry: host.registry, settle: () => settle(),
     broadcast: (channel: string, ...args: unknown[]) => {

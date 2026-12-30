@@ -1,5 +1,5 @@
 .wb-dialog.new-project { width:min(480px,92vw); }
-.new-project form { display:grid; gap:16px; padding:4px 20px 18px; overflow:auto; }
+.new-project form { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:18px 20px; overflow:auto; }
 .new-project form>label { display:grid; gap:6px; color:var(--dim); font-size:12px; }
 .new-project input:not([type=radio]) { height:36px; box-sizing:border-box; padding:0 11px; border:1px solid var(--edge); border-radius:9px; background:var(--night-inset,#f4f6f8); color:var(--ink); font:14px var(--font-ui); }
 .new-project input:focus-visible { outline:2px solid var(--ui-accent,#167c5f); outline-offset:0; }
@@ -30,6 +30,7 @@
 .project-return :is(svg,.plugin-glyph) { width:16px; height:16px; }
 .wb .project-line .project-kind { display:grid; place-items:center; flex:none; width:14px; color:var(--tint); }
 .wb-content>.plugin-note { position:absolute; top:0; left:0; right:0; z-index:4; }
+.wb-content>.plugin-note button { padding:5px 10px; border:0; border-radius:8px; background:color-mix(in srgb,currentColor 12%,transparent); color:inherit; font:500 12px var(--font-ui); cursor:pointer; }
 .new-project .project-offer { margin:0; color:var(--dim); font-size:13px; line-height:1.6; }
 .offer-consent { display:grid; gap:12px; font-size:13px; line-height:1.6; }
 .offer-consent h3 { margin:0; font-size:13px; font-weight:600; }

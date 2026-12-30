@@ -12,6 +12,7 @@ import { toast } from '../ui/ops'
 import { Activity } from './Activity'
 import { PluginIcon, tintOf } from './look'
 import { Permissions } from './Permissions'
+import { saveBlob } from './bridge'
 import { PageNotes, PagePlace } from './PluginLayer'
 import { appId, closeApp, enablePlugin, installedOf, installPlugin, markDirty, openSource, pluginName, showPlugins, sourceOf, usePlugins } from './store'
 import { usePage } from './usePage'
@@ -102,10 +103,7 @@ export async function ownAction(id: string, plugin: PluginInfo, page: PluginPage
     case 'ui.export': {
       const response = await fetch(page.base + 'file/' + String(value).split('/').map(encodeURIComponent).join('/'))
       if (!response.ok) throw Error('找不到文件')
-      const url = URL.createObjectURL(await response.blob()), link = document.createElement('a')
-      link.href = url; link.download = String(value).split('/').at(-1)!; link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
-      return
+      return saveBlob(await response.blob(), String(value).split('/').at(-1)!)
     }
   }
 }

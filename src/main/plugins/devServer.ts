@@ -5,7 +5,8 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { PluginPage } from '@core/plugins'
 import type { Caller } from '../host'
-import { bytes, guard, json } from '../httpHost'
+import { bytes, guard, json, refuse, serverPath } from '../httpHost'
+import type { Forward } from './gateway'
 
 /** The usual port, so an address keeps working after a restart, or any other when it is taken. */
 const PORT = 8797
@@ -18,6 +19,7 @@ export interface DevHost {
   call(caller: Caller, token: string, method: string, args: unknown[]): Promise<unknown>
   report(caller: Caller, token: string, text: string): void
   serve(req: Request, rest: string): Promise<Response>
+  forward: Forward
   /** What a page gets in its address, so that it looks right from the start. */
   look(theme: string | null): string
 }
@@ -80,6 +82,8 @@ export function devServer(host: DevHost) {
         if (typeof error === 'string') return host.report(page.caller, token, error), json(res, {})
         return json(res, await host.call(page.caller, token, String(method), Array.isArray(args) ? args : []).then((value) => ({ value: value ?? null }), (e) => ({ error: e instanceof Error ? e.message : String(e) })))
       }
+      const program = serverPath(req.url, '/' + secret + '/')
+      if (program) return await host.forward.request(req, res, program.token, program.path, 'computer')
       const range = req.headers.range, closed = new AbortController()
       res.once('close', () => closed.abort())
       const response = await host.serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), url.pathname.slice(secret.length + 2))
@@ -93,7 +97,11 @@ export function devServer(host: DevHost) {
       json(res, { error: error instanceof Error ? error.message : String(error) }, 500)
     }
   }
-  const server = createServer(answer)
+  const server = createServer({ requestTimeout: 0 }, answer).on('upgrade', (req, socket, head) => {
+    const secret = req.url?.split('/')[1] ?? '', program = serverPath(req.url, '/' + secret + '/'), page = program && pages.get(program.token)
+    if (req.headers.host !== '127.0.0.1:' + port || !page || page.old || secrets.get(page.key) !== secret) return refuse(socket, '404 Not Found')
+    void host.forward.upgrade(req, socket, head, program.token, program.path, 'computer').catch(() => socket.destroy())
+  })
   let starting: Promise<void> | undefined
   return {
     /** Only once there is something to show. @param from stays on this computer, so an address is the same tomorrow */

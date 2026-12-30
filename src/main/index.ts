@@ -108,6 +108,7 @@ const phonePage = async (path: string) => {
 const phone = phoneAccess({
   directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
   serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
+  forward: { request: (...args) => workspace!.plugins.forward.request(...args), upgrade: (...args) => workspace!.plugins.forward.upgrade(...args) },
   root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,
   receive: (dir, name, req) => workspace!.receive(dir, name, req, Number(req.headers['content-length'])),
   conversation: id => workspace?.agents.state(id),
@@ -133,6 +134,7 @@ async function serveFile(req: Request): Promise<Response> {
 }
 
 import { MediaSettingsStore } from './media/settings'
+import { offered } from './plugins/offered'
 import { bohu } from './agents/bohuAccount'
 import { createProvider, useAccountForMedia } from './media/provider'
 import { FileVault } from './vault'
@@ -238,6 +240,7 @@ async function startWorkspace() {
     userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
+      offers: app.isPackaged ? offered : process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : [],
       cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),
     notify: (title, body, chosen) => {

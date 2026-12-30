@@ -96,7 +96,8 @@ export function projectOrder(previous: string[], current: string | undefined, re
   const available = new Set([...recent, ...sessions.map(s => s.projectRoot)])
   if (current) available.add(current)
   const paths = previous.filter(path => available.delete(path))
-  if (current && available.delete(current)) paths.unshift(current)
+  // The list may know of a new project a moment before it is the open one.
+  for (const path of [recent[0], current]) if (path && available.delete(path)) paths.unshift(path)
   for (const path of available) if (path) paths.push(path)
   return paths.length === previous.length && paths.every((path,i) => path === previous[i]) ? previous : paths
 }

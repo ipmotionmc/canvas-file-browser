@@ -3,34 +3,36 @@ import { randomBytes, timingSafeEqual, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
-import { guard, httpHost, json, PAGE, type Serve } from '../main/httpHost'
+import { guard, httpHost, json, PAGE, refuse, type Serve } from '../main/httpHost'
+import type { Forward } from '../main/plugins/gateway'
 
 const digest = (text: string) => createHash('sha256').update(text).digest()
 
-export interface ServerOptions { publicDir: string; platform: string; serve: Serve; pluginOpen(token: string): boolean }
+export interface ServerOptions { publicDir: string; platform: string; serve: Serve; pluginOpen(token: string): boolean; forward?: Forward }
 
 /**
  * The same handlers as the client, over HTTP on this computer only. They can run an agent and change
  * files, so every API request needs the random key from the link printed at startup.
  */
-export function localServer({ publicDir, platform, serve, pluginOpen }: ServerOptions) {
+export function localServer({ publicDir, platform, serve, pluginOpen, forward }: ServerOptions) {
   const key = randomBytes(24).toString('hex')
-  const host = httpHost({ serve, pluginOpen, call: async (channel, _args, caller, run) => {
+  const host = httpHost({ serve, pluginOpen, forward, call: async (channel, _args, caller, run) => {
     const value = await run()
     if (channel === 'fs:setRoot' && value) for (const other of host.tabs.values()) if (other !== caller) other.send('host:reload')
     return value
   } })
   const allowed = (value: string | undefined) => !!value && timingSafeEqual(digest(value), digest(key))
 
+  // The exact host defeats DNS rebinding; the origin defeats requests from other local pages.
+  const trusted = ({ headers: { host, origin } }: IncomingMessage, name: string, plugin: boolean) => host === name && (!origin || origin === 'http://' + name || plugin && origin === 'null')
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
     guard(res)
     try {
-      // The exact host defeats DNS rebinding; the origin defeats requests from other local pages.
       const name = '127.0.0.1:' + req.socket.localPort, own = req.socket.localPort === portOf(pages)
       // A plugin page is sandboxed and says "null".
       const plugin = /^\/plugin\//.test(req.url ?? '')
       if (own && !plugin) return json(res, null, 404)
-      if (req.headers.host !== name || (req.headers.origin && req.headers.origin !== 'http://' + name && !(plugin && req.headers.origin === 'null'))) return json(res, { error: '请求来源无效' }, 403)
+      if (!trusted(req, name, plugin)) return json(res, { error: '请求来源无效' }, 403)
       const url = new URL(req.url ?? '/', 'http://' + name)
       if (plugin) return await host.plugin(req, res, url, "'self' http://127.0.0.1:" + portOf(server))
       const cookie = 'bohu' + req.socket.localPort
@@ -56,9 +58,12 @@ export function localServer({ publicDir, platform, serve, pluginOpen }: ServerOp
       json(res, { error: error instanceof Error ? error.message : String(error) }, 500)
     }
   }
-  const server = createServer(answer)
+  const serverFor = () => createServer({ requestTimeout: 0 }, answer).on('upgrade', (req, socket, head) => {
+    if (trusted(req, '127.0.0.1:' + req.socket.localPort, true)) host.upgrade(req, socket, head); else refuse(socket, '403 Forbidden')
+  })
+  const server = serverFor()
   // Another port is another origin: a page served there can have storage and codecs, but nothing of this application.
-  const pages = createServer(answer), portOf = (from: typeof server) => (from.address() as AddressInfo | null)?.port ?? 0
+  const pages = serverFor(), portOf = (from: typeof server) => (from.address() as AddressInfo | null)?.port ?? 0
   const listen = async (port: number) => {
     for (const [one, at] of [[server, port], [pages, 0]] as const) await new Promise<void>((ok, fail) => one.once('error', fail).listen(at, '127.0.0.1', ok))
   }

@@ -10,6 +10,7 @@ import { toast } from '../ui/ops'
 import { ownAction, problem } from '../plugins/AppLayer'
 import { PageNotes, PagePlace } from '../plugins/PluginLayer'
 import { PluginIcon, tintOf } from '../plugins/look'
+import { usePluginOffers } from '../plugins/Offers'
 import { showPlugins, usePlugins } from '../plugins/store'
 import { usePage } from '../plugins/usePage'
 import { useProjects } from './store'
@@ -46,7 +47,8 @@ export function ProjectPage({ root, plugin, visible, tools }: { root: Entry; plu
 
 /** A project whose plugin is not here, or is off: it opens as a folder, and says what is missing. */
 export function MissingPlugin({ item }: { item: ProjectItem }) {
-  const tr = useT(), plugin = usePlugins((s) => s.list.find((p) => p.id === item.plugin))
-  return <div className="plugin-note" role="status"><Puzzle />{(plugin ? tr('这个项目要用插件「{name}」打开，它现在没有启用。') : tr('这个项目要用插件「{name}」打开，这台电脑上还没有。')).replace('{name}', plugin?.manifest?.name ?? item.plugin!)}
-    {plugin && !phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('查看插件')}</button>}</div>
+  const tr = useT(), plugin = usePlugins((s) => s.list.find((p) => p.id === item.plugin)), offer = usePluginOffers().find((o) => o.id === item.plugin && !o.installed)
+  return <div className="plugin-note" role="status"><Puzzle />{(plugin ? tr('这个项目要用插件「{name}」打开，它现在没有启用。') : tr('这个项目要用插件「{name}」打开，这台电脑上还没有。')).replace('{name}', plugin?.manifest?.name ?? (offer ? tr(offer.name) : item.plugin!))}
+    {plugin && !phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('查看插件')}</button>}
+    {!plugin && offer && <button type="button" onClick={() => showPlugins()}>{tr('安装')}</button>}</div>
 }
