@@ -252,7 +252,7 @@ async function startWorkspace() {
     userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
-      offers: app.isPackaged ? offered : process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : [],
+      offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : app.isPackaged || process.env.ELECTRON_RENDERER_URL ? offered : [],
       cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard, skills: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
     notify: (title, body, chosen) => {
@@ -310,6 +310,10 @@ app.on('before-quit', event => {
   workspace?.closeWatchers()
   if (!shuttingDown && ready) {
     event.preventDefault(); shuttingDown = true
-    void phone.stop().then(() => workspace!.dispose()).finally(() => app.quit())
+    void phone.stop().then(() => workspace!.dispose()).finally(() => {
+      app.quit()
+      // Everything is put away. A window that does not answer any more must not keep the client alive.
+      setTimeout(() => { for (const win of BrowserWindow.getAllWindows()) win.destroy(); app.quit() }, 3000).unref()
+    })
   }
 })

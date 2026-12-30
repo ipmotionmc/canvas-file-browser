@@ -77,6 +77,12 @@ async function test(win) {
   await run("document.querySelector('.project-page .wb-open-chat').click()")
   await wait(500); await shot('t4-split')
 
+  const mine = (await ask('bohu/open', {})).body.id, rows = async (id) => { const { status, body } = await ask('v1/ai/projects/' + id + '/tables'); if (status !== 200) return status; const table = (body.tables ?? body)[0]; return { table: table.id ?? table.nodeId, all: (await ask('v1/ai/projects/' + id + '/tables/' + (table.id ?? table.nodeId) + '/rows')).body } }
+  const before = await rows(mine), size = (r) => (r.all.rows ?? r.all.records ?? r.all).length
+  const added = await ask('v1/ai/projects/' + mine + '/tables/' + before.table + '/rows', { data: {} })
+  assert.ok(added.status < 300, JSON.stringify(added))
+  assert.equal(size(await rows(mine)), size(before) + 1)
+
   // A second project in the same program, which cannot be reached from the first.
   saves = [join(tmp, '报价')]
   await click('.open-project')
@@ -84,6 +90,8 @@ async function test(win) {
   await until(() => existsSync(join(tmp, '报价/报价.shing')), 'second file')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'second table', 600)
   assert.equal(programs().length, 1, 'one program for all')
+  assert.notEqual((await ask('bohu/open', {})).body.id, mine)
+  assert.equal(await rows(mine), 403, 'the page of one project does not reach another')
   await open('拍摄排期')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'first again', 600)
 
@@ -112,11 +120,13 @@ async function test(win) {
   phone.destroy()
 
   // The window comes back, and so does the table.
-  await run('location.reload()')
+  await run('window.old=1;location.reload()')
+  await until(async () => await run('window.old===undefined') && run("!!document.querySelector('.project-page iframe')"), 'the window again')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'after a reload', 600)
+  assert.equal(size(await rows(mine)), size(before) + 1, 'what was written is still there')
+  if (process.env.BOHU_TEST_HOLD) { console.log('HOLD', process.pid, programs().join()); await wait(60_000) }
   assert.ok(!existsSync(join(home, 'xinghan')), 'nothing beside the profile and the projects')
   console.log('home:', readdirSync(home).join(' ') || '(empty)', '| project:', readdirSync(join(tmp, '拍摄排期')).join(' '))
-  void ask
   console.log('said:', JSON.stringify([...new Set(said)].slice(0, 12), null, 1))
   console.log('PASS installed, created, two projects, dark, phone, reload')
 }
