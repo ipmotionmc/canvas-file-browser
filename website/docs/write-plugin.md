@@ -70,7 +70,7 @@ shots/
 | `api` | 是 | 固定为 `1` |
 | `description` | 否 | 一句话说明 |
 | `views` | 二选一 | 界面。和 `presets` 至少要有一项 |
-| `presets` | 二选一 | 为其他插件提供数据，例如多维表格的取材预设 |
+| `presets` | 二选一 | 为其他插件提供数据，例如 CSV 表格的取材预设 |
 | `look` | 否 | 图标、配图和颜色：`{ "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }` |
 | `permissions` | 否 | 需要的权限，只写确实用到的 |
 | `main` | 否 | 后台程序，形如 `main.mjs` |

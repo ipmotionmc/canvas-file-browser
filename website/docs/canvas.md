@@ -66,5 +66,5 @@ Windows 上用 Ctrl 代替 ⌘。
 | 视频 | MP4、MOV、WebM。ProRes 和部分 HEVC 需要用默认应用打开 |
 | 音频 | 直接试听 |
 | 文本和代码 | 带语法着色，可以搜索 |
-| CSV、TSV | 用[多维表格](tables.md)打开 |
+| CSV、TSV | 用 [CSV 表格](tables.md)打开 |
 | HTML、SRT、`*.cut` | 用内置[插件](plugins.md)打开 |

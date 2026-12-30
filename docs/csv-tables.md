@@ -1,8 +1,8 @@
 # CSV 表格与附件
 
-桌面客户端和浏览器版用多维表格打开 CSV 与 TSV。文件始终是普通文本，没有数据库，旁边也不会多出布局文件。工作台、Agent 和其他软件可以改同一个文件。
+桌面客户端和浏览器版用「CSV 表格」插件打开 CSV 与 TSV。文件始终是普通文本，没有数据库，旁边也不会多出布局文件。工作台、Agent 和其他软件可以改同一个文件。
 
-![多维表格](images/table.png)
+![CSV 表格](images/table.png)
 
 ## 查看
 
@@ -140,7 +140,7 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| `plugins/table/ui/` | 多维表格的界面。`table.js` 负责编辑、保存和选择，`view.js` 负责视图设置、排序和筛选，`boards.js` 负责看板、画廊和日历，`links.js` 负责关联和公式取值，`formula.js` 是公式引擎，`cells.js` 负责单元格和弹层 |
+| `plugins/table/ui/` | CSV 表格的界面。`table.js` 负责编辑、保存和选择，`view.js` 负责视图设置、排序和筛选，`boards.js` 负责看板、画廊和日历，`links.js` 负责关联和公式取值，`formula.js` 是公式引擎，`cells.js` 负责单元格和弹层 |
 | `src/core/csvTable.ts`、`csvDoc.ts` | 解析、类型识别，以及不改动其他内容的编辑 |
 | `plugins/table/presets/` | 自带的取材预设，应用和插件读取同一份 |
 | `src/core/draftPreset.ts` | 取材预设的格式和检查 |
