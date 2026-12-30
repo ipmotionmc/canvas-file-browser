@@ -58,6 +58,14 @@ npm run site:page -- docs
 
 发布 `docs` 时会整体替换线上的 `docs/`，删除的页面也会一起消失。首次上线先发布文档，再发布带导航链接的首页、下载页和账户页。
 
+服务器的 nginx 在 `location ^~ /canvas/` 里需要这三行，`.md` 才会直接显示而不是下载，中文才不会乱码。换服务器时记得带上：
+
+```nginx
+charset utf-8;
+include mime.types;
+types { text/plain md; }
+```
+
 ## 从项目到回放
 
 1. 在桌面应用正常创作，点击 Agent 输入框下方的历史图标，选择「项目创作历史」。选中一段自动记录，在播放器中点击「导出」。自动历史按项目保存在本机，详见[采集范围与存储](../docs/project-history.md)。
