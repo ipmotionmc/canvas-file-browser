@@ -64,7 +64,8 @@ async function test(win) {
   // The page of its own, opened the way a person does it.
   await until(() => run("(b=>b&&(b.click(),true))(document.querySelector('.plugin-items button'))"), 'item')
   let own
-  await until(() => (own = /plugin-([a-f0-9]+)/.exec(web.mainFrame.framesInSubtree.find((f) => /plugin-[a-f0-9]+\/ui\//.test(f.url))?.url ?? '')?.[1]), 'its page')
+  // The workspace shows the project's own page meanwhile, so this one is looked for where it is.
+  await until(async () => (own = /plugin-([a-f0-9]+)/.exec(await run("document.querySelector('.plugin-app iframe')?.src??''"))?.[1]), 'its page')
   const mine = await inside(web, own, visit)
   checked(mine, undefined, 'computer')
   const file = saved(session.defaultSession)
@@ -80,7 +81,7 @@ async function test(win) {
   const seen = await inside(web, page.token, visit)
   checked(seen, root, 'computer')
   assert.equal(seen.who.pid, mine.who.pid, 'one process for all of its pages')
-  assert.equal((await run('window.desktop.plugins.status()'))['user:ledger'].pages, 2)
+  assert.equal((await run('window.desktop.plugins.status()'))['user:ledger'].pages, 3)
   // Nothing but its own program is within reach.
   assert.deepEqual(await inside(web, page.token, `Promise.all([fetch(${JSON.stringify('http://127.0.0.1:1/')}),fetch(bohu.server.url('who').replace(/\\/[a-f0-9]{48}\\//,'/${own}/'))].map(p=>p.then(()=>'reached',()=>'refused')))`), ['refused', 'refused'])
 
@@ -100,7 +101,7 @@ async function test(win) {
   await onPhone("document.querySelector('.phone-tabs [data-tab=more]').click()")
   await until(() => onPhone("(b=>b&&(b.click(),true))([...document.querySelectorAll('.phone-plugins button')].find(b=>b.innerText.includes('账本')))"), 'listed on the phone')
   let away
-  await until(() => (away = /plugin\/([a-f0-9]+)\/ui\//.exec(there.mainFrame.framesInSubtree.find((f) => /plugin\/[a-f0-9]+\/ui\//.test(f.url))?.url ?? '')?.[1]), 'its page on the phone')
+  await until(async () => (away = /plugin\/([a-f0-9]+)\/ui\//.exec(await onPhone("document.querySelector('.plugin-app iframe')?.src??''"))?.[1]), 'its page on the phone')
   const far = await inside(there, away, visit)
   checked(far, undefined, 'phone')
   assert.ok((await inside(there, away, 'address')).startsWith(new URL(link).origin + '/plugin/'), 'not an address of the computer itself')

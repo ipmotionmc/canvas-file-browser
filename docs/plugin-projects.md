@@ -36,7 +36,9 @@
 
 `plugin` 是插件编号，`file` 相对于项目文件夹，不能指向外面。标记跟着文件夹走，拷到别的电脑仍能认出来。没有装这个插件时，按普通文件夹打开，并提示需要哪个插件。
 
-新建：用户填名称、选位置，宿主建立 `<位置>/<名称>/` 和标记。主文件由插件的程序在第一次打开时建立。打开已有的主文件：它所在的文件夹成为项目。
+新建：系统的「存储为」窗口问名称和位置，宿主建立 `<位置>/<名称>/` 和标记。主文件由插件的程序在第一次打开时建立。打开已有的主文件：它所在的文件夹成为项目。
+
+`.bohu/` 里还可能有插件的内容，例如多维表格的附件在 `.bohu/attachments/`。不要清理这个文件夹。
 
 ## 本机程序
 
@@ -79,8 +81,9 @@
 | `src/core/plugins.ts` | 清单里的 `projects`、`server`，权限点 |
 | `src/main/plugins/server.ts` | 程序的启动、就绪、重启和结束 |
 | `src/main/plugins/gateway.ts` | 转发到程序，本机地址用一次性令牌 |
-| `src/main/projects.ts` | 项目列表、标记、新建 |
-| `src/renderer/src/projects/` | 新建项目、列表里的图标、工作区里的插件界面 |
+| `src/main/plugins/offers.ts`、`offered.ts` | 从签名清单安装和更新，可以安装哪些插件 |
+| `src/main/projects.ts` | 项目列表（`用户数据/projects.json`）、标记、新建 |
+| `src/renderer/src/projects/` | 新建项目的下拉、工作区里的插件界面 |
 
 `PluginService` 提供给项目部分的接口：
 
@@ -111,7 +114,7 @@ uses(plugin: string): boolean   // 项目列表里有没有这种项目
 {
   "kind": "bohu-plugin", "id": "xinghan", "serial": 3,
   "releases": [{
-    "version": "0.1.0", "app": "0.2.0",
+    "version": "0.1.0", "app": "0.1.10",
     "permissions": ["process", "background"], "opens": ["*.shing"],
     "platforms": {
       "darwin-arm64": { "size": 21000000, "sha256": "<压缩包>", "content": "<解压后的文件>" }
@@ -127,4 +130,22 @@ uses(plugin: string): boolean   // 项目列表里有没有这种项目
 - 压缩包是 ustar 加 gzip，只有普通文件，同样的内容总得到同样的字节，可参照 `scripts/release/pluginPackage.mjs` 的 `pack`。
 - 签名用星汉插件自己的密钥，和唐伯虎更新、官方插件的密钥都分开。它只能签这一个插件。私钥放在星汉仓库 `release` 环境的 `BOHU_PLUGIN_PRIVATE_KEY`，公钥写进唐伯虎。
 
-唐伯虎在「插件」和「新建项目」里提供安装。用户看过权限后才下载，装到 `用户数据/plugins/xinghan`。之后定期检查：权限和会打开的文件没有增加时自动更新，没有页面打开时才切换；增加时先询问。
+唐伯虎在「插件」页提供安装。用户看过权限后才下载，装到 `用户数据/plugins/xinghan`。之后定期检查：权限和会打开的文件没有增加时自动更新，没有页面打开时才切换；增加时先询问。
+
+## 界面
+
+- 侧边栏的「新建项目」：没有这类插件时直接选文件夹，有的时候变成下拉，选文件夹、插件的项目，或打开已有的主文件。对话从项目旁边的加号开始。
+- 插件的项目在列表里只占一行，图标是插件的。里面有对话时可以展开。
+- 打开后插件的界面占满工作区，旁边没有对话。左上角的按钮展开对话，右上角可以查看项目文件。
+- 手机上能打开列表里的插件项目，不能新建、安装和移除。
+
+## 验证
+
+```sh
+npm run build
+node_modules/.bin/electron scripts/test-projects.cjs        # 安装、新建、打开、手机、更新
+node_modules/.bin/electron scripts/test-plugin-server.cjs   # 程序、转发、隔离、结束
+BOHU_TABLES_PLUGIN=<放着 .tgz 的文件夹> node_modules/.bin/electron scripts/test-tables-plugin.cjs   # 真正的多维表格
+```
+
+从源码运行（`npm run dev`）时也读取线上的清单。`BOHU_PLUGIN_OFFERS` 可以换成别的清单，格式见 `Offered`。
