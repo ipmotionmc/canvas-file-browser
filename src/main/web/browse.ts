@@ -1,6 +1,6 @@
 import { relative } from 'node:path'
 import type { WebContents } from 'electron'
-import { webAddress } from '@core/browser'
+import { pluginAddress, webAddress } from '@core/browser'
 import { bounded } from '../browserTimeout'
 import type { PageControl } from './control'
 import type { PageDownloads, SavedFile } from './downloads'
@@ -85,7 +85,7 @@ export function webBrowser(host: TabHost) {
       ...(t === host.active() && { visible: true }), ...(t.id === current.get(session) && { current: true }) })) } }
 
     if (action === 'open') {
-      const url = webAddress(need(request.url, 'url'))
+      const address = webAddress(need(request.url, 'url')), url = address && pluginAddress(address)
       if (!url) throw Error('请提供有效的 HTTP 或 HTTPS 网址')
       const active = host.active()
       let tab = request.newTab ? undefined : host.tabs().find(t => t.id === (request.tab ?? current.get(session)))

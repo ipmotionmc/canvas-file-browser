@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="bohu.css">
+<style>
+  main { max-width: 720px; margin: 0 auto; padding: 28px 20px calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 20px; }
+  #next { display: grid; gap: 2px; border-left: 4px solid var(--accent); }
+  #next strong { font-size: 1.3em; font-weight: 600; font-variant-numeric: tabular-nums; }
+  form { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { display: grid; grid-template-columns: 9.5em 1fr auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  time { font-variant-numeric: tabular-nums; color: var(--muted); }
+  li button { border: 0; background: none; }
+  [role=alert] { color: var(--danger); }
+  @media (max-width: 520px) { form { grid-template-columns: 1fr; } li { grid-template-columns: 1fr auto; } li time { grid-column: 1 / -1; } }
+</style>
+<main>
+  <section class="card" id="next"><small></small><strong></strong></section>
+  <form><input type="datetime-local" required><input type="text" maxlength="60" required><button class="primary"></button></form>
+  <ul></ul>
+  <p role="alert" hidden></p>
+</main>
+<script src="bohu.js"></script>
+<script>
+  const $ = selector => document.querySelector(selector), list = $('ul'), form = $('form')
+  const words = {
+    next: { 'zh-CN': '下一次集合', 'zh-TW': '下一次集合', en: 'Next call' }, none: { 'zh-CN': '还没有安排', 'zh-TW': '還沒有安排', en: 'Nothing planned yet' },
+    add: { 'zh-CN': '加入', 'zh-TW': '加入', en: 'Add' }, place: { 'zh-CN': '集合地点', 'zh-TW': '集合地點', en: 'Where to meet' }, remove: { 'zh-CN': '删除', 'zh-TW': '刪除', en: 'Delete' }, when: { 'zh-CN': '集合时间', 'zh-TW': '集合時間', en: 'When to meet' },
+  }
+  let days = [], revision = null, coming = null
+  const show = at => new Date(at).toLocaleString(bohu.look.locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  function draw() {
+    $('#next small').textContent = bohu.t(words.next)
+    $('#next strong').textContent = coming ? show(coming.at) + ' · ' + coming.place : bohu.t(words.none)
+    form.querySelector('button').textContent = bohu.t(words.add)
+    form[1].placeholder = bohu.t(words.place)
+    form[1].setAttribute('aria-label', bohu.t(words.place)); form[0].setAttribute('aria-label', bohu.t(words.when))
+    list.replaceChildren(...days.map(day => {
+      const line = document.createElement('li'), time = document.createElement('time'), place = document.createElement('span'), button = document.createElement('button')
+      time.textContent = show(day.at); place.textContent = day.place; button.textContent = bohu.t(words.remove)
+      button.onclick = () => save(days.filter(d => d !== day))
+      line.append(time, place, button)
+      return line
+    }))
+  }
+  const tell = error => { const box = $('[role=alert]'); box.hidden = !error; box.textContent = error ? error.message : '' }
+  async function load() {
+    try {
+      const there = (await bohu.files.list()).some(f => f.name === 'days.json')
+      if (there) { const file = await bohu.files.read('days.json'); days = JSON.parse(file.text); revision = file.revision } else { days = []; revision = null }
+      coming = await bohu.backend.call('next')
+      tell()
+    } catch (error) { tell(error) }
+    draw()
+  }
+  async function save(next) {
+    next = [...next].sort((a, b) => a.at.localeCompare(b.at))
+    try { revision = (await bohu.files.write('days.json', JSON.stringify(next, null, 2), revision)).revision; days = next; coming = await bohu.backend.call('next'); tell() } catch (error) { tell(error); return }
+    draw()
+  }
+  form.onsubmit = event => { event.preventDefault(); void save([...days, { at: form[0].value, place: form[1].value.trim() }]).then(() => form.reset()) }
+  bohu.on('look', draw)
+  bohu.on('change', load)
+  bohu.on('next', day => { coming = day; draw() })
+  bohu.ready.then(load)
+</script>

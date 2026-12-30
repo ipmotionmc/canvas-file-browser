@@ -39,8 +39,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const { id, method, params, result } = JSON.parse(line)
   if (!method) return answers.get(id)?.(result)
   if (id === undefined) return
-  if (method === 'thread/start') { seen.tools = params.dynamicTools.map(t => t.name); seen.instructions = params.developerInstructions; send({ id, result: { thread: { id: 't' }, model: 'test' } }) }
-  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); void build(params.cwd) }
+  if (method === 'thread/start') { seen.tools = (params.dynamicTools ?? []).map(t => t.name); seen.instructions = params.developerInstructions; send({ id, result: { thread: { id: 't' }, model: 'test' } }) }
+  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); if (seen.tools.length) void build(params.cwd)
+    // Asked for a title. It has no tools and nothing to write.
+    else send({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'u', status: 'completed' } } }) }
   else send({ id, result: method === 'model/list' ? { data: [] } : {} })
 })
 `, { mode: 0o700 })
@@ -50,19 +52,20 @@ async function test(win) {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
   const until = async (work, note) => { step = note; for (let n = 0; n < 400; n++) { if (await work()) return; await wait(50) } throw Error('Timeout: ' + note + '\n' + await run('document.body.innerText.slice(0,1500)')) }
   const fill = (selector, text) => run(`((e)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(selector)}))`)
-  await until(() => run("document.querySelector('.agent-choice')?.innerText.includes('Codex')"), 'agent')
+  await until(() => run("window.desktop.agent.snapshot().then(s=>s.installations.some(i=>i.provider==='codex'&&i.available)&&!!document.querySelector('.agent-choice'))"), 'agent')
   await until(() => run("[...document.querySelectorAll('.wb button')].some(b=>b.textContent.trim()==='Plugins')"), 'entry')
   await run("[...document.querySelectorAll('.wb button')].find(b=>b.textContent.trim()==='Plugins').click()")
   await until(() => run("!!document.querySelector('.plugin-center .skill-intro .primary')"), 'plugins')
   await run("document.querySelector('.plugin-center .skill-intro .primary').click()")
   await until(() => run("!!document.querySelector('.plugin-build')"), 'form')
+  await run("document.querySelectorAll('.plugin-build [type=radio]')[1].click()")
   await fill('.plugin-build input:not([type])', 'Shot list')
   await fill('.plugin-build textarea', '把 .shots 文件显示成镜头列表')
   await run("document.querySelector('.plugin-build').requestSubmit()")
   await until(() => run("document.querySelector('.agent-messages')?.innerText.includes('插件写好了')"), 'conversation')
   const seen = JSON.parse(readFileSync(join(tmp, 'log.json'), 'utf8'))
   const [id] = readdirSync(join(root, '.bohu', 'plugins'))
-  assert.match(id, /^shot-list-[a-f0-9]{4}$/)
+  assert.equal(id, 'shot-list')
   assert.deepEqual([seen.tools, seen.cwd, seen.writable], [['plugin_check'], join(root, '.bohu', 'plugins', id), [join(root, '.bohu', 'plugins', id)]])
   assert.match(seen.instructions, /files\.read[\s\S]*plugin_check/)
   assert.equal(seen.first.success, false)

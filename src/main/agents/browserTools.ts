@@ -3,16 +3,16 @@ import { webInstructions, webSchema, webSpec, type webBridge } from '../web/agen
 
 // Both providers expose the same host operations. Site-specific exports stay
 // separate from the general browser.
-export type AgentBrowser = BrowserBridge & { web?: ReturnType<typeof webBridge> }
+export type AgentBrowser = BrowserBridge & { web?: ReturnType<typeof webBridge>; /** Any page, without the exports of a certain site. */ general?: true }
 
 export function browserTools(browser?: AgentBrowser) {
   if (!browser) return []
   const douyin = { spec: browserSpec, shape: schema.shape, call: browser }
   if (!browser.web) return [douyin]
-  return [douyin, { spec: webSpec, shape: webSchema.shape, call: browser.web }]
+  return [...(browser.general ? [] : [douyin]), { spec: webSpec, shape: webSchema.shape, call: browser.web }]
 }
 
 export function browserPrompt(browser?: AgentBrowser) {
   if (!browser) return ''
-  return '\n\n' + browserInstructions + (browser.web ? '\n\n' + webInstructions : '')
+  return (browser.general ? '' : '\n\n' + browserInstructions) + (browser.web ? '\n\n' + webInstructions : '')
 }

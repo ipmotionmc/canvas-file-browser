@@ -287,7 +287,7 @@ test('an event that arrives before the page listens is kept for it', async () =>
   const { runInNewContext } = await import('node:vm'), { pageLibrary } = await import('../src/main/plugins/page.ts')
   const handlers = new Map<string, (event: unknown) => void>(), port: { onmessage?: (event: unknown) => void; postMessage(): void } = { postMessage() {} }, parent = { postMessage() {} }
   const window: Record<string, any> = {}
-  runInNewContext(pageLibrary, { window, parent, location: { href: 'cfb://plugin-x/ui/index.html', search: '' }, document: { documentElement: { dataset: {}, style: { setProperty() {} } } }, addEventListener: (name: string, f: (event: unknown) => void) => handlers.set(name, f), URL, URLSearchParams, queueMicrotask, console: { error() {} } })
+  runInNewContext(pageLibrary, { window, parent, location: { href: 'cfb://plugin-x/ui/index.html', search: '' }, document: { documentElement: { dataset: {}, style: { setProperty() {} }, prepend() {} }, createElement: () => ({}) }, addEventListener: (name: string, f: (event: unknown) => void) => handlers.set(name, f), URL, URLSearchParams, queueMicrotask, console: { error() {} } })
   handlers.get('message')!({ source: parent, data: { bohu: 'connect', context: {} }, ports: [port] })
   port.onmessage!({ data: { event: 'focus', value: 1 } })
   port.onmessage!({ data: { event: 'focus', value: 2 } })

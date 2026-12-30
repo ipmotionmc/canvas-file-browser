@@ -5,6 +5,11 @@ import { showPopup } from '../ui/CanvasMenu'
 import { host } from '../sources/runtime'
 import { openProjectPath } from '../ui/ops'
 import { useUi } from '../ui/store'
+import { PluginIcon, tintOf } from '../plugins/look'
+import { phoneApps } from '../plugins/SidebarPlugins'
+import { pluginName, showApp, usePlugins } from '../plugins/store'
+import { usePreferences } from '../preferences/store'
+import { turn } from './nav'
 import { ProjectTasks } from '../workbench/ProjectTasks'
 
 const nameOf = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? path
@@ -13,7 +18,7 @@ const nameOf = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? p
 export function PhoneMore({ paths, onRoot, openSkills, openSearch, openSettings }: {
   paths: string[]; onRoot: (entry: Entry) => void; openSkills: () => void; openSearch: () => void; openSettings: (section: 'general' | 'canvas') => void
 }) {
-  const tr = useT(), root = useUi(s => s.root)
+  const tr = useT(), root = useUi(s => s.root), locale = usePreferences(s => s.locale), { list, status } = usePlugins(), apps = phoneApps(list)
   const change = async () => {
     const id = await showPopup([
       { id: 'title', label: tr('切换项目，电脑也会一起切换'), enabled: false }, { type: 'separator' },
@@ -32,6 +37,10 @@ export function PhoneMore({ paths, onRoot, openSkills, openSearch, openSettings 
       <button type="button" disabled={!root} onClick={openSearch}><Search /><span>{tr('搜索项目')}</span><ChevronRight /></button>
       <button type="button" onClick={openSkills}><Blocks /><span>{tr('技能中心')}</span><ChevronRight /></button>
     </div>
+    {!!apps.length && <div className="phone-group phone-plugins" role="group" aria-label={tr('插件')}>
+      {apps.map(plugin => <button type="button" key={plugin.key} style={tintOf(plugin)} onClick={() => turn('in', () => showApp(plugin.key))}>
+        <PluginIcon plugin={plugin} /><span>{pluginName(plugin, locale)}</span>{status[plugin.key]?.backend === 'running' && <i role="img" aria-label={tr('正在运行')} />}<ChevronRight /></button>)}
+    </div>}
     <div className="phone-group">
       <button type="button" onClick={() => openSettings('general')}><Paintbrush /><span>{tr('外观与语言')}</span><ChevronRight /></button>
       <button type="button" onClick={() => openSettings('canvas')}><Scan /><span>{tr('无限画布')}</span><ChevronRight /></button>

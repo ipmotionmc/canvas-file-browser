@@ -269,6 +269,15 @@ async function test(win) {
   assert.equal((await raw({ action: 'screenshot' })).data.width, 390)
   data = await act({ action: 'click', ref: ref(data, /button "开始"/) })
   assert.match(seen(data).text, /开始true/)
+  // Larger than the panel it is drawn smaller, and what is clicked is still what was meant: by number and by the picture.
+  data = await act({ action: 'viewport', width: 2400, height: 1500 })
+  assert.deepEqual(seen(data).size, { width: 2400, height: 1500 })
+  await act({ action: 'evaluate', script: "window.at=[];addEventListener('mousedown',e=>at.push([e.clientX,e.clientY,e.target.textContent.trim().slice(0,4)]),true)" })
+  const middle = JSON.parse((await act({ action: 'evaluate', script: "(r=>[r.x+r.width/2,r.y+r.height/2])([...document.querySelectorAll('button')].find(b=>b.textContent.includes('开始')).getBoundingClientRect())" })).untrustedResult)
+  await act({ action: 'click', ref: ref(data, /button "开始"/) })
+  const drawn = (await raw({ action: 'screenshot' })).data
+  await act({ action: 'click', x: middle[0] * drawn.width / 2400, y: middle[1] * drawn.width / 2400 })
+  for (const [x, y, name] of JSON.parse((await act({ action: 'evaluate', script: 'at' })).untrustedResult)) assert.deepEqual([Math.abs(x - middle[0]) < 3, Math.abs(y - middle[1]) < 3, name], [true, true, '开始'], JSON.stringify([x, y, middle]))
   await act({ action: 'viewport' })
   assert.ok((await act({ action: 'logs' })).logs.some(l => l.includes('一条日志')))
   assert.equal((await act({ action: 'evaluate', script: 'await Promise.resolve(document.title)' })).untrustedResult, '"工作台"')
@@ -300,7 +309,20 @@ async function test(win) {
   await run("document.querySelectorAll('.tool-steps button').forEach(b=>b.getAttribute('aria-expanded')==='false'&&b.click())")
   await until("document.querySelector('.browser-step')?.textContent.includes('海报.png')", 'download row')
   await shot('steps')
-  console.log('PASS clicks, fields, drag, dialogs, uploads, downloads, tabs, background, sizes, logs, scripts, exports, take over and release')
+
+  // Whoever opens an address, any site will do: a link in the application, or a text that was pasted.
+  step = 'any site'
+  const other = site.replace('127.0.0.1', 'localhost'), open = (url) => run(`window.desktop.browser.run({kind:'open',url:${JSON.stringify(url)}}).then(()=>'',e=>e.message)`)
+  const showing = (title, count) => until(`document.querySelectorAll('.browser-tab').length===${count}&&document.querySelector('.browser-tab[data-active] [role=tab]').title===${JSON.stringify(title)}`, title + ' in ' + count)
+  assert.notEqual(other, site)
+  assert.equal(await open(site + '/second'), '')
+  await showing('第二页', 1)
+  assert.equal(await open(other + '/popup'), '')
+  await showing('弹出页', 2)
+  assert.match(await open('file:///etc/hosts'), /有效的 HTTP/)
+  await run(`(f=>{const i=f.querySelector('input');i.focus();i.value=${JSON.stringify('看看这个【页面】 ' + other + '/second 复制后打开')};f.requestSubmit()})(document.querySelector('.wb-browser form'))`)
+  await showing('第二页', 2)
+  console.log('PASS clicks, fields, drag, dialogs, uploads, downloads, tabs, background, sizes, logs, scripts, exports, take over and release, any site')
 }
 const fail = async error => { console.error('at', step, '\n', error); const w = require('electron').BrowserWindow.getAllWindows()[0]; if (process.env.BOHU_TEST_SHOT && w) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'failed.png'), (await w.capturePage()).toPNG()); app.exit(1) }
 setTimeout(() => fail(Error('Test timed out')), 170000)

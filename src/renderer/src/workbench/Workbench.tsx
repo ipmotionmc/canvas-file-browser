@@ -31,7 +31,8 @@ import type { DirectoryPosition } from './directoryWindow'
 import { isSeed } from '@core/seed'
 import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
 import { PluginCenter } from '../plugins/PluginCenter'
-import { pluginView, showPlain, usePlugins } from '../plugins/store'
+import { AppLayer } from '../plugins/AppLayer'
+import { leaveApp, pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
@@ -149,8 +150,9 @@ export function Workbench({
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
   // Each of these pages takes the place of the conversation and the workspace.
   const plugins = usePlugins(s => s.center)
-  const skills = skillCenter || usage || plugins
-  const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }) }
+  const app = usePlugins(s => s.app)
+  const skills = skillCenter || usage || plugins || !!app
+  const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }); leaveApp() }
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
   const openSearch = () => {
     if (!dir || browsing || skills || settings) return
@@ -182,7 +184,8 @@ export function Workbench({
       useUi.getState().set({browser:'visible',preview:null,pathEditing:null})
     })
   },[setView])
-  useEffect(()=>{if(usage){showSkills(false);usePlugins.setState({center:false})}},[usage])
+  useEffect(()=>{if(usage){showSkills(false);usePlugins.setState({center:false});leaveApp()}},[usage])
+  useEffect(()=>{if(app||plugins)showSkills(false)},[app,plugins])
   useEffect(()=>{hidePages()},[root?.path,desktop?agent.activeId:cloud.activeId])
   const hide = () => {
     if (compact) setNarrowSide(false)
@@ -203,7 +206,7 @@ export function Workbench({
         showSettings('general')
         return
       }
-      if(event.key==='Escape'&&skills){hidePages();return}
+      if(event.key==='Escape'&&skills&&!app){hidePages();return}
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
         event.preventDefault()
         search('')
@@ -211,7 +214,7 @@ export function Workbench({
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [skills, browsing, settings, dir, searchDir, view, preview])
+  }, [skills, app, browsing, settings, dir, searchDir, view, preview])
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 850px)')
     const resize = () => setCompact(narrow.matches)
@@ -241,7 +244,7 @@ export function Workbench({
       canReference={desktop || cloud.available}
       className={(mobile ? 'phone-on-' + tab + ' ' : '') + (tabs ? 'with-tabs ' : '') + 'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
     >
-      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
+      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} leave={skills ? hidePages : undefined} query={query} search={search} />}
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {native && <LoginDialog />}
@@ -249,7 +252,7 @@ export function Workbench({
       {phone && <PhoneConnection />}
       {settings && <Settings start={settings} close={() => showSettings(false)} onRoot={onRoot} guide={() => { showSettings(false); hidePages(); startGuide() }} />}
       {native && root && <Guide root={root} open={onPick} />}
-      {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
+      {plugins ? <PluginCenter onRoot={onRoot} /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       {mobile && pages.more && !skills && <PhoneMore paths={paths} onRoot={onRoot} openSkills={openSkills} openSettings={showSettings}
         openSearch={() => { showTab('canvas'); openSearch() }} />}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} recording={recording} /> : <CloudConversation threads={cloud} />}</div>
@@ -285,10 +288,11 @@ export function Workbench({
           )}
           {root && searchDir && !browsing && view !== 'conversation' && !skills &&
             <ProjectSearch key={root.path} root={root} dir={searchDir} close={()=>setSearchDir(null)} />}
-          {view !== 'conversation' && !mobile && <Toast onUndo={() => void undoLatest()} />}
+          {view !== 'conversation' && !mobile && !skills && <Toast onUndo={() => void undoLatest()} />}
         </div>
       </section>
-      {(view === 'conversation' || mobile) && <Toast onUndo={() => void undoLatest()} />}
+      {desktop && <AppLayer onRoot={onRoot} />}
+      {(view === 'conversation' || mobile || skills) && <Toast onUndo={() => void undoLatest()} />}
       {tabs && <PhoneTabs tab={tab} go={showTab} />}
       {desktop && <FileTask />}
       {/* Last on purpose. Areas that move the window are added up in document order, and a bar after these buttons would take their clicks. */}

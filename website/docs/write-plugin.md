@@ -1,8 +1,10 @@
 ---
 title: 编写插件
 description: 插件的文件结构、plugin.json 字段、页面接口和后台程序，附一个可以运行的例子。
-order: 9
+order: 10
 ---
+
+这一页介绍打开某类文件的插件。挂在侧边栏里的小工具见[有独立界面的插件](plugin-apps.md)。
 
 一个插件是一个文件夹，至少包含 `plugin.json` 和一个 HTML 页面。不需要构建，直接写 HTML、CSS 和 JavaScript。不能从网络加载脚本，用到的库请放进文件夹。
 
@@ -69,11 +71,15 @@ shots/
 | `version` | 是 | 形如 `0.1.0` |
 | `api` | 是 | 固定为 `1` |
 | `description` | 否 | 一句话说明 |
-| `views` | 二选一 | 界面。和 `presets` 至少要有一项 |
-| `presets` | 二选一 | 为其他插件提供数据，例如 CSV 表格的取材预设 |
+| `locales` | 否 | 其他语言的名称和说明，例如 `{ "en": { "name": "Shots" } }` |
+| `views` | 三选一 | 打开文件的界面。和 `app`、`presets` 至少要有一项 |
+| `app` | 三选一 | 挂在侧边栏里的[独立界面](plugin-apps.md) |
+| `presets` | 三选一 | 为其他插件提供数据，例如CSV 表格的取材预设 |
 | `look` | 否 | 图标、配图和颜色：`{ "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }` |
-| `permissions` | 否 | 需要的权限，只写确实用到的 |
+| `permissions` | 否 | 需要的[权限](plugins.md#权限)，只写确实用到的。用户可以单独关掉其中一项，插件要能说明缺少什么 |
 | `main` | 否 | 后台程序，形如 `main.mjs` |
+| `requires` | 否 | 最低需要的唐伯虎版本，例如 `0.2.0`。版本不够时会提示更新客户端 |
+| `platforms` | 否 | 只支持部分系统时填写，例如 `["darwin"]`。可选 `darwin`（macOS）、`win32`（Windows）、`linux` |
 
 `views` 里每一项的字段：
 
@@ -104,6 +110,7 @@ shots/
 | `bohu.thumbnail(canvas 或 SVG)` | 在缩略图页面里调用，10 秒内完成 |
 | `bohu.on('change', fn)` | 当前文件被别处修改，应重新读取 |
 | `bohu.on('theme', fn)` | 深浅主题切换 |
+| `bohu.on('look', fn)` | 主题、语言、皮肤或字号变化，见[主题、语言和皮肤](plugin-apps.md#主题-语言和皮肤) |
 
 颜色使用 CSS 变量 `--bg`、`--panel`、`--text`、`--muted`、`--line`、`--accent`、`--danger`，会随主题变化。
 

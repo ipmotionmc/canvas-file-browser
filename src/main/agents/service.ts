@@ -437,6 +437,7 @@ export class AgentService {
           // The canvas reports its own steps, with what was done and the picture.
           if ((this.deps.media && redundantMediaTool(title, state)) || canvasTool(title)) return
           title = title.replace(/^(?:mcp__canvas_media__)?plugin_check$/, '检查插件').replace(/^(?:mcp__canvas_media__)?plugin_use$/, '使用插件')
+            .replace(/^(?:mcp__canvas_media__)?plugin_guide$/, '查阅插件说明').replace(/^(?:mcp__canvas_media__)?plugin_log$/, '查看插件活动').replace(/^(?:mcp__canvas_media__)?plugin_new$/, '准备新插件')
           const references = files && before ? sourceReferences(session.cwd,files,before.files) : []
           const existing = session.messages.find(m => m.id === `${prefix}:${id}`)
           upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}), ...(step && {step}),
@@ -509,13 +510,14 @@ export class AgentService {
         if (session.status === 'running') sink.activity(state === 'running' ? '正在' + title.split(' · ')[0] : '正在处理画布结果')
       } })
       const tools = building ? hostedTools(building) : withTools(withTools(media, this.deps.pluginTools?.(session.cwd, signal) ?? {}), canvas || {}, canvas ? CANVAS_INSTRUCTIONS : '')
-      const browser: AgentBrowser | undefined = this.deps.browser && !building ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
+      const browser: AgentBrowser | undefined = this.deps.browser && (!building || building.browser) ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
         if (step.state === 'failed') browserError = step.text
         else if (step.state === 'completed' && step.browserStep?.file) browserError = undefined
         upsert(id, { role: 'tool', ...step })
         if (session.status === 'running') sink.activity(step.state === 'running' ? step.text : '正在处理采集结果')
       }) : undefined
       if (browser && this.deps.web) {
+        if (building) browser.general = true
         browser.web = webBridge(this.deps.web, session.cwd, signal, session, (id, { title = '操作网页', text, state, step, image, file }) => {
           // A saved file keeps its own row, with buttons to open it and find it on the canvas.
           if (file) upsert(id, { role: 'tool', title, text, state, browserStep: { kind: 'download', file: { ...file, kind: 'file' } } })

@@ -58,10 +58,12 @@ export function phoneServer(o: PhoneServerOptions) {
     // Paths can be written by hand. Outside the project they lead nowhere, not even to names.
     const written = channel === 'fs:resolve' ? String(args[0]) : channel === 'fs:complete' ? /^.*\//s.exec(String(args[0]))?.[0] : undefined
     if (written && !await o.inside(written) && !o.knows(written)) return channel === 'fs:complete' ? { base: written, items: [] } : { path: written, exists: false, inRoot: false, hidden: false }
+    // Whoever asks here is a phone, whatever it says.
+    if (channel === 'plugins:openApp') args[1] = true
     const value = await run()
     if (channel === 'agent:snapshot') return { ...value as AgentSnapshot, sessions: (value as AgentSnapshot).sessions.map(talks.head) }
     if (channel === 'agent:send') return talks.head(value as AgentSession)
-    if (channel !== 'plugins:open' && channel !== 'plugins:picture') return value
+    if (channel !== 'plugins:open' && channel !== 'plugins:openApp' && channel !== 'plugins:picture') return value
     // Plugin pages come from here as well, under their one-time address.
     const page = value as { base?: string; origin?: boolean } | null
     const token = page?.base && pluginBase.exec(page.base)?.[1]
