@@ -4,7 +4,8 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeContext } from '../src/main/agents/claude.ts'
-import { contextDetail, shareTokens, dayOf, rangeDays, summarizeUsage, tightest, tokensSince, tokenText, type AccountUsage, type ModelTokens } from '../src/core/usage.ts'
+import { codexContext } from '../src/main/agents/codex.ts'
+import { contextDetail, limitChoices, shareTokens, dayOf, rangeDays, summarizeUsage, tightest, tokensSince, tokenText, type AccountUsage, type ModelTokens } from '../src/core/usage.ts'
 import { TurnMeter, UsageStore } from '../src/main/usage/store.ts'
 import { Accounts, claudeAccess, claudeLimits, codexAccess, codexLimits } from '../src/main/usage/accounts.ts'
 import { UsageService } from '../src/main/usage/service.ts'
@@ -77,6 +78,26 @@ test('names are kept beside the report, and another limit is shown at once', asy
   assert.equal(service.held('s')!.window, 1000); assert.deepEqual(service.lists('s'), lists); assert.equal(service.lists('t'), undefined)
   service.close()
 })
+test('the limits on offer are those the model has room for', async (ctx) => {
+  assert.deepEqual(limitChoices('claude', { window: 1_000_000, full: 1_000_000 }), [200_000, 300_000, 500_000, 700_000, 1_000_000])
+  assert.equal(limitChoices('claude', { window: 400_000 }).at(-1), 1_000_000, 'the CLI may work within less than the model holds')
+  assert.deepEqual(limitChoices('claude', { window: 200_000, full: 200_000 }), [200_000])
+  assert.deepEqual(limitChoices('codex', { window: 258_400 }), [100_000, 150_000, 200_000])
+  assert.deepEqual(limitChoices('codex', { window: 150_000, full: 475_000 }, 150_000), [100_000, 150_000, 200_000, 300_000, 400_000])
+  assert.deepEqual(limitChoices('codex', { window: 258_400, full: 258_400 }, 400_000), [100_000, 150_000, 200_000, 400_000], 'the one in use, chosen with another model')
+  // Codex keeps its own limit when the chosen one is more than this model holds.
+  const record = { used: 0, window: 0, detail: () => undefined } as unknown as Parameters<typeof codexContext>[0]
+  assert.deepEqual(codexContext(record, 400_000, 1000, 258_400), { used: 1000, window: 258_400, full: 258_400, limit: 400_000 })
+  assert.deepEqual(codexContext(record, 400_000, 1000, 475_000), { used: 1000, window: 400_000, full: 475_000, limit: 400_000, compactAt: 400_000 })
+  // Claude Code tells what the model holds only at the end of a turn. It stays known until the model changes.
+  const dir = await fs.mkdtemp(join(tmpdir(), 'bohu-context-'))
+  const service = new UsageService({ directory: dir, broadcast: () => {}, sessions: () => [], installed: () => [], produced: () => [], root: () => null })
+  ctx.after(async () => { service.close(); await fs.rm(dir, { recursive: true }) })
+  service.context('s', { used: 1, window: 400, model: 'opus', full: 1000 }, true); service.context('s', { used: 2, window: 300, model: 'opus', limit: 300 }, true)
+  assert.equal(service.held('s')!.full, 1000)
+  service.context('s', { used: 2, window: 200, model: 'haiku' }, true); assert.equal(service.held('s')!.full, undefined)
+})
+
 test('what fills the context: measured results before guessed ones, since the last compaction', () => {
   const use = claudeContext({ totalTokens: 100, maxTokens: 1000, isAutoCompactEnabled: true, autoCompactThreshold: 900, categories: [
     { id: 'system_prompt', tokens: 10, kind: 'used' }, { id: 'mcp_tools', tokens: 5, kind: 'used' }, { id: 'something_new', tokens: 1, kind: 'used' }, { id: 'skills', tokens: 4, kind: 'used' }, { id: 'messages', tokens: 80, kind: 'used' }, { id: 'free_space', tokens: 900, kind: 'free' }],
