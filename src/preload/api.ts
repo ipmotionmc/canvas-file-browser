@@ -140,6 +140,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     followUp: (request: FollowUp): Promise<void> => ipc.invoke('agent:followUp', request),
     stopSequence: (sessionId: string, id: string): Promise<void> => ipc.invoke('agent:stopSequence', sessionId, id),
     stop: (sessionId: string): Promise<void> => ipc.invoke('agent:stop', sessionId),
+    /** Takes back what a turn changed in the project of a plugin, or brings it back. */
+    undoProject: (sessionId: string, messageId: string, undo: boolean): Promise<void> => ipc.invoke('agent:undoProject', sessionId, messageId, undo),
     /** Resolves when the conversation is summarized. */
     compact: (sessionId: string): Promise<void> => ipc.invoke('agent:compact', sessionId),
     /** The names behind what fills the context, looked up when that is not known yet. The numbers come with the usage. */
@@ -229,6 +231,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
   },
   plugins: {
     list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
+    /** What it tells the agents of its projects. */
+    guides: (key: string): Promise<{ title: string; text: string }[]> => ipc.invoke('plugins:guides', key),
     look: (key: string, kind: import('@core/plugins').LookKind): Promise<Uint8Array | null> => ipc.invoke('plugins:look', key, kind),
     /** seen: the permissions the user was shown. */
     /** opens: the files it opens, as shown. auto: while it is written, changed code runs at once. */

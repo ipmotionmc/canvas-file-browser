@@ -2,5 +2,6 @@
   "id": "flow", "name": "流水账", "version": "0.1.0", "api": 1,
   "description": "一个项目就是一本账",
   "look": { "icon": "icon.svg", "color": "#b0692b" },
-  "projects": [{ "id": "book", "title": "流水账", "entry": "ui/index.html", "files": ["*.ledger"], "create": "新建流水账" }]
+  "projects": [{ "id": "book", "title": "流水账", "entry": "ui/index.html", "files": ["*.ledger"], "create": "新建流水账",
+    "tabs": "全部账目", "agent": { "examples": ["把这个月的花费按类别列出来"] }, "locales": { "en": { "title": "Ledger", "tabs": "All entries" } } }]
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AppWindow, Bell, FileText, FolderOpen, FolderPen, Globe, Server, ShieldCheck, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
+import { AppWindow, Bell, FileText, FolderOpen, FolderPen, Globe, Server, ShieldCheck, SquareTerminal, Timer, type LucideIcon, Sparkles } from 'lucide-react'
 import { heldBy, may, permissionPoints, pointsOf, type PluginInfo, type PluginPoint } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -9,7 +9,7 @@ import { permitPlugin, pluginName, usePlugins } from './store'
 import './plugins.css'
 import './apps.css'
 
-const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, backend: Server, process: SquareTerminal, background: Timer, notify: Bell }
+const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
 const everyPoint = Object.keys(permissionPoints) as PluginPoint[]
 export const scopeNames = { builtin: '内置', user: '个人', project: '当前项目', dev: '开发版' } as const
 

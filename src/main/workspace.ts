@@ -139,7 +139,7 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), project: cwd => this.plugins.projectAgent(cwd), undoProject: (plugin, items, undo) => this.plugins.projectUndo(plugin, items, undo), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()

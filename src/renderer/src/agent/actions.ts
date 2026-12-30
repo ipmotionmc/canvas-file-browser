@@ -7,6 +7,7 @@ import { engine } from '../App'
 import { jumpToPath, toast } from '../ui/ops'
 import { useUi } from '../ui/store'
 import { draftKey, useAgent } from './store'
+import { hasCanvas } from '../projects/store'
 
 export function referenceEntry(entry: Entry, context?: string) {
   referenceEntries([entry], context)
@@ -94,6 +95,7 @@ export function reviewToAgent(entry: Entry, shots: string[], compose: (mentionOf
 let fileRequest = 0
 export async function viewAgentFile(change: AgentFileChange) {
   if (change.kind === 'deleted') { toast('该文件已删除，可以在目录中检查其他成果'); return }
+  if (!hasCanvas(useUi.getState().root?.path)) return previewAgentFile(change.path)
   return locateCanvasFile(change.path, true)
 }
 

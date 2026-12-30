@@ -44,6 +44,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
       let value: unknown
       if (spec && 'ui' in spec) {
         if (page.app ? !appCall(method) : 'only' in spec) throw Error(method + (page.app ? ' 需要打开项目里的文件，独立界面不能使用' : ' 只能在独立界面里使用'))
+        if ('project' in spec && !page.project) throw Error(method + ' 只能在项目界面里使用')
         const parsed = spec.args.safeParse(args)
         if (!parsed.success || !handlers.ui) throw Error(method + ' 的参数无效')
         value = await handlers.ui(method, parsed.data)

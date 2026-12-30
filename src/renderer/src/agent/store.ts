@@ -2,6 +2,7 @@ import { usePreferences } from '../preferences/store'
 import { mergeReferences } from './draftReferences'
 import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
+import { messageContext } from '../projects/tabs'
 import { phone } from '../sources/runtime'
 import { create } from 'zustand'
 import { latestUpdates } from './latestUpdates'
@@ -225,10 +226,10 @@ export const useAgent = create<AgentUi>((set, get) => ({
         set({ drafts })
         if (get().projectRoot === owner && draftKey(get()) === key) get().select(session.id)
       }
-      const { replyLanguage } = usePreferences.getState().settings
+      const { replyLanguage } = usePreferences.getState().settings, context = messageContext(owner)
       const input = {
         sessionId: session.id, text: draft.text, references: draft.references, skill: draft.skill,
-        replyLanguage: replyLanguage === 'auto' ? undefined : replyLanguage,
+        replyLanguage: replyLanguage === 'auto' ? undefined : replyLanguage, ...(context && { context }),
       }
       if (session.runId) {
         await window.desktop.agent.followUp({ action: queue ? 'queue' : 'steer', runId: session.runId, input })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { lookTokens } from './pluginLook'
+import type { Locale } from './preferences'
 
 /** Raised only when an existing plugin would stop working. */
 export const PLUGIN_API = 1
@@ -15,6 +16,8 @@ export const permissionLabels = {
   process: '运行本机程序，不再受目录限制',
   /** Implied by "main". Node cannot withhold the network from a process. */
   backend: '在独立进程里运行程序，可访问网络',
+  /** Implied by "projects[].agent.tools". */
+  agent: '让对话里的 Agent 使用它',
   /** Implied by "app.background" and "server.keep". */
   background: '客户端打开期间一直在后台运行',
 } as const
@@ -30,12 +33,13 @@ export const permissionPoints = {
   network: { label: permissionLabels.network, about: '界面可以连接任何网站，它读到的内容也就可能被发送出去。' },
   backend: { label: permissionLabels.backend, about: '界面之外的程序，只能读写获准的文件夹。它总是可以联网，要让插件完全离线，这一项也要关掉。' },
   process: { label: permissionLabels.process, about: '它启动的程序和你有一样的权限，可以读写电脑上的任何文件。只留给完全信任的插件。' },
+  agent: { label: permissionLabels.agent, about: '在它的项目里对话时，Agent 会读到它写的使用说明，可以查看和修改其中的内容。' },
   background: { label: permissionLabels.background, about: '关掉后，后台程序只在界面用到时运行。' },
   notify: { label: '发送系统通知', about: '每分钟最多三条，通知里写明是哪个插件。' },
 } as const satisfies Record<PluginPermission | 'files' | 'notify', { label: string; about: string }>
 export type PluginPoint = keyof typeof permissionPoints
 /** Nothing is left of a point once all of these are off. */
-const rests = (m: PluginManifest, point: PluginPoint): PluginPoint[] => point === 'project:write' ? ['project:read'] : point === 'process' ? m.server ? [] : ['backend']
+const rests = (m: PluginManifest, point: PluginPoint): PluginPoint[] => point === 'project:write' ? ['project:read'] : point === 'process' ? m.server ? [] : ['backend'] : point === 'agent' ? ['process']
   : point === 'background' ? [...(m.app?.background ? ['backend' as const] : []), ...(m.server?.keep ? ['process' as const] : [])] : []
 
 /** A program runs on one system and one kind of processor: process.platform and process.arch. */
@@ -69,6 +73,7 @@ const view = z.strictObject({
   agent: z.strictObject({ use: z.string().min(1).max(120), guide: inside.regex(/\.md$/) }).optional(),
 })
 const named = z.strictObject({ name: z.string().min(1).max(40).optional(), description: z.string().max(200).optional() })
+const projectWords = z.strictObject({ title: z.string().min(1).max(40).optional(), create: z.string().min(1).max(40).optional(), tabs: z.string().min(1).max(40).optional(), examples: z.string().min(1).max(120).array().max(3).optional() })
 export const pluginManifest = z.strictObject({
   id: pluginId,
   name: z.string().min(1).max(40),
@@ -103,6 +108,19 @@ export const pluginManifest = z.strictObject({
     files: glob.array().min(1).max(20),
     /** Offers "new". Without it only what is there already can be opened. */
     create: z.string().min(1).max(20).optional(),
+    /** Its page has several things in it, and each opens in a tab of the workspace. This is the name of the first tab, with all of them. */
+    tabs: z.string().min(1).max(20).optional(),
+    /** How a conversation in such a project works with it. */
+    agent: z.strictObject({
+      /** Short, since it is there in every turn. */
+      guide: inside.regex(/\.md$/).optional(),
+      /** What the program can do for an agent, see projectTools. */
+      tools: inside.regex(/\.json$/).optional(),
+      /** Offered where a conversation begins. */
+      examples: z.string().min(1).max(60).array().max(3).optional(),
+    }).optional(),
+    /** The same words in other languages of the interface. */
+    locales: z.strictObject({ en: projectWords.optional(), 'zh-CN': projectWords.optional(), 'zh-TW': projectWords.optional() }).optional(),
   }).array().min(1).max(10).optional(),
   /** A native program that pages reach under bohu.server. One process serves every page, project and device. */
   server: z.strictObject({
@@ -117,6 +135,16 @@ export const pluginManifest = z.strictObject({
   main: inside.regex(/\.mjs$/, '后台入口需为 .mjs 文件').optional(),
   permissions: z.enum(['project:read', 'project:write', 'network', 'process']).array().max(4).optional(),
 })
+/** The file named by projects[].agent.tools. The names are given to agents behind the one of the plugin. */
+export const projectTools = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,29}$/, '名称只能用小写字母、数字和下划线，最多 30 位'),
+  /** For the user, in the steps of a conversation. */
+  title: z.string().min(1).max(20),
+  description: z.string().min(1).max(4000),
+  /** A JSON Schema of an object. */
+  input: z.looseObject({ type: z.literal('object') }),
+}).array().min(1).max(40).refine((list) => new Set(list.map((t) => t.name)).size === list.length, '工具名称重复')
+export type ProjectTool = z.infer<typeof projectTools>[number]
 export type LookKind = 'icon' | 'cover'
 export const lookLimits = { icon: 256 * 1024, cover: 2 * 1024 * 1024 } as const
 /** The content decides, not the name. An SVG is only ever shown as a picture, where its scripts and links do nothing. */
@@ -175,8 +203,12 @@ export interface PluginOffer {
 /** An opened page. The address works until the page is closed. */
 export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true }
 /** What an enabled plugin can open as a project of its own. */
-export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; files: string[]; suffix?: string }
-export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
+export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; files: string[]; suffix?: string; /** Name of the tab with everything in it. */ tabs?: string; examples?: string[]; locales?: Partial<Record<Locale, { title?: string; create?: string; tabs?: string; examples?: string[] }>> }
+/** One of the things in a plugin's project. */
+export interface ProjectTab { id: string; name: string }
+/** What the user has in front of them there, for the next message. With a label it is shown above the composer. */
+export interface ProjectContext { id: string; text: string; label?: string }
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
 export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
@@ -242,6 +274,8 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   for (const p of m.projects ?? []) {
     need(p.entry, 'projects.' + p.id)
     if (p.create && !createSuffix(p)) problems.push('projects.' + p.id + '：create 需要形如 *.ext 的匹配规则')
+    for (const file of [p.agent?.guide, p.agent?.tools]) if (file) need(file, 'projects.' + p.id + '.agent')
+    if (p.agent?.tools && !m.server) problems.push('projects.' + p.id + '.agent.tools：需要同时填写 server')
   }
   if (m.server) {
     const programs = Object.values(m.server.run)
@@ -267,6 +301,7 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
 /** The path is relative to the opened file or folder. A file view may leave it out. */
 const path = z.string().max(1000)
 const text = z.string().max(32 * 1024 * 1024)
+const tabId = z.string().min(1).max(200)
 const composed = z.strictObject({
   kind: z.enum(['image', 'video']), text: z.string().max(20_000), refs: z.string().max(1000).array().max(50), title: z.string().min(1).max(100),
   duration: z.number().optional(), aspectRatio: z.string().max(10).optional(), source: z.unknown().optional(),
@@ -275,7 +310,8 @@ export type ComposedDraft = z.infer<typeof composed>
 /**
  * What a plugin page can ask for. One table validates the calls, builds the page library and documents it for agents.
  * Calls marked ui are answered by the window, the rest by the host. Those marked app also work in a page of its own,
- * where no file is open: `path` is then relative to the folder of the application.
+ * where no file is open: `path` is then relative to the folder of the application. Those marked project need the page of
+ * a project.
  */
 export const pluginCalls = {
   'files.read': { app: true, args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
@@ -296,6 +332,11 @@ export const pluginCalls = {
   'backend.call': { app: true, args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
   'agent.ready': { args: z.tuple([]), doc: 'agent.serve({ 方法名: async (input, { cwd }) => 结果 })。让对话里的 Agent 调用这个页面，需要在 plugin.json 的视图里声明 agent，目前只对应用自带的插件开放。cwd 是对话所在的目录，相对于项目。' },
   'agent.answer': { args: z.tuple([z.string().uuid(), z.strictObject({ value: z.unknown().optional(), error: z.string().max(4000).optional() })]), doc: 'agent.answer(id, { value } | { error })。由 agent.serve 调用，一般不直接使用。' },
+  'agent.context': { ui: true, project: true, args: z.tuple([z.strictObject({ id: z.string().min(1).max(40), text: z.string().min(1).max(4000), label: z.string().min(1).max(40).optional() }).array().max(5)]),
+    doc: 'agent.context([{ id, text, label? }])。用户眼前的内容，下一条消息会一并交给 Agent，只作为资料。有 label 的显示在输入框上方，用户可以去掉。变化时再调一次。只能在项目界面里使用。' },
+  'tabs.set': { ui: true, project: true, args: z.tuple([z.strictObject({ id: tabId, name: z.string().max(200) }).array().max(500)]),
+    doc: 'tabs.set([{ id, name }]) → { id }。告诉工作区现在有哪些内容，每项可以开成一个标签。增减、改名时再调一次。返回现在要显示的一项，null 表示第一个标签，也就是全部内容。用户换标签时有 tab 事件，值是 { id }。需要在 plugin.json 里写 tabs，只能在项目界面里使用。' },
+  'tabs.open': { ui: true, project: true, args: z.tuple([tabId.nullable()]), doc: 'tabs.open(id | null)。打开或切到一项，null 回到第一个标签。' },
   'ui.toast': { ui: true, app: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
   'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
   'ui.copy': { ui: true, app: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
@@ -309,7 +350,7 @@ export const pluginCalls = {
   'ui.download': { ui: true, app: true, args: z.tuple([z.instanceof(Blob), z.string().min(1).max(200)]), doc: 'ui.download(blob, name)。把页面里生成的内容交给用户保存，例如导出的表格。手机上同样可用。' },
   'notify.show': { app: true, only: true, args: z.tuple([z.string().min(1).max(100), z.string().max(300).optional()]), doc: 'notify.show(title, text?)。弹出系统通知，点击后打开这个插件。每分钟最多三条。界面关着时请用后台的 notify。' },
   'log.write': { app: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
-} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true }>
+} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true; project?: true }>
 /** Calls a page of its own may use. The rest is about an opened file. */
 export const appCall = (method: string) => Object.hasOwn(pluginCalls, method) && 'app' in pluginCalls[method as PluginCall]
 export type PluginCall = keyof typeof pluginCalls
@@ -552,7 +593,11 @@ bohu.css 里的规则优先级为零，自己写的样式总会生效。用户�
 
 "projects": [{ "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格" }]
 
-一个项目是一个文件夹，打开后由这个页面占满工作区。files 是主文件的名称，create 出现在新建菜单里，主文件可能还不存在。target 是 { name, folder: true }，files.* 的路径相对于项目文件夹。
+一个项目是一个文件夹，打开后由这个页面占满工作区。files 是主文件的名称，create 出现在新建菜单里，主文件可能还不存在。target 是 { name, folder: true }，files.* 的路径相对于项目文件夹。这样的项目没有目录和画布。
+
+项目里有多项内容时，在这一项里写 "tabs": "全部表格"。页面不画自己的标签，内容变化时调用 bohu.tabs.set([{ id, name }])，返回 { id } 是现在要显示的一项，null 是全部内容。bohu.tabs.open(id | null) 切换，用户切换时有 tab 事件 { id }。工作区可能只有 300 像素宽，用 device 判断是不是手机。
+
+让对话里的 Agent 使用项目，写 "agent": { "guide": "agent/guide.md", "tools": "agent/tools.json", "examples": ["一句示例"] }。guide 会加进这种项目的会话，只写怎样操作内容，保持简短。tools 是 [{ "name": "add_rows", "title": "加行", "description": "…", "input": JSON Schema }]，由程序实现：POST /bohu/agent/<name>，内容是 { "input" }，返回 { "value", "note"?, "change"?: { "id", "text", "tab"? } }。需要用户同意的先不做，返回 { "confirm": { "token", "title", "detail", "action"? } }，同意后会再收到同样的 input 和 "confirmed": token。每个 change 都要能撤销：POST /bohu/agent/undo { "id" }，返回 { "change": { "id", "text" } }，后来被别处改过就返回 409 和 { "error": { "message" } }。bohu.agent.context([{ id, text, label? }]) 告诉 Agent 用户正在看什么、选中了什么。
 ` },
 } as const
 export type AppTopic = keyof typeof appTopics

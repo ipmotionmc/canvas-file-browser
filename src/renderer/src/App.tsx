@@ -29,6 +29,7 @@ import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
 import { watchSlow } from './diagnostics'
 import { connectCanvas } from './agentCanvas/connect'
+import { useProjectKind } from './projects/store'
 import { AgentCursors } from './agentCanvas/AgentCursors'
 
 export { source }
@@ -42,7 +43,7 @@ export function App() {
   const [picking, setPicking] = useState(false)
   const [recording] = useState(() => native ? desktopRecording(() => engine) : null)
   useEffect(() => recording?.connect(), [recording])
-  const root = useUi(s => s.root)
+  const root = useUi(s => s.root), { kind } = useProjectKind(root?.path)
   const preview = useUi(s => s.preview)
   const browsing = useUi(s => s.browser === 'visible')
   const set = useUi(s => s.set)
@@ -205,7 +206,7 @@ export function App() {
     <Workbench onPick={pick} onRoot={openRoot} recording={recording ?? undefined} conversationTools={recording && <RecordingControls controller={recording} compact={workspaceView === 'workspace'} inMenu={workspaceView !== 'workspace'} />}>
       {picking && <ProjectPicker close={() => setPicking(false)} choose={openRoot} />}
       <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
-      {desktop && root && <AgentCursors key={root.path} root={root.path} />}
+      {desktop && root && !kind && <AgentCursors key={root.path} root={root.path} />}
       {canvasSelection && !composing && (mediaSelected || canvasSelection.seed) &&
         <CanvasNodeTools openRecipe={() => setSeedPath(canvasSelection.path)} compact={!showRecipe && !!canvasSelection.seed} key={canvasSelection.path} entry={canvasSelection} close={() => setSeedPath(null)} />}
       {root ? (

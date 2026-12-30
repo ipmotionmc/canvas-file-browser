@@ -9,11 +9,34 @@ import { join } from 'node:path'
 const { BOHU_TOKEN, BOHU_DATA, BOHU_LOCALE } = process.env, modeFile = new URL('mode', import.meta.url)
 const mode = existsSync(modeFile) ? readFileSync(modeFile, 'utf8') : ''
 if (mode === 'broken') { console.error('数据库打不开'); process.exit(4) }
+/** The other half of the contract: what a conversation asks for. Each change keeps the text before it. */
+const kept = new Map()
+async function agent(req, res, name, file) {
+  let text = ''
+  for await (const part of req) text += part
+  const { input = {}, confirmed, id } = JSON.parse(text), now = existsSync(file) ? readFileSync(file, 'utf8') : '', lines = now.split('\n').filter(Boolean)
+  const write = (next, what) => { const key = 'c' + (kept.size + 1); writeFileSync(file, next); kept.set(key, { before: now, after: next }); return { id: key, text: what } }
+  if (name === 'list') return answer(res, { value: lines, note: lines.length + ' 行' })
+  if (name === 'add') return answer(res, { value: input.lines.length, change: write([...lines, ...input.lines].join('\n') + '\n', '加了 ' + input.lines.length + ' 行') })
+  if (name === 'remove') {
+    const found = lines.filter(l => input.lines.includes(l)), token = createHash('sha256').update(now + found.join()).digest('hex')
+    if (!found.length) return answer(res, { error: { message: '没有这些账目' } }, 404)
+    if (confirmed !== token) return answer(res, { confirm: { token, title: `删除 ${found.length} 行？`, detail: found.join('\n'), action: `删除 ${found.length} 行` } })
+    return answer(res, { value: null, change: write(lines.filter(l => !found.includes(l)).join('\n') + '\n', '删了 ' + found.length + ' 行') })
+  }
+  if (name === 'undo') {
+    const change = kept.get(id)
+    if (change?.after !== now) return answer(res, { error: { message: '后来又改过，不能撤销' } }, 409)
+    return answer(res, { change: write(change.before, '撤销') })
+  }
+  return answer(res, { error: { message: '没有这个工具' } }, 404)
+}
 let received = 0, sent = 0, open = 0
 const answer = (res, value, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)) }
 const server = createServer((req, res) => {
   if (req.headers['x-bohu-token'] !== BOHU_TOKEN) return answer(res, null, 403)
   const url = new URL(req.url, 'http://x'), decoded = (name) => req.headers[name] && decodeURIComponent(req.headers[name])
+  if (url.pathname.startsWith('/bohu/agent/') && req.method === 'POST') return void agent(req, res, url.pathname.slice(12), decoded('x-bohu-file'))
   switch (url.pathname) {
     case '/who': return answer(res, { pid: process.pid, method: req.method, url: req.url, project: decoded('x-bohu-project'), file: decoded('x-bohu-file'), device: req.headers['x-bohu-device'], headers: req.headers, env: Object.keys(process.env), locale: BOHU_LOCALE })
     // Says how much has arrived so far, also while it is still coming in.

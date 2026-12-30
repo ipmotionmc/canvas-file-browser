@@ -1,0 +1,5 @@
+[
+  { "name": "list", "title": "查看账目", "description": "Lists the lines.", "input": { "type": "object", "properties": {}, "additionalProperties": false } },
+  { "name": "add", "title": "记账", "description": "Adds lines.", "input": { "type": "object", "properties": { "lines": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }, "required": ["lines"], "additionalProperties": false } },
+  { "name": "remove", "title": "删除账目", "description": "Removes lines after the user agreed.", "input": { "type": "object", "properties": { "lines": { "type": "array", "items": { "type": "string" } } }, "required": ["lines"], "additionalProperties": false } }
+]

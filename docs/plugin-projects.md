@@ -2,7 +2,7 @@
 
 插件可以带来一种新的项目。它在新建项目时出现，列在项目列表里，打开后由插件的界面占满工作区。第一个使用者是星汉多维表格。
 
-一个项目始终是磁盘上的一个文件夹。对话、Git 和文件操作都照常可用，工作目录就是这个文件夹。
+内容存在一个文件夹里，对话的工作目录就是它。但它不按目录展示：没有文件列表和画布，项目就是插件的界面。要看文件夹，从菜单在 Finder 里打开。
 
 ## 清单
 
@@ -16,11 +16,18 @@
     },
     "keep": true
   },
-  "projects": [{ "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格" }]
+  "projects": [{
+    "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格",
+    "tabs": "全部表格",
+    "agent": { "guide": "agent/guide.md", "tools": "agent/tools.json" }
+  }]
 }
 ```
 
 - `projects[].files`：项目的主文件。`create`：新建菜单里的名称，不写就只能打开已有的。新文件的后缀取第一个 `*.ext`。
+- `projects[].tabs`：页面里有多项内容，每项开成工作区的一个标签。值是第一个标签的名称，那里由页面列出全部内容。见「标签」。
+- `projects[].agent`：对话里的 Agent 怎样使用这种项目。`tools` 需要同时有 `server`。见「Agent」。
+- `projects[].locales`：`title`、`create`、`tabs`、`examples` 的其他语言，例如 `{ "en": { "title": "Tables", "tabs": "All tables" } }`。
 - `server`：本机程序，见下文。键是 `process.platform-process.arch`。一个包可以只带部分平台，当前平台没有时，插件说明原因，不启动。
 - 两者互相独立：`server` 也可以给 `app` 和 `views` 用，`projects` 也可以不带 `server`。
 
@@ -74,6 +81,49 @@
 - `bohu.ready` 里的 `target` 是 `{ name, folder: true }`，`device`、`theme`、`locale` 不变。
 - 外观变化仍是 `look` 事件。
 
+### 标签
+
+清单里有 `tabs` 时，页面自己不画标签和内容列表，由唐伯虎画在工作区顶部，和文件、浏览器的标签排在一起。
+
+- `bohu.tabs.set([{ id, name }])` → `{ id }`。告诉宿主现在有哪些内容，最多 500 项，内容增减、改名时再调一次。已经删除的内容，它的标签随之关闭。返回现在要显示的那一项，`null` 是第一个标签，也就是全部内容。没有打开过的项目从第一项开始。
+- `bohu.tabs.open(id | null)`：打开或切到一项。
+- `tab` 事件，值是 `{ id }`：用户换了标签，页面显示对应的内容。只有一个页面，切换时不会重新加载。
+
+打开了哪些标签由宿主记住。手机上没有标签，顶部是标题和返回，用法不变。
+
+电脑上工作区可能很窄：对话打开时常见 720 像素左右，用户最窄可以拖到 290。这时仍是鼠标和键盘，用 `bohu.ready` 里的 `device` 判断是不是手机，不要看宽度。
+
+### Agent
+
+项目里的对话和普通项目完全一样，工作目录是项目文件夹，只是没有画布的工具。`agent.examples` 是新会话里的几句示例，最多 3 句。
+
+写了 `agent.tools` 就需要权限「让对话里的 Agent 使用它」（`agent`），关掉后对话里没有这些工具。
+
+**用户眼前的内容**：`bohu.agent.context([{ id, text, label? }])`，最多 5 条，每条 `text` 不超过 4000 字。发送消息时一并交给 Agent，只作为资料。有 `label` 的显示在输入框上方，例如「已选 3 行」，用户可以去掉。变化时再调一次，传空数组表示没有。
+
+**说明**：`agent/guide.md` 会加进 Agent 的提示词，只在这种项目的会话里，每一轮都有，所以保持简短，超过 8000 字的部分不要。它只讲怎样操作插件的内容。宿主会注明它来自插件，不改变用户的要求，也不代替用户同意。用户可以在插件详情的「给 Agent 的说明」里看到原文。
+
+**工具**：`agent/tools.json` 列出工具：
+
+```json
+[{ "name": "update_rows", "title": "修改行", "description": "Change cells of existing rows…", "input": { "type": "object", "properties": {}, "additionalProperties": false } }]
+```
+
+`name` 用小写字母、数字和下划线，最多 30 位，Agent 看到的是 `<插件编号>_<name>`。`title` 显示在对话的步骤里。`input` 是 JSON Schema。
+
+调用时宿主向程序发 `POST /bohu/agent/<name>`，带着和页面请求相同的头，内容是 `{ "input": {…} }`。程序在这个项目里执行，打开着的页面要立即看到变化。返回：
+
+| 字段 | 内容 |
+| --- | --- |
+| `value` | 交给 Agent 的结果 |
+| `note` | 步骤后面的说明，例如「镜头表，3 行」 |
+| `change` | 改动了内容时有：`{ "id", "text", "tab"? }`，例如 `{ "id": "c12", "text": "改了 3 行", "tab": "<内容编号>" }`。对话里据此显示撤销 |
+| `confirm` | 需要用户先同意，什么也没有做：`{ "token", "title", "detail", "action"? }`，例如「删除 2 行？」和要删除的内容。`action` 是按钮上的字，例如「删除 2 行」，可以不写 |
+
+用户同意后，宿主用同样的 `input` 再发一次，加上 `"confirmed": "<token>"`。`token` 只对当时看到的内容有效，内容变了就重新询问。出错时返回 4xx 和 `{ "error": { "message" } }`，原文交给 Agent。
+
+**撤销**：`POST /bohu/agent/undo`，内容 `{ "id": "c12" }`，返回 `{ "change": { "id", "text" } }`，新的编号用来恢复。内容后来又被别人改过，撤销会覆盖时，返回 409 和原因，不做一半。
+
 ## 代码分工
 
 | 位置 | 内容 |
@@ -82,8 +132,9 @@
 | `src/main/plugins/server.ts` | 程序的启动、就绪、重启和结束 |
 | `src/main/plugins/gateway.ts` | 转发到程序，本机地址用一次性令牌 |
 | `src/main/plugins/offers.ts`、`offered.ts` | 从签名清单安装和更新，可以安装哪些插件 |
+| `src/main/plugins/projectAgent.ts` | 对话里的工具，询问和改动 |
 | `src/main/projects.ts` | 项目列表（`用户数据/projects.json`）、标记、新建 |
-| `src/renderer/src/projects/` | 新建项目的下拉、工作区里的插件界面 |
+| `src/renderer/src/projects/` | 新建项目的下拉、工作区里的插件界面和标签、改动的撤销 |
 
 `PluginService` 提供给项目部分的接口：
 
@@ -135,15 +186,18 @@ uses(plugin: string): boolean   // 项目列表里有没有这种项目
 ## 界面
 
 - 侧边栏的「新建项目」：没有这类插件时直接选文件夹，有的时候变成下拉，选文件夹、插件的项目，或打开已有的主文件。对话从项目旁边的加号开始。
-- 插件的项目在列表里只占一行，图标是插件的。里面有对话时可以展开。
-- 打开后插件的界面占满工作区，旁边没有对话。左上角的按钮展开对话，右上角可以查看项目文件。
-- 手机上能打开列表里的插件项目，不能新建、安装和移除。
+- 插件的项目在列表里和普通项目一样，会话列在下面，只有图标是插件的。没有会话时只占一行。
+- 会话属于项目，工作目录是项目的文件夹，记录也存在里面。
+- 工作区顶部依次是第一个标签（全部内容）、打开的内容、浏览器和文件。没有目录、画布和搜索项目，右边的菜单里可以重新载入、在 Finder 中打开、查看插件详情。
+- Agent 写出的文件开成标签。它用插件的工具做的改动列在这一轮的末尾，可以撤销和恢复。
+- 手机上能打开列表里的插件项目，不能新建、安装和移除。底部是对话、插件的项目和更多。
 
 ## 验证
 
 ```sh
 npm run build
 node_modules/.bin/electron scripts/test-projects.cjs        # 安装、新建、打开、手机、更新
+node_modules/.bin/electron scripts/test-project-agent.cjs   # 对话里的工具、撤销、询问、说明
 node_modules/.bin/electron scripts/test-plugin-server.cjs   # 程序、转发、隔离、结束
 BOHU_TABLES_PLUGIN=<放着 .tgz 的文件夹> node_modules/.bin/electron scripts/test-tables-plugin.cjs   # 真正的多维表格
 ```

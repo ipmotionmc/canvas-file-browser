@@ -152,6 +152,7 @@ function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, re
       {!!made.length && <><dt>{tr('可以新建')}</dt><dd>{made.join('、')}</dd></>}
       </dl>
     {plugin.manifest && <section className="plugin-rights"><h2>{tr('权限')}</h2><Permissions plugin={plugin} edit /></section>}
+    {plugin.manifest?.projects?.some((p) => p.agent?.tools && p.agent.guide) && native && <AgentGuide key={plugin.key + plugin.content} plugin={plugin} />}
     {(app || plugin.scope !== 'builtin') && <Activity plugin={plugin} />}
     {plugin.scope === 'dev' && <button className="plugin-remove" onClick={unlink}>{tr('从列表移除，保留源码')}</button>}
     {plugin.scope === 'user' && native && <button className="plugin-remove" onClick={remove}><Trash2 />{tr('删除插件')}</button>}
@@ -218,4 +219,12 @@ function Build({ tr, from, done, onRoot }: { onRoot: (entry: Entry) => void; tr:
     </footer>
     {error && <p role="alert" className="plugin-alert">{error}</p>}
   </form>
+}
+
+/** A plugin adds to what the agents of its projects are told. Nobody should have to guess what that is. */
+function AgentGuide({ plugin }: { plugin: PluginInfo }) {
+  const tr = useT(), [guides, read] = useState<{ title: string; text: string }[]>([])
+  useEffect(() => { void window.desktop.plugins.guides(plugin.key).then(read, () => {}) }, [plugin.key])
+  return <section className="plugin-rights plugin-guide"><h2>{tr('给 Agent 的说明')}</h2><p>{tr('只在它的项目里对话时附上。')}</p>
+    {guides.map(({ title, text }) => <details key={title}><summary>{title}</summary><pre>{text}</pre></details>)}</section>
 }

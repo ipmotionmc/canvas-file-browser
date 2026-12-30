@@ -201,11 +201,10 @@ export function Sidebar({
     } catch { toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }) }
   }
   const switching = useRef(false)
-  /** A plugin's project is its page. It keeps to one line, and its conversations unfold only when asked for. */
-  const special = (path: string) => !!kindOf(kinds, items.get(path)), isFolded = (path: string) => folded.has(path) !== special(path)
+  const isFolded = (path: string) => folded.has(path)
   const fold = (path: string, collapse: boolean) => setFolded(previous => {
     const next = new Set(previous)
-    if (collapse !== special(path)) next.add(path)
+    if (collapse) next.add(path)
     else next.delete(path)
     return next
   })
@@ -218,14 +217,13 @@ export function Sidebar({
     const state = useUi.getState()
     if (path !== state.root?.path && !reading) {
       switching.current = true
-      useProjects.setState({ talk: id === undefined ? undefined : path })
       const opened = await openProjectPath(path, onRoot)
       switching.current = false
       if (!opened) return
     }
     turn('in', () => {
       leave?.()
-      if (!special(path)) fold(path, false)
+      fold(path, false)
       if (id !== undefined) threads.select(id, path)
       search(null)
       // Looking at another project is no reason to bring back a conversation that was put away.
@@ -291,7 +289,7 @@ export function Sidebar({
           return <section key={path} className="thread-project" data-current={current} aria-label={path}>
             <div className="project-line" data-collapsed={collapsed} onContextMenu={desktop ? event => void projectMenu(event, path, !threads.sessions.some(s => s.projectRoot === path)) : undefined}>
               <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
-                onClick={() => { if (!current || needle) return void choose(undefined, path); if (leave) leave(); else if (!kind) fold(path, !collapsed); if (kind) { useProjects.setState({ files: false }); useUi.getState().set({ preview: null }) } }}>
+                onClick={() => { if (!current || needle) return void choose(undefined, path); if (leave) leave(); else fold(path, !collapsed) }}>
                 {plugin ? <span className="project-kind" style={tintOf(plugin)}><PluginIcon plugin={plugin} /></span> : <Mark />}<span>{name}{parent && <small>{parent}</small>}</span>
               </button>
               {!needle && !(kind && !rows.length) && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}

@@ -36,9 +36,10 @@ import { leaveApp, pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
-import { MissingPlugin, ProjectPage } from '../projects/ProjectPage'
+import { MissingPlugin, ProjectBar, ProjectPage } from '../projects/ProjectPage'
 import { listedProjects, useProjectKind, useProjectList, useProjects } from '../projects/store'
-import { PluginIcon, tintOf } from '../plugins/look'
+import { openItem, useProjectTabs } from '../projects/tabs'
+import type { ProjectKind, PluginInfo } from '@core/plugins'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
 import { PhoneRequests } from '../preferences/PhoneAccess'
@@ -67,7 +68,7 @@ function ChatButton() {
     onClick={() => setView('split')}><Icon name="spark" size={17} /></button>
 }
 
-function Tabs({ root, onPick, onRoot, tools, onSearch, back, first }: { back?: () => void; /** Before everything else in the row. */ first?: ReactNode; onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
+function Tabs({ root, onPick, onRoot, tools, onSearch, back, project }: { back?: () => void; /** A plugin shows it. It has no folders and no canvas to go through. */ project?: { plugin: PluginInfo; kind: ProjectKind }; onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
@@ -75,13 +76,12 @@ function Tabs({ root, onPick, onRoot, tools, onSearch, back, first }: { back?: (
     <div className="wb-tab-row">
       {back && <button className="phone-back" aria-label={tr('返回 Agent 对话')} onClick={back}><ChevronLeft /></button>}
       <ChatButton />
-      {first}
-      <TopBar onPick={onPick} onRoot={onRoot}>
+      {project ? <ProjectBar root={root} {...project} /> : <TopBar onPick={onPick} onRoot={onRoot}>
         <WorkspaceTabs root={root} />
-      </TopBar>
+      </TopBar>}
       {tools}
-      {view !== 'conversation' && <ProjectTasks />}
-      <WorkspaceMenu onSearch={onSearch} key={root.path} root={root} onPick={onPick} onRoot={onRoot} />
+      {!project && view !== 'conversation' && <ProjectTasks />}
+      {!project && <WorkspaceMenu onSearch={onSearch} key={root.path} root={root} onPick={onPick} onRoot={onRoot} />}
       <button className="wb-return-chat" title={tr('返回 Agent 对话')} onClick={() => setView('conversation')}>
         <MessageSquare />
       </button>
@@ -136,7 +136,8 @@ export function Workbench({
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
   const wideSide = usePreferences(s => s.settings.showSessionList)
   useProjectList(root)
-  const { items, files: asFiles, loaded: listed } = useProjects(), { item, kind } = useProjectKind(root?.path)
+  const { items, loaded: listed } = useProjects(), { item, kind } = useProjectKind(root?.path)
+  const atItem = useProjectTabs(s => s.root === root?.path && s.at !== null)
   const shownBy = usePlugins(s => kind && s.list.find(p => p.key === kind.key))
   const recent = useMemo(() => desktop ? [...new Set([...listedProjects(items), ...listed ? [] : recentFolders()])] : [], [root?.path, items, listed])
   const [previousPaths, rememberPaths] = useState(() => readProjectOrder(desktop))
@@ -167,7 +168,7 @@ export function Workbench({
   const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }); leaveApp() }
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
   const openSearch = () => {
-    if (!dir || browsing || skills || settings) return
+    if (!dir || browsing || skills || settings || shownBy) return
     if (view === 'conversation') setView('split')
     setSearchDir(searchDir ?? dir)
     if (searchDir) {
@@ -242,16 +243,16 @@ export function Workbench({
   const crumbs = useUi(s => s.crumbs), over = mobile && !side && !pages.more && view === 'split' && pages.over === 'canvas'
   useBack(chat, () => usePages.setState({ list: true, reading: false }))
   useBack(over, () => setView('conversation'))
-  useBackLevels(mobile && !pages.more && tab === 'files' ? Math.max(0, crumbs.length - 1) : 0, () => { const parent = useUi.getState().crumbs.at(-2); if (parent) engine?.flyToId(parent.id) })
+  useBackLevels(mobile && !shownBy && !pages.more && tab === 'files' ? Math.max(0, crumbs.length - 1) : 0, () => { const parent = useUi.getState().crumbs.at(-2); if (parent) engine?.flyToId(parent.id) })
   useBack(file, closeFile)
   useBack(mobile && !!skills, hidePages)
   useBack(mobile && !!searchDir, () => setSearchDir(null))
   const tabs = mobile && !chat && !file && !over && !skills && !searchDir
   // The page of a plugin is the project, unless a file, the browser or the canvas is asked for.
-  const byProject = !!root && !!shownBy && !asFiles && !browsing && !preview && view !== 'conversation' && (!mobile || mode === 'canvas')
-  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation' && !byProject
-  const backToPage = root && shownBy && !mobile ? <button className="project-return" style={tintOf(shownBy)} title={tr('回到「{name}」').replace('{name}', kind!.title)} aria-label={tr('回到「{name}」').replace('{name}', kind!.title)}
-    onClick={() => { useProjects.setState({ files: false }); useUi.getState().set({ preview: null, ...(browsing && { browser: 'background' as const }) }) }}><PluginIcon plugin={shownBy} /></button> : null
+  const inside = mobile && !!shownBy && !!kind!.tabs && atItem && !side && !chat && !pages.more
+  useBack(inside, () => openItem(null))
+  const byProject = !!root && !!shownBy && !browsing && !preview && view !== 'conversation'
+  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation' && !shownBy
   useEffect(() => {
     if (engine) engine.suspended = !visible
   }, [visible])
@@ -273,12 +274,12 @@ export function Workbench({
         openSearch={() => { showTab('canvas'); openSearch() }} />}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} recording={recording} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
-        {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} first={backToPage} />}
-        {root && shownBy && <ProjectPage key={root.path + '\n' + shownBy.key} root={root} plugin={shownBy} visible={byProject && !skills} tools={!mobile && <ChatButton />} />}
+        {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || inside || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} project={shownBy && { plugin: shownBy, kind: kind! }} />}
         <div className="wb-content">
+          {root && shownBy && <ProjectPage key={root.path + '\n' + shownBy.key} root={root} plugin={shownBy} visible={byProject && !skills} />}
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
-          {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
+          {dir && !shownBy && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={native ? () => showSettings('media') : undefined} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {item?.plugin && listed && !shownBy && !preview && !browsing && <MissingPlugin item={item} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
@@ -311,7 +312,7 @@ export function Workbench({
       </section>
       {desktop && <AppLayer onRoot={onRoot} />}
       {(view === 'conversation' || mobile || skills) && <Toast onUndo={() => void undoLatest()} />}
-      {tabs && <PhoneTabs tab={tab} go={showTab} />}
+      {tabs && <PhoneTabs tab={tab} go={showTab} project={shownBy && kind!.title} />}
       {desktop && <FileTask />}
       {/* Last on purpose. Areas that move the window are added up in document order, and a bar after these buttons would take their clicks. */}
       {!side && !mobile && (

@@ -59,9 +59,15 @@ export interface AgentMessage {
   endedAt?: number
   /** What its result added to the context. */
   tokens?: number
+  /** What the user had in front of them in the project of a plugin. */
+  context?: import('./plugins').ProjectContext[]
+  /** What the tools of such a project changed in this turn. Each can be taken back by its plugin. */
+  projectChange?: { plugin: string; items: ProjectChange[] }
   /** A notice that the conversation was summarized, and how full it was before and after. */
   compact?: { automatic?: boolean; from?: number; to?: number; /** It was not, and why. */ failed?: string }
 }
+/** `id` takes it back, or brings it back once it was undone. */
+export interface ProjectChange { id: string; text: string; /** Where it happened. */ tab?: string; undone?: true }
 /** A tool step in terms a person reads: which files, folder, search or command. */
 export interface ToolStep {
   kind: 'read' | 'list' | 'search' | 'command' | 'edit' | 'image' | 'web' | 'fetch' | 'video'
@@ -84,6 +90,8 @@ export interface AgentRequest {
   autoEligible?: boolean
   turnApproval?: 'command' | 'files'
   cancelOnDeny?: boolean
+  /** What happens then, in place of "allow". */
+  action?: string
   questions?: AgentQuestion[]
 }
 export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
@@ -127,7 +135,7 @@ export interface AgentSession {
   changesNote?: string
   error?: string
 }
-export interface AgentSendInput { sessionId: string; text: string; references: AgentReference[]; skill?: AgentSkill; replyLanguage?: import('./preferences').Locale }
+export interface AgentSendInput { sessionId: string; text: string; references: AgentReference[]; skill?: AgentSkill; replyLanguage?: import('./preferences').Locale; context?: import('./plugins').ProjectContext[] }
 export type QueuedPrompt = Omit<AgentSendInput, 'sessionId'> & { id: string; automatic?: boolean }
 export type FollowUp =
   | { action: 'steer' | 'queue'; runId: string; input: AgentSendInput }
