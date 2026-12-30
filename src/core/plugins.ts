@@ -314,7 +314,7 @@ ${Object.values(pluginCalls).filter((c) => !('only' in c)).map((c) => '- bohu.' 
 
 缩略图页面同样引入 bohu.js，画好后调用 bohu.thumbnail(canvas 或 SVG 字符串)，10 秒内必须完成，建议 640×400。
 
-## 多维表格的取材预设
+## CSV 表格的取材预设
 
 表格插件（编号 table）用它决定从一行里取哪些字段去生图、生视频。文件内容：
 
