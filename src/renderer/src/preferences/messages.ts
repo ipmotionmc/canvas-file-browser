@@ -871,7 +871,6 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "暂时连不上，请检查网络后再试": ["Cannot connect right now. Check the network and try again.", "暫時連不上，請檢查網路後再試"],
   "需要更新唐伯虎后才能安装": ["Update Bohu to install it", "需要更新唐伯虎後才能安裝"],
   "还不支持这台电脑的系统": ["Not available for this computer yet", "還不支援這台電腦的系統"],
-  "更新": ["Update", "更新"],
   "多维表格": ["Tables", "多維表格"],
   "像数据库一样管理内容的表格：多种字段、视图、筛选、公式和关联。": ["Tables that work like a database: many kinds of fields, views, filters, formulas and links.", "像資料庫一樣管理內容的表格：多種欄位、檢視、篩選、公式和關聯。"],
   "打开已有的「{name}」": ["Open an existing “{name}”", "開啟已有的「{name}」"],
