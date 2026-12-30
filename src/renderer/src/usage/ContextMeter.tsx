@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, ChevronsDownUp } from 'lucide-react'
 import { agentBusy, type AgentSession } from '@core/agent'
-import { contextDetail, contextLimits, contextParts, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
+import { contextDetail, contextParts, limitChoices, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import type { Locale } from '@core/preferences'
@@ -57,8 +57,7 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
     try { await window.desktop.agent.setContextLimit(session.id, +value || null) } catch (error) { said(error) }
     setAnswer(await load()); setSaving(false)
   }
-  // A limit above what the model holds would change nothing.
-  const limits = contextLimits[session.provider].filter((n) => n === answer.limit || answer.limit || n < use.window)
+  const limits = limitChoices(session.provider, use, answer.limit)
   const row = (id: string, name: string, n: number, out = false) => {
     const items = lists[id], cells = <><i aria-hidden /><span>{tr(name)}{!!items?.length && <small>{items.length}<ChevronRight aria-hidden /></small>}</span><em>{text(n)}</em><b>{out ? '—' : share(n)}</b></>
     return items?.length ? <details key={id} name="context-part" data-part={id}><summary>{cells}</summary>

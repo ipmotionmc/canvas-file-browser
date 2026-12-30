@@ -43,6 +43,7 @@ export class UsageService {
   context(session: string, use: ContextUse, settled = false) {
     const old = this.held(session)
     if (old && !settled && use.window > old.window && use.model === old.model && use.limit === old.limit) use = { ...use, window: old.window, compactAt: old.compactAt }
+    if (old?.full && !use.full && use.model === old.model) use = { ...use, full: old.full }
     this.store.context(session, use); this.changed()
   }
   lists(session: string) { return this.store.lists(session) }

@@ -141,10 +141,10 @@ export async function runClaude(executable: string, session: AgentSession, promp
     },
   } })
   // Counted by the CLI from what it has. It asks no model and takes a few milliseconds.
-  let looking: Promise<void> | undefined, looked = false
+  let looking: Promise<void> | undefined, looked = false, full: number | undefined
   const started = Date.now()
   const look = (settled = false) => looking = Promise.race([
-    run.getContextUsage({ detail: 'summary' }).then(u => { const use = claudeContext(u, session.cwd); if (use && !signal.aborted) { looked = true; sink.context?.({ ...use, ...(limit && { limit }) }, settled) } }),
+    run.getContextUsage({ detail: 'summary' }).then(u => { const use = claudeContext(u, session.cwd); if (use && !signal.aborted) { looked = true; sink.context?.({ ...use, ...(limit && { limit }), ...(full && { full }) }, settled) } }),
     // Nobody waits for long, least of all a turn that is over.
     new Promise<void>(done => setTimeout(done, 3000).unref()),
   ]).catch(() => { /* An older CLI does not tell. The total still comes with the result. */ }).finally(() => { looking = undefined })
@@ -223,6 +223,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
           turn = { [name]: addTokens(turn[name] ?? noTokens(), count(data.usage)) }
           sink.usage?.({ models: totals, thread: data.session_id, from: resumed, turn, ...(context && !looked && main?.contextWindow && { context: { used: context, window: main.contextWindow } }) })
         }
+        // The model's own size comes with the result only, whatever limit the CLI works with.
+        full = Number(data.modelUsage?.[model]?.contextWindow) || undefined
         await looking
         await look(!!context && Date.now() - started > settling)
         // The turn is over, though the CLI may keep running (background commands).
