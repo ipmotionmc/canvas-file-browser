@@ -51,8 +51,11 @@ const push = (op: Op) => {
   publishHistory()
 }
 
+/** Agents may arrange the same folders meanwhile. Their work stays when files are moved or put back. */
+const shared = Object.assign(Object.create(host) as typeof host, { merge: true })
+
 let toastId = 0
-export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string } = {}) =>
+export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; batches?: string[]; folders?: string[] } = {}) =>
   useUi.getState().set({ toast: { id: ++toastId, text, ...extra } })
 
 // Opening a project changes both the host filesystem root and the renderer's canvas.
@@ -122,7 +125,7 @@ export async function move(file: Entry, dest: Entry, point?: { x: number; y: num
     const camera = engine?.cameraView()
     const changes = engine ? await engine.movePlacement(file, dest, point, entries) : []
     if (!current()) return
-    const transfer = await moveCanvasEntries(host, entries, dest.path, changes)
+    const transfer = await moveCanvasEntries(shared, entries, dest.path, changes)
     if (!current()) return
     push({ kind: 'transfer', transfer, camera })
     const path = transfer.members[0].path
@@ -138,7 +141,7 @@ export async function dissolve(folder: Entry) {
     const camera = engine.cameraView()
     const { parent, child } = await engine.folderViews(folder.path)
     if (!current()) return
-    const transfer = await dissolveFolder(host, folder, parent, child)
+    const transfer = await dissolveFolder(shared, folder, parent, child)
     if (!current()) return
     push({ kind: 'transfer', transfer, camera })
     engine.clearSelection()
@@ -203,7 +206,7 @@ export async function createFileGroup(name: string) {
   const files = useUi.getState().multiSelection
   await fileAction(async current => {
     const camera = engine?.cameraView()
-    const transfer = await createCanvasGroup(host, files, name.trim() || '新建分组', engine?.groupPlacement())
+    const transfer = await createCanvasGroup(shared, files, name.trim() || '新建分组', engine?.groupPlacement())
     if (!current()) return
     push({ kind: 'transfer', transfer, camera })
     engine?.clearSelection()
@@ -230,7 +233,7 @@ export async function redoLatest() {
   if (editor.nextRedoAt < (step?.at ?? Infinity)) return editor.redo()
   if (!step) return
   await fileAction(async current => {
-    const transfer = await redoCanvasTransfer(host, step.transfer)
+    const transfer = await redoCanvasTransfer(shared, step.transfer)
     if (!current()) return
     redoStack.pop()
     if (transfer.folder && step.transfer.folder)
@@ -248,6 +251,25 @@ export async function redoLatest() {
 const transferLabel = (change: CanvasTransfer) =>
   change.kind === 'group' ? '打组' : change.kind === 'dissolve' ? '解散分组' : '移动'
 
+/** Takes back what agents did, the latest first. The user's own history stays as it is. */
+export async function undoAgent(batches: string[], folders: string[] = []) {
+  await fileAction(async current => {
+    if (folders.length) engine?.expectAgent('', folders)
+    const paths: string[] = []
+    let kept = 0, text = '', gone = 0
+    for (const batch of [...batches].reverse()) {
+      try {
+        const result = await window.desktop.canvas.undo(batch)
+        kept += result.skipped; text = result.text; paths.push(...result.paths)
+      } catch (error) { if (batches.length === 1) throw error; gone++ }
+    }
+    if (!current()) return
+    await engine?.afterAgent([...new Set(paths)])
+    toast((batches.length > 1 ? '已撤销 ' + (batches.length - gone) + ' 次整理' : text) + (gone ? '，' + gone + ' 次不能再撤销' : '') +
+      (kept ? '，之后又调整过的 ' + kept + ' 处保持不变' : ''), { kind: gone ? 'bad' : 'ok' })
+  })
+}
+
 export async function undoLatest() {
   if (useUi.getState().fileBusy || engine?.layoutEditor.interacting) return
   if ((engine?.layoutEditor.lastUndoAt ?? 0) > (undoStack.at(-1)?.at ?? 0)) await engine?.layoutEditor.undo()
@@ -264,7 +286,7 @@ async function undoFiles(current: () => boolean) {
   if (!op) { toast('没有可以撤销的操作'); return }
   if (op.kind === 'transfer') {
     const change = op.transfer
-    const result = await undoCanvasTransfer(host, change).catch(error => {
+    const result = await undoCanvasTransfer(shared, change).catch(error => {
       if (current()) undoStack.push(op)
       throw error
     })

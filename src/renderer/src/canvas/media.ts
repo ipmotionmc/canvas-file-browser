@@ -59,7 +59,16 @@ export class ThumbStore {
     return true
   }
 
+  /** The same bytes under another path: a file that was moved keeps its picture instead of loading it again. */
+  moved(from: Entry, to: Entry) {
+    const old = key(from), next = key(to), hit = this.cache.get(old)
+    if (!hit || old === next || this.cache.has(next) || from.id !== to.id || from.mtime !== to.mtime || from.size !== to.size) return
+    this.cache.delete(old)
+    this.cache.set(next, hit)
+  }
+
   get size() { return this.cache.size }
+  get pending() { return this.running > 0 || this.queue.size > 0 || this.prepared.size > 0 }
   peek(entry: Entry, revision = key(entry)) {
     const hit = this.cache.get(revision)
     if (hit) hit.seen = this.frame

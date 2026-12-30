@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { LAYOUT_FILE, missingLayout, type LayoutWrite, type LayoutSaveResult } from '@core/directoryLayout'
 import { readLayout, saveLayouts } from './layoutRepository'
+import { applyPatch, isPatch } from '@core/layoutPatch'
 import { missing, projectDir } from './projectStorage'
 
 // Each folder owns its own coordinates, so moving a subtree also moves its layout.
@@ -67,5 +68,19 @@ export async function saveProjectLayouts(writes: LayoutWrite[]): Promise<LayoutS
     return { ok: true, snapshots: result.snapshots.map((s, i) => ({ ...s, path: writes[i].path })) }
   } catch (error) {
     return { ok: false, error: String(error) }
+  }
+}
+
+/** Saves a change that says what it touched even when somebody else has saved since it was started. */
+export async function mergeProjectLayouts(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
+  for (let attempt = 1; ; attempt++) {
+    const current = await Promise.all(writes.map(async w => {
+      const { document, revision, error } = await readProjectLayout(w.path)
+      if (error || revision === w.expectedRevision || !w.document || !isPatch(w.patch)) return w
+      return { path: w.path, expectedRevision: revision, document: revision ? applyPatch(document, w.patch).document : w.document }
+    }))
+    const result = await saveProjectLayouts(current)
+    if (result.ok || !result.conflict || attempt === 5 || !writes.some(w => w.document && isPatch(w.patch))) return result
+    await new Promise(done => setTimeout(done, 20 * attempt))
   }
 }

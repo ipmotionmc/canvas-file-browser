@@ -2,6 +2,15 @@ import { PRODUCT_NAME, PRODUCT_NAME_EN } from '@core/brand'
 
 // UI copy only. Filenames, user messages and creative instructions stay in their source language.
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
+  "撤销": ["Undo", "復原"],
+  "移动": ["Moving", "移動"],
+  "等待你确认": ["Waiting for you", "等待你確認"],
+  "打开这个对话": ["Open this conversation", "開啟這個對話"],
+  "整理布局": ["Arranging", "整理佈局"],
+  "摆放": ["Placing", "擺放"],
+  "解散文件夹": ["Ungrouping", "解散資料夾"],
+  "查看画布": ["Look at canvas", "查看畫布"],
+  "整理画布": ["Arrange canvas", "整理畫布"],
   "在浏览器中登录唐伯虎": ["Sign in to Bohu in your browser", "在瀏覽器中登入唐伯虎"],
   "正在打开浏览器，登录并授权后会自动回到这里。": ["Opening your browser. Once you sign in and approve there, you are back here.", "正在開啟瀏覽器，登入並授權後會自動回到這裡。"],
   "没能自动打开浏览器，请复制下面的地址，自己打开。": ["Your browser could not be opened. Copy this address and open it yourself.", "沒能自動開啟瀏覽器，請複製下面的地址，自行開啟。"],

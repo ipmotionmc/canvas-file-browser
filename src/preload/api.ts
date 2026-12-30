@@ -231,6 +231,22 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       return () => { ipc.removeListener('plugins:check', handler) }
     },
   },
+  /** The canvas is drawn here, so this window answers what agents ask about it and shows what they do. */
+  canvas: {
+    onRequest: (listener: (id: string, request: import('@core/canvasOps').CanvasRequest) => void) => {
+      const handler = (_event: unknown, id: string, request: import('@core/canvasOps').CanvasRequest) => listener(id, request)
+      ipc.on('canvas:request', handler)
+      return () => { ipc.removeListener('canvas:request', handler) }
+    },
+    /** taken: resolves to false when another window is already on it. */
+    answer: (id: string, state: 'taken' | 'done' | 'failed', value?: unknown): Promise<boolean> => ipc.invoke('canvas:answer', id, state, value),
+    onActivity: (listener: (activity: import('@core/canvasOps').CanvasActivity) => void) => {
+      const handler = (_event: unknown, activity: import('@core/canvasOps').CanvasActivity) => listener(activity)
+      ipc.on('canvas:activity', handler)
+      return () => { ipc.removeListener('canvas:activity', handler) }
+    },
+    undo: (batch: string): Promise<{ text: string; skipped: number; paths: string[] }> => ipc.invoke('canvas:undo', batch),
+  },
   readLayout: (path: string): Promise<LayoutSnapshot> => ipc.invoke('layout:read', path),
   saveLayouts: (writes: LayoutWrite[]): Promise<LayoutSaveResult> => ipc.invoke('layout:save', writes),
   /** Letting phones on the same network use the open project. Only the client's window has these. */

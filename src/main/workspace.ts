@@ -1,8 +1,8 @@
 import { promises as fs, realpathSync } from 'node:fs'
-import { join, relative, isAbsolute, resolve } from 'node:path'
+import { basename, join, relative, isAbsolute, resolve } from 'node:path'
 import type { LayoutWrite } from '@core/directoryLayout'
 import type { NewFileKind } from '@core/fileTemplates'
-import type { ImageWrite } from '@core/types'
+import type { ImageWrite, MoveResult } from '@core/types'
 import type { CsvSchema } from '@core/csvTable'
 import type { CanvasScene } from '@core/canvasScene'
 import { taskFinished, type FileTaskProgress } from '@core/fileTask'
@@ -17,7 +17,9 @@ import { layoutDirectoryInRoot } from './layoutRepository'
 import { listDir, listUpdates, statEntry, resolveInput, complete } from './localSource'
 import type { MediaService } from './media/service'
 import { registerSeedIpc } from './media/ipc'
-import { readProjectLayout, saveProjectLayouts } from './projectLayout'
+import { readProjectLayout } from './projectLayout'
+import { CanvasService } from './canvas/service'
+import { canvasTools } from './canvas/tools'
 import { localSearch } from './projectSearch'
 import { pathWithin } from './pathWithin'
 import { ProjectHistoryService } from './recording/history'
@@ -63,6 +65,7 @@ export class Workspace {
   readonly capture: RecordingService
   readonly history?: ProjectHistoryService
   readonly plugins: PluginService
+  readonly canvas: CanvasService
   usage?: UsageService
   private watchers = new Map<string, DirectoryWatcher>()
   private fileTasks = new Map<string, FileTaskProgress>()
@@ -72,6 +75,16 @@ export class Workspace {
       this.history = new ProjectHistoryService(new ReplayJournal(join(options.userData, 'project-history')), () => this.historyStatus(),
         root => this.recording(root))
     } catch (error) { console.warn('Automatic project history unavailable', error) }
+    this.canvas = new CanvasService({
+      root: () => this.root, broadcast: options.broadcast,
+      files: {
+        list: async path => this.media.cards(this.root!, await listDir(path)),
+        mkdir: (dir, name) => this.files!.createFolder(dir, name),
+        move: (path, dir, name) => this.edited(path, () => this.files!.move(path, dir, name)),
+        rename: (path, name) => this.edited(path, () => this.files!.rename(path, name)),
+        rmdirEmpty: path => this.files!.removeEmptyFolder(path),
+      },
+    })
     this.plugins = new PluginService({
       userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
       tools: async () => {
@@ -96,6 +109,7 @@ export class Workspace {
     })
     this.media.onCapabilities = () => this.options.broadcast('media:configured')
     this.registerFiles(registry)
+    this.canvas.register(registry)
     await this.plugins.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
     try {
@@ -104,7 +118,7 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
@@ -184,6 +198,14 @@ export class Workspace {
   knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
 
   private files?: FileOperations
+  /** Moving or renaming keeps the project's history connected to the file. */
+  private async edited<T extends MoveResult>(path: string, work: () => Promise<T>): Promise<T> {
+    const root = this.root
+    await this.history?.beforeEdit(root, path)
+    const result = await work()
+    if (result.ok) this.history?.edit(root, [path, result.path])
+    return result
+  }
   private registerFiles({ handle }: Registry) {
     const { media, history } = this
     const files = this.files = new FileOperations(() => this.root, this.options.clipboard, this.options.trash)
@@ -220,7 +242,7 @@ export class Workspace {
           await layoutDirectoryInRoot(currentRoot, w.path)
         }
         if (this.root !== currentRoot) throw new Error('素材库已切换，请重试')
-        return await saveProjectLayouts(writes)
+        return await this.canvas.save(writes)
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
     })
     // The root is immediately listed by the canvas. Counting it here would
@@ -237,18 +259,14 @@ export class Workspace {
       return entry?.kind === 'dir' ? this.openRoot(path) : null
     })
     handle('fs:move', async (caller, src: string, destDir: string, exactName?: string) => {
-      const root = this.root
-      await history?.beforeEdit(root, src)
-      const result = await files.move(src, destDir, exactName, progress(caller))
-      if (result.ok) history?.edit(root, [src, result.path])
+      const result = await this.edited(src, () => files.move(src, destDir, exactName, progress(caller)))
+      if (result.ok) void this.canvas.note('move', [src, result.path], `把「${basename(src)}」移到「${basename(destDir)}」`)
       return result
     })
     handle('fs:mkdir', (_, dir: string, name?: string) => files.createFolder(dir, name))
     handle('fs:rename', async (_, src: string, name: string) => {
-      const root = this.root
-      await history?.beforeEdit(root, src)
-      const result = await files.rename(src, name)
-      if (result.ok) history?.edit(root, [src, result.path])
+      const result = await this.edited(src, () => files.rename(src, name))
+      if (result.ok) void this.canvas.note('rename', [src, result.path], `把「${basename(src)}」改名为「${basename(result.path)}」`)
       return result
     })
     handle('fs:rmdirEmpty', (_, path: string) => files.removeEmptyFolder(path))
@@ -264,7 +282,11 @@ export class Workspace {
       if (result.ok) history?.edit(root, result.paths)
       return result
     })
-    handle('fs:trash', (caller, path: string, expectedRevision?: string) => files.trash(path, expectedRevision, progress(caller)))
+    handle('fs:trash', async (caller, path: string, expectedRevision?: string) => {
+      const result = await files.trash(path, expectedRevision, progress(caller))
+      if (result.ok) void this.canvas.note('trash', [path], `删除了「${basename(path)}」`)
+      return result
+    })
     handle('clip:files', (_, path: string, mode: 'copy' | 'cut') => files.copy(path, mode))
     handle('clip:state', () => files.clipboardState())
     handle('clip:paste', async (caller, dir: string) => {
@@ -320,6 +342,7 @@ export class Workspace {
     await this.plugins.dispose()
     await this.agents?.dispose().catch(error => console.error('Unable to save agent sessions', error))
     this.usage?.close()
+    await this.canvas.flush()
     await Promise.all([this.capture.flush(), this.history?.close()]).catch(error => console.error('Unable to save replay', error))
   }
 }

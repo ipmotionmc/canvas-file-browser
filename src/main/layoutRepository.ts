@@ -7,6 +7,8 @@ const LIMIT = 4 * 1024 * 1024
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 
+class Conflict extends Error {}
+
 async function rawLayout(dir: string): Promise<string | null> {
   const path = join(dir, LAYOUT_FILE)
   try {
@@ -57,7 +59,7 @@ async function saveBatch(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
     for (const w of writes) {
       const before = await rawLayout(w.path)
       if (before !== null) parseDirectoryLayout(JSON.parse(before))
-      if ((before === null ? null : hash(before)) !== w.expectedRevision) throw new Error('布局已被其他窗口或 Agent 修改，本次排版未覆盖它。请在更新后的布局上重试。')
+      if ((before === null ? null : hash(before)) !== w.expectedRevision) throw new Conflict('布局已被其他窗口或 Agent 修改，本次排版未覆盖它。请在更新后的布局上重试。')
       const temp = join(w.path, `.layout-${randomUUID()}.tmp`)
       staged.push(temp)
       if (w.document === null) {
@@ -72,7 +74,7 @@ async function saveBatch(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
       records.push({ path: w.path, before, after, temp })
     }
     for (const record of records) {
-      if (await rawLayout(record.path) !== record.before) throw new Error('保存期间布局被修改，本次操作已取消。')
+      if (await rawLayout(record.path) !== record.before) throw new Conflict('保存期间布局被修改，本次操作已取消。')
       if (record.after === null) await fs.unlink(join(record.path, LAYOUT_FILE))
       else await fs.rename(record.temp, join(record.path, LAYOUT_FILE))
       committed.push(record)
@@ -88,8 +90,9 @@ async function saveBatch(writes: LayoutWrite[]): Promise<LayoutSaveResult> {
         else { await fs.writeFile(r.temp, r.before, { flag: 'wx' }); await fs.rename(r.temp, join(r.path, LAYOUT_FILE)) }
       } catch { rollbackFailed = true }
     }
-    const message = (error as NodeJS.ErrnoException).code === 'EEXIST' ? '布局正在被其他操作编辑（.layout.lock），请稍后重试。' : errorText(error)
-    return { ok: false, error: message + (rollbackFailed ? ' 部分目录未能回滚，请检查重新读取的布局。' : '') }
+    const locked = (error as NodeJS.ErrnoException).code === 'EEXIST'
+    const message = locked ? '布局正在被其他操作编辑（.layout.lock），请稍后重试。' : errorText(error)
+    return { ok: false, error: message + (rollbackFailed ? ' 部分目录未能回滚，请检查重新读取的布局。' : ''), ...((locked || error instanceof Conflict) && !rollbackFailed && { conflict: true as const }) }
   } finally {
     await Promise.all([...staged, ...locks].map(p => fs.unlink(p).catch(() => {})))
   }

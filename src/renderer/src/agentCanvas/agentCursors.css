@@ -1,0 +1,12 @@
+.agent-cursors { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:6; }
+.agent-cursor { position:absolute; left:0; top:0; visibility:hidden; transition:opacity .3s; will-change:transform; }
+.agent-cursor svg { display:block; fill:var(--cursor); stroke:#fff; stroke-width:1.6; stroke-linejoin:round; filter:drop-shadow(0 1px 2px #0f1b2e4d); }
+.wb .agent-cursor button { position:absolute; left:15px; top:17px; display:flex; align-items:baseline; gap:6px; max-width:210px; height:22px; padding:0 9px; border:0; border-radius:3px 11px 11px 11px;
+  background:var(--cursor); color:#fff; font:500 11.5px/22px var(--font-ui); white-space:nowrap; cursor:pointer; pointer-events:auto; box-shadow:0 1px 5px #0f1b2e33; }
+.agent-cursor b { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+.agent-cursor span { opacity:.85; flex:none; }
+.agent-cursor[data-left] button { left:auto; right:6px; border-radius:11px 3px 11px 11px; }
+.agent-cursor[data-away] { opacity:.72; }
+.agent-cursor[data-leaving] { opacity:0; transition:opacity 1.2s .5s; }
+/* Drawn for an agent. It needs a size, but is never seen. */
+.agent-picture { position:fixed; left:-10000px; top:0; pointer-events:none; }

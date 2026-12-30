@@ -86,6 +86,8 @@ Codex 使用本机 CLI 的 [App Server stdio 协议](https://learn.chatgpt.com/d
 
 「本轮目录变化」核对任务前后的文件元数据，包含同期手动修改，并非 Git diff 或撤销快照。忽略隐藏目录、构建产物和 `layout.json`，最多扫描 50,000 项、展示 300 项；不完整时会提示。Agent 修改暂不纳入文件浏览器的撤销历史。Codex 的额外权限授权和 MCP 登录/表单交互尚未接入，遇到时会明确拒绝并显示说明。
 
+Agent 能看到画布的样子并帮你整理：直接说「把右边这几张按场景排好」。多个会话可以同时工作，画布上的光标标明各自是谁，每次整理都能单独撤销。见[画布协作](docs/canvas-collaboration.md)。
+
 协议与任务管理见 [本机 Agent 架构](docs/local-agents.md)。`prototype/canvas-agent/` 保留早期静态设计稿；真实 Agent 功能在 Electron 客户端中使用。
 
 ## 文件地图
