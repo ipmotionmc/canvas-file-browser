@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { ClaudeTextMessages } from './claudeText'
 import { claudeApproval, claudeToolInput, claudeToolOutput, claudeToolTitle } from './claudeTools'
 import { toolImages } from './toolImages'
+import type { Shrink } from './imageInput'
 import { claudeTitle } from './titles'
 import { MEDIA_INSTRUCTIONS, schemas, descriptions, type MediaToolBridge } from '../media/contracts'
 
@@ -69,11 +70,11 @@ export async function restingContext(executable: string, session: AgentSession, 
 }
 
 /** The SDK handles Claude's control protocol; execution still uses the user's installed CLI. */
-export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false, limit }: { compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number } = {}): Promise<void> {
+export async function runClaude(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, _retry = false, env?: NodeJS.ProcessEnv, { compact = false, limit, shrink }: { compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink } = {}): Promise<void> {
   const { query, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   if (signal.aborted) throw new Error('任务已停止')
   const controller = new AbortController()
-  const inbox = new ClaudeInbox()
+  const inbox = new ClaudeInbox(shrink)
   const abort = () => { inbox.close(); controller.abort() }
   signal.addEventListener('abort', abort, { once: true })
   let stderr = ''

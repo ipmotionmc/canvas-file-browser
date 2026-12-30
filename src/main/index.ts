@@ -16,6 +16,7 @@ import { Workspace } from './workspace'
 import { claimWorkspace } from './workspaceLock'
 import { fileClipboard } from './fileClipboard'
 import { thumbnail } from './thumbs'
+import { shrinkPicture } from './agents/shrinkPicture'
 import { registerRecordingIpc } from './recording/ipc'
 import { registerNativeAgentIpc } from './agents/nativeIpc'
 
@@ -230,7 +231,7 @@ async function startWorkspace() {
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
-    userData, registry, broadcast, assets: 'cfb://', thumbnail,
+    userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),
     openExternal: url => shell.openExternal(url),

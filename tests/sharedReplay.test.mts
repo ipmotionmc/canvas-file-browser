@@ -94,7 +94,7 @@ test('image references use actual multimodal input for both installed agents', a
   try {
     await writeFile(file,Buffer.from([137,80,78,71]))
     const refs = [{path:file,name:'ref.png',kind:'file' as const}]
-    assert.deepEqual(codexInput('make video',refs)[1],{type:'localImage',path:file})
+    assert.deepEqual((await codexInput('make video',refs))[1],{type:'localImage',path:file})
     const content = await claudeInput('make video',refs)
     assert.equal(content[1].type,'image')
     assert.equal('source' in content[1] && content[1].source.data,'iVBORw==')

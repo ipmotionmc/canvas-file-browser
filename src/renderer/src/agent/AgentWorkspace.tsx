@@ -198,7 +198,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         {session && feed && <Conversation key={session.id} session={session} rows={feed.displayRows} linked={linked} />}
         {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? (runningStepShown(session) ? tr('本轮进行中') : session.activity) : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
-        {session?.error && !busy && <AgentFailure key={session.id} session={session} detecting={detecting} onRestore={() => {
+        {session?.error && !busy && <AgentFailure key={'failure:' + session.id} session={session} detecting={detecting} onRestore={() => {
           const previous = session.messages.findLast(m => m.role === 'user')
           if (!previous) return
           if (!draft.text.includes(previous.text)) state.draft([draft.text, previous.text].filter(Boolean).join('\n\n'))

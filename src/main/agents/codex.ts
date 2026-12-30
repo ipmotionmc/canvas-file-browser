@@ -8,7 +8,7 @@ import { appToolStep, codexCommandStep, stepActivity, thoughtHeadline } from '@c
 import { toolImages } from './toolImages'
 import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
-import { codexInput } from './imageInput'
+import { codexInput, type Shrink } from './imageInput'
 import { StdioRpc } from './transport'
 import { pictureSize, shareTokens, type ContextUse } from '@core/usage'
 import { CodexRecord } from './codexRecord'
@@ -46,7 +46,7 @@ export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<st
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number }
+export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink }
 
 function codexContext(record: CodexRecord, limit?: number, used = record.used, window = record.window): ContextUse | undefined {
   if (!used || !window) return
@@ -81,7 +81,7 @@ export async function forkConversation(rpc: Pick<StdioRpc, 'call'>, threadId: st
   return result
 }
 
-export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false, limit }: CodexOptions = {}): Promise<void> {
+export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false, limit, shrink }: CodexOptions = {}): Promise<void> {
   if (signal.aborted) throw new Error('任务已停止')
   // Older profiles can resume a copy made using the local HTTP provider.
   // Registration alone does not select it for an existing thread.
@@ -290,12 +290,12 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       return await Promise.race([tell(), new Promise<void>(done => setTimeout(done, 3000).unref())])
     }
     sink.activity('Codex 正在处理任务')
-    const turn = await rpc.call('turn/start', { ...override, threadId, cwd: session.cwd, input: codexInput(prompt, references), approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [session.cwd], networkAccess: false } })
+    const turn = await rpc.call('turn/start', { ...override, threadId, cwd: session.cwd, input: await codexInput(prompt, references, shrink), approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [session.cwd], networkAccess: false } })
     turnId = turn.turn.id
     if (!settled && !signal.aborted) sink.onSteer?.(async (text, refs, id) => {
       if (settled || signal.aborted) throw Error('当前任务已结束')
       await rpc.call('turn/steer', {
-        threadId, expectedTurnId: turnId, clientUserMessageId: id, input: codexInput(text, refs),
+        threadId, expectedTurnId: turnId, clientUserMessageId: id, input: await codexInput(text, refs, shrink),
       }, 15000)
     })
     if (signal.aborted) abort()
