@@ -22,7 +22,7 @@ import { PluginFiles } from './files'
 import { pageLibrary, runner } from './page'
 import { PluginProcess, type ProcessOptions } from './process'
 import { PluginCloud, type CloudOptions, type ShippedPlugin } from './cloud'
-import { PluginStore, devFolder, devKey, type ActivePlugin, type OfficialPlugin } from './store'
+import { PluginStore, devFolder, type ActivePlugin, type OfficialPlugin } from './store'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -54,6 +54,8 @@ export interface PluginOptions {
   /** One folder with what is known about generated files in it. */
   entries?(dir: string): Promise<Entry[]>
   thumbnail?(path: string, mtime: number, fileSize: number, size: number, fileType: string): Promise<Uint8Array | null>
+  /** Shows a message of the system. `chosen` runs when somebody clicks it. */
+  notify?(title: string, text: string, chosen: () => void): void
   /** Moves a deleted plugin where it can be found again. */
   trash?(path: string): Promise<void>
   onEdit?(root: string, path: string, phase: 'before' | 'after'): unknown
@@ -87,7 +89,7 @@ export class PluginService {
     this.apps = new AppRuns({
       process: async (plugin, on) => {
         const data = await this.dataDir(dataOf(plugin))
-        return this.makeProcess(plugin, { data, target: await this.filesDir(data), idleMs: plugin.manifest.app?.background ? 0 : undefined, onEvent: on.event, onLog: on.log, onState: on.state })
+        return this.makeProcess(plugin, { data, target: await this.filesDir(data), idleMs: plugin.manifest.app?.background ? 0 : undefined, onEvent: on.event, onLog: on.log, onState: on.state, onNotify: (title, text) => this.notify(plugin, title, text) })
       },
       event: (run, name, value) => { for (const token of run.pages) this.grants.get(token)?.caller?.send('plugins:event', token, name, value) },
       note: (key, kind, text) => this.activity.note(key, kind, text),
@@ -377,6 +379,7 @@ export class PluginService {
         for (const token of grant.app?.run?.pages ?? []) { const other = this.grants.get(token); if (other !== grant) other?.caller?.send('plugins:event', token, 'storage', a) }
         return
       }
+      case 'notify.show': if (!grant.app || grant.app.run) this.notify(grant.plugin, a, b ?? ''); return
       case 'log.write': return this.note(grant, 'log', a)
       case 'settings.get': return plain(new Companion(a ? await this.other(grant, a, false) : grant.path, grant.plugin.id).get())
       case 'settings.set': {
@@ -399,6 +402,15 @@ export class PluginService {
         } catch (error) { if (!grant.stop.signal.aborted) this.note(grant, 'error', a + '：' + (error as Error).message); throw error }
       }
     }
+  }
+  private notified = new Map<string, number[]>()
+  /** It says who speaks. Three in a minute reach the user, more would only be noise. */
+  private notify(plugin: ActivePlugin, title: string, text: string) {
+    const recent = (this.notified.get(plugin.key) ?? []).filter((at) => Date.now() - at < 60_000)
+    if (recent.length >= 3) return this.activity.note(plugin.key, 'error', '一分钟内最多三条通知，这条没有显示：' + title.slice(0, 100))
+    this.notified.set(plugin.key, [...recent, Date.now()])
+    this.activity.note(plugin.key, 'log', '通知：' + [title, text].filter(Boolean).join(' · ').slice(0, 300))
+    this.options.notify?.((plugin.manifest.name + '：' + title).slice(0, 120), text.slice(0, 300), () => this.options.broadcast('plugins:reveal', plugin.key))
   }
   /** Not for a check, which is not something that happened to the user's plugin. */
   private note(grant: Grant, kind: 'call' | 'write' | 'log' | 'error', text: string, ms?: number) {
@@ -503,7 +515,7 @@ export class PluginService {
     // Another call may have made one meanwhile. This one never started.
     return grant.process ??= made
   }
-  private async makeProcess(plugin: ActivePlugin, options: Pick<ProcessOptions, 'data' | 'target' | 'project' | 'onEvent' | 'onLog' | 'onState' | 'idleMs'>) {
+  private async makeProcess(plugin: ActivePlugin, options: Pick<ProcessOptions, 'data' | 'target' | 'project' | 'onEvent' | 'onLog' | 'onState' | 'onNotify' | 'idleMs'>) {
     const [data, dir, runner, target, project, tools] = await Promise.all([fs.realpath(options.data), fs.realpath(plugin.dir), fs.realpath(this.runnerFile),
       fs.realpath(options.target), options.project ? fs.realpath(options.project) : undefined, plugin.permissions.includes('process') ? this.options.tools?.() : undefined])
     return new PluginProcess({ ...options, runner, dir, main: join(dir, plugin.manifest.main!), data, target, project, tools, permissions: plugin.permissions })
@@ -761,8 +773,6 @@ export class PluginService {
     }
   }
 
-  /** The id of the plugin whose source this folder is. A conversation there goes on whatever project is open. */
-  workshop(dir: string) { return this.store?.sources().includes(dir) ? this.store.get(devKey(dir))?.id ?? basename(dir) : undefined }
   /** Tools for a conversation that works inside a plugin's folder. */
   bridge(cwd: string) {
     const root = this.options.root(), own = this.store?.list().find((p) => p.source && this.store.sources().includes(p.source) && pathWithin(p.source, cwd))
@@ -790,7 +800,7 @@ export class PluginService {
     const topics = Object.keys(appTopics) as [AppTopic, ...AppTopic[]]
     const none = z.strictObject({}), topic = z.strictObject({ topic: z.enum(topics) }), sample = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('Only for a plugin that also opens files: one in the project, relative to its root.') })
     return {
-      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户在旁边看着开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。安装由用户自己点，不要改动安装目录。\n\n${appStart}`,
+      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户随时会从侧边栏打开开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。安装由用户自己点，不要改动安装目录。\n\n${appStart}`,
       tools: {
         plugin_check: {
           description: 'Validate plugin.json, open the page at computer and phone width with empty data and start the backend. Returns problems, script errors and the visible text. Run it after every change.',
@@ -811,11 +821,11 @@ export class PluginService {
       folder: pluginId.optional().describe('Short English folder name, such as call-sheet') })
     return {
       plugin_new: {
-        description: 'Only when the user asks for a new 唐伯虎 plugin or small app in this client: opens a prepared form. After they confirm, a separate conversation writes it. Do not write it here.',
+        description: 'Only when the user asks for a new 唐伯虎 plugin or small app in this client: opens a prepared form. After they confirm, it is written in a project of its own. Do not write it here.',
         schema,
         call: async (args) => {
           this.options.broadcast('plugins:offer', schema.parse(args))
-          return { success: true, text: '已在客户端打开填好的表单。请告诉用户确认后会在单独的对话里编写，这里不用再做什么。' }
+          return { success: true, text: '已在客户端打开填好的表单。请告诉用户确认后会建好源码项目，并在那里的对话中编写，这里不用再做什么。' }
         },
       },
     }
@@ -1001,7 +1011,7 @@ const starter = (id: string, name: string): Record<string, string> => ({
 })
 const activityText = (list: PluginActivity[]) => list.map((l) => `${new Date(l.at).toLocaleString('sv')} ${l.kind}${l.phone ? ' (手机)' : ''} ${l.text}${l.ms === undefined ? '' : ` ${l.ms}ms`}${l.n ? ` ×${l.n}` : ''}\n`).join('')
 
-const sourceRules = '目录怎么安排、用什么语言、框架和构建工具都可以。唯一的约定是：plugin.json 所在的文件夹就是会运行和安装的部分，页面、后台程序和它们用到的文件都要在里面。需要构建时把结果写到 plugin/、dist/、build/ 或 out/，它们优先于其他位置，node_modules 留在外面。'
+const sourceRules = '目录怎么安排、用什么语言、框架和构建工具都可以。编号 id 可以在第一次安装前改成有意义的英文。唯一的约定是：plugin.json 所在的文件夹就是会运行和安装的部分，页面、后台程序和它们用到的文件都要在里面。需要构建时把结果写到 plugin/、dist/、build/ 或 out/，它们优先于其他位置，node_modules 留在外面。'
 /** For agents that do not run in this application. It is short, since the client's own already knows all this. */
 const agentsFile = (name: string) => `# ${name}
 

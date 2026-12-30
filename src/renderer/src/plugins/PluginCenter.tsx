@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AppWindow, ArrowLeft, FolderOpen, Hammer, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { localized } from '@core/pluginLook'
 import { permissionLabels, type PluginInfo } from '@core/plugins'
+import type { Entry } from '@core/types'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { native } from '../sources/runtime'
@@ -12,7 +13,7 @@ import { engine } from '../App'
 import { PluginIcon, tintOf, useLook } from './look'
 import { Activity } from './Activity'
 import { Permissions, problem as message } from './AppLayer'
-import { closeApp, enablePlugin, keepWriting, offerPlugin, pluginName, refreshPlugins, showApp, startWriting, usePlugins, type Wish } from './store'
+import { closeApp, enablePlugin, keepWriting, offerPlugin, openSource, pluginName, refreshPlugins, showApp, startWriting, usePlugins, type Wish } from './store'
 import '../workbench/skills.css'
 import './plugins.css'
 
@@ -31,7 +32,7 @@ const nameOf = (plugin: PluginInfo) => pluginName(plugin, usePreferences.getStat
 const aboutOf = (plugin: PluginInfo) => plugin.manifest && localized(plugin.manifest, usePreferences.getState().locale).description
 type Group = '全部' | '内置' | '我的'
 
-export function PluginCenter() {
+export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
   const tr = useT(), list = usePlugins((s) => s.list)
   const key = usePlugins((s) => s.detail), building = usePlugins((s) => s.build), [asking, ask] = useState(false)
   const select = (detail?: string) => usePlugins.setState({ detail })
@@ -53,7 +54,7 @@ export function PluginCenter() {
     try { usePlugins.setState({ list: await window.desktop.plugins.update(plugin.key, plugin.update!.permissions) }) } catch (e) { fail(message(e)) }
   }
   const resume = (plugin: PluginInfo) => {
-    void keepWriting(plugin).catch((e) => fail(message(e)))
+    void (plugin.source ? openSource(plugin.source, onRoot) : keepWriting(plugin)).catch((e) => fail(message(e)))
   }
   /** Whatever is there already, made with whatever tools. */
   const open = async () => {
@@ -80,7 +81,7 @@ export function PluginCenter() {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
           <div className="plugin-start">{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
@@ -167,7 +168,7 @@ function Art({ plugin }: { plugin: PluginInfo }) {
   return <div className="plugin-art" aria-hidden>{own ? <img src={own.url} alt="" draggable={false} /> : draw[kind] ? <svg viewBox="0 0 260 108">{draw[kind]}</svg> : <PluginIcon plugin={plugin} />}</div>
 }
 
-function Build({ tr, from, done }: { tr: (text: string) => string; from: Wish; done: () => void }) {
+function Build({ tr, from, done, onRoot }: { onRoot: (entry: Entry) => void; tr: (text: string) => string; from: Wish; done: () => void }) {
   const root = useUi((s) => s.root), selected = useUi(workspaceReference)
   const [name, setName] = useState(from.name), [wish, setWish] = useState(from.wish), [sample, useSample] = useState(true), [files, open] = useState(false)
   // Source folders are ordinary folders of the user. The last place is offered again.
@@ -187,13 +188,14 @@ function Build({ tr, from, done }: { tr: (text: string) => string; from: Wish; d
       const words = wish.trim()
       const { provider, installations } = useAgent.getState()
       if (words && !installations.some((i) => i.provider === provider && i.available)) throw Error(tr('还没有可用的 {name}，请先在设置里连接。').replace('{name}', AGENT_LABELS[provider]))
-      const { dir, key } = await window.desktop.plugins.develop(name.trim(), id, files ? undefined : place)
+      const { dir } = await window.desktop.plugins.develop(name.trim(), id, files ? undefined : place)
       await refreshPlugins()
-      if (!words) return showApp(key)
-      // The page is there while it is written, beside the conversation.
+      // Its folder is a project from the first moment. The plugin is in the sidebar already.
+      if (!files && !await openSource(dir, onRoot)) return
+      if (!words) return
       const writing = startWriting(dir, [`开发插件「${name.trim()}」：${wish.trim()}`, files && path && sample ? `样例：${path}（相对项目根目录）` : ''].filter(Boolean).join('\n\n'))
       await writing
-      if (files) done(); else showApp(key, true)
+      done()
     } catch (e) { fail(message(e)) } finally { setBusy(false) }
   }
   return <form className="plugin-build" onSubmit={(e) => { e.preventDefault(); if (!busy && name.trim() && (files ? root && wish.trim() : place)) void submit() }}>

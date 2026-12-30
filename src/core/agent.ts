@@ -92,8 +92,6 @@ export interface SessionOrigin { session: string; message: string; at: number }
 export interface AgentSession {
   origin?: SessionOrigin
   projectRoot?: string
-  /** It writes this plugin of the user and belongs to no project. Told by the host, never read from a file. */
-  plugin?: string
   id: string
   title: string
   /** Who named the conversation: its agent, or the user. Unset is the first message's own words. */

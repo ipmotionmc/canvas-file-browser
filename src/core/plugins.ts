@@ -206,6 +206,7 @@ export const pluginCalls = {
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
   'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },
+  'notify.show': { app: true, only: true, args: z.tuple([z.string().min(1).max(100), z.string().max(300).optional()]), doc: 'notify.show(title, text?)。弹出系统通知，点击后打开这个插件。每分钟最多三条。界面关着时请用后台的 notify。' },
   'log.write': { app: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
 } satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true }>
 /** Calls a page of its own may use. The rest is about an opened file. */
@@ -356,7 +357,7 @@ export const appTopics = {
 
 export default {
   // 可选。进程启动时执行一次，适合定时任务和监听。
-  async start({ data, files, emit, signal }) {
+  async start({ data, files, emit, notify, signal }) {
     const timer = setInterval(() => emit('tick', Date.now()), 60_000)
     signal.addEventListener('abort', () => clearInterval(timer))
   },
@@ -368,6 +369,7 @@ export default {
 
 - files：页面 files.* 用的同一个文件夹。data：后台自己的可写文件夹，页面看不到。其他位置会得到 ERR_ACCESS_DENIED。
 - emit(名称, 数据)：发给这个插件打开着的所有页面，电脑和手机都会收到。没有页面打开时会丢掉，要保留的内容写进 files。
+- notify(标题, 内容)：弹出系统通知，界面关着时也有效，不需要额外权限。每分钟最多三条。
 - console.log 和报错会进入活动记录。不要输出密钥。
 - 整个插件只有一个进程，所有页面共用。
 

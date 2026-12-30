@@ -13,6 +13,7 @@ export interface ProcessOptions {
   /** Paths of FFmpeg and similar, only for plugins that may run programs. */
   tools?: Record<string, string>
   onEvent(name: string, value: unknown): void
+  onNotify?(title: string, text: string): void
   /** Each line it prints, and each error. */
   onLog?(line: string): void
   /** It runs, or it does not any more. With a problem when nobody asked it to end. */
@@ -72,6 +73,7 @@ export class PluginProcess {
       child.on('message', (message: any) => {
         if (message.ready) { ready = true; clearTimeout(timer); this.child = child; this.options.onState?.(true); resolve(child) }
         else if (message.fatal) { fatal = message.fatal; this.write(message.fatal) }
+        else if (Array.isArray(message.notify)) this.options.onNotify?.(String(message.notify[0]), String(message.notify[1] ?? ''))
         else if (message.event !== undefined) this.options.onEvent(String(message.event), message.value)
         else {
           const call = this.calls.get(message.id)

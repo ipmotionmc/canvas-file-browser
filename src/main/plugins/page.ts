@@ -139,6 +139,8 @@ export const runner = `import { pathToFileURL } from 'node:url'
 process.on('disconnect', () => { if (process.platform !== 'win32') process.kill(0, 'SIGKILL'); process.exit(0) })
 const { main, context } = JSON.parse(process.argv[2]), ending = new AbortController()
 const running = new Map()
+/** A message of the system, shown by the application. */
+const notify = (title, text) => send({ notify: [String(title), text === undefined ? '' : String(text)] })
 const send = message => { if (process.connected) process.send(message) }
 const text = error => String(error && error.stack || error).slice(0, 4000)
 process.on('uncaughtException', error => { console.error(text(error)); send({ fatal: text(error) }); process.exitCode = 1; setTimeout(() => process.exit(1), 50) })
@@ -153,12 +155,14 @@ try {
 const end = () => { ending.abort(); setTimeout(() => process.exit(0), 300) }
 process.on('message', async ({ id, method, params, cancel, stop }) => {
   if (stop) return end()
+  // Only whether it runs. Nothing of the plugin is called and nothing is printed.
+  if (method === '__check__') return send({ id, value: null })
   if (cancel) return running.get(cancel)?.abort()
   const control = new AbortController()
   running.set(id, control)
   try {
     if (!Object.hasOwn(methods, method) || typeof methods[method] !== 'function') throw Error('没有名为 ' + method + ' 的方法')
-    const value = await methods[method](params, { ...context, signal: control.signal, emit: (name, value) => send({ event: String(name), value, id }) })
+    const value = await methods[method](params, { ...context, signal: control.signal, emit: (name, value) => send({ event: String(name), value, id }), notify })
     send({ id, value: value === undefined ? null : value })
   } catch (error) { console.error(text(error)); send({ id, error: String(error && error.message || error).slice(0, 1000) }) }
   finally { running.delete(id) }
@@ -167,6 +171,6 @@ if (methods) send({ ready: Object.keys(methods) })
 if (methods && typeof begin === 'function') {
   // It gets a moment to put away what it holds. The host does not wait longer than two seconds.
   process.on('SIGTERM', end)
-  await begin.call(null, { ...context, signal: ending.signal, emit: (name, value) => send({ event: String(name), value }) })
+  await begin.call(null, { ...context, signal: ending.signal, emit: (name, value) => send({ event: String(name), value }), notify })
 }
 `

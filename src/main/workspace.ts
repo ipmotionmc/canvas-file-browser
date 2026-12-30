@@ -49,6 +49,7 @@ export interface WorkspaceOptions {
   assets: string
   clipboard: FileClipboard
   trash(path: string): Promise<void>
+  notify?(title: string, text: string, chosen: () => void): void
   thumbnail(path: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string): Promise<Uint8Array | null>
   /** Makes a large picture smaller before a model gets it. Without it the files go out as they are. */
   shrink?: Shrink
@@ -96,7 +97,7 @@ export class Workspace {
         return { BOHU_FFMPEG, BOHU_FFPROBE }
       },
       entries: async dir => this.media.cards(this.root!, await listDir(dir)),
-      thumbnail: options.thumbnail, trash: options.trash,
+      thumbnail: options.thumbnail, trash: options.trash, notify: options.notify,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
   }
@@ -122,11 +123,11 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), workshop: dir => this.plugins.workshop(dir), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
-    await registerAgentIpc(registry, this.agents, { userData, currentRoot: () => this.root, workshop: dir => !!this.plugins.workshop(dir), openExternal: this.options.openExternal })
+    await registerAgentIpc(registry, this.agents, { userData, currentRoot: () => this.root, openExternal: this.options.openExternal })
     this.agents.subscribe(session => this.capture.observeSession(session))
     this.agents.subscribe(session => this.history?.session(session))
   }
@@ -199,7 +200,7 @@ export class Workspace {
   }
   async inside(path: string) { return (await resolveInput(path, this.root)).inRoot }
   /** Projects that already have conversations here, and the open one. */
-  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path && !s.plugin) }
+  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
 
   private files?: FileOperations
   /** Moving or renaming keeps the project's history connected to the file. */

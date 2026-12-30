@@ -10,7 +10,7 @@ import { useUi } from '../ui/store'
 import { engine } from '../App'
 import { hiddenPage } from './bridge'
 import { EntryPluginIcon, forgetLooks } from './look'
-import { offerPlugin, pluginView, refreshPlugins, showPlain, showPlugins, usePlugins } from './store'
+import { offerPlugin, pluginView, refreshPlugins, showApp, showPlain, showPlugins, usePlugins } from './store'
 import { usePage } from './usePage'
 import './plugins.css'
 
@@ -123,7 +123,7 @@ export function usePluginHost() {
     // Pages of their own and what runs behind them.
     const know = (status: Record<string, PluginStatus>) => usePlugins.setState({ status })
     void window.desktop.plugins.status().then(know, () => {})
-    const status = window.desktop.plugins.onStatus(know), offer = window.desktop.plugins.onOffer(offerPlugin)
-    return () => { changed(); check(); show(); status(); offer() }
+    const status = window.desktop.plugins.onStatus(know), offer = window.desktop.plugins.onOffer(offerPlugin), reveal = window.desktop.plugins.onReveal((key) => showApp(key))
+    return () => { changed(); check(); show(); status(); offer(); reveal() }
   }, [])
 }

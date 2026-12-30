@@ -24,7 +24,8 @@ export class AppRun {
   private tries = 0
   private timer?: NodeJS.Timeout
   private closed = false
-  constructor(readonly plugin: ActivePlugin, private hooks: AppHooks, private retry = RETRY) {}
+  /** @param before ends once the one it replaces is gone. That one may hold a file or a port, or still be saving. */
+  constructor(readonly plugin: ActivePlugin, private hooks: AppHooks, private retry = RETRY, private before: Promise<unknown> = Promise.resolve()) {}
   private get background() { return !!this.plugin.manifest.app?.background }
 
   private set(backend: PluginStatus['backend'], error?: string) {
@@ -36,7 +37,7 @@ export class AppRun {
   /** The same process for everybody who asks, also when they ask at once. */
   process() {
     if (this.closed) return Promise.reject(Error('插件已关闭'))
-    return this.made ??= this.hooks.process(this.plugin, {
+    return this.made ??= this.before.then(() => this.hooks.process(this.plugin, {
       event: (name, value) => this.hooks.event(this, name, value),
       log: (text) => this.hooks.note(this.plugin.key, 'log', text),
       state: (running, problem) => {
@@ -46,7 +47,7 @@ export class AppRun {
         if (problem && this.background && !this.closed) this.again(problem)
         else this.set(problem ? 'failed' : 'off', problem)
       },
-    }).catch((error) => { this.made = undefined; throw error })
+    })).catch((error) => { this.made = undefined; throw error })
   }
   /** Starts what runs without a page. Also after somebody stopped it or it gave up. */
   start() {
@@ -89,18 +90,18 @@ export class AppRuns {
   get(key: string) { return this.runs.get(key) }
   /** @returns keys whose old run is over, so pages opened from it are too. */
   sync(active: ActivePlugin[]) {
-    const now = new Map(active.filter((p) => p.manifest.app).map((p) => [p.key, p])), over: AppRun[] = []
+    const now = new Map(active.filter((p) => p.manifest.app).map((p) => [p.key, p])), over: AppRun[] = [], ends = new Map<string, Promise<void>>()
     for (const [key, run] of this.runs) if (now.get(key)?.digest !== run.plugin.digest) {
       this.runs.delete(key)
       over.push(run)
       const end = run.close().catch(() => {}).finally(() => this.ending.delete(end))
       this.ending.add(end)
+      ends.set(key, end)
     }
     for (const [key, plugin] of now) if (!this.runs.has(key)) {
-      const run = new AppRun(plugin, this.hooks), before = over.find((o) => o.plugin.key === key)
+      const run = new AppRun(plugin, this.hooks, undefined, ends.get(key))
       this.runs.set(key, run)
-      // The old process may hold a file or a port that the new one wants.
-      if (plugin.manifest.app!.background) void Promise.resolve(before?.close()).then(() => run.start()).catch(() => {})
+      if (plugin.manifest.app!.background) void run.start().catch(() => {})
     }
     if (over.length) this.hooks.changed()
     return over

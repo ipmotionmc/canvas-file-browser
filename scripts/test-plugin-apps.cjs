@@ -144,29 +144,18 @@ async function test(win) {
   assert.ok(!seen.instructions.includes('SIGTERM') && !seen.instructions.includes('export default'))
   assert.match(seen.first.contentItems[0].text, /brokenName is not defined/)
   assert.equal(seen.second.success, true, seen.second.contentItems[0].text)
-  // It shows beside its conversation and is new after every save. The project's own list does not know that conversation.
-  await until(() => inside("document.getElementById('out')?.textContent==='剩余 25 分钟'"), 'live page')
-  assert.ok(await run("document.querySelector('.wb').classList.contains('app-beside')&&getComputedStyle(document.querySelector('.wb-conversation')).display!=='none'"))
-  assert.ok(!await run("document.querySelector('.wb-sessions').innerText.includes('番茄钟：')||document.querySelector('.wb-sessions').innerText.includes('pomodoro')"))
-  assert.equal(await run("document.querySelectorAll('.wb-sessions .wb-session').length"), 1)
+  // Its folder is the open project now, with the conversation and the files in it. The plugin itself is in the sidebar.
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(source)), 'the source is the project')
+  await until(() => run("getComputedStyle(document.querySelector('.wb-space')).display!=='none'&&document.querySelector('.plugin-apps').hidden"), 'workspace of the source')
+  await shot('6-source')
   // The same for an agent that runs anywhere else: it reads files beside the source.
   await until(() => JSON.parse(readFileSync(join(source, '.bohu/dev/check.json'), 'utf8')).ok, 'check beside the source')
+  // Opened, a plugin is its page and nothing else.
+  const devItem = "([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('番茄钟')&&b.innerText.includes('开发版')))"
+  await click(devItem)
+  await until(() => inside("document.getElementById('out')?.textContent==='剩余 25 分钟'"), 'page of the plugin')
+  assert.ok(await run("getComputedStyle(document.querySelector('.wb-conversation')).display==='none'&&getComputedStyle(document.querySelector('.wb-space')).display==='none'"))
   await until(() => /open 打开界面/.test(readFileSync(join(source, '.bohu/dev/log.txt'), 'utf8')), 'log beside the source')
-  await shot('6-beside')
-  // Another conversation about the same plugin, and back to the first. The page beside them stays.
-  choice = '新对话'
-  await click(named('.plugin-app:not([hidden])>header button', '开发对话'))
-  await until(() => run("!document.querySelector('.agent-messages').innerText.includes('番茄钟写好了')&&document.querySelector('.wb').classList.contains('app-beside')"), 'new conversation')
-  assert.deepEqual(await run("window.desktop.agent.snapshot().then(s=>s.sessions.filter(x=>x.plugin==='pomodoro').map(x=>x.cwd===s.sessions.find(y=>y.plugin==='pomodoro').cwd))"), [true, true])
-  choice = await run("window.desktop.agent.snapshot().then(s=>s.sessions.find(x=>x.plugin==='pomodoro'&&x.messages.length).title)")
-  await click(named('.plugin-app:not([hidden])>header button', '开发对话'))
-  await until(() => run("document.querySelector('.agent-messages').innerText.includes('番茄钟写好了')"), 'the first conversation')
-  // Its files are on no canvas. Looking for one opens its folder and leaves the project alone.
-  const opened = [], { shell } = require('electron')
-  shell.openPath = async (path) => { opened.push(path); return '' }
-  await click('.result-row .result-action')
-  await until(() => opened.length, 'folder of the plugin')
-  assert.deepEqual([opened, (await run('window.desktop.root()')).path], [[source], root])
   // Installed, it is a second one with data of its own. Work on the source does not touch it.
   await click('.plugin-app:not([hidden]) .plugin-install')
   await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-install').innerText.trim()==='已安装'"), 'installed')
@@ -181,10 +170,16 @@ async function test(win) {
   await click('.plugin-app:not([hidden]) .plugin-install')
   await until(() => readFileSync(join(own, 'pomodoro/ui/index.html'), 'utf8').includes('番茄钟二'), 'updated')
   await shot('9-installed')
-  await click(named('.plugin-app:not([hidden])>header button', '收起对话'))
-  await until(() => run("getComputedStyle(document.querySelector('.wb-conversation')).display==='none'&&!document.querySelector('.plugin-app:not([hidden])').hidden"), 'page alone')
-  await click('.wb-sessions .wb-session')
-  await until(() => run("document.querySelector('.plugin-apps').hidden&&document.querySelector('.agent-messages').innerText.includes('请确认表单')"), 'the conversation of the project again')
+  // Only one's own has a source to go to. What somebody else made is its page, without a way to change or install it.
+  await run(`window.desktop.setRoot(${JSON.stringify(root)}).then(()=>location.reload())`)
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(root)), 'back in the project')
+  await click(`([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('拍摄通告')))`)
+  await until(() => run("document.querySelector('.plugin-app:not([hidden])>header strong')?.innerText==='拍摄通告'"), 'one from somebody else')
+  assert.equal(await run("[...document.querySelectorAll('.plugin-app:not([hidden])>header button')].some(b=>/修改|安装/.test(b.innerText))"), false)
+  await click(devItem)
+  await click(named('.plugin-app:not([hidden])>header button', '修改'))
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(source) + "&&document.querySelector('.plugin-apps').hidden"), 'its source as the project')
+  await until(() => run("document.querySelector('.agent-messages')?.innerText.includes('番茄钟写好了')"), 'the conversation goes on there')
 
   // Any framework and build tool will do: React with Vite, arranged the way Vite does it.
   const react = join(tmp, 'react 项目'), modules = join(__dirname, '../node_modules')
@@ -207,14 +202,8 @@ async function test(win) {
   await until(() => inside("document.getElementById('react')?.textContent==='React 7'&&document.getElementById('later')?.textContent==='分包也能加载'&&getComputedStyle(document.getElementById('react')).letterSpacing==='3px'"), 'React runs')
   await run(`window.desktop.plugins.enable(${JSON.stringify(key)},false)`)
 
-  // The source is an ordinary folder. As a project it has the same conversations, and its agent the same tools.
-  choice = '作为项目打开源码'
-  await click(`([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('番茄钟')&&b.innerText.includes('开发版')))`)
-  await click(named('.plugin-app:not([hidden])>header button', '更多'))
-  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(source)), 'source as a project')
-  await until(() => run("document.querySelector('.plugin-apps').hidden&&document.querySelectorAll('.project-sessions .wb-session').length>=2"), 'its conversations')
   await run(`window.desktop.setRoot(${JSON.stringify(root)}).then(()=>location.reload())`)
-  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(root)), 'back in the project')
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(root)), 'back in the project again')
 
   // On a phone: listed below 更多, the same page with the same data.
   await run('window.desktop.phone.enable(true)')
@@ -248,7 +237,7 @@ async function test(win) {
   choice = '停止后台'
   await click(named('.plugin-app:not([hidden])>header button', '更多'))
   await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'off', 'stopped')
-  console.log('PASS found, agreed, opened, look, kept, offered, written from source, installed, React, source as a project, phone')
+  console.log('PASS found, agreed, opened, look, kept, offered, written in its source project, installed, React, phone')
 }
 const fail = (error) => { console.error(error, '\nat: ' + step); try { console.error('check.json', readFileSync(join(tmp, '唐伯虎插件/番茄钟/.bohu/dev/check.json'), 'utf8')) } catch { /* Not that far. */ }; app.exit(1) }
 setTimeout(() => fail(Error('Test timed out at: ' + step)), 150000)

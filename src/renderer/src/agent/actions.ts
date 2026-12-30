@@ -1,6 +1,6 @@
 import { settleComposer } from '../workbench/mediaNode'
 import { leaveLists, usePages } from '../mobile/pages'
-import { host, native } from '../sources/runtime'
+import { host } from '../sources/runtime'
 import { mention, type AgentFileChange, type AgentReference } from '@core/agent'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
@@ -97,17 +97,7 @@ export async function viewAgentFile(change: AgentFileChange) {
   return locateCanvasFile(change.path, true)
 }
 
-/** Files of a plugin are on no canvas. Looking for one must not open its folder as the project. */
-export function outsideProjects() {
-  const { sessions, activeId } = useAgent.getState(), session = sessions.find(s => s.id === activeId)
-  if (!session?.plugin || session.projectRoot === useUi.getState().root?.path) return false
-  if (native) void window.desktop.agent.openDirectory({ project: session.cwd }).catch(() => {})
-  else toast('插件的文件不在画布上', { kind: 'bad' })
-  return true
-}
-
 export async function locateCanvasFile(path: string, review = false) {
-  if (outsideProjects()) return
   const request = ++fileRequest
   const state = useAgent.getState()
   leaveLists()
@@ -120,7 +110,6 @@ export async function locateCanvasFile(path: string, review = false) {
 
 /** Preview in a workspace tab without moving the canvas or switching projects. */
 export async function previewAgentFile(path: string) {
-  if (outsideProjects()) return
   const request = ++fileRequest
   const { root, preview } = useUi.getState()
   const session = useAgent.getState().activeId

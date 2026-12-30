@@ -10,18 +10,16 @@ import { checkCodexAccount } from './codexAccount'
 import { bohu } from './bohuAccount'
 import type { AgentService } from './service'
 
-export async function registerAgentIpc({ handle }: Registry, service: AgentService, { userData, currentRoot, workshop, openExternal }: {
+export async function registerAgentIpc({ handle }: Registry, service: AgentService, { userData, currentRoot, openExternal }: {
   userData: string
   currentRoot: () => string | null
-  /** A plugin of the user, which stands on its own. */
-  workshop?: (dir: string) => boolean
   openExternal?: (url: string) => Promise<void>
 }) {
   handle('agent:referenceFiles', async (_, cwd: string) => {
-    const current = () => workshop?.(cwd) ? cwd : currentRoot(), root = current()
+    const root = currentRoot()
     if (!root || !cwd) throw new Error('工作目录无效')
     const result = await referenceFiles(root, cwd)
-    if (root !== current()) throw new Error('工作目录已切换')
+    if (root !== currentRoot()) throw new Error('工作目录已切换')
     return result
   })
   handle('agent:pasteImages', async (_, cwd: string, images: PastedImage[]) =>

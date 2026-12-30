@@ -1,17 +1,16 @@
 import { useRef, useState } from 'react'
-import { Check, ChevronLeft, Download, Ellipsis, ListTree, MessagesSquare, PanelLeft, PencilLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { permissionLabels, type PluginInfo, type PluginPage } from '@core/plugins'
 import type { Entry, MenuItem } from '@core/types'
-import { useAgent } from '../agent/store'
 import { goBack, useMobile } from '../mobile/nav'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { host, native, phone } from '../sources/runtime'
-import { openProjectPath, toast } from '../ui/ops'
+import { toast } from '../ui/ops'
 import { Activity } from './Activity'
 import { PluginIcon, tintOf } from './look'
 import { PageNotes, PagePlace } from './PluginLayer'
-import { appId, closeApp, enablePlugin, installedOf, installPlugin, keepWriting, markDirty, pluginName, showApp, showPlugins, sourceOf, usePlugins, writings } from './store'
+import { appId, closeApp, enablePlugin, installedOf, installPlugin, markDirty, openSource, pluginName, showPlugins, sourceOf, usePlugins } from './store'
 import { usePage } from './usePage'
 import './plugins.css'
 import './apps.css'
@@ -28,7 +27,7 @@ export function AppLayer({ onRoot }: { onRoot: (entry: Entry) => void }) {
 }
 
 function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boolean; onRoot: (entry: Entry) => void }) {
-  const tr = useT(), mobile = useMobile(), locale = usePreferences((s) => s.locale), beside = usePlugins((s) => s.beside)
+  const tr = useT(), mobile = useMobile(), locale = usePreferences((s) => s.locale)
   const list = usePlugins((s) => s.list), dev = plugin.scope === 'dev', installed = dev ? installedOf(list, plugin) : undefined, same = !!installed && installed.content === plugin.content
   /** Where it is changed: here, or in the source it was installed from. */
   const written = dev ? plugin : sourceOf(list, plugin)
@@ -53,7 +52,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
       { id: 'reload', label: tr('重新载入') },
       ...(mobile ? [{ id: 'log', label: tr('活动记录') }] : []),
       ...(!phone && plugin.manifest?.main && plugin.state === 'on' ? [{ id: 'restart', label: tr(running ? '重启后台' : '启动后台') }, ...(running ? [{ id: 'stop', label: tr('停止后台') }] : [])] : []),
-      ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'folder', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), ...(dev ? [{ id: 'project', label: tr('作为项目打开源码') }] : []), { id: 'about', label: tr('详情与权限') }] : []),
+      ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'folder', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), { id: 'about', label: tr('详情与权限') }] : []),
     ]
     const id = await host.popupMenu(items, left, bottom)
     if (id === 'reload') reload.current?.()
@@ -61,23 +60,15 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
     if (id === 'restart') act(window.desktop.plugins.backend(plugin.key, true))
     if (id === 'stop') act(window.desktop.plugins.backend(plugin.key, false))
     if (id === 'folder') act(window.desktop.agent.openDirectory({ project: plugin.source ?? plugin.dir }))
-    if (id === 'project') act(openProjectPath(plugin.source!, onRoot))
     if (id === 'about') showPlugins(plugin.key)
-  }
-  const talks = async (event: React.MouseEvent) => {
-    const { left, bottom } = event.currentTarget.getBoundingClientRect(), { sessions, activeId } = useAgent.getState(), all = writings(sessions, written!).slice(0, 20)
-    const id = await host.popupMenu([{ id: 'new', label: tr('新对话') }, ...(all.length ? [{ type: 'separator' as const }] : []),
-      ...all.map((s) => ({ id: s.id, label: s.title + (beside && s.id === activeId ? '  ✓' : '') }))], left, bottom)
-    if (id) act(keepWriting(written!, id === 'new' ? null : id))
   }
   return <section className="plugin-app" hidden={!visible} aria-label={name} style={tintOf(plugin)}>
     {mobile ? <header className="phone-bar"><button type="button" className="phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button><div><h2>{name}</h2></div>
       <button type="button" aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button></header>
       : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}{dev && <em className="plugin-dev">{tr('开发版')}</em>}</strong>
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
-        {written && !phone && <button type="button" aria-pressed={beside} title={tr('和写它的对话并排，边说边改')} onClick={() => beside ? showApp(plugin.key) : act(keepWriting(written))}>{beside ? <PanelLeft /> : <PencilLine />}{tr(beside ? '收起对话' : '修改')}</button>}
+        {written && !phone && <button type="button" title={tr('把源码作为项目打开，在里面和 Agent 一起改')} onClick={() => act(openSource(written.source!, onRoot))}><PencilLine />{tr('修改')}</button>}
         {dev && !phone && <button type="button" className="plugin-install" disabled={plugin.state !== 'on' || same || installing} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => void install()}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
-        {written && !phone && <button type="button" className="plugin-icon" title={tr('开发对话')} aria-label={tr('开发对话')} aria-haspopup="menu" onClick={(e) => void talks(e)}><MessagesSquare /></button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
         <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={close}><X /></button>

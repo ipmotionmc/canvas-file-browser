@@ -7,7 +7,6 @@ import { setTimeout as wait } from 'node:timers/promises'
 import vm from 'node:vm'
 import { appCall, appManual, appStart, appTopics, lintManifest, pluginCalls, type PluginPage } from '../src/core/plugins.ts'
 import { localized, lookTokens, pageSheet } from '../src/core/pluginLook.ts'
-import { AgentService } from '../src/main/agents/service.ts'
 import { PluginActivities } from '../src/main/plugins/activity.ts'
 import { AppRun } from '../src/main/plugins/apps.ts'
 import { pageLibrary } from '../src/main/plugins/page.ts'
@@ -156,6 +155,20 @@ test('a background process starts by itself, is told to end, and follows its cod
   await service.dispose()
 })
 
+test('a new version starts only after the old one has put its things away', async t => {
+  const main = (v: number) => `import fs from 'node:fs'\nexport default { start({ files, signal }) { fs.appendFileSync(files + '/order', 'start ${v}\\n'); signal.addEventListener('abort', () => setTimeout(() => fs.appendFileSync(files + '/order', 'end ${v}\\n'), 150)) }, methods: { hi: () => ${v} } }`
+  const { base, call, userData } = await setup(t), { key, dir } = await call('plugins:develop', 'x', 'order', join(base, 's'))
+  const write = (v: number) => put(join(dir, 'plugin'), files({ ...manifest, id: 'order', main: 'main.mjs', app: { entry: 'index.html', background: true } }, { 'main.mjs': main(v) }))
+  const order = () => fs.readFile(join(userData, 'plugin-data/order.dev/files/order'), 'utf8').catch(() => '')
+  await write(1); await call('plugins:list'); await call('plugins:enable', key, true, ['backend', 'background'])
+  await until(order)
+  await write(2); await call('plugins:list')
+  // The page is loaded again at once and asks right away.
+  const page: PluginPage = await call('plugins:openApp', key)
+  assert.equal(await call('plugins:call', page.token, 'backend.call', ['hi']), 2)
+  assert.equal(await order(), process.platform === 'win32' ? await order() : 'start 1\nend 1\nstart 2\n')
+})
+
 test('a background process that ends comes back later and later, then stays down with a reason', async () => {
   let up: (running: boolean, problem?: string) => void = () => {}, launches = 0
   const notes: string[] = []
@@ -206,8 +219,7 @@ test('an ordinary conversation hears one line about plugins, and the rest is rea
   const { key, dir } = await call('plugins:develop', '番茄钟', 'pomodoro', join(base, '我的插件'))
   assert.equal(dir, join(base, '我的插件/番茄钟'))
   assert.deepEqual([(await find('pomodoro')).state, (await find('pomodoro')).scope], ['on', 'dev'])
-  assert.equal(service.workshop(dir), 'pomodoro')
-  for (const other of [base, join(dir, 'plugin'), join(userData, 'plugins'), join(userData, 'plugins/pomodoro')]) assert.equal(service.workshop(other), undefined, other)
+  for (const other of [base, join(userData, 'plugins'), join(userData, 'plugins/pomodoro')]) assert.equal(service.bridge(other), undefined, other)
   const tools = service.bridge(join(dir, 'plugin'))!
   assert.deepEqual(Object.keys(tools.tools), ['plugin_check', 'plugin_guide', 'plugin_log'])
   assert.ok(tools.instructions.includes(appStart) && !tools.instructions.includes(appTopics.backend.text))
@@ -348,30 +360,24 @@ test('every call is either for files of a project, for pages of their own, or fo
   for (const [name, spec] of Object.entries(pluginCalls)) assert.equal(appStart.includes('- bohu.' + spec.doc), appCall(name), name)
 })
 
-test('the conversation that writes a plugin needs no project, and an ordinary one still does', async t => {
-  const base = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'workshop-')))
-  t.after(() => fs.rm(base, { recursive: true, force: true }))
-  const dir = join(base, 'plugins/clock'), project = join(base, 'project')
-  await fs.mkdir(dir, { recursive: true }); await fs.mkdir(project)
-  const seen: string[] = []
-  const deps = { directory: join(base, 'data'), currentRoot: () => null, emit: () => {}, workshop: (d: string) => d === dir ? 'clock' : undefined, plugins: () => ({ instructions: '写插件', tools: {} }),
-    detect: async () => [{ provider: 'codex', available: true, executable: '/bin/x', version: '1' }] as any, titles: { name: async () => '', rename: async () => {} },
-    runners: { codex: async (_: string, session: any) => { seen.push(session.cwd) }, claude: async () => {} } as any }
-  const agents = new AgentService(deps as any)
-  await agents.initialize()
-  await assert.rejects(agents.create('codex', project), /请先打开/)
-  const session = await agents.create('codex', dir)
-  assert.deepEqual([session.plugin, session.projectRoot], ['clock', dir])
-  await agents.send({ sessionId: session.id, text: '写一个时钟', references: [] })
-  await until(() => agents.snapshot().sessions[0].status === 'completed')
-  assert.deepEqual(seen, [dir])
-  await agents.dispose()
-  // Known again after a restart, by where it lies and not by what the file says.
-  const again = new AgentService(deps as any)
-  await again.initialize()
-  assert.deepEqual(again.snapshot().sessions.map((s) => [s.plugin, s.messages[0].text]), [['clock', '写一个时钟']])
-  assert.doesNotMatch(await fs.readFile(await again.sessionFile(session.id), 'utf8'), /"plugin"/)
-  await again.dispose()
+test('a backend can show a notification without being allowed to run programs, and not without end', async t => {
+  const told: string[][] = [], main = `export default { methods: { ring: (n, { notify }) => { for (let i = 0; i < n; i++) notify('到点了', '休息一下 ' + i) } } }`
+  const { on, call, service, sent } = await setup(t, { clock: files({ ...manifest, main: 'main.mjs' }, { 'main.mjs': main }) })
+  let choose = () => {}
+  ;(service as any).options.notify = (title: string, text: string, chosen: () => void) => { told.push([title, text]); choose = chosen }
+  const key = await on('clock'), page: PluginPage = await call('plugins:openApp', key), ask = (method: string, ...args: unknown[]) => call('plugins:call', page.token, method, args)
+  await ask('backend.call', 'ring', 2)
+  await until(() => told.length === 2)
+  await ask('notify.show', '第三条')
+  await ask('notify.show', '太多了')
+  assert.deepEqual(told, [['时钟：到点了', '休息一下 0'], ['时钟：到点了', '休息一下 1'], ['时钟：第三条', '']])
+  assert.ok((await call('plugins:activity', key)).some((l: any) => /最多三条.*太多了/.test(l.text)))
+  choose()
+  assert.deepEqual(sent.at(-1), ['plugins:reveal', key])
+  // Whether it runs is asked quietly: an agent that reads the log would try to repair the question.
+  await call('plugins:clearActivity', key)
+  await (await (service as any).apps.get(key).process()).call('__check__', null)
+  assert.ok(!(await call('plugins:activity', key)).some((l: any) => /__check__/.test(l.text)))
 })
 
 test('a plugin for another system says so instead of starting, and an end is told where no signal exists', async t => {

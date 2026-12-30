@@ -251,6 +251,12 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       ipc.on('plugins:activity', handler)
       return () => { ipc.removeListener('plugins:activity', handler) }
     },
+    /** Somebody clicked a notification of a plugin. */
+    onReveal: (listener: (key: string) => void) => {
+      const handler = (_event: unknown, key: string) => listener(key)
+      ipc.on('plugins:reveal', handler)
+      return () => { ipc.removeListener('plugins:reveal', handler) }
+    },
     /** A conversation prepared a new plugin for the user to confirm. */
     onOffer: (listener: (offer: { name: string; wish: string; folder?: string }) => void) => {
       const handler = (_event: unknown, offer: { name: string; wish: string; folder?: string }) => listener(offer)
