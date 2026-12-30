@@ -9,6 +9,7 @@ import { Select } from '../ui/Select'
 import { CanvasPreview, SkinPreview } from './AppearanceSettings'
 import { CodexConnection } from './CodexConnection'
 import { askForGuide, samplePath } from '../guide/store'
+import { recentFolders } from '../workbench/sessionProjects'
 import './settings.css'
 import './welcome.css'
 
@@ -29,7 +30,8 @@ export function DesktopStart({ children }: { children: ReactNode }) {
   if (stage === 'loading') return null
   if (stage === 'work') return children
   return <Welcome folder={folder} onFolder={setFolder} done={() => {
-    askForGuide()
+    // This page also comes back when the last project was moved away. Whoever has opened projects knows the way.
+    if (!recentFolders().length) askForGuide()
     try { localStorage.removeItem(pending) } catch { /* The main process also remembers the root. */ }
     show('work')
   }} />

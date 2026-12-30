@@ -69,6 +69,12 @@ async function test(win) {
   await until("document.querySelector('.guide-count')?.innerText==='1 / 7'", 'the guide in an own folder'); await shot('guide-own')
   await key('Escape'); await until("!document.querySelector('.guide')", 'skipped')
   await wait(500); assert.deepEqual(readdirSync(own).filter(name => name !== '.canvas'), [])
+
+  // The welcome page comes back when a project was moved away. Someone with projects in the list is not new.
+  await run("localStorage.setItem('bohu.welcome.pending','1');location.reload();0")
+  await until("document.querySelector('.welcome .setup-later:enabled')", 'the welcome page again'); await run("document.querySelector('.welcome .setup-later').click()")
+  await until("document.querySelector('.project-line')", 'the projects again'); await wait(2500)
+  assert.equal(await run("!!document.querySelector('.guide')"), false, 'no guide for someone who has projects')
   console.log('PASS welcome, sample project, guide step by step, keys, once only, again from the settings')
 }
 const fail = error => { console.error(error); app.exit(1) }
