@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Download, Globe2, Hand, LoaderCircle, MousePointer2, Plus, RotateCw, X } from 'lucide-react'
 import { webAddress, type BrowserDownload, type BrowserState } from '@core/browser'
 import { useAgent } from '../agent/store'
+import { useBrowserStill } from './browserStill'
 import { useUi } from '../ui/store'
 
 export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (entry: Entry) => void }) {
@@ -18,8 +19,8 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
   const bridge = window.desktop.browser
   const visible = useUi((s) => s.browser === 'visible') && !covered
   const view = useAgent((s) => s.view)
-  const modal = useModalOpen()
   const area = useRef<HTMLDivElement>(null)
+  const { aside, still } = useBrowserStill(area, bridge.picture)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<number | null>(null)
   const [state, setState] = useState<BrowserState>()
@@ -48,8 +49,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
   }, [bridge])
   useLayoutEffect(() => {
     const box = area.current
-    // The page is a native view drawn above every element, so it steps aside for modal dialogs.
-    if (!visible || modal || view === 'conversation' || !box || !address) return
+    if (!visible || aside || view === 'conversation' || !box || !address) return
     const sync = () => {
       const { x, y, width, height } = box.getBoundingClientRect()
       bridge.action({ type: 'show', x, y, width, height })
@@ -61,7 +61,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
       observer.disconnect()
       bridge.action({ type: 'hide' })
     }
-  }, [visible, modal, view, bridge, !!address])
+  }, [visible, aside, view, bridge, !!address])
   return (
     <div className="wb-browser" hidden={!visible}>
       {!!state && (state.tabs.length > 1 || state.tabs.some(t => t.url)) && <div className="browser-tabs" role="tablist" aria-label={tr('网页标签')}>
@@ -193,6 +193,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
         </div>
       )}
       <div className="browser-viewport" ref={area}>
+        {still && <img className="browser-still" src={still} alt="" aria-hidden draggable={false} />}
         {!address && (
           <div className="wb-placeholder">
             <Globe2 />
@@ -207,17 +208,4 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
 function progressText({ received, total }: BrowserDownload) {
   const size = (received / 1048576).toFixed(1) + ' MB'
   return total > 0 ? Math.min(99, Math.floor(received / total * 100)) + '% · ' + size : size
-}
-
-/** True while any modal dialog (image viewer, settings, pickers, confirmations) is open. */
-function useModalOpen() {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    const check = () => setOpen(!!document.querySelector('dialog:modal'))
-    const observer = new MutationObserver(check)
-    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
-    check()
-    return () => observer.disconnect()
-  }, [])
-  return open
 }
