@@ -9,7 +9,7 @@ import { PAGE } from './httpHost'
 import { phoneAccess } from './phone/service'
 import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type { Caller, Registry } from './host'
 import { Workspace } from './workspace'
 import { claimWorkspace } from './workspaceLock'
@@ -153,9 +153,16 @@ function registerNative(workspace: Workspace) {
     const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择文件夹', buttonLabel: '选择' })
     return picked.canceled ? null : picked.filePaths[0] ?? null
   })
-  ipcMain.handle('projects:pickFile', async (event, title: string, extensions: string[]) => {
-    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openFile'], title: '打开' + title, buttonLabel: '打开', filters: [{ name: title, extensions: extensions.map(String) }] })
-    return picked.canceled ? null : picked.filePaths[0] ?? null
+  // One window of the system asks for both the name and the place.
+  ipcMain.handle('projects:create', async (event, key: string) => {
+    const { projects } = workspace, { title } = projects.kind(key)
+    const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
+    return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key)
+  })
+  ipcMain.handle('projects:adopt', async (event, key: string) => {
+    const { projects } = workspace, { title, files } = projects.kind(key), extensions = files.flatMap(pattern => /^\*\.([^*?.]+)$/.exec(pattern)?.[1] ?? [])
+    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openFile'], title: '打开' + title, buttonLabel: '打开', defaultPath: await projects.place(), filters: [{ name: title, extensions }] })
+    return picked.canceled || !picked.filePaths[0] ? null : projects.adopt(picked.filePaths[0], key)
   })
   ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
   ipcMain.handle('skills:pick', async event => {

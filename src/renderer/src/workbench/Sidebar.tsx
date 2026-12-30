@@ -7,7 +7,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { answerPreview } from '../agent/markdown'
 import { LocalPreview } from './Cloud'
 import {
-  FolderPlus, Folder, FolderOpen, ChevronRight, Plus,
+  FolderPlus, Folder, FolderOpen, ChevronDown, ChevronRight, Plus,
   Blocks,
   LogOut,
   CircleAlert,
@@ -29,7 +29,7 @@ import { SidebarPlugins } from '../plugins/SidebarPlugins'
 import { PluginIcon, tintOf } from '../plugins/look'
 import { usePlugins } from '../plugins/store'
 import { kindOf } from '@core/projects'
-import { forgetProject, newProject, useProjects } from '../projects/store'
+import { forgetProject, newKinds, newProject, useProjects } from '../projects/store'
 import type { Entry, MenuItem } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
@@ -185,7 +185,7 @@ export function Sidebar({
   const groups = projectGroups(threads.sessions, paths, needle)
   const first = groups[0]?.rows[0]
   const [folded, setFolded] = useState<Set<string>>(() => new Set())
-  const { items, kinds } = useProjects(), plugins = usePlugins(s => s.list)
+  const { items, kinds } = useProjects(), plugins = usePlugins(s => s.list), choices = newKinds(kinds).length > 0
   const projectMenu = async (event: React.MouseEvent, project: string, bare: boolean) => {
     try {
       const label = tr(host.platform === 'darwin' ? '在 Finder 中打开' : '在资源管理器中打开')
@@ -250,9 +250,10 @@ export function Sidebar({
         </button>}
       </div>
       {/* A conversation belongs to a project, so it starts at the plus beside one. */}
-      {!phone && <button className="open-project" onClick={native ? newProject : onProject} title={native ? tr('新建，或打开已有的文件夹') : tr('选择一个文件夹作为项目目录')}>
+      {!phone && <button className="open-project" aria-haspopup={native && choices ? 'menu' : undefined}
+        onClick={native ? event => void newProject(event.currentTarget, tr, onProject, onRoot) : onProject} title={native ? tr('新建，或打开已有的文件夹') : tr('选择一个文件夹作为项目目录')}>
         {desktop && !native ? <FolderOpen /> : <FolderPlus />}
-        {desktop && !native ? tr('打开项目') : tr('新建项目')}</button>}
+        {desktop && !native ? tr('打开项目') : tr('新建项目')}{native && choices && <ChevronDown className="open-project-more" />}</button>}
       {!mobile && <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>}
       {desktop && !mobile && <SidebarPlugins opened={() => { if (window.innerWidth <= 850) hide() }} />}
       {query === null ? (

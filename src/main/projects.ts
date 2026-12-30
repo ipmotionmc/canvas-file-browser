@@ -99,21 +99,21 @@ export class ProjectList {
     const last = this.state.place
     return last && await fs.stat(last).then((s) => s.isDirectory(), () => false) ? last : this.options.documents
   }
-  private kind(key: string) {
+  kind(key: string) {
     const found = this.options.kinds().find((k) => k.plugin + '/' + k.kind === key)
     if (!found) throw Error('这种项目的插件没有启用，请先在「插件」里启用')
     return found
   }
-  /** A new folder, and for a plugin's project the note that says so. The plugin makes its file when it is opened. */
-  async create(place: string, name: string, key?: string) {
+  /** A new folder with the note that says which plugin shows it. The plugin makes its file when it is opened. */
+  async create(place: string, name: string, key: string) {
     if (typeof place !== 'string' || !isAbsolute(place)) throw Error('请选择项目的位置')
-    const folder = named(String(name)), kind = key === undefined ? undefined : this.kind(key)
+    const folder = named(String(name)), kind = this.kind(key)
     if (!folder) throw Error('请填写项目名称')
-    if (kind && !kind.suffix) throw Error('这个插件不能新建项目')
+    if (!kind.suffix) throw Error('这个插件不能新建项目')
     place = await fs.realpath(place).catch(() => { throw Error('选择的位置已不存在') })
     const dir = join(place, folder)
     await fs.mkdir(dir).catch((error) => { throw Error(error.code === 'EEXIST' ? '这个位置已有「' + folder + '」，请换一个名称' : '无法在这个位置新建文件夹') })
-    if (kind) await this.note(dir, { plugin: kind.plugin, kind: kind.kind, file: folder + kind.suffix })
+    await this.note(dir, { plugin: kind.plugin, kind: kind.kind, file: folder + kind.suffix })
     this.state.place = place
     await this.save()
     return dir
@@ -134,9 +134,6 @@ export class ProjectList {
   }
   register({ handle }: Registry) {
     handle('projects:list', (_, more?: string[], earlier?: string[]) => this.list(Array.isArray(more) ? more : [], Array.isArray(earlier) ? earlier : []))
-    handle('projects:place', () => this.place())
-    handle('projects:create', (_, place: string, name: string, key?: string) => this.create(place, name, key))
-    handle('projects:adopt', (_, file: string, key: string) => this.adopt(file, key))
     handle('projects:remove', (_, path: string) => this.remove(path))
   }
 }

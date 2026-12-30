@@ -37,7 +37,6 @@ import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
 import { MissingPlugin, ProjectPage } from '../projects/ProjectPage'
-import { NewProject } from '../projects/NewProject'
 import { listedProjects, useProjectKind, useProjectList, useProjects } from '../projects/store'
 import { PluginIcon, tintOf } from '../plugins/look'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
@@ -137,7 +136,7 @@ export function Workbench({
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
   const wideSide = usePreferences(s => s.settings.showSessionList)
   useProjectList(root)
-  const { items, making, files: asFiles, loaded: listed } = useProjects(), { item, kind } = useProjectKind(root?.path)
+  const { items, files: asFiles, loaded: listed } = useProjects(), { item, kind } = useProjectKind(root?.path)
   const shownBy = usePlugins(s => kind && s.list.find(p => p.key === kind.key))
   const recent = useMemo(() => desktop ? [...new Set([...listedProjects(items), ...listed ? [] : recentFolders()])] : [], [root?.path, items, listed])
   const [previousPaths, rememberPaths] = useState(() => readProjectOrder(desktop))
@@ -265,7 +264,6 @@ export function Workbench({
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {native && <LoginDialog />}
-      {native && making && <NewProject onRoot={onRoot} pick={onPick} close={() => useProjects.setState({ making: false })} />}
       {native && <PhoneRequests />}
       {phone && <PhoneConnection />}
       {settings && <Settings start={settings} close={() => showSettings(false)} onRoot={onRoot} guide={() => { showSettings(false); hidePages(); startGuide() }} />}

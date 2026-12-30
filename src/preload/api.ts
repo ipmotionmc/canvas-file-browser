@@ -361,14 +361,12 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
   projects: {
     /** more: projects known from their conversations. earlier: what the window remembered before the list was kept here. */
     list: (more: string[], earlier: string[]): Promise<import('@core/projects').ProjectItem[]> => ipc.invoke('projects:list', more, earlier),
-    place: (): Promise<string> => ipc.invoke('projects:place'),
-    /** Makes the folder and returns it. kind: plugin/kind, left out for an ordinary one. */
-    create: (place: string, name: string, kind?: string): Promise<string> => ipc.invoke('projects:create', place, name, ...(kind ? [kind] : [])),
-    /** The folder of a file that is there already becomes a project. */
-    adopt: (file: string, kind: string): Promise<string> => ipc.invoke('projects:adopt', file, kind),
+    /** Asks where, makes the folder and returns it. kind: plugin/kind. Null when the user thought better of it. */
+    create: (kind: string): Promise<string | null> => ipc.invoke('projects:create', kind),
+    /** Asks for a file that is there already. The folder it lies in becomes the project. */
+    adopt: (kind: string): Promise<string | null> => ipc.invoke('projects:adopt', kind),
     /** From the list only. */
     remove: (path: string): Promise<void> => ipc.invoke('projects:remove', path),
-    pickFile: (title: string, extensions: string[]): Promise<string | null> => ipc.invoke('projects:pickFile', title, extensions),
     onChange: (listener: () => void) => {
       const handler = () => listener()
       ipc.on('projects:changed', handler)

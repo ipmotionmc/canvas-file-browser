@@ -52,50 +52,53 @@ async function test(win) {
   const view = () => run("['conversation','split','workspace'].find(v=>document.querySelector('.wb').classList.contains('view-'+v))")
   const rows = () => run("[...document.querySelectorAll('.project-open')].map(b=>b.title.split('/').at(-1))")
   const open = (name) => click(`([...document.querySelectorAll('.project-open')].find(b=>b.title.split('/').at(-1)===${JSON.stringify(name)}))`)
-  let picks = []
+  const make = async (kind) => { await click('.open-project'); await click(named('.canvas-menu [role=menuitem]', kind)) }
+  let picks = [], saves = []
   dialog.showOpenDialog = async () => { const next = picks.shift(); return next ? { canceled: false, filePaths: [next] } : { canceled: true, filePaths: [] } }
+
+  dialog.showSaveDialog = async () => { const next = saves.shift(); return next ? { canceled: false, filePath: next } : { canceled: true } }
 
   // One entry for projects, none for a conversation without one.
   await until(() => run("!!document.querySelector('.open-project')"), 'sidebar')
   assert.equal(await run("document.querySelector('.open-project').innerText.trim()"), '新建项目')
   assert.ok(!await run("[...document.querySelectorAll('.wb-sidebar>button')].some(b=>b.innerText.trim()==='新建会话')"))
   assert.ok(await run("getComputedStyle(document.querySelector('[data-current=true] .project-add')).opacity==='1'"))
-  // The plugin is not here yet. It says what it will be able to do, and is fetched only after that.
+  // Nothing to choose from, so the button leads straight to the folders of this computer.
+  assert.ok(!await run("!!document.querySelector('.open-project-more')"))
+  mkdirSync(join(place, '海岛日记'))
+  picks = [join(place, '海岛日记')]
   await click('.open-project')
-  await until(() => run("!!document.querySelector('.new-project[open]')"), 'form')
-  await until(() => run("document.querySelector('.project-kinds')?.innerText.includes('先安装插件')"), 'offered')
-  await click("(document.querySelectorAll('.new-project [name=project-kind]')[1])")
+  await until(async () => (await rows())[0] === '海岛日记', 'opened')
+  assert.deepEqual([saves, picks], [[], []])
+  const usual = await view()
+  assert.equal(await run("!!document.querySelector('.wb-content>.plugin-note')"), false, 'an ordinary project misses nothing')
+  await shot('p0-plain')
+
+  // The plugin is offered. It says what it will be able to do, and is fetched only after that.
+  await click('.plugin-line .plugin-all')
+  await until(() => run("document.querySelector('.plugin-offers')?.innerText.includes('流水账')"), 'offered')
+  await click(named('.plugin-offers button', '安装'))
   await until(() => run("document.querySelector('.offer-consent')?.innerText.includes('*.ledger')"), 'what it asks for')
   assert.ok(!asked.some((name) => name.endsWith('.tgz')))
   await shot('p0-offer')
   await click('.offer-consent button.primary')
-  await until(() => run("!document.querySelector('.offer-consent')&&document.querySelectorAll('.new-project [name=project-kind]').length===2&&document.querySelectorAll('.new-project [name=project-kind]')[1].checked"), 'installed and chosen')
+  await until(() => run("!document.querySelector('.plugin-offers')&&[...document.querySelectorAll('.plugin-card')].some(c=>c.innerText.includes('流水账'))"), 'installed')
   assert.ok(existsSync(join(own, 'flow/plugin.json')))
-  await click(named('.new-project button', '关闭'))
-  await shot('p1-sidebar')
-
-  // An ordinary one, in a place the user chose.
+  await click(named('.plugin-center header button', '关闭'))
+  await until(() => run("!!document.querySelector('.open-project-more')"), 'now there is a choice')
   await click('.open-project')
-  await until(() => run("document.querySelectorAll('.new-project [name=project-kind]').length===2"), 'two kinds')
-  picks = [place]
-  await click(named('.new-project button', '更改位置'))
-  await until(() => run(`document.querySelector('.project-place code').title===${JSON.stringify(place)}`), 'place')
-  await fill('.new-project input:not([type=radio])', '海岛日记')
-  await click('.new-project button.primary')
-  await until(async () => (await rows())[0] === '海岛日记', 'opened')
-  assert.ok(existsSync(join(place, '海岛日记')))
-  await until(() => run("!document.querySelector('.new-project')"), 'form is gone')
-  const usual = await view()
-  assert.equal(await run("!!document.querySelector('.wb-content>.plugin-note')"), false, 'an ordinary project misses nothing')
+  await until(() => run("!!document.querySelector('.canvas-menu')"), 'menu')
+  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu [role=menuitem]')].map(b=>b.textContent)"), ['文件夹', '流水账', '打开已有的「流水账」'])
+  await shot('p1-menu')
+  await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
 
-  // One of the plugin: its page is the project.
-  await click('.open-project')
-  await click("(document.querySelectorAll('.new-project [name=project-kind]')[1])")
-  await fill('.new-project input:not([type=radio])', '拍摄流水')
-  await shot('p2-form')
-  assert.ok(await run("(f=>f.scrollWidth<=f.clientWidth)(document.querySelector('.new-project form'))"), 'a long place does not push the form apart')
-  assert.equal(await run("document.querySelector('.project-place code').innerText"), join(place, '拍摄流水'), 'the last place is offered again')
-  await click('.new-project button.primary')
+  // One of the plugin: one window asks for its name and place, and its page is the project.
+  saves = [null, join(place, '海岛日记'), join(place, '拍摄流水')]
+  await make('流水账'); await wait(200)
+  assert.equal((await rows())[0], '海岛日记', 'nothing happens when the window is closed')
+  await make('流水账')
+  await until(() => run("document.body.innerText.includes('已有「海岛日记」')"), 'told that the name is taken')
+  await make('流水账')
   await until(() => inside("document.querySelector('h1').textContent==='拍摄流水'"), 'page')
   assert.deepEqual(JSON.parse(readFileSync(join(place, '拍摄流水/.bohu/project.json'), 'utf8')), { version: 1, plugin: 'flow', kind: 'book', file: '拍摄流水.ledger' })
   await until(async () => await view() === 'workspace', 'nothing beside it')
@@ -129,9 +132,7 @@ async function test(win) {
   // A file from somewhere else.
   mkdirSync(join(tmp, '旧账')); writeFileSync(join(tmp, '旧账/去年.ledger'), '车费 12\n')
   picks = [join(tmp, '旧账/去年.ledger')]
-  await click('.open-project')
-  await click("(document.querySelectorAll('.new-project [name=project-kind]')[1])")
-  await click(named('.new-project button', '打开已有的 .ledger 文件'))
+  await make('打开已有的「流水账」')
   await until(() => inside("document.querySelector('li')?.textContent==='车费 12'"), 'opened from its file')
 
   // Still listed after a start, although none of them has a conversation.
@@ -163,7 +164,7 @@ async function test(win) {
   await until(() => inside("document.querySelector('li')?.textContent==='车费 12'", there), 'the page on the phone')
   await shot('p6-phone', there)
   assert.deepEqual((await onPhone("window.desktop.projects.list([],[]).then(l=>l.map(i=>i.path.split('/').at(-1)))")).sort(), ['拍摄流水', '旧账'], 'a phone sees what it may open')
-  for (const call of ["create('/tmp','x')", "remove('/tmp')", "adopt('/tmp/x','flow/book')"]) await assert.rejects(onPhone('window.desktop.projects.' + call), /请在电脑上操作/, call)
+  for (const call of ["create('flow/book')", "remove('/tmp')", "adopt('flow/book')"]) await assert.rejects(onPhone('window.desktop.projects.' + call), /请在电脑上操作|需要在客户端中使用/, call)
 
   // A new version waits until its page is closed, on every device.
   publish('0.2.0')

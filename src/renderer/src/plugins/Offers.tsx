@@ -10,24 +10,24 @@ import '../projects/projects.css'
 import { refreshPlugins, usePlugins } from './store'
 
 const useOffers = create<{ list: PluginOffer[]; /** The lists were asked for since this window opened. */ checked: boolean }>(() => ({ list: [], checked: false }))
-const read = async () => { if (native) useOffers.setState({ list: await window.desktop.plugins.offers() }) }
+const readOffers = async () => { if (native) useOffers.setState({ list: await window.desktop.plugins.offers() }) }
 /** Plugins that can be installed from here. Current while something shows them. */
 export function usePluginOffers() {
   useEffect(() => {
     if (!native) return
     // Somebody wants to install one now, so the list should not be hours old, or missing.
-    void read().then(() => window.desktop.plugins.checkOffers()).then(read).catch(() => {}).finally(() => useOffers.setState({ checked: true }))
-    return window.desktop.plugins.onOffers(() => void read().catch(() => {}))
+    void readOffers().then(() => window.desktop.plugins.checkOffers()).then(readOffers).catch(() => {}).finally(() => useOffers.setState({ checked: true }))
+    return window.desktop.plugins.onOffers(() => void readOffers().catch(() => {}))
   }, [])
   return useOffers((s) => s.list)
 }
-export const offerTint = (offer: PluginOffer) => ({ '--tint': offer.color }) as CSSProperties
-export const OfferIcon = () => <TableProperties />
+const offerTint = (offer: PluginOffer) => ({ '--tint': offer.color }) as CSSProperties
+const OfferIcon = () => <TableProperties />
 const why = { offline: '暂时连不上，请检查网络后再试', update: '需要更新唐伯虎后才能安装', platform: '还不支持这台电脑的系统' } as const
 const size = (bytes = 0) => bytes < 1e6 ? Math.ceil(bytes / 1000) + ' KB' : (bytes / 1e6).toFixed(bytes < 10e6 ? 1 : 0) + ' MB'
 
 /** All that it will be able to do, and only then the button. For a new version, what it wants in addition. */
-export function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () => void; cancel?: () => void }) {
+function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () => void; cancel?: () => void }) {
   const tr = useT(), checked = useOffers((s) => s.checked), [error, fail] = useState(''), { asks } = offer, permissions = asks?.permissions ?? offer.permissions ?? [], opens = asks?.opens ?? offer.opens ?? []
   if (offer.unavailable === 'offline' && !checked) return <p role="status">{tr('正在读取…')}</p>
   if (offer.unavailable) return <p role="status">{tr(why[offer.unavailable])}</p>
