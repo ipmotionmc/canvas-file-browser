@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { MediaJobView } from './media'
 import type { Entry } from './types'
 import { AUTO_DURATION, audioReferenceIssue, defaultModel, durationLabel, modelIds, modelIssue, maxVideoSeconds, modelRatios, modelReferenceIssue, modelSizes, mostReferences } from './mediaModels'
+import type { MediaWork } from './mediaPrice'
 
 export const seedSuffix = '.seed.json'
 export const seedFormat = 'canvas-file-browser/media-seed'
@@ -231,7 +232,12 @@ export function draftContent(current: Seed, expected: Seed, next: Seed, file?: s
   if (new TextEncoder().encode(content).length > seedLimit) throw Error('提示词不能超过 128 KiB')
   return content
 }
+export const seedWork = (s: Seed): MediaWork => s.kind === 'image' ? { model: s.model, size: s.parameters.imageSize }
+  : s.kind === 'video' ? { model: s.model, size: s.parameters.resolution, seconds: s.parameters.durationSeconds }
+  : { model: s.model, size: s.references.some((r) => r.kind === 'video') ? 'video' : 'text' }
 export interface SeedCard {
+  /** What its price depends on. */
+  work?: MediaWork
   seedId?: string
   tableSource?: ShotLink
   kind?: Seed['kind']
@@ -280,6 +286,7 @@ export function seedCard(s: Seed, base = ''): SeedCard {
   const cover = s.references.find((ref) => ref.kind === 'image' && !ref.expectedHash)
   return {
     kind: s.kind,
+    work: seedWork(s),
     seedId: s.seedId,
     tableSource: s.tableSource,
     promptPreview: s.prompt
@@ -357,6 +364,7 @@ export function projectSeeds(entries: Entry[]) {
           ...(e.seed?.aspectRatio ? { aspectRatio: e.seed.aspectRatio } : {}),
           ...(e.seed?.seedId ? { seedId: e.seed.seedId } : {}),
           ...(e.seed?.tableSource ? { tableSource: e.seed.tableSource } : {}),
+          ...(e.seed?.work ? { work: e.seed.work } : {}),
         },
       },
     ]

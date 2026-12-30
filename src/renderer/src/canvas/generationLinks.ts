@@ -1,23 +1,21 @@
 import type { Entry, FileSource } from '@core/types'
 
-interface VisibleFile { node: { entry: Entry | null } }
+interface Placed { node: { entry: Entry | null } }
 
 const normalized = (path: string) => path.replaceAll('\\', '/')
 
-/** The frame loop supplies only visible files. Async verification never updates
+/** Finds the files a result was made from. Async verification never updates the
  * selection: a later frame can only reuse a hash for the exact same listing entry. */
 export class GenerationLinks {
   constructor(private repaint?: () => void) {}
   private hashes = new WeakMap<Entry, string | null>()
+  /** Of files in folders that were not opened yet, so there is no entry to go by. */
+  private unlisted = new WeakMap<Entry, Map<string, string | null>>()
 
-  find<T extends VisibleFile>(result: Entry, visible: T[], root: string, source: Pick<FileSource, 'mediaHash'>): T[] {
+  /** `at` tells where a path is on the canvas: the file itself, or the closed folder it is in. */
+  find<T extends Placed>(result: Entry, at: (path: string) => T | undefined, root: string, source: Pick<FileSource, 'mediaHash'>): T[] {
     const found: T[] = []
     if (!result.generationRefs?.length || !source.mediaHash) return found
-    const files = new Map<string, T>()
-    for (const hit of visible) {
-      const entry = hit.node.entry
-      if (entry && entry !== result) files.set(normalized(entry.path), hit)
-    }
     const prefix = normalized(root).replace(/\/$/, '') + '/'
     const output = normalized(result.path)
     const dir = output.slice(0, output.lastIndexOf('/') + 1)
@@ -30,26 +28,32 @@ export class GenerationLinks {
         const sibling = dir + ref.path.slice(ref.path.lastIndexOf('/') + 1)
         for (const path of original === sibling ? [original] : [original, sibling]) {
           if (path === output) continue
-          const hit = files.get(path)
-          const file = hit?.node.entry
-          if (file?.fileType !== ref.kind) continue
-          const hash = this.hashes.get(file)
+          const hit = at(path), file = hit?.node.entry
+          if (!hit || !file) continue
+          const listed = normalized(file.path) === path
+          // An open folder without the file does not have it.
+          if (listed ? file.fileType !== ref.kind : dir.startsWith(normalized(file.path) + '/')) continue
+          const hash = this.hashOf(file, listed ? undefined : path, source.mediaHash)
           if (hash === ref.hash) {
-            if (!found.includes(hit!)) found.push(hit!)
+            if (!found.includes(hit)) found.push(hit)
             break
           }
-          if (hash === undefined) {
-            this.hashes.set(file, null)
-            void source.mediaHash(file.path).then(
-              value => this.hashes.set(file, value),
-              () => this.hashes.set(file, '')
-            ).then(() => this.repaint?.())
-          }
           // Check one input at a time. Links already proven stay while the next is read.
-          if (hash == null) return found
+          if (hash === null) return found
         }
       }
     }
     return found
+  }
+  /** Null while it is being read. */
+  private hashOf(file: Entry, inside: string | undefined, read: (path: string) => Promise<string>) {
+    const paths = inside === undefined ? undefined : this.unlisted.get(file) ?? new Map<string, string | null>()
+    if (paths) this.unlisted.set(file, paths)
+    const known = paths ? paths.get(inside!) : this.hashes.get(file)
+    if (known !== undefined) return known
+    const keep = (value: string | null) => { if (paths) paths.set(inside!, value); else this.hashes.set(file, value) }
+    keep(null)
+    void read(inside ?? file.path).then(keep, () => keep('')).then(() => this.repaint?.())
+    return null
   }
 }

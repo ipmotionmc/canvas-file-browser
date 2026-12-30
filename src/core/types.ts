@@ -19,7 +19,7 @@ export interface Entry {
   seed?: import('./seed').SeedCard
   /** Archived inputs of a known output, relative to the workspace asset root. */
   generationRefs?: import('./seed').GenerationRef[]
-  seedSlot?: Pick<Entry,'id'|'name'|'path'> & Pick<import('./seed').SeedCard,'tableSource'|'seedId'|'aspectRatio'> & { manual?: true }
+  seedSlot?: Pick<Entry,'id'|'name'|'path'> & Pick<import('./seed').SeedCard,'tableSource'|'seedId'|'aspectRatio'|'work'> & { manual?: true }
   /** Opened by a plugin. A folder shown as one item has kind "file" here, so the canvas never looks inside. */
   plugin?: import('./plugins').EntryPlugin
   /** A folder the user chose to browse although a plugin could show it. */

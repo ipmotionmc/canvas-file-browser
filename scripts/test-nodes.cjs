@@ -29,7 +29,7 @@ writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
 const requests = []
 let answer = null
 const server = createServer(async (req, res) => {
-  if (req.url === '/v1/capabilities') return res.end(JSON.stringify({ image: true, video: true, audio: false, references: true }))
+  if (req.url === '/v1/capabilities') return res.end(JSON.stringify({ image: true, video: true, audio: false, references: true, prices: { 'nano-banana-2': { '1K': 30, '2K': 50 }, 'seedance-2.0': { '720p': 80 } } }))
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   requests.push(Buffer.concat(chunks).toString())
@@ -83,6 +83,7 @@ async function test(win) {
   await until(open, 'image node opens')
   assert.equal(await run("document.querySelector('.gen-tabs')"), null, 'an image has no other modes')
   assert.equal(await run("document.querySelector('[name=seed-file-name]').placeholder"), '图片 1')
+  await until("document.querySelector('.seed-composer .gen-price')?.innerText.trim() === '50 积分'", 'what it costs')
   await plain()
   await shot('2-empty')
   await click(...spare)
