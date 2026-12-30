@@ -218,6 +218,15 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
     /** A page of its own, which belongs to no project. */
     openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
+    /** Plugins that can be installed from their makers' lists. */
+    offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
+    /** seen: what the user was shown and agreed to. */
+    installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
+    onOffers: (listener: () => void) => {
+      const handler = () => listener()
+      ipc.on('plugins:offersChanged', handler)
+      return () => { ipc.removeListener('plugins:offersChanged', handler) }
+    },
     status: (): Promise<Record<string, import('@core/plugins').PluginStatus>> => ipc.invoke('plugins:status'),
     activity: (key: string): Promise<import('@core/plugins').PluginActivity[]> => ipc.invoke('plugins:activity', key),
     clearActivity: (key: string): Promise<void> => ipc.invoke('plugins:clearActivity', key),

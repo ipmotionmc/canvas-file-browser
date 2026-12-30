@@ -24,6 +24,12 @@ function PermitSwitch({ plugin, point, label, fail }: { plugin: PluginInfo; poin
   return <button type="button" role="switch" className="plugin-switch" aria-checked={may(plugin, point)} aria-label={label} disabled={busy || !!heldBy(plugin, point)} onClick={() => void flip()}><i /></button>
 }
 
+/** One of the points by itself, where there is no plugin yet that could be asked. */
+export function PointRow({ point, text }: { point: PluginPoint; text?: string }) {
+  const tr = useT(), Icon = icons[point], { label, about } = permissionPoints[point]
+  return <li data-strong={point === 'process' || undefined}><Icon /><div><strong>{tr(label)}</strong>{text && <span>{text}</span>}<small>{tr(about)}</small></div></li>
+}
+
 /**
  * Everything a plugin may do, in words a person can check. The same list before it is enabled, when it is installed
  * and in its details.

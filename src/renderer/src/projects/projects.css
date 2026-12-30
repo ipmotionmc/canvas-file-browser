@@ -30,3 +30,9 @@
 .project-return :is(svg,.plugin-glyph) { width:16px; height:16px; }
 .wb .project-line .project-kind { display:grid; place-items:center; flex:none; width:14px; color:var(--tint); }
 .wb-content>.plugin-note { position:absolute; top:0; left:0; right:0; z-index:4; }
+.new-project .project-offer { margin:0; color:var(--dim); font-size:13px; line-height:1.6; }
+.offer-consent { display:grid; gap:12px; font-size:13px; line-height:1.6; }
+.offer-consent h3 { margin:0; font-size:13px; font-weight:600; }
+.offer-consent footer { display:flex; justify-content:flex-end; gap:8px; }
+.offer-consent button svg { width:15px; height:15px; }
+.offer-consent p[role=alert] { margin:0; color:var(--night-warm,#a8481f); }

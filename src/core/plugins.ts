@@ -137,6 +137,21 @@ export interface PluginInfo {
   /** A newer version from the cloud that waits for an answer, because it wants these permissions in addition. */
   update?: { version: string; permissions: PluginPermission[] }
 }
+/** A plugin that can be installed from here. It comes from a repository of its own. */
+export interface PluginOffer {
+  id: string; name: string; about: string; color: string
+  /** What it brings to the form for a new project. */
+  project?: string
+  installed: boolean
+  version?: string; size?: number; permissions?: PluginPermission[]; opens?: string[]
+  /** Why there is nothing to install: no list yet, a newer application is needed, or it does not run on this system. */
+  unavailable?: 'offline' | 'update' | 'platform'
+  /** Percent of the download. */
+  progress?: number
+  problem?: string
+  /** A newer version that wants more than the user agreed to. */
+  asks?: { version: string; permissions: PluginPermission[]; opens: string[] }
+}
 /** An opened page. The address works until the page is closed. */
 export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true }
 export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.app?.background ? ['background' as const] : [])])]

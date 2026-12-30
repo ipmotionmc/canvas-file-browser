@@ -1,0 +1,62 @@
+import { useEffect, useState, type CSSProperties } from 'react'
+import { create } from 'zustand'
+import { Download, LoaderCircle, TableProperties } from 'lucide-react'
+import { permissionPoints, type PluginOffer, type PluginPoint } from '@core/plugins'
+import { useT } from '../preferences/i18n'
+import { native } from '../sources/runtime'
+import { PointRow } from './Permissions'
+import './apps.css'
+import '../projects/projects.css'
+import { refreshPlugins, usePlugins } from './store'
+
+const useOffers = create<{ list: PluginOffer[] }>(() => ({ list: [] }))
+const read = async () => { if (native) useOffers.setState({ list: await window.desktop.plugins.offers() }) }
+/** Plugins that can be installed from here. Current while something shows them. */
+export function usePluginOffers() {
+  useEffect(() => {
+    if (!native) return
+    void read().catch(() => {})
+    return window.desktop.plugins.onOffers(() => void read().catch(() => {}))
+  }, [])
+  return useOffers((s) => s.list)
+}
+export const offerTint = (offer: PluginOffer) => ({ '--tint': offer.color }) as CSSProperties
+export const OfferIcon = () => <TableProperties />
+const why = { offline: '暂时连不上，请检查网络后再试', update: '需要更新唐伯虎后才能安装', platform: '还不支持这台电脑的系统' } as const
+const size = (bytes = 0) => (bytes / 1e6).toFixed(bytes < 10e6 ? 1 : 0) + ' MB'
+
+/** All that it will be able to do, and only then the button. For a new version, what it wants in addition. */
+export function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () => void; cancel?: () => void }) {
+  const tr = useT(), [error, fail] = useState(''), { asks } = offer, permissions = asks?.permissions ?? offer.permissions ?? [], opens = asks?.opens ?? offer.opens ?? []
+  if (offer.unavailable) return <p role="status">{tr(why[offer.unavailable])}</p>
+  const points = (Object.keys(permissionPoints) as PluginPoint[]).filter((p) => p === 'files' ? opens.length : permissions.includes(p as never)), busy = offer.progress !== undefined
+  const install = async () => {
+    fail('')
+    try {
+      await window.desktop.plugins.installOffer(offer.id, { version: offer.version!, permissions: offer.permissions!, opens: offer.opens! })
+      await refreshPlugins()
+      done?.()
+    } catch (e) { fail((e instanceof Error ? e.message : String(e)).replace(/^.*?Error: /, '')) }
+  }
+  return <div className="offer-consent">
+    <h3>{tr(asks ? '新版本还需要这些权限' : '它会获得这些权限')}</h3>
+    <ul className="plugin-permissions">{points.map((point) => <PointRow key={point} point={point} text={point === 'files' ? tr('查看和修改项目里的这些文件') + '：' + opens.join('、') : undefined} />)}</ul>
+    {(error || offer.problem) && <p role="alert">{error || offer.problem}</p>}
+    <footer>{cancel && !busy && <button type="button" onClick={cancel}>{tr('取消')}</button>}
+      <button type="button" className="primary" disabled={busy} onClick={() => void install()}>{busy ? <><LoaderCircle className="step-spin" />{offer.progress + '%'}</> : <><Download />{tr(asks ? '同意并更新' : '安装') + ' · ' + size(offer.size)}</>}</button></footer>
+  </div>
+}
+
+/** Below the plugins that are here. */
+export function OfferList() {
+  const tr = useT(), offers = usePluginOffers().filter((o) => !o.installed || o.asks), [open, show] = useState<string>(), list = usePlugins((s) => s.list)
+  if (!offers.length) return null
+  return <section className="plugin-offers"><h2>{tr('可以安装')}</h2><ul className="plugin-grid">{offers.map((offer) => <li key={offer.id} className="plugin-card" style={offerTint(offer)}>
+    <div className="plugin-card-body">
+      <div className="plugin-card-head"><span className="plugin-mark"><OfferIcon /></span><strong>{list.find((p) => p.id === offer.id)?.manifest?.name ?? tr(offer.name)}</strong>
+        <small>{offer.asks?.version ?? offer.version}</small>
+        {open !== offer.id && !offer.unavailable && <button type="button" onClick={() => show(offer.id)}>{tr(offer.asks ? '更新' : '安装')}</button>}</div>
+      <p>{tr(offer.about)}</p>
+      {(open === offer.id || offer.unavailable || offer.progress !== undefined) && <InstallOffer offer={offer} cancel={() => show(undefined)} done={() => show(undefined)} />}
+    </div></li>)}</ul></section>
+}
