@@ -28,6 +28,7 @@ import { ReplayJournal } from './recording/journal'
 import { RecordingService } from './recording/service'
 import { streamFile } from './streamFile'
 import { binary } from './media/ffmpeg'
+import type { CloudOptions } from './plugins/cloud'
 import { PluginService } from './plugins/service'
 import { UsageService } from './usage/service'
 import type { BrowserTask } from './douyin/agent'
@@ -57,7 +58,7 @@ export interface WorkspaceOptions {
   web?: WebTask
   webDone?(session: object): void
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
-  plugins: { pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string }
+  plugins: { pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
 }
 
 /** Everything behind the interface that does not need a native window. */

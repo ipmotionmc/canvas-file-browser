@@ -87,6 +87,7 @@
 | 位置 | 用途 | 启用方式 |
 | --- | --- | --- |
 | 仓库的 [plugins/](../plugins) | 内置插件，随客户端和浏览器版一起打包 | 默认启用，可停用 |
+| `用户数据/plugin-runtime/cloud/<编号>/<版本>` | 内置插件单独发布的新版本，自动下载到本地，见[发布和更新](plugin-releases.md) | 沿用原来的启用状态 |
 | `用户数据/plugins/<编号>` | 自己常用的插件，所有项目可用 | 在「插件」中确认 |
 | `项目/.bohu/plugins/<编号>` | 随项目共享，Agent 构建的插件也在这里 | 在「插件」中确认 |
 | `用户数据/plugin-data/<编号>` | 插件自己的设置和可写目录 | |
@@ -131,15 +132,16 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | --- | --- |
 | [src/core/plugins.ts](../src/core/plugins.ts) | 清单格式、匹配规则、检查和接口表 |
 | [src/main/plugins/store.ts](../src/main/plugins/store.ts) | 查找插件，记录用户同意的内容 |
+| [src/main/plugins/cloud.ts](../src/main/plugins/cloud.ts) | 下载内置插件的新版本，决定从哪个文件夹运行 |
 | [src/main/plugins/service.ts](../src/main/plugins/service.ts) | 打开页面、提供文件、缩略图和构建工具 |
 | [src/main/plugins/files.ts](../src/main/plugins/files.ts) | 页面访问磁盘的唯一入口 |
 | [src/main/plugins/process.ts](../src/main/plugins/process.ts) | 后台进程的启动、限制和回收 |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
-验证：`tests/plugins.test.mts`、`tests/tablePlugin.test.mts`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
+验证：`tests/plugins.test.mts`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugins.cjs`、`scripts/test-plugin-cloud.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
 
 ## 目前没有
 
-- 插件市场、在线安装和更新。安装就是复制文件夹。
+- 插件市场，以及项目和个人插件的在线安装和更新。安装就是复制文件夹。
 - 项目和个人插件给对话增加能力、改动画布本身或增加侧边栏的扩展点。
 - 云端工作台和官网回放中的插件。

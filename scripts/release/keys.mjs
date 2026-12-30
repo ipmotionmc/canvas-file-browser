@@ -3,25 +3,32 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+// Two keys: "update" signs the application and its tools, "plugins" signs only the list of plugins.
 const dir = join(homedir(), '.config', 'bohu-release')
-const key = join(dir, 'update-private.pem')
-export const publicFile = new URL('./update-public.pem', import.meta.url)
+const privateFile = name => join(dir, name + '-private.pem')
+const publicFileOf = name => new URL('./' + name + '-public.pem', import.meta.url)
+export const publicFile = publicFileOf('update')
+export const pluginsPublicFile = publicFileOf('plugins')
 const encode = publicKey => publicKey.export({ type: 'spki', format: 'pem' })
 if (process.argv[2] === '--init') {
-  if (existsSync(publicFile) || existsSync(key)) throw Error('Existing key found. Restore the matching key, do not rotate silently.')
+  const name = process.argv[3] ?? 'update'
+  if (!['update', 'plugins'].includes(name)) throw Error('Unknown key ' + name)
+  if (existsSync(publicFileOf(name)) || existsSync(privateFile(name))) throw Error('Existing key found. Restore the matching key, do not rotate silently.')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const pair = generateKeyPairSync('ed25519')
-  writeFileSync(key, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { flag: 'wx', mode: 0o600 })
-  writeFileSync(publicFile, encode(pair.publicKey), { flag: 'wx' })
+  writeFileSync(privateFile(name), pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { flag: 'wx', mode: 0o600 })
+  writeFileSync(publicFileOf(name), encode(pair.publicKey), { flag: 'wx' })
 }
 
-// CI passes the key in BOHU_UPDATE_PRIVATE_KEY (the release environment's secret); a release machine keeps it in a file.
+// CI passes the update key in BOHU_UPDATE_PRIVATE_KEY (the release environment's secret); a release machine keeps it in a file.
 const ciKey = process.env.BOHU_UPDATE_PRIVATE_KEY
 delete process.env.BOHU_UPDATE_PRIVATE_KEY
 
-export function signingKey() {
-  if (!ciKey && statSync(key).mode & 0o077) throw Error('Update key must be private to the release user')
-  const privateKey = createPrivateKey(ciKey || readFileSync(key))
-  if (encode(createPublicKey(privateKey)) !== readFileSync(publicFile, 'utf8')) throw Error('Mismatched update key')
+function load(name, given) {
+  if (!given && statSync(privateFile(name)).mode & 0o077) throw Error('The ' + name + ' key must be private to the release user')
+  const privateKey = createPrivateKey(given || readFileSync(privateFile(name)))
+  if (encode(createPublicKey(privateKey)) !== readFileSync(publicFileOf(name), 'utf8')) throw Error('Mismatched ' + name + ' key')
   return privateKey
 }
+export const signingKey = () => load('update', ciKey)
+export const pluginKey = () => load('plugins')
