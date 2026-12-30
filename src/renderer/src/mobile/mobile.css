@@ -190,10 +190,11 @@
   .wb .ui-sheet:is(.gen-menu,.agent-menu) button { min-height:52px; font-size:16px; }
   .wb .ui-sheet :is(.gen-chips button,.gen-ratios button) { min-height:44px; font-size:14px; }
   .wb .ui-sheet .gen-slider { height:36px; }
-  .wb .ui-sheet.context-card header:not(.sheet-handle) h3 { visibility:hidden; }
+  .wb .ui-sheet.context-card h3 { display:none; }
   .wb .agent-tools .ui-sheet.context-card button.context-compact.context-compact { height:48px; font-size:16px; border-radius:12px; }
-  .wb .ui-sheet.context-card :is(p,footer,li small,p.context-note) { font-size:13px; }
-  .wb .ui-sheet.context-card li { font-size:15px; }
+  .wb .ui-sheet.context-card :is(p,footer,ol li) { font-size:13px; }
+  .wb .ui-sheet.context-card :is(ul li,summary) { font-size:15px; }
+  .wb .ui-sheet.context-card summary { min-height:44px; }
   .wb .jobs-popover { position:fixed; inset:auto 0 0 !important; width:auto; max-width:none; margin:0; padding:20px 14px calc(16px + var(--safe-bottom)); border:0; border-radius:20px 20px 0 0; }
   .wb .jobs-popover nav button { min-height:36px; font-size:14px; }
   .wb .jobs-popover button.job-main { min-height:56px; }

@@ -133,8 +133,10 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     stop: (sessionId: string): Promise<void> => ipc.invoke('agent:stop', sessionId),
     /** Resolves when the conversation is summarized. */
     compact: (sessionId: string): Promise<void> => ipc.invoke('agent:compact', sessionId),
-    /** Looks up what fills the context, when that is not known yet. The answer comes with the usage. */
-    context: (sessionId: string): Promise<void> => ipc.invoke('agent:context', sessionId),
+    /** The names behind what fills the context, looked up when that is not known yet. The numbers come with the usage. */
+    context: (sessionId: string): Promise<import('@core/usage').ContextAnswer> => ipc.invoke('agent:context', sessionId),
+    /** Where Claude Code compacts by itself, in every conversation. Null leaves it to the CLI. */
+    setContextLimit: (sessionId: string, limit: number | null): Promise<void> => ipc.invoke('agent:contextLimit', sessionId, limit),
     setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipc.invoke('agent:approvalMode', sessionId, mode),
     setAutoApprove: (on: boolean): Promise<void> => ipc.invoke('agent:autoApprove', on),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipc.invoke('agent:answer', sessionId, requestId, answer),

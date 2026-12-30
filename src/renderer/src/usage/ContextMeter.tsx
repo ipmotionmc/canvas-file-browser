@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { FoldVertical } from 'lucide-react'
+import { ChevronDown, ChevronRight, FoldVertical } from 'lucide-react'
 import { agentBusy, type AgentSession } from '@core/agent'
-import { contextDetail, contextParts, noTokens, tokenText, tokens, type ContextPart } from '@core/usage'
+import { contextDetail, contextLimits, contextLists, contextParts, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
+import type { Locale } from '@core/preferences'
 import { Popover } from '../ui/Popover'
 import { toast } from '../ui/ops'
-import { useUsage } from './store'
+import { phone } from '../sources/runtime'
+import { agoText, useNow, useUsage } from './store'
 import './usage.css'
 
-const names: Record<ContextPart, string> = { results: '工具结果', talk: '对话内容', rest: '对话与系统说明', system: '系统与工具说明', skills: '技能', memory: '记忆文件' }
+const names: Record<ContextPart, string> = { results: '工具结果', talk: '对话内容', rest: '对话与系统说明', tools: '系统工具', mcp: 'MCP 工具', prompt: '系统提示词', system: '系统与工具说明', skills: '技能', notes: 'MCP 使用说明', agents: '子 Agent', memory: '记忆文件' }
+const listNames = { mcp: 'MCP 工具', memory: '记忆文件', skills: '技能', later: 'MCP 工具（按需加载）' } as const
 
 /** In the composer: how full this conversation's context is. A click tells what fills it and makes room. */
 export function ContextMeter({ session }: { session: AgentSession }) {
@@ -18,7 +21,6 @@ export function ContextMeter({ session }: { session: AgentSession }) {
   useEffect(() => setOpen(false), [session.id])
   useEffect(() => {
     if (!open) return
-    void window.desktop.agent.context(session.id).catch(() => {})
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); button.current?.focus() } }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
@@ -35,31 +37,49 @@ export function ContextMeter({ session }: { session: AgentSession }) {
   </>
 }
 
-function Details({ session, full, near, locale, close }: { session: AgentSession; full: number; near: boolean; locale: string; close: () => void }) {
-  const tr = useT(), report = useUsage((s) => s.report)!, use = report.context[session.id]
-  const busy = agentBusy(session.status), text = (n: number) => tokenText(n, locale)
+function Details({ session, full, near, locale, close }: { session: AgentSession; full: number; near: boolean; locale: Locale; close: () => void }) {
+  const tr = useT(), report = useUsage((s) => s.report)!, use = report.context[session.id], now = useNow()
+  const [answer, setAnswer] = useState<ContextAnswer>({}), [saving, setSaving] = useState(false)
+  const load = () => window.desktop.agent.context(session.id).then((a) => a ?? {}, () => ({}))
+  useEffect(() => { let on = true; void load().then((a) => { if (on) setAnswer(a) }); return () => { on = false } }, [session.id, use.used, use.window])
+  const busy = agentBusy(session.status), text = (n: number) => tokenText(n, locale), share = (n: number) => n > 0 && n / use.window < .0005 ? '<0.1%' : (n / use.window * 100).toFixed(1) + '%'
   const detail = contextDetail(use, session.messages)
-  const parts = contextParts.flatMap((id) => detail.parts[id] ? [{ id, tokens: detail.parts[id]! }] : []), most = Math.max(...parts.map((p) => p.tokens), 1)
+  const parts = contextParts.flatMap((id) => detail.parts[id] ? [{ id, tokens: detail.parts[id]! }] : [])
+  const buffer = use.buffer ?? (use.compactAt ? use.window - use.compactAt : 0), free = Math.max(0, use.window - use.used - buffer)
   const spent = tokens(report.rows.filter((r) => r.session === session.id).reduce((a, r) => ({ input: a.input + r.input, cached: 0, output: a.output + r.output }), noTokens()))
   const made = report.made.filter((r) => r.session === session.id).reduce((n, r) => n + r.count, 0)
-  const compact = async () => {
-    try { await window.desktop.agent.compact(session.id) }
-    catch (error) { toast((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }) }
+  const compacted = session.messages.findLast((m) => m.compact && !m.compact.failed)?.at
+  const lists = [{ id: 'results', name: names.results, items: detail.tools.map((t) => ({ ...t, name: tr(t.name) })) as ContextItem[] }, ...contextLists.map((id) => ({ id, name: listNames[id], items: answer.lists?.[id] ?? [] }))].filter((l) => l.items.length)
+  const said = (error: unknown) => toast((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' })
+  const compact = async () => { try { await window.desktop.agent.compact(session.id) } catch (error) { said(error) } }
+  const limit = async (value: string) => {
+    setSaving(true); setAnswer((a) => ({ ...a, limit: +value || undefined }))
+    try { await window.desktop.agent.setContextLimit(session.id, +value || null) } catch (error) { said(error) }
+    setAnswer(await load()); setSaving(false)
   }
+  // A limit above what the model holds would change nothing.
+  const limits = contextLimits.filter((n) => n === answer.limit || answer.limit || n < use.window)
+  const row = (id: string, name: string, n: number, out = false) => <li key={id} data-part={id}><i aria-hidden /><span>{tr(name)}</span><em>{text(n)}</em><b>{out ? '—' : share(n)}</b></li>
   return <>
-    <header><h3>{tr('上下文')}</h3><strong data-near={near || undefined}>{full}%</strong></header>
-    <div className="context-bar" role="progressbar" aria-label={tr('上下文')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={full} data-near={near || undefined}>
-      <i style={{ width: Math.max(full, 1) + '%' }} />{use.compactAt && use.compactAt < use.window && <u style={{ left: use.compactAt / use.window * 100 + '%' }} />}
+    <h3>{tr('上下文')}</h3>
+    <div className="context-total"><strong data-near={near || undefined}>{tr('已用 {n}%').replace('{n}', String(full))}</strong><span>{text(use.used)} / {text(use.window)}</span></div>
+    <div className="context-bar" role="progressbar" aria-label={tr('上下文')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
+      {parts.length ? parts.map((p) => <i key={p.id} data-part={p.id} style={{ width: p.tokens / use.window * 100 + '%' }} />) : <i data-part="rest" style={{ width: full + '%' }} />}
+      {buffer > 0 && <i data-part="buffer" style={{ width: buffer / use.window * 100 + '%' }} />}
     </div>
-    <p>{text(use.used)} / {text(use.window)}{' · '}{use.compactAt ? tr('到 {n}% 时自动压缩').replace('{n}', String(Math.round(use.compactAt / use.window * 100))) : tr('接近用满时自动压缩')}</p>
-    {!!parts.length && <ul>{parts.map(({ id, tokens: n }) => <li key={id}>
-      <span>{tr(names[id])}</span><i aria-hidden><b style={{ width: n / most * 100 + '%' }} /></i><em>{text(n)}</em>
-      {id === 'results' && !!detail.tools.length && <small>{detail.tools.slice(0, 3).map((t) => tr(t.name) + ' ' + text(t.tokens)).join(' · ')}</small>}
-    </li>)}</ul>}
-    <button type="button" className="context-compact" disabled={busy || !session.providerSessionId} onClick={() => { close(); void compact() }}>
+    {session.provider === 'claude' && !phone ? <>
+      <label className="context-limit"><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
+        <option value="">{tr('自动')}</option>{limits.map((n) => <option key={n} value={n}>{text(n)}</option>)}</select><ChevronDown aria-hidden /></span></label>
+      <p>{tr('调低更省额度，较早的内容会更早被总结。对所有 Claude Code 会话生效。')}{busy ? ' ' + tr('下一条消息起生效。') : ''}</p>
+    </> : <p>{use.compactAt ? tr('到 {n}% 时自动压缩').replace('{n}', String(Math.round(use.compactAt / use.window * 100))) : tr('接近用满时自动压缩')}</p>}
+    <ul>{parts.map((p) => row(p.id, names[p.id], p.tokens))}</ul>
+    <ul>{buffer > 0 && row('buffer', '自动压缩预留', buffer)}{row('free', '剩余空间', free)}</ul>
+    {use.later && <ul>{!!use.later.mcp && row('later', 'MCP 工具（按需加载）', use.later.mcp, true)}{!!use.later.system && row('later-system', '系统工具（按需加载）', use.later.system, true)}</ul>}
+    {!!lists.length && <div className="context-lists">{lists.map((l) => <details key={l.id} name="context-list"><summary><ChevronRight aria-hidden /><span>{tr(l.name)}</span><em>{l.items.length}</em></summary>
+      <ol>{l.items.map((item, i) => <li key={i} title={item.from ? item.from + ' · ' + item.name : item.name}><span>{item.name}{item.from && <small> {item.from}</small>}</span><em>{text(item.tokens)}</em></li>)}</ol></details>)}</div>}
+    <button type="button" className="context-compact" disabled={busy || !session.providerSessionId} title={busy ? tr('本轮结束后可以压缩') : tr('把前面的内容总结成摘要，腾出空间。聊天记录仍会保留。')} onClick={() => { close(); void compact() }}>
       <FoldVertical />{tr('压缩会话')}</button>
-    <p className="context-note">{busy ? tr('本轮结束后可以压缩') : tr('把前面的内容总结成摘要，腾出空间。聊天记录仍会保留。')}</p>
-    {(!!spent || !!made) && <footer>{tr('本会话累计')} {text(spent)} Token{!!made && ' · ' + made + ' ' + tr('次生成')}</footer>}
+    <footer>{[compacted && tr('{time}压缩过').replace('{time}', agoText(compacted, now, locale)), busy && tr('本轮结束后可以压缩'), !!spent && tr('本会话累计') + ' ' + text(spent) + ' Token', !!made && made + ' ' + tr('次生成')].filter(Boolean).join(' · ')}</footer>
   </>
 }
 
