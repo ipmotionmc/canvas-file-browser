@@ -21,6 +21,8 @@ export interface ContextUse {
   buffer?: number
   /** Tools the CLI knows by name and reads up on when it needs them. Not in the context. */
   later?: { mcp?: number; system?: number }
+  /** At least this much is conversation, whatever the results are thought to take. */
+  said?: number
   /** The parts are worked out here, because the CLI tells only the total. */
   estimated?: true
   /** The names behind the parts. Kept apart from the report, which is read once a second. */
@@ -43,7 +45,9 @@ export function contextDetail(use: ContextUse, messages: readonly Measured[]) {
   const steps = messages.slice(from).filter((m) => m.role === 'tool' && m.tokens)
   const measured = Math.min(use.used, steps.reduce((n, m) => n + m.tokens!, 0)), parts = { ...use.parts }, told = parts.results ?? 0
   if (!measured || (measured <= told && use.tools)) return { parts, tools: use.tools ?? [] }
-  parts.results = use.parts ? Math.max(told, Math.min(measured, told + (parts.talk ?? 0))) : measured
+  // Results that were cleared since are still in the measured sum. They do not take the place of what was said.
+  const talk = parts.talk ?? 0, said = Math.min(talk, use.said ?? (use.estimated ? talk : 0))
+  parts.results = use.parts ? Math.max(told, Math.min(measured, told + talk - said)) : measured
   if (use.parts) parts.talk = (parts.talk ?? 0) - (parts.results - told)
   else parts.rest = use.used - measured
   const tools = new Map<string, number>()

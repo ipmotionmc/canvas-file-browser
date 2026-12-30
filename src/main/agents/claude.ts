@@ -39,15 +39,23 @@ export function claudeContext(u: any, cwd = ''): ContextUse | undefined {
   for (const row of u.categories ?? []) if (row.kind === 'used' && row.tokens > 0) { const part = PARTS[row.id] ?? 'system'; parts[part] = (parts[part] ?? 0) + row.tokens }
   const outside = (kind: string, id?: string) => (u.categories ?? []).reduce((n: number, row: any) => row.kind === kind && (!id || row.id === id) ? n + (row.tokens || 0) : n, 0) as number
   const buffer = outside('buffer'), later = { mcp: outside('deferred', 'mcp_tools_deferred'), system: outside('deferred', 'system_tools_deferred') }
-  const m = u.messageBreakdown, results = Math.min(parts.talk ?? 0, (m?.toolCallTokens ?? 0) + (m?.toolResultTokens ?? 0))
-  if (results) { parts.results = results; parts.talk = parts.talk! - results }
+  // The CLI counts a picture by its encoded text, so its results can come to many times the whole context.
+  // What was said is text and right. Then the results are what that leaves.
+  const m = u.messageBreakdown, all = parts.talk ?? 0, told = (m?.toolCallTokens ?? 0) + (m?.toolResultTokens ?? 0)
+  const said = Math.min(all, (m?.assistantMessageTokens ?? 0) + (m?.userMessageTokens ?? 0) + (m?.attachmentTokens ?? 0) + (m?.redirectedContextTokens ?? 0))
+  const results = Math.min(told, all - said)
+  if (results) { parts.results = results; parts.talk = all - results }
   const tools = (m?.toolCallsByType ?? []).map((t: any) => ({ name: String(t.name).replace(/^mcp__(.+?)__/, ''), tokens: (t.callTokens ?? 0) + (t.resultTokens ?? 0) }))
     .filter((t: { tokens: number }) => t.tokens > 0).sort((a: { tokens: number }, b: { tokens: number }) => b.tokens - a.tokens).slice(0, 20)
-  return { used: u.totalTokens, window: u.maxTokens, ...(typeof u.model === 'string' && u.model && { model: u.model }), ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools }),
+  // The pictures are in the largest of them.
+  let over = tools.reduce((n: number, t: { tokens: number }) => n + t.tokens, 0) - results
+  for (const tool of tools) { if (over <= 0) break; const less = Math.min(over, tool.tokens); tool.tokens -= less; over -= less }
+  tools.sort((a: { tokens: number }, b: { tokens: number }) => b.tokens - a.tokens)
+  return { used: u.totalTokens, window: u.maxTokens, ...(typeof u.model === 'string' && u.model && { model: u.model }), ...(u.isAutoCompactEnabled && u.autoCompactThreshold > 0 && { compactAt: u.autoCompactThreshold }), ...(Object.keys(parts).length && { parts }), ...(tools.length && { tools: tools.filter((t: { tokens: number }) => t.tokens > 0) }), ...(said > 0 && { said }),
     ...(buffer > 0 && { buffer }), ...((later.mcp || later.system) && { later }), lists: claudeLists(u, cwd) }
 }
 
-/** The same for a conversation at rest. The CLI opens it, tells, and closes again: no model, no hooks, nothing written. */
+/** The same for a conversation at rest. The CLI opens it, tells, and closes again: no model, no hooks. It notes the cost so far in its record, as it does whenever it closes. */
 export async function restingContext(executable: string, session: AgentSession, limit?: number) {
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
   const inbox = new ClaudeInbox(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20_000)

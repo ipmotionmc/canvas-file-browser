@@ -658,7 +658,8 @@ export class AgentService {
   /** What takes up the context, by name. Asks the CLI for a conversation that has not run since that is kept. */
   async context(sessionId: string): Promise<ContextAnswer> {
     const session = this.get(sessionId), usage = this.deps.usage
-    if (!usage?.held?.(session.id)?.parts || !usage.lists?.(session.id)) {
+    // A conversation without a word in it was divided wrongly by an earlier version.
+    if (!usage?.held?.(session.id)?.parts?.talk || !usage.lists?.(session.id)) {
       const look = this.looked.get(session.id) ?? this.look(session)
       if (look) { this.looked.set(session.id, look); await look }
     }

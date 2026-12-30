@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSession, AgentSink } from '../src/core/agent.ts'
+import { contextDetail } from '../src/core/usage.ts'
 import { claudeContext, runClaude } from '../src/main/agents/claude.ts'
 
 /** The adapter with the real SDK, and a stand-in for the CLI that says these lines after the first message. */
@@ -63,4 +64,15 @@ test('the CLI\'s account of its context, with names, and what is outside of it k
   assert.deepEqual(use.lists, { mcp: [{ name: 'canvas_look', from: '唐伯虎', tokens: 5 }], later: [{ name: 'write', from: 'Docs', tokens: 400 }, { name: 'read', from: 'Docs', tokens: 300 }],
     memory: [{ name: 'CLAUDE.md', tokens: 3 }, { name: 'CLAUDE.md', from: join('~', '.claude'), tokens: 2 }, { name: 'AGENTS.md', from: 'docs', tokens: 1 }] })
   assert.deepEqual(claudeContext({ totalTokens: 5, maxTokens: 10 }), { used: 5, window: 10, lists: {} })
+})
+test('pictures, which the CLI counts by their encoded text, leave the conversation its share', () => {
+  const part = (message: object, tools: object[] = []) => claudeContext({ totalTokens: 400, maxTokens: 1000, categories: [{ id: 'system_prompt', kind: 'used', tokens: 70 }, { id: 'messages', kind: 'used', tokens: 330 }],
+    messageBreakdown: { toolCallTokens: 10, assistantMessageTokens: 30, userMessageTokens: 5, attachmentTokens: 45, ...message, toolCallsByType: tools } })!
+  const use = part({ toolResultTokens: 3400 }, [{ name: 'Read', callTokens: 5, resultTokens: 3350 }, { name: 'Bash', callTokens: 5, resultTokens: 50 }])
+  assert.deepEqual(use.parts, { prompt: 70, talk: 80, results: 250 }); assert.equal(use.said, 80)
+  assert.deepEqual(use.tools, [{ name: 'Read', tokens: 195 }, { name: 'Bash', tokens: 55 }], 'they add up to the results')
+  // Without pictures its figures are kept, and what it cannot place counts as conversation.
+  assert.deepEqual(part({ toolResultTokens: 190 }, [{ name: 'Bash', callTokens: 10, resultTokens: 190 }]).parts, { prompt: 70, talk: 130, results: 200 })
+  // Steps that were cleared since are still in what was measured.
+  assert.deepEqual(contextDetail(use, [{ role: 'tool', title: '读取文件', tokens: 390 }]).parts, { prompt: 70, talk: 80, results: 250 })
 })
