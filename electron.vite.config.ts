@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { copyPlugins } from './scripts/build-editor.mjs'
+import { copyServerPlugins } from './scripts/server-plugins.mjs'
 import { macLauncher } from './scripts/macLauncher'
 
 /** Plugins that come with the application stay ordinary files next to the main process. */
@@ -11,7 +12,11 @@ const builtinPlugins = () => {
   return {
     name: 'builtin-plugins',
     configResolved(config: { root: string; build: { outDir: string; watch: unknown } }) { building = !config.build.watch; out = resolve(config.root, config.build.outDir, '../plugins') },
-    closeBundle() { copyPlugins(out, building && process.env.NODE_ENV_ELECTRON_VITE !== 'development') },
+    closeBundle() {
+      copyPlugins(out, building && process.env.NODE_ENV_ELECTRON_VITE !== 'development')
+      // Ones with a native program, when there are any. An installer can be built for another system than this one.
+      copyServerPlugins(resolve(out, '../server-plugins'), process.env.BOHU_TARGET)
+    },
   }
 }
 

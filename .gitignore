@@ -18,5 +18,5 @@ prototype/**/.history/
 *.sqlite.media/
 *.thumbs.sqlite*
 
-# Sources and results of npm run editor:build
+# Sources and results of npm run editor:build, and what npm run plugins:add put here
 .cache/

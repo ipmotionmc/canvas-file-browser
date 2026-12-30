@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash, sign } from 'node:crypto'
 import {
   readFileSync, writeFileSync, copyFileSync, mkdirSync, mkdtempSync,
-  symlinkSync, renameSync, rmSync,
+  symlinkSync, renameSync, rmSync, cpSync, readdirSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -37,7 +37,7 @@ const json = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) +
 const cmd = (bin, args, options) => execFileSync(bin, args, { cwd: root, stdio: 'inherit', ...options })
 
 async function packageApp() {
-  await buildPayload(root, out, asar)
+  const servers = await buildPayload(root, out, asar, 'darwin-arm64')
   mkdirSync(image)
   const app = prepareMacBundle(root, bundle, version, productId)
   rmSync(join(app, '../default_app.asar'), { force: true })
@@ -46,6 +46,12 @@ async function packageApp() {
   copyFileSync(asar, join(app, 'builtin.asar'))
   await build({ ...shared(root), entryPoints: [join(root, 'src/main/updates/bootstrap.ts')],
     external: ['electron', 'original-fs'], outfile: join(app, 'index.cjs') })
+  if (servers) {
+    const plugins = join(app, '../plugins')
+    cpSync(servers, plugins, { recursive: true })
+    // Signing the bundle only seals what is not in one of the usual places, so programs are signed first.
+    for (const id of readdirSync(plugins)) cmd('/usr/bin/codesign', ['--force', '--sign', '-', join(plugins, id, JSON.parse(readFileSync(join(plugins, id, 'plugin.json'))).server.run['darwin-arm64'])])
+  }
   cmd('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle])
   cmd('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle])
 }

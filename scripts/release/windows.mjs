@@ -15,7 +15,7 @@ const app = join(stage, 'app')
 try {
   // Only package this isolated bootstrap and the same audited payload as macOS.
   mkdirSync(app)
-  await buildPayload(root, join(stage, 'out'), join(app, 'builtin.asar'))
+  const servers = await buildPayload(root, join(stage, 'out'), join(app, 'builtin.asar'), 'win32-x64')
   writeFileSync(join(app, 'index.cjs'), "require('./builtin.asar/main/index.js')\n")
   writeFileSync(join(app, 'package.json'), JSON.stringify({
     name, description, productName, version, main: 'index.cjs', author: 'Bohu',
@@ -29,6 +29,7 @@ try {
       directories: { output },
       electronVersion: JSON.parse(readFileSync(join(root, 'node_modules/electron/package.json'))).version,
       asar: false, npmRebuild: false, files: ['index.cjs', 'package.json', 'builtin.asar', '!node_modules/**/*'],
+      ...(servers && { extraResources: [{ from: servers, to: 'plugins' }] }),
       afterPack: async ({ appOutDir }) => {
         const files = readdirSync(join(appOutDir, 'resources/app')).sort()
         if (files.join() !== 'builtin.asar,index.cjs,package.json') throw Error('Unexpected payload: ' + files.join())
