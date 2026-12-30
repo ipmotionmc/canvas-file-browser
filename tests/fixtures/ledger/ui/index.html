@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="bohu.css">
+<style>main { max-width: 560px; margin: 0 auto; padding: 28px 20px; display: grid; gap: 14px } form { display: flex; gap: 8px } input { flex: 1; min-width: 0 }</style>
+<main><h1></h1><form><input aria-label="记一笔" required><button class="primary">记下</button></form><ul></ul></main>
+<script src="bohu.js"></script>
+<script>
+  const at = q => document.querySelector(q)
+  let file
+  async function draw() {
+    const { target } = await bohu.ready
+    at('h1').textContent = target.name
+    file = (await bohu.files.list()).find(f => f.name.endsWith('.ledger'))?.name ?? target.name + '.ledger'
+    const text = await bohu.files.read(file).then(f => f.text, () => '')
+    at('ul').replaceChildren(...text.split('\n').filter(Boolean).map(line => Object.assign(document.createElement('li'), { textContent: line })))
+  }
+  at('form').onsubmit = async event => {
+    event.preventDefault()
+    const text = await bohu.files.read(file).then(f => f.text, () => '')
+    await bohu.files.write(file, text + at('input').value + '\n')
+    at('form').reset(); bohu.ui.dirty(false); draw()
+  }
+  at('input').oninput = () => bohu.ui.dirty(!!at('input').value)
+  bohu.on('change', draw)
+  draw()
+</script>
