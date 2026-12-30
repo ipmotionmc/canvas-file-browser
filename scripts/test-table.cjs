@@ -37,6 +37,8 @@ writeFileSync(join(profile, 'config.json'), JSON.stringify({ root: film }))
 
 let step = ''
 const mac = process.platform === 'darwin', command = mac ? 'meta' : 'control'
+// The view menu, and the list in it.
+const listView = "(async()=>{document.querySelector('.view-choice').click();for(let i=0;i<80;i++){const b=document.querySelector('.canvas-menu [data-command=list]');if(b)return b.click();await new Promise(r=>setTimeout(r,25))}})()"
 async function test(win) {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
   const until = async (work, note) => { step = note; for (let n = 0; n < 200; n++) { if (await Promise.race([work(), wait(3000)])) return; await wait(50) } throw Error('Timeout: ' + note) }
@@ -53,7 +55,7 @@ async function test(win) {
     await calm()
     const tab = `[...document.querySelectorAll('.wb-tab [role=tab]')].find(t=>t.getAttribute('aria-label')===${JSON.stringify(file)})`, item = `document.querySelector('.directory button.directory-entry[title="${file}"]')`
     if (await run('!!' + tab)) await run(tab + '.click()')
-    else { if (!await run("!!document.querySelector('.directory')")) await run("document.querySelector('.view-choice').click()"); await until(() => run('!!' + item), 'listed ' + file); await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))") }
+    else { if (!await run("!!document.querySelector('.directory')")) await run(listView); await until(() => run('!!' + item), 'listed ' + file); await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))") }
     name = file
     await until(() => run(`document.querySelector('.plugin-page:not([hidden])')?.getAttribute('aria-label').endsWith(${JSON.stringify(file)}) ?? false`), 'open ' + file)
     await until(() => at('typeof started!=="undefined" && started').catch(() => false), 'table ' + file)
@@ -108,9 +110,7 @@ async function test(win) {
   const paste = (text) => at(`(d=>{d.setData('text/plain',${JSON.stringify(text)});keys.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})(new DataTransfer())`)
 
   await until(() => run("!!document.querySelector('.view-choice') && !!document.querySelector('#stage')"), 'workbench')
-  const { Menu } = require('electron')
-  Menu.prototype.popup = function ({ callback }) { this.items.find((i) => /^(List|列表)/.test(i.label))?.click(); callback?.() }
-  await run("document.querySelector('.view-choice').click()")
+  await run(listView)
   await open('分镜.csv')
 
   // Types come from the content alone, nothing is written and no second file appears.
@@ -392,7 +392,7 @@ async function test(win) {
   // From a draft back to its row, even when a filter hides it.
   await at("view.filters=[{column:keyOf(columns[0]),test:'is',value:'09'}];applyView()")
   const seed = readdirSync(film).filter((n) => /seed/i.test(n)).sort()[1], item = `document.querySelector('.directory button.directory-entry[title="${seed}"]')`
-  await run("document.querySelector('.view-choice').click()")
+  await run(listView)
   await until(() => run('!!' + item), 'the draft in the list')
   await run(item + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
   await until(() => run("!!document.querySelector('button[aria-label=回到表格]')"), 'link back')

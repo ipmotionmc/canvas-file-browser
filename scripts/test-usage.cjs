@@ -136,16 +136,21 @@ async function test(win) {
   await until(() => run("document.documentElement.dataset.theme==='dark'"), 'dark')
   await shot('context-dark'); nativeTheme.themeSource = 'light'
   // A lower limit holds for the next run of the CLI, and the figures follow at once.
-  const choose = value => run(`(e=>{e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.context-choice select'))`)
-  const choices = () => run("[...document.querySelectorAll('.context-choice option')].map(o=>o.textContent).join(' ')")
+  const choose = async value => { await click('.context-choice'); await until(() => run("!!document.querySelector('.context-card .ui-select-list')"), 'the choices'); await click(`.ui-select-list [data-value="${value || 0}"]`) }
+  const choices = async () => { await click('.context-choice'); await until(() => run("!!document.querySelector('.context-card .ui-select-list')"), 'the choices'); await shot('context-choices')
+    const found = await run("[...document.querySelectorAll('.ui-select-list [role=option]')].map(o=>o.textContent).join(' ')")
+    // Escape closes the list only, not the panel around it.
+    await run("document.querySelector('.context-choice').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    await until(() => run("!document.querySelector('.ui-select-list')"), 'the list closes'); assert.ok(await run("!!document.querySelector('.context-card')"), 'the panel stays')
+    return found }
   assert.equal(await choices(), '自动 20 万 30 万 50 万 70 万 100 万')
   // The CLI can work within less than the model holds, by itself. More can still be chosen.
   writeFileSync(join(tmp, 'own'), '')
   await choose('1000000')
-  await until(async () => /5 万 \/ 100 万/.test(await text('.context-card')) && !await run("document.querySelector('.context-choice select').disabled"), 'as much as the model holds')
+  await until(async () => /5 万 \/ 100 万/.test(await text('.context-card')) && !await run("document.querySelector('.context-choice').disabled"), 'as much as the model holds')
   assert.equal(JSON.parse(readFileSync(join(profile, 'agent-preferences.json'), 'utf8')).contextLimits.claude, 1000000)
   await choose('')
-  await until(async () => /5 万 \/ 40 万/.test(await text('.context-card')) && !await run("document.querySelector('.context-choice select').disabled"), 'the limit of the CLI itself')
+  await until(async () => /5 万 \/ 40 万/.test(await text('.context-card')) && !await run("document.querySelector('.context-choice').disabled"), 'the limit of the CLI itself')
   assert.equal(await choices(), '自动 20 万 30 万 50 万 70 万 100 万', 'and still more to choose')
   await shot('context-own'); rmSync(join(tmp, 'own'))
   await choose('200000')
@@ -154,7 +159,7 @@ async function test(win) {
   await choose('')
   await until(async () => await text('.context-meter') === '5%', 'back to the CLI\'s own')
   await choose('200000')
-  await until(async () => await text('.context-meter') === '25%' && !await run("document.querySelector('.context-choice select').disabled"), 'and lower again')
+  await until(async () => await text('.context-meter') === '25%' && !await run("document.querySelector('.context-choice').disabled"), 'and lower again')
   await click('.context-compact')
   await until(() => run("!document.querySelector('.context-card')"), 'the details get out of the way')
   await until(async () => /正在压缩会话/.test(await text('.agent-messages')), 'says that it compacts')

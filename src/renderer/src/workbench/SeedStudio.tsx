@@ -570,7 +570,7 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
   useEffect(() => {
     if (!visible) return
     const escape = (e: KeyboardEvent) => {
-      if (inOpenSelect(e) || e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open],.cloud-menu-layer,.canvas-menu-layer'))
+      if (inOpenSelect(e) || e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open],.canvas-menu-layer'))
         return
       if (
         !picking &&

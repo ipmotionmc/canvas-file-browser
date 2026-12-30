@@ -1,5 +1,5 @@
 import type { LayoutSnapshot, LayoutWrite, LayoutSaveResult } from '@core/directoryLayout'
-import type { Entry, Resolved, Completion, MoveResult, MenuItem, DirectoryChange, FileClipboardState, PasteResult, ImageWrite, SaveImagesResult } from '@core/types'
+import type { Entry, Resolved, Completion, MoveResult, DirectoryChange, FileClipboardState, PasteResult, ImageWrite, SaveImagesResult } from '@core/types'
 import type { NewFileKind } from '@core/fileTemplates'
 import type { FileTaskProgress } from '@core/fileTask'
 import type { ApprovalMode, AgentAnswer, AgentEvent, AgentInstallation, AgentModel, AgentProvider, AgentSendInput, FollowUp, AgentRetry, AgentSession, AgentSnapshot } from '@core/agent'
@@ -314,7 +314,6 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     return () => { ipc.removeListener('fs:taskProgress', handler) }
   },
   copyText: (text: string): Promise<void> => ipc.invoke('clip:write', text),
-  popupMenu: (items: MenuItem[], x: number, y: number): Promise<string | null> => ipc.invoke('menu:popup', items, x, y),
   searchProject: (request: import('@core/projectSearch').SearchRequest): Promise<import('@core/projectSearch').SearchPage> =>
     ipc.invoke('fs:search', request),
   list: (path: string): Promise<Entry[]> => ipc.invoke('fs:list', path),

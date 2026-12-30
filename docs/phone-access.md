@@ -48,7 +48,7 @@
 
 `src/main/phone/` 在客户端进程里开一个 HTTP 服务，复用 `src/main/httpHost.ts`，与浏览器版共用同一套处理函数。页面是渲染进程构建出的 `web.html`，开发模式下转发开发服务器的内容。
 
-手机界面在 `src/renderer/src/mobile/`，只在宽度不超过 690 像素的手机上启用，与电脑共用同一套状态和组件。`nav.ts` 把打开的页面和面板对应到浏览器历史，系统返回和界面上的返回走同一条路。新增会盖住页面的界面时用 `useBack` 登记，菜单直接用 `host.popupMenu` 或 `showCanvasMenu`，在手机上会自动变成底部面板。
+手机界面在 `src/renderer/src/mobile/`，只在宽度不超过 690 像素的手机上启用，与电脑共用同一套状态和组件。`nav.ts` 把打开的页面和面板对应到浏览器历史，系统返回和界面上的返回走同一条路。新增会盖住页面的界面时用 `useBack` 登记，菜单直接用 `ui/CanvasMenu` 里的 `showPopup`（按钮和列表行）或 `showCanvasMenu`（画布上的文件），在手机上会自动变成底部面板。不要用系统原生菜单和 `window.confirm`，需要确认时用 `ui/confirm` 的 `confirmed`。
 
 对话按需传输：先传不含消息的列表，打开哪段读哪段，之后只传有变化的消息（`src/main/phone/conversations.ts` 和 `src/renderer/src/sources/phoneAgent.ts`）。电脑窗口每 80 毫秒收到完整会话，几 MB 的会话不能这样发给手机。
 

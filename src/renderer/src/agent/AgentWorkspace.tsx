@@ -7,6 +7,7 @@ import { recordingMenu } from '../recording/RecordingControls'
 import type { RecordingController } from '../recording/controller'
 import type { MenuItem } from '@core/types'
 import { useT } from '../preferences/i18n'
+import { showPopup } from '../ui/CanvasMenu'
 import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft, ChevronLeft, Shapes } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
@@ -173,11 +174,11 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         { id: 'dir:current', label: `当前浏览目录：${viewed?.name ?? root.name}`, enabled: !!viewed },
         ...(selected?.kind === 'dir' ? [{ id: 'dir:selected', label: `选中文件夹：${selected.name}` }] : []),
       ] }
-    const id = await window.desktop.popupMenu([
+    const id = await showPopup([
       ...add, ...(add.length ? [{ type: 'separator' as const }] : []), directory,
       ...(record ? [{ type: 'separator' as const }, { id: 'recording', label: tr('创作录制与回放'), enabled: !record.busy,
         submenu: record.items.map(item => 'id' in item ? { ...item, id: 'rec:' + item.id } : item) }] : []),
-    ], rect.left, rect.top)
+    ], rect.left, rect.top - 6, { above: true })
     if (id === 'images' && phone) { const files = await pickFiles(photoTypes); if (files.length) void pasteImages(files) }
     else if (id === 'images') void pickImages()
     else if (id === 'reference' && reference) { referenceEntry(reference); textRef.current?.focus() }

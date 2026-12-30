@@ -1,4 +1,5 @@
 import { useT } from '../preferences/i18n'
+import { showPopup } from '../ui/CanvasMenu'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Ellipsis, Search } from 'lucide-react'
 import type { Entry, MenuItem } from '@core/types'
@@ -38,7 +39,7 @@ export function WorkspaceMenu({
     const entry = preview?.files[preview.index] ?? selected ?? dir
     const recent = desktop ? recentFolders().filter((p) => p !== root.path) : []
     const items: MenuItem[] = [{ id: 'search', label: tr('搜索项目') }]
-    items.push({ id: 'open', label: tr('选择项目目录…') })
+    items.push({ id: 'pick', label: tr('选择项目目录…') })
     if (desktop) {
       if (recent.length)
         items.push({
@@ -47,14 +48,14 @@ export function WorkspaceMenu({
           submenu: recent.map((label, i) => ({ id: 'recent:' + i, label })),
         })
     } else {
-      items.push({ id: 'notes', label: '查看笔记 · ' + entry.name }, { id: 'trash', label: tr('回收站') })
+      items.push({ id: 'notes', label: '查看笔记 · ' + entry.name }, { id: 'trash-bin', label: tr('回收站') })
     }
     try {
-      const id = await host.popupMenu(items, Math.round(rect.left), Math.round(rect.bottom + 4))
+      const id = await showPopup(items, Math.round(rect.left), Math.round(rect.bottom + 4))
       if (!id || useUi.getState().root !== root) return
       if (id === 'search') onSearch()
-      else if (id === 'notes' || id === 'trash') show({ kind: id, entry: id === 'notes' ? entry : dir })
-      else if (id === 'open') onPick()
+      else if (id === 'notes' || id === 'trash-bin') show({ kind: id === 'notes' ? id : 'trash', entry: id === 'notes' ? entry : dir })
+      else if (id === 'pick') onPick()
       else if (id.startsWith('recent:')) {
         await openProjectPath(recent[Number(id.slice(7))], onRoot)
       }

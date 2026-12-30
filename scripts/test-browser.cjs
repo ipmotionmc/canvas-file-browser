@@ -165,6 +165,17 @@ async function test(win) {
     await settled(true, 'The page did not come back')
     await until("!document.querySelector('.browser-still')", 'picture gone')
   }
+  // So does a menu over it.
+  step = 'menu'
+  await run("(b=>b.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:b.getBoundingClientRect().left+4,clientY:b.getBoundingClientRect().top+4})))(document.querySelector('.wb-tab'))")
+  await until("document.querySelector('.canvas-menu')")
+  await run("document.querySelector('.canvas-menu').style.height='300px'")
+  assert.ok(await over('.canvas-menu'))
+  await settled(false, 'The page still covers the menu')
+  await shot('under-menu')
+  await wait(300); assert.ok(await run("!!document.querySelector('.canvas-menu')"), 'the menu stays while the page steps aside')
+  await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
+  await settled(true, 'The page did not come back'); await until("!document.querySelector('.browser-still')", 'picture gone')
   // One that does not reach the page leaves it alone.
   await run("document.querySelector('.context-meter').click()")
   await until("document.querySelector('.context-card')")

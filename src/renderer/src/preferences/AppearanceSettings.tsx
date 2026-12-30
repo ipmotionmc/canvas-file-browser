@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react'
 import { Check, Download, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { builtins, decodeSkin, encodeSkin, hexColor, maxSkins, type Skin } from '@core/skins'
 import { useT } from './i18n'
+import { confirmed } from '../ui/confirm'
 import { changePreferences, usePreferences } from './store'
 
 const accents = ['#14806a', '#3777ea', '#8b68de', '#c85177', '#bf7036']
@@ -185,8 +186,8 @@ export function AppearanceSettings() {
       {palette.id.startsWith('local-') && (
         <button
           className="skin-remove"
-          onClick={() => {
-            if (window.confirm(t('移除当前自定义主题？'))) {
+          onClick={async () => {
+            if (await confirmed({ title: t('移除当前自定义主题？'), action: t('移除') })) {
               setError('')
               changePreferences({ customSkins: settings.customSkins.filter((s) => s.id !== palette.id) })
             }

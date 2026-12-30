@@ -1,6 +1,6 @@
 import { listCloud } from './directoryStream'
 import { cloudUrl, MAX_UPLOAD, type CloudApi, type CloudMediaApi } from '@core/cloud'
-import type { DirectoryChange, Entry, MenuItem, MoveResult } from '@core/types'
+import type { DirectoryChange, Entry, MoveResult } from '@core/types'
 type DesktopApi = Window['desktop']
 
 // Older local servers may still be serving a newly built web client. Negotiate
@@ -34,65 +34,6 @@ export async function upload(dir: string, files: FileList | File[], progress?: (
   if (errors.length) throw Error(errors.join('、'))
 }
 
-export function popupMenu(items: MenuItem[], x: number, y: number) {
-  return new Promise<string | null>((resolve) => {
-    const layer = document.createElement('div')
-    layer.className = 'cloud-menu-layer'
-    const menu = document.createElement('div')
-    menu.className = 'cloud-menu'
-    menu.setAttribute('role','menu')
-    const previous = document.activeElement
-    layer.append(menu)
-    function key(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.stopImmediatePropagation()
-        close(null)
-        return
-      }
-      const keys = ['ArrowDown','ArrowUp','Home','End']
-      if(!keys.includes(e.key))return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')]
-      const n=buttons.length
-      if(!n)return
-      const at=buttons.findIndex(b=>b===document.activeElement)
-      const next=e.key==='Home'?0:e.key==='End'?n-1:(at+(e.key==='ArrowDown'?1:-1)+n)%n
-      buttons[next].focus()
-    }
-    function close(id: string | null) {
-      layer.remove()
-      if(previous instanceof HTMLElement && previous.isConnected)previous.focus({preventScroll:true})
-      window.removeEventListener('keydown', key, true)
-      resolve(id)
-    }
-    layer.onpointerdown = (e) => {
-      if (e.target === layer) close(null)
-    }
-    layer.oncontextmenu = (e) => e.preventDefault()
-    function show(options: MenuItem[]) {
-      menu.replaceChildren()
-      for (const item of options) {
-        if ('type' in item) {
-          menu.append(document.createElement('hr'))
-          continue
-        }
-        const btn = document.createElement('button')
-        btn.textContent = item.label + (item.submenu ? '　›' : '')
-        btn.setAttribute('role','menuitem')
-        btn.disabled = item.enabled === false
-        btn.onclick = () => (item.submenu ? show(item.submenu) : close(item.id))
-        menu.append(btn)
-      }
-      menu.style.left = Math.max(5, Math.min(x, innerWidth - menu.offsetWidth - 6)) + 'px'
-      menu.style.top = Math.max(5, Math.min(y, innerHeight - menu.offsetHeight - 6)) + 'px'
-      menu.querySelector<HTMLButtonElement>('button:enabled')?.focus()
-    }
-    window.addEventListener('keydown', key, true)
-    document.body.append(layer)
-    show(items)
-  })
-}
 let clipboard: { path: string; mode: 'cut' | 'copy' } | undefined
 const observers = new Set<(event: DirectoryChange) => void>()
 let watch: DirectoryChange = { root: '', paths: [] },
@@ -134,7 +75,6 @@ export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'saveImage
 export const cloud: DirectoryHost = {
   platform: 'linux',
   filePath: () => '',
-  popupMenu,
   root: () => rpc('root'),
   searchProject: query => request<import('@core/projectSearch').SearchPage>('searchProject',JSON.stringify(query)),
   list: listCloud,

@@ -16,14 +16,6 @@ app.dock?.hide()
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
 writeFileSync(join(root, '创意手记.md'), '在雪山脚下等待最后一缕阳光。')
 writeFileSync(join(shots, '场景设计.csv'), '场景,画面\n04,雪山倒映在湖面上\n')
-// Select a built-in native menu command without opening a blocking OS popup.
-let choice = ''
-require('electron').Menu.prototype.popup = function ({ callback }) {
-  const item = this.items.find((item) => item.enabled && item.label === choice)
-  if (!item) throw Error('Missing ' + choice + ' in ' + this.items.map((i) => i.label))
-  item.click()
-  callback?.()
-}
 async function test(win) {
   const web = win.webContents
   const run = (code) => web.executeJavaScript(code)
@@ -51,12 +43,16 @@ async function test(win) {
       await wait(35)
     }
   }
+  const pick = async (label) => {
+    const item = `[...document.querySelectorAll('.canvas-menu [role=menuitem]:enabled')].find(b=>b.textContent===${JSON.stringify(label)})`
+    await until(item); await run(item + '.click()')
+  }
   const item = (name) => '.directory-entry[title="' + name + '"]'
-  choice = '网格'
   await click('.view-choice')
+  await pick('网格')
   await click(item('分镜'), 2)
-  choice = '列表'
   await click('.view-choice')
+  await pick('列表')
   await click(item('第二幕') + ' + .directory-enter')
   await click(item('场景设计.csv'))
   await run(`document.querySelector('${item('场景设计.csv')}').focus()`)
@@ -74,8 +70,8 @@ async function test(win) {
   )
   await click(item('实拍.csv'), 2)
   await until("document.querySelector('.plugin-page:not([hidden]) iframe')")
-  choice = '关闭标签页'
   await click('.wb-tab [role=tab]', 1, 'right')
+  await pick('关闭标签页')
   await until(`document.querySelector('${item('实拍.csv')}')`)
   await click('.directory-up')
   await until(`document.querySelector('${item('第二幕')}')`)

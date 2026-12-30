@@ -49,6 +49,8 @@ const server = createServer((req, res) => {
 })
 
 let step = ''
+// The view menu, and the list in it.
+const listView = "(async()=>{document.querySelector('.view-choice').click();for(let i=0;i<80;i++){const b=document.querySelector('.canvas-menu [data-command=list]');if(b)return b.click();await new Promise(r=>setTimeout(r,25))}})()"
 async function test(win) {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
   const until = async (work, note, tries = 400) => { step = note; for (let n = 0; n < tries; n++) { if (await Promise.race([work(), wait(3000)])) return; await wait(20) } throw Error('Timeout: ' + note) }
@@ -56,7 +58,7 @@ async function test(win) {
   const frame = async () => { const src = await run(`document.querySelector('${shown} iframe')?.src ?? ''`); return web.mainFrame.framesInSubtree.find((f) => src && f.url.split('?')[0] === src.split('?')[0]) }
   const at = async (code) => (await frame())?.executeJavaScript(code).catch(() => undefined)
   const open = async (name, ready) => {
-    if (!await run("!!document.querySelector('.directory')")) await run("document.querySelector('.view-choice').click()")
+    if (!await run("!!document.querySelector('.directory')")) await run(listView)
     const item = `document.querySelector('.directory button.directory-entry[title="${name}"]')`
     await until(() => run('!!' + item), 'listed ' + name)
     const begin = performance.now()
@@ -69,7 +71,6 @@ async function test(win) {
   const version = async (id) => (await run('window.desktop.plugins.list()')).find((p) => p.id === id).manifest.version
   const shot = async (name) => { if (process.env.BOHU_TEST_SHOT) { web.invalidate(); await web.capturePage(); await wait(600); writeFileSync(join(process.env.BOHU_TEST_SHOT, 'plugin-cloud-' + name + '.png'), (await web.capturePage()).toPNG()) } }
   const editor = '!!globalThis.bohuCut?.ready', cues = "document.querySelectorAll('.cue').length===1"
-  require('electron').Menu.prototype.popup = function ({ callback }) { this.items.find((i) => /^(List|列表)/.test(i.label))?.click(); callback?.() }
 
   await until(() => run("!!document.querySelector('.view-choice') && !!document.querySelector('#stage')"), 'workbench')
   const first = await version('cut')
