@@ -309,7 +309,20 @@ async function test(win) {
   await run("document.querySelectorAll('.tool-steps button').forEach(b=>b.getAttribute('aria-expanded')==='false'&&b.click())")
   await until("document.querySelector('.browser-step')?.textContent.includes('海报.png')", 'download row')
   await shot('steps')
-  console.log('PASS clicks, fields, drag, dialogs, uploads, downloads, tabs, background, sizes, logs, scripts, exports, take over and release')
+
+  // Whoever opens an address, any site will do: a link in the application, or a text that was pasted.
+  step = 'any site'
+  const other = site.replace('127.0.0.1', 'localhost'), open = (url) => run(`window.desktop.browser.run({kind:'open',url:${JSON.stringify(url)}}).then(()=>'',e=>e.message)`)
+  const showing = (title, count) => until(`document.querySelectorAll('.browser-tab').length===${count}&&document.querySelector('.browser-tab[data-active] [role=tab]').title===${JSON.stringify(title)}`, title + ' in ' + count)
+  assert.notEqual(other, site)
+  assert.equal(await open(site + '/second'), '')
+  await showing('第二页', 1)
+  assert.equal(await open(other + '/popup'), '')
+  await showing('弹出页', 2)
+  assert.match(await open('file:///etc/hosts'), /有效的 HTTP/)
+  await run(`(f=>{const i=f.querySelector('input');i.focus();i.value=${JSON.stringify('看看这个【页面】 ' + other + '/second 复制后打开')};f.requestSubmit()})(document.querySelector('.wb-browser form'))`)
+  await showing('第二页', 2)
+  console.log('PASS clicks, fields, drag, dialogs, uploads, downloads, tabs, background, sizes, logs, scripts, exports, take over and release, any site')
 }
 const fail = async error => { console.error('at', step, '\n', error); const w = require('electron').BrowserWindow.getAllWindows()[0]; if (process.env.BOHU_TEST_SHOT && w) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'failed.png'), (await w.capturePage()).toPNG()); app.exit(1) }
 setTimeout(() => fail(Error('Test timed out')), 170000)

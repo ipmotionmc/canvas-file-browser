@@ -2,13 +2,13 @@ import { ipviseProject } from '@core/ipviseRoute'
 import type { Entry } from '@core/types'
 import { IpviseExport } from './IpviseExport'
 import { useT } from '../preferences/i18n'
-import { shareAddress, type CaptureProgress } from '@core/douyin'
+import type { CaptureProgress } from '@core/douyin'
 import { existingCommentsPrompt } from '@core/skills'
 import { locateCanvasFile, previewAgentFile, referenceEntry } from '../agent/actions'
 import { engine } from '../App'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Download, Globe2, Hand, LoaderCircle, MousePointer2, Plus, RotateCw, X } from 'lucide-react'
-import { webAddress, type BrowserDownload, type BrowserState } from '@core/browser'
+import { typedAddress, type BrowserDownload, type BrowserState } from '@core/browser'
 import { useAgent } from '../agent/store'
 import { useBrowserStill } from './browserStill'
 import { useUi } from '../ui/store'
@@ -80,8 +80,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
           e.preventDefault()
           const value = input.current!.value.trim()
           if (!value) return
-          const url =
-            shareAddress(value) ?? webAddress(/^[a-z][\w+.-]*:/i.test(value) ? value : 'https://' + value)
+          const url = typedAddress(value)
           if (!url) {
             setError(tr('请输入 HTTP 或 HTTPS 地址'))
             return
@@ -121,7 +120,7 @@ export function BrowserTab({ covered, onRoot }: { covered: boolean; onRoot: (ent
           key={tab + ' ' + address}
           autoFocus={!address}
           defaultValue={address}
-          placeholder={tr('输入网址或粘贴抖音分享文本')}
+          placeholder={tr('输入网址，或粘贴带链接的分享文本')}
           aria-label={tr('网址')}
           onFocus={(e) => e.currentTarget.select()}
         />

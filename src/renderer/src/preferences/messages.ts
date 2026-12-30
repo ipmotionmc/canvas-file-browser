@@ -1359,7 +1359,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "网页后退": ["Go back", "網頁後退"],
   "网页前进": ["Go forward", "網頁前進"],
   "刷新网页": ["Reload page", "重新整理網頁"],
-  "输入网址或粘贴抖音分享文本": ["Enter a URL or paste a Douyin link", "輸入網址或貼上抖音分享文本"],
+  "输入网址，或粘贴带链接的分享文本": ["Enter a URL, or paste a text with a link", "輸入網址，或貼上帶連結的分享文字"],
   "网址": ["URL", "網址"],
   "前往": ["Go", "前往"],
   "加载失败 ·": ["Failed to load ·", "載入失敗 ·"],

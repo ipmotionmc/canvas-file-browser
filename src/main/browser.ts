@@ -16,6 +16,7 @@ import { WebContentsView, session, type BrowserWindow, type WebContentsViewConst
 import { PRODUCT_NAME } from '@core/brand'
 import { hexColor } from '@core/skins'
 import { leavesPlugin, pluginAddress, webAddress, type BrowserAction, type BrowserState, type PointerLook } from '@core/browser'
+import { bounded } from './browserTimeout'
 import { BROWSER_PARTITION, plainUserAgent } from './browserIdentity'
 
 interface BrowserTab extends Tab {
@@ -207,11 +208,30 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
     return active!.view
   }
   let opening: AbortController | undefined
+  /** Any site. What is in front stays there, unless it is empty or from the same site and nobody works on it. */
+  const place = (address: string) => {
+    const url = webAddress(address)
+    if (!url) throw Error('请提供有效的 HTTP 或 HTTPS 网址')
+    const now = active && webAddress(active.page.getURL())
+    if (!active || now && (active.control.active || new URL(now).host !== new URL(url).host)) activate(create())
+    shell.send('browser:focus')
+    return { page: active!.page, url: pluginAddress(url) }
+  }
+  const show = async (address: string, signal: AbortSignal) => {
+    const { page, url } = place(address)
+    let ready!: () => void
+    const rendered = new Promise<void>((resolve) => { ready = resolve })
+    page.once('dom-ready', ready)
+    // did-fail-load presents an error on the page itself. Video can keep a page loading long after it is there.
+    try { await bounded(Promise.race([page.loadURL(url).catch(() => {}), rendered]), signal, 60_000) } finally { if (!page.isDestroyed()) page.off('dom-ready', ready) }
+    return { opened: page.isDestroyed() ? url : webAddress(page.getURL()) ?? url }
+  }
   const run: BrowserTask = async (req, cwd, agentSignal, report) => {
     if (opening || capture.busy) throw Error('浏览器任务进行中')
     opening = new AbortController()
     const signal = AbortSignal.any([agentSignal, opening.signal])
     try {
+      if (req.kind === 'open') return await show(req.url, signal)
       const current = root()
       if (!current || !pathWithin(await realpath(current), await realpath(cwd)) || root() !== current)
         throw Error('请先打开会话对应的项目')
@@ -223,15 +243,12 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       shell.send('browser:focus')
       if (
         url &&
-        (req.kind === 'open' ||
-          !targetPage(url.href) ||
+        (!targetPage(url.href) ||
           targetPage(page.getURL())?.url !== targetPage(url.href)?.url)
       ) {
-        latest = req.kind === 'open' ? undefined : { ...req, busy: true, message: '正在打开抖音…' }
-        if (latest) {
-          shell.send('browser:progress', latest)
-          report?.(latest.message)
-        }
+        latest = { ...req, busy: true, message: '正在打开抖音…' }
+        shell.send('browser:progress', latest)
+        report?.(latest.message)
         await navigateDouyin(page, url.href, signal)
       }
       signal.throwIfAborted()
@@ -240,8 +257,6 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       if (!douyinAddress(page.getURL())) throw Error('请在内置浏览器打开抖音')
       if (url && targetPage(url.href) && targetPage(page.getURL())?.url !== targetPage(url.href)?.url)
         throw Error('作品或主页已切换，请确认链接后重试')
-      if (req.kind === 'open')
-        return { opened: targetPage(page.getURL())?.url ?? '抖音网页，需登录时请在官方页面扫码' }
       return await capture.run(page, { ...req, url: page.getURL() }, cwd, signal, report)
     } finally {
       opening = undefined
@@ -292,19 +307,18 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
     }
   })
   shell.ipc.handle('browser:run', async (event, req: BrowserRequest) => {
-    // Any other site is simply shown, and needs no project.
-    const site = event.senderFrame === shell.mainFrame && req?.kind === 'open' && typeof req.url === 'string' && !douyinAddress(req.url) && webAddress(req.url)
-    if (site) {
-      const page = front().webContents
-      shell.send('browser:focus')
-      void page.loadURL(pluginAddress(site)).catch(() => { /* did-fail-load presents the error. */ })
-      return { opened: site }
+    // Showing a page needs no project, unlike what is saved into one.
+    if (event.senderFrame === shell.mainFrame && req?.kind === 'open') {
+      if (opening || capture.busy) throw Error('浏览器任务进行中')
+      const { page, url } = place(String(req.url))
+      void page.loadURL(url).catch(() => { /* did-fail-load presents the error. */ })
+      return { opened: url }
     }
     if (
       event.senderFrame !== shell.mainFrame ||
       !root() ||
       !req ||
-      !['open', 'comments', 'works', 'download', 'research'].includes(req.kind)
+      !['comments', 'works', 'download', 'research'].includes(req.kind)
     )
       throw Error('请选择有效的项目和技能')
     return invoke(req, root()!, new AbortController().signal)
