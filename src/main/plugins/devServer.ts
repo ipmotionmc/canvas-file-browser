@@ -42,7 +42,15 @@ export function devServer(host: DevHost) {
       const name = '127.0.0.1:' + port, url = new URL(req.url ?? '/', 'http://' + name), [secret, token = '', area = ''] = url.pathname.slice(1).split('/')
       const key = [...secrets].find(([, s]) => s === secret)?.[0]
       if (req.headers.host !== name || !key) return json(res, null, 404)
+      // For any browser: a page of ours around the plugin's. Nothing but the plugin itself fits into it, so a page that
+      // may not use the network cannot leave for another address and take something along either.
       if (!token) {
+        if (req.method !== 'GET') return json(res, null, 405)
+        const theme = url.searchParams.get('theme')
+        res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; frame-src http://${name}/${secret}/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`)
+        return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>唐伯虎插件 · 开发版</title><style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0}</style><iframe src="/${secret}/page/${theme === 'dark' || theme === 'light' ? '?theme=' + theme : ''}" title="插件"></iframe>`)
+      }
+      if (token === 'page') {
         if (req.method !== 'GET') return json(res, null, 405)
         const caller: Caller = { id: 'dev', send: (channel, ...args) => { const page = pages.get(String(args[0])); if (channel === 'plugins:event' && page) tell(page, { event: args[1], value: args[2] }) }, onClose: () => {} }
         const opened = await host.open(caller, key).catch((error: Error) => error)
@@ -50,11 +58,11 @@ export function devServer(host: DevHost) {
         const page: Open = { caller, key, waiting: [] }
         pages.set(opened.token, page)
         leaving(opened.token, page)
-        return void res.writeHead(302, { Location: `/${secret}/${opened.token}/ui/${opened.page.split('/').map(encodeURIComponent).join('/')}?` + new URLSearchParams({ name: opened.name, look: host.look(url.searchParams.get('theme')) }) }).end()
+        return void res.writeHead(302, { Location: `/${secret}/${opened.token}/ui/${opened.page.split('/').map(encodeURIComponent).join('/')}?` + new URLSearchParams({ direct: '1', name: opened.name, look: host.look(url.searchParams.get('theme')) }) }).end()
       }
       const page = pages.get(token)
       // It was replaced by a newer version, or the client was started again.
-      if (!page || page.old || page.key !== key) return area === 'ui' && req.method === 'GET' ? void res.writeHead(302, { Location: `/${secret}/` }).end() : json(res, null, 404)
+      if (!page || page.old || page.key !== key) return area === 'ui' && req.method === 'GET' ? void res.writeHead(302, { Location: `/${secret}/page/` }).end() : json(res, null, 404)
       if (area === 'events' && req.method === 'GET') {
         clearTimeout(page.timer)
         page.stream?.end()
@@ -76,7 +84,8 @@ export function devServer(host: DevHost) {
       res.once('close', () => closed.abort())
       const response = await host.serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), url.pathname.slice(secret.length + 2))
       for (const [header, value] of response.headers) res.setHeader(header, value)
-      res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'; sandbox").replace(/sandbox/, 'sandbox allow-downloads') + "; frame-ancestors 'none'")
+      res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'; sandbox").replace(/sandbox/, 'sandbox allow-downloads') + '; frame-ancestors http://' + name)
+      res.removeHeader('X-Frame-Options')
       res.writeHead(response.status)
       if (response.body) await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {}); else res.end()
     } catch (error) {
@@ -101,8 +110,8 @@ export function devServer(host: DevHost) {
       if (!secrets.has(key)) secrets.set(key, createHmac('sha256', seed).update(key).digest('hex').slice(0, 24))
       return `http://127.0.0.1:${port}/${secrets.get(key)}/`
     },
-    /** Pages in browsers load the new version, like the one in the sidebar. */
-    changed(keys: string[]) { for (const [token, page] of [...pages]) if (keys.includes(page.key)) { page.old = true; tell(page, { reload: true }); setTimeout(() => end(token), 50) } },
+    /** Pages in browsers load the new version, like the one in the sidebar. One with unsaved work can still save. */
+    changed(keys: string[]) { for (const page of pages.values()) if (keys.includes(page.key)) { page.old = true; tell(page, { reload: true }) } },
     look(value: unknown) { for (const page of pages.values()) tell(page, { event: 'look', value }) },
     close() { for (const token of [...pages.keys()]) end(token); server.close(); server.closeAllConnections() },
   }

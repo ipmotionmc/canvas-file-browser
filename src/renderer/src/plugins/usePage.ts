@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PluginPage } from '@core/plugins'
 import { usePreferences } from '../preferences/store'
 import { connectPage, pageFrame, pageLook, type PageLink } from './bridge'
-import { markDirty, usePlugins } from './store'
+import { markDirty, pageOwners, usePlugins } from './store'
 
 export interface PageOptions {
   /** Names the page among everything that can have unsaved changes. */
@@ -29,6 +29,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
 
   useEffect(() => {
     let closed = false, token = '', frame: HTMLIFrameElement | undefined
+    pageOwners.set(id, plugin)
     setState('loading')
     setErrors([])
     void latest.current.open().then((page) => {

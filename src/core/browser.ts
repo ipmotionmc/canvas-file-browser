@@ -1,3 +1,7 @@
+/** A plugin that is written, on this computer. Its page must not carry anything to another address by going there. */
+export const leavesPlugin = (from: string, to: string) => { const at = /^(http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{24}\/)/.exec(from)?.[1]; return !!at && !to.startsWith(at) }
+/** That address shows a frame around the plugin, for browsers without the guard above. This one goes to the plugin itself, where its text and buttons are. */
+export const pluginAddress = (url: string) => url.replace(/^(http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{24}\/)(?=$|[?#])/, '$1page/')
 export type BrowserAction =
   | { type: 'navigate'; url: string }
   | { type: 'show'; x: number; y: number; width: number; height: number }

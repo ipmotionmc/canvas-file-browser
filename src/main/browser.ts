@@ -15,7 +15,7 @@ import { pathWithin } from './pathWithin'
 import { WebContentsView, session, type BrowserWindow, type WebContentsViewConstructorOptions } from 'electron'
 import { PRODUCT_NAME } from '@core/brand'
 import { hexColor } from '@core/skins'
-import { webAddress, type BrowserAction, type BrowserState, type PointerLook } from '@core/browser'
+import { leavesPlugin, pluginAddress, webAddress, type BrowserAction, type BrowserState, type PointerLook } from '@core/browser'
 import { BROWSER_PARTITION, plainUserAgent } from './browserIdentity'
 
 interface BrowserTab extends Tab {
@@ -169,7 +169,7 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       } }
     })
     page.on('will-navigate', (event) => {
-      if (!webAddress(event.url)) event.preventDefault()
+      if (!webAddress(event.url) || leavesPlugin(page.getURL(), event.url)) event.preventDefault()
     })
     page.on('will-redirect', (event) => {
       if (event.isMainFrame && !webAddress(event.url)) event.preventDefault()
@@ -292,6 +292,14 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
     }
   })
   shell.ipc.handle('browser:run', async (event, req: BrowserRequest) => {
+    // Any other site is simply shown, and needs no project.
+    const site = event.senderFrame === shell.mainFrame && req?.kind === 'open' && typeof req.url === 'string' && !douyinAddress(req.url) && webAddress(req.url)
+    if (site) {
+      const page = front().webContents
+      shell.send('browser:focus')
+      void page.loadURL(pluginAddress(site)).catch(() => { /* did-fail-load presents the error. */ })
+      return { opened: site }
+    }
     if (
       event.senderFrame !== shell.mainFrame ||
       !root() ||
@@ -356,7 +364,7 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       case 'navigate': {
         const url = webAddress(action.url)
         if (url)
-          void page.loadURL(url).catch(() => {
+          void page.loadURL(pluginAddress(url)).catch(() => {
             /* did-fail-load presents the error. */
           })
         break

@@ -244,7 +244,7 @@ async function startWorkspace() {
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
     userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
+    plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
       cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),

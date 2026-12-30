@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import type { SyntaxNode } from '@lezer/common'
 import type { Plugin } from 'vite'
 import { lookTokens } from '../src/core/pluginLook'
-import { permissionLabels, pluginCalls } from '../src/core/plugins'
+import { permissionPoints, pluginCalls } from '../src/core/plugins'
 import { markdown, tableCells } from '../src/renderer/src/agent/markdown'
 
 export const siteUrl = 'https://www.shinghan.com/canvas/'
@@ -20,6 +20,8 @@ const callTable = (calls: { doc: string }[]) => table(['接口', '说明'], call
   const end = doc.indexOf('。')
   return ['`bohu.' + (end < 0 ? doc : doc.slice(0, end)) + '`', end < 0 ? '' : doc.slice(end + 1)]
 }))
+/** Points that follow from something else in the manifest. */
+const implied: Record<string, string> = { files: '写了 `views`', backend: '写了 `main`', background: '写了 `app.background`', notify: '写了 `app`' }
 /** What the application knows better than a page written by hand. */
 const generated: Record<string, () => string> = {
   models: () => {
@@ -28,7 +30,7 @@ const generated: Record<string, () => string> = {
     return table(['模型', '类型', '规格', '时长', '参考素材上限'], models.map((m) =>
       [m.label, kinds[m.kind], m.sizes.join('、'), m.duration ? `${m.duration.min}–${m.duration.max} 秒` : '—', count(m.references)]))
   },
-  'plugin-permissions': () => table(['权限', '含义'], Object.entries(permissionLabels).map(([id, label]) => id === 'backend' ? ['（写了 `main`）', label] : id === 'background' ? ['（写了 `app.background`）', label] : ['`' + id + '`', label])),
+  'plugin-permissions': () => table(['权限', '含义', '怎么申请'], Object.entries(permissionPoints).map(([id, { label, about }]) => [label, about, implied[id] ?? '`permissions` 里写 `' + id + '`'])),
   'plugin-calls': () => callTable(Object.values(pluginCalls).filter((c) => !('only' in c))),
   'plugin-app-calls': () => callTable(Object.values(pluginCalls).filter((c) => 'app' in c)),
   'plugin-look': () => table(['变量', '用途'], Object.entries(lookTokens).map(([name, use]) => ['`--' + name + '`', use])),

@@ -43,7 +43,11 @@ test('a page of its own is described in the manifest, and mistakes are named', (
   assert.match(lintManifest({ ...manifest, app: { entry: 'index.html', background: true } }, has).problems.join(), /需要同时填写 main/)
   assert.match(lintManifest({ ...manifest, permissions: ['project:read'] }, has).problems.join(), /不属于任何项目/)
   assert.match(lintManifest({ ...manifest, app: { entry: 'x.html' } }, has).problems.join(), /找不到 x\.html/)
-  for (const app of [{ entry: '../a.html' }, { entry: 'index.html', phone: true }, { entry: 'index.html', other: 1 }]) assert.ok(lintManifest({ ...manifest, app }, has).problems.length, JSON.stringify(app))
+  for (const app of [{ entry: '../a.html' }, { entry: 'index.html', phone: true }]) assert.ok(lintManifest({ ...manifest, app }, has).problems.length, JSON.stringify(app))
+  // What a later application brings does not stop it here. A permission nobody knows does.
+  const later = lintManifest({ ...manifest, sound: 'x', app: { entry: 'index.html', dock: { side: 1 } } }, has)
+  assert.deepEqual([later.problems, later.manifest?.app, later.warnings.map((w) => w.split('：')[0]).sort()], [[], { entry: 'index.html' }, ['app.dock', 'sound']])
+  assert.ok(lintManifest({ ...manifest, permissions: ['camera'] }, has).problems.length)
   const names = { ...manifest, description: '看时间', locales: { en: { name: 'Clock' } } }
   assert.deepEqual(lintManifest(names, has).problems, [])
   assert.deepEqual([localized(names as any, 'en'), localized(names as any, 'zh-TW')], [{ name: 'Clock', description: '看时间' }, { name: '时钟', description: '看时间' }])
@@ -64,7 +68,7 @@ test('a folder that appears is found, asks first, and opens without any project'
   const { revision } = await ask('files.write', 'a/list.json', '[]', null)
   await assert.rejects(ask('files.write', 'a/list.json', '[1]', 'old'), /别处修改/)
   await ask('files.write', 'a/list.json', '[1]', revision)
-  assert.equal(await fs.readFile(join(userData, 'plugin-data/clock/files/a/list.json'), 'utf8'), '[1]')
+  assert.equal(await fs.readFile(join(userData, 'plugin-data/user.clock/files/a/list.json'), 'utf8'), '[1]')
   for (const path of ['../storage.json', '/etc/hosts', 'project:x']) await assert.rejects(ask('files.read', path), undefined, path)
   for (const [method, ...args] of [['project.media'], ['settings.get'], ['presets.list'], ['agent.ready'], ['project.find', ['*.csv']]] as [string, ...unknown[]][]) await assert.rejects(ask(method, ...args), /独立界面不能使用/, method)
   await assert.rejects(ask('ui.toast', 'x'), /没有这个接口/)
@@ -137,7 +141,7 @@ test('all pages share one process, and hear what it says and what the others cha
 test('a background process starts by itself, is told to end, and follows its code', async t => {
   const { on, call, userData, service, find } = await setup(t, { clock: files({ ...manifest, main: 'main.mjs', app: { entry: 'index.html', background: true } }, { 'main.mjs': counting }) })
   assert.deepEqual((await find('clock')).permissions, ['backend', 'background'])
-  const at = (name: string) => join(userData, 'plugin-data/clock/files', name), read = (name: string) => fs.readFile(at(name), 'utf8').catch(() => '')
+  const at = (name: string) => join(userData, 'plugin-data/user.clock/files', name), read = (name: string) => fs.readFile(at(name), 'utf8').catch(() => '')
   await wait(300)
   assert.equal(await read('started'), '', 'not before the user agreed')
   const key = await on('clock'), first = await until(() => read('started'), 'did not start')
@@ -159,7 +163,7 @@ test('a new version starts only after the old one has put its things away', asyn
   const main = (v: number) => `import fs from 'node:fs'\nexport default { start({ files, signal }) { fs.appendFileSync(files + '/order', 'start ${v}\\n'); signal.addEventListener('abort', () => setTimeout(() => fs.appendFileSync(files + '/order', 'end ${v}\\n'), 150)) }, methods: { hi: () => ${v} } }`
   const { base, call, userData } = await setup(t), { key, dir } = await call('plugins:develop', 'x', 'order', join(base, 's'))
   const write = (v: number) => put(join(dir, 'plugin'), files({ ...manifest, id: 'order', main: 'main.mjs', app: { entry: 'index.html', background: true } }, { 'main.mjs': main(v) }))
-  const order = () => fs.readFile(join(userData, 'plugin-data/order.dev/files/order'), 'utf8').catch(() => '')
+  const order = () => fs.readFile(join(userData, 'plugin-data', key.replace(':', '.'), 'files/order'), 'utf8').catch(() => '')
   await write(1); await call('plugins:list'); await call('plugins:enable', key, true, ['backend', 'background'])
   await until(order)
   await write(2); await call('plugins:list')
@@ -283,8 +287,8 @@ test('from source to installed: checked after every save, logged beside the sour
   assert.notEqual((await mine()).content, (await dev()).content)
   await call('plugins:install', key)
   assert.equal(await fs.readFile(join(userData, 'plugins/shoot/index.html'), 'utf8'), 'three')
-  assert.equal(await fs.readFile(join(userData, 'plugin-data/shoot/files/mine.txt'), 'utf8'), 'keep')
-  assert.deepEqual([await fs.readdir(join(userData, 'plugin-data/shoot/files')), await fs.readdir(join(userData, 'plugin-data/shoot.dev/files'))], [['mine.txt'], ['a.txt']])
+  assert.equal(await fs.readFile(join(userData, 'plugin-data/user.shoot/files/mine.txt'), 'utf8'), 'keep')
+  assert.deepEqual([await fs.readdir(join(userData, 'plugin-data/user.shoot/files')), await fs.readdir(join(userData, 'plugin-data', key.replace(':', '.'), 'files'))], [['mine.txt'], ['a.txt']])
   // Broken source stays in the list with the reason, and cannot replace the good one.
   await put(join(dir, 'plugin'), { 'plugin.json': '{' })
   assert.match((await list()).find((p: any) => p.key === key).problems.join(), /JSON/)
@@ -313,9 +317,13 @@ test('any browser can open what is written, with the same data, and nobody else 
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{24}\/$/)
   assert.ok(service.bridge(dir)!.instructions.includes(url) && service.bridge(dir)!.browser)
   // The page, in the look asked for.
-  const page = await fetch(url + '?theme=dark'), own = page.url.slice(0, page.url.indexOf('/ui/') + 1), look = JSON.parse(new URL(page.url).searchParams.get('look')!)
+  const around = await fetch(url + '?theme=dark'), frame = /<iframe src="([^"]+)"/.exec(await around.text())![1]
+  // The page around it lets nothing but the plugin into its place, so a page without the network cannot leave for one.
+  assert.match(around.headers.get('Content-Security-Policy')!, new RegExp(`frame-src ${url};[^]*frame-ancestors 'none'`))
+  assert.equal(frame, at.pathname + 'page/?theme=dark')
+  const page = await fetch(at.origin + frame), own = page.url.slice(0, page.url.indexOf('/ui/') + 1), look = JSON.parse(new URL(page.url).searchParams.get('look')!)
   assert.deepEqual([page.status, await page.text(), look.theme, Object.keys(look.tokens).length], [200, 'one', 'dark', Object.keys(lookTokens).length])
-  assert.match(page.headers.get('Content-Security-Policy')!, /sandbox allow-downloads allow-scripts[^;]*; frame-ancestors 'none'$/)
+  assert.match(page.headers.get('Content-Security-Policy')!, /sandbox allow-downloads allow-scripts[^;]*; frame-ancestors http:\/\/127\.0\.0\.1:\d+$/)
   assert.doesNotMatch(page.headers.get('Content-Security-Policy')!, /allow-same-origin/)
   const ask = async (method: string, ...args: unknown[]) => (await fetch(own + 'call', { method: 'POST', body: JSON.stringify({ method, args }) })).json()
   const events = await fetch(own + 'events'), reader = events.body!.getReader(), heard: any[] = []
@@ -323,7 +331,7 @@ test('any browser can open what is written, with the same data, and nobody else 
   assert.deepEqual(await ask('backend.call', 'twice', 4), { value: 8 })
   assert.ok(await until(() => heard.find((h) => h.event === 'done' && h.value === 8)))
   assert.deepEqual(Object.keys((await ask('files.write', 'x.txt', 'hi', null)).value), ['revision'])
-  assert.equal(await fs.readFile(join(userData, 'plugin-data/browse.dev/files/x.txt'), 'utf8'), 'hi')
+  assert.equal(await fs.readFile(join(userData, 'plugin-data', key.replace(':', '.'), 'files/x.txt'), 'utf8'), 'hi')
   assert.equal(await (await fetch(own + 'file/x.txt')).text(), 'hi')
   assert.match((await ask('project.media')).error, /独立界面不能使用/)
   assert.match((await ask('files.read', '../storage.json')).error, /路径无效/)
@@ -339,7 +347,7 @@ test('any browser can open what is written, with the same data, and nobody else 
   assert.ok(await until(() => heard.find((h) => h.reload)))
   assert.equal(await (await fetch(page.url)).text(), 'two', 'an old address leads to the new version')
   await put(join(dir, 'plugin'), { 'plugin.json': '{' }); await call('plugins:list')
-  const broken = await fetch(url)
+  const broken = await fetch(url + 'page/')
   assert.deepEqual([broken.status, broken.headers.get('refresh')], [503, '2'])
   // Only for what is written here, and the same address after a restart.
   await put(join(userData, 'plugins/clock'), files()); await call('plugins:list')

@@ -5,6 +5,8 @@ import type { ActivePlugin } from './store'
 /** Waits between tries to bring a background process back. After the last one it stays down until somebody acts. */
 const RETRY = [2000, 10_000, 30_000, 60_000]
 const STEADY = 5 * 60_000
+/** The same code with the same rights. */
+const sort = (plugin?: ActivePlugin) => plugin && [plugin.digest, ...plugin.permissions].join()
 
 export interface AppHooks {
   /** Makes the process without starting it. */
@@ -57,16 +59,23 @@ export class AppRun {
   }
   private async launch() {
     if (this.closed || !this.plugin.manifest.main) return
-    const process = await this.process()
-    await process.launch().catch((error) => { if (this.backend !== 'waiting' && !this.closed) this.set('failed', (error as Error).message) })
+    const process = await this.process().catch((error) => { if (!this.closed) this.set('failed', (error as Error).message) })
+    if (!process) return
+    this.timer = undefined
+    // The waits between tries are kept here, so the limit for pages that keep asking does not apply.
+    await process.launch(this.background).catch((error) => {
+      if (this.closed || this.timer) return
+      // Nothing else is going to try again, so it must not look as if.
+      if (this.background) this.again((error as Error).message); else this.set('failed', (error as Error).message)
+    })
   }
   private again(problem: string) {
     if (this.backend === 'running' && Date.now() - (this.since ?? 0) > STEADY) this.tries = 0
     const wait = this.retry[this.tries++]
-    if (wait === undefined) return this.set('failed', problem)
+    if (wait === undefined) { this.timer = undefined; return this.set('failed', problem) }
     this.set('waiting', problem)
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => void this.launch().catch(() => {}), wait).unref()
+    this.timer = setTimeout(() => void this.launch().catch((error) => { if (!this.closed) this.set('failed', (error as Error).message) }), wait).unref()
   }
   /** Until it is asked something, or for a background process until it is started again. */
   async stop() {
@@ -88,10 +97,10 @@ export class AppRuns {
   private ending = new Set<Promise<void>>()
   constructor(private hooks: AppHooks) {}
   get(key: string) { return this.runs.get(key) }
-  /** @returns keys whose old run is over, so pages opened from it are too. */
+  /** Pages of a run that is over go on with their own version, and move to the new run. */
   sync(active: ActivePlugin[]) {
     const now = new Map(active.filter((p) => p.manifest.app).map((p) => [p.key, p])), over: AppRun[] = [], ends = new Map<string, Promise<void>>()
-    for (const [key, run] of this.runs) if (now.get(key)?.digest !== run.plugin.digest) {
+    for (const [key, run] of this.runs) if (sort(now.get(key)) !== sort(run.plugin)) {
       this.runs.delete(key)
       over.push(run)
       const end = run.close().catch(() => {}).finally(() => this.ending.delete(end))
@@ -104,9 +113,10 @@ export class AppRuns {
       if (plugin.manifest.app!.background) void run.start().catch(() => {})
     }
     if (over.length) this.hooks.changed()
-    return over
   }
   status(): Record<string, PluginStatus> { return Object.fromEntries([...this.runs].map(([key, run]) => [key, run.status()])) }
+  /** Once everything that was told to end has ended. */
+  async settled() { await Promise.all(this.ending) }
   async close() {
     const all = [...this.runs.values()]
     this.runs.clear()

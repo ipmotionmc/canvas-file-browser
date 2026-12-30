@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { Check, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
-import { permissionLabels, type PluginInfo, type PluginPage } from '@core/plugins'
+import { Check, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, TriangleAlert, X } from 'lucide-react'
+import { may, type PluginInfo, type PluginPage } from '@core/plugins'
 import type { Entry, MenuItem } from '@core/types'
 import { goBack, useMobile } from '../mobile/nav'
 import { useT } from '../preferences/i18n'
@@ -9,6 +9,7 @@ import { host, native, phone } from '../sources/runtime'
 import { toast } from '../ui/ops'
 import { Activity } from './Activity'
 import { PluginIcon, tintOf } from './look'
+import { Permissions } from './Permissions'
 import { PageNotes, PagePlace } from './PluginLayer'
 import { appId, closeApp, enablePlugin, installedOf, installPlugin, markDirty, openSource, pluginName, showPlugins, sourceOf, usePlugins } from './store'
 import { usePage } from './usePage'
@@ -31,12 +32,8 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
   const list = usePlugins((s) => s.list), dev = plugin.scope === 'dev', installed = dev ? installedOf(list, plugin) : undefined, same = !!installed && installed.content === plugin.content
   /** Where it is changed: here, or in the source it was installed from. */
   const written = dev ? plugin : sourceOf(list, plugin)
-  const [installing, setInstalling] = useState(false)
-  const install = async () => {
-    if (installed && !confirm(tr('用开发版 {new} 替换已安装的 {old} 吗？已安装插件的数据会保留。').replace('{new}', plugin.manifest?.version ?? '').replace('{old}', installed.manifest?.version ?? ''))) return
-    setInstalling(true)
-    try { await installPlugin(plugin); toast(tr('已安装。侧边栏里没有「开发版」标记的就是它。'), { kind: 'ok' }) } catch (error) { toast(problem(error), { kind: 'bad' }) } finally { setInstalling(false) }
-  }
+  const dirty = usePlugins((s) => s.dirty.has(appId(plugin.key)))
+  const [asking, ask] = useState(false)
   const [log, showLog] = useState(false), reload = useRef<() => void>(undefined)
   const name = pluginName(plugin, locale), status = usePlugins((s) => s.status[plugin.key])
   const close = () => {
@@ -51,7 +48,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
     const items: MenuItem[] = [
       { id: 'reload', label: tr('重新载入') },
       ...(mobile ? [{ id: 'log', label: tr('活动记录') }] : []),
-      ...(!phone && plugin.manifest?.main && plugin.state === 'on' ? [{ id: 'restart', label: tr(running ? '重启后台' : '启动后台') }, ...(running ? [{ id: 'stop', label: tr('停止后台') }] : [])] : []),
+      ...(!phone && may(plugin, 'backend') && plugin.state === 'on' ? [{ id: 'restart', label: tr(running ? '重启后台' : '启动后台') }, ...(running ? [{ id: 'stop', label: tr('停止后台') }] : [])] : []),
       ...(!phone ? [{ type: 'separator' as const }, ...(native ? [{ id: 'folder', label: tr(dev ? '打开源码目录' : '打开插件文件夹') }] : []), ...(dev && native && plugin.state === 'on' ? [{ id: 'browser', label: tr('在内置浏览器里打开') }] : []), { id: 'about', label: tr('详情与权限') }] : []),
     ]
     const id = await host.popupMenu(items, left, bottom)
@@ -69,13 +66,15 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
       : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}{dev && <em className="plugin-dev">{tr('开发版')}</em>}</strong>
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
         {written && !phone && <button type="button" title={tr('把源码作为项目打开，在里面和 Agent 一起改')} onClick={() => act(openSource(written.source!, onRoot))}><PencilLine />{tr('修改')}</button>}
-        {dev && !phone && <button type="button" className="plugin-install" disabled={plugin.state !== 'on' || same || installing} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => void install()}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
+        {dev && !phone && <button type="button" className="plugin-install" aria-pressed={asking} disabled={plugin.state !== 'on' || same} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => ask(!asking)}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
         <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={close}><X /></button>
       </header>}
     <div className="plugin-app-body">
-      {plugin.state === 'on' ? <AppFrame plugin={plugin} visible={visible} reload={reload} /> : <Gate plugin={plugin} />}
+      {/* What nobody saved yet is still on the page, so it goes only once that is done. */}
+      {plugin.state === 'on' || dirty ? <AppFrame plugin={plugin} visible={visible} reload={reload} /> : <Gate plugin={plugin} />}
+      {asking && !same && <Install plugin={plugin} installed={installed} close={() => ask(false)} />}
       {log && <Activity plugin={plugin} close={() => showLog(false)} />}
     </div>
   </section>
@@ -95,7 +94,7 @@ async function action(plugin: PluginInfo, page: PluginPage, method: string, [val
     case 'ui.dirty': return markDirty(appId(plugin.key), value)
     case 'ui.copy': return host.copyText(value)
     case 'ui.browse':
-      if (!plugin.permissions.includes('network')) throw Error('插件没有访问网络的权限')
+      if (!may(usePlugins.getState().list.find((p) => p.key === plugin.key) ?? plugin, 'network')) throw Error('插件没有访问网络的权限')
       if (!native) return void open(value, '_blank', 'noopener')
       return void await window.desktop.browser.run({ kind: 'open', url: value })
     case 'ui.export': {
@@ -109,21 +108,37 @@ async function action(plugin: PluginInfo, page: PluginPage, method: string, [val
   }
 }
 
-export function Permissions({ plugin }: { plugin: PluginInfo }) {
-  const tr = useT()
-  return <ul className="plugin-permissions">{plugin.permissions.length ? plugin.permissions.map((p) => <li key={p} data-strong={p === 'process' || undefined}><ShieldCheck />{tr(permissionLabels[p])}</li>)
-    : <li><ShieldCheck />{tr(plugin.manifest?.app ? '只能读写它自己的数据，不能访问网络和其他文件。' : '只能查看和修改用它打开的文件，不能访问网络和其他文件。')}</li>}</ul>
+/** Before a copy of it is installed: all it will be able to do there, and what is new about that. */
+function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?: PluginInfo; close: () => void }) {
+  const tr = useT(), locale = usePreferences((s) => s.locale), [busy, setBusy] = useState(false), [error, fail] = useState('')
+  const install = async () => {
+    setBusy(true)
+    fail('')
+    try { await installPlugin(plugin); close(); toast(tr('已安装。侧边栏里没有「开发版」标记的就是它。'), { kind: 'ok' }) } catch (error) { fail(problem(error)) } finally { setBusy(false) }
+  }
+  return <div className="plugin-gate plugin-installing" role="dialog" aria-label={tr('安装')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}><div>
+    <span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
+    <h2>{tr(installed ? '更新「{name}」' : '安装「{name}」').replace('{name}', pluginName(plugin, locale))}</h2>
+    {installed && installed.from !== plugin.key && <p className="plugin-alert"><TriangleAlert />{tr('已安装的「{name}」不是从这个源码安装的，它的数据会交给这个插件。').replace('{name}', pluginName(installed, locale))}</p>}
+    <p>{installed ? tr('用开发版 {new} 替换已安装的 {old}，已安装插件的数据会保留。').replace('{new}', plugin.manifest?.version ?? '').replace('{old}', installed.manifest?.version ?? '') : tr('安装后它从安装目录运行，用自己的数据，和开发版分开。')}</p>
+    <h3>{tr('它会获得这些权限')}</h3>
+    <Permissions plugin={plugin} before={installed} />
+    {error && <p role="alert">{error}</p>}
+    <footer><button type="button" onClick={close}>{tr('取消')}</button><button type="button" className="primary" autoFocus disabled={busy} onClick={() => void install()}>{tr(installed ? '更新安装' : '安装')}</button></footer>
+  </div></div>
 }
 /** Instead of the page while it may not run: what it wants, or what is wrong with it. */
 function Gate({ plugin }: { plugin: PluginInfo }) {
-  const tr = useT(), [error, fail] = useState(''), broken = plugin.state === 'invalid'
+  const tr = useT(), [error, fail] = useState(''), [auto, setAuto] = useState(false), broken = plugin.state === 'invalid', writing = plugin.scope === 'dev' && plugin.permissions.length > 0
   return <div className="plugin-gate"><div>
     <span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
     <h2>{tr(broken ? '插件还不能运行' : '启用前请确认')}</h2>
     {broken ? <ul>{plugin.problems.map((text) => <li key={text}>{text}</li>)}</ul> : <>
       <p>{tr(plugin.state === 'changed' ? '内容或权限已变化，需要重新确认才能运行。' : '启用后，它会获得下面列出的权限。只启用来源可信的插件，内容变化后会再次询问。')}</p>
       <Permissions plugin={plugin} />
-      {phone ? <p>{tr('请在电脑上确认。')}</p> : <button type="button" className="primary" onClick={() => void enablePlugin(plugin, true).catch((e) => fail(problem(e)))}>{tr('启用')}</button>}
+      {writing && <p>{tr('开发期间，Agent 改动的代码会直接以这些权限运行，不会逐条询问。')}</p>}
+      {writing && plugin.permissions.includes('process') && !phone && <label><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /><span>{tr('它能运行本机程序，所以每次改动都要确认。勾选后不再确认。')}</span></label>}
+      {phone ? <p>{tr('请在电脑上确认。')}</p> : <button type="button" className="primary" onClick={() => void enablePlugin(plugin, true, auto).catch((e) => fail(problem(e)))}>{tr('启用')}</button>}
     </>}
     {error && <p role="alert">{error}</p>}
   </div></div>

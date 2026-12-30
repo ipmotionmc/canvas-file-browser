@@ -10,6 +10,10 @@ export interface ProcessOptions {
   /** Not there for a page of its own, which belongs to no project. */
   project?: string
   permissions: PluginPermission[]
+  /** It may look at the opened file and not change it. */
+  readonly?: boolean
+  /** Started once more to see whether it runs, with nothing in its folders. */
+  trial?: boolean
   /** Paths of FFmpeg and similar, only for plugins that may run programs. */
   tools?: Record<string, string>
   onEvent(name: string, value: unknown): void
@@ -48,20 +52,21 @@ export class PluginProcess {
   private flags() {
     const { runner, dir, data, target, project, permissions } = this.options
     const both = (path: string) => [path, path + (process.platform === 'win32' ? '\\*' : '/*')]
-    const read = [runner, ...both(dir), ...both(data), ...both(target)], write = [...both(data), ...both(target)]
+    const read = [runner, ...both(dir), ...both(data), ...both(target)], write = [...both(data), ...(this.options.readonly ? [] : both(target))]
     if (project && (permissions.includes('project:read') || permissions.includes('project:write'))) read.push(...both(project))
     if (project && permissions.includes('project:write')) write.push(...both(project))
     return ['--permission', ...read.map((p) => '--allow-fs-read=' + p), ...write.map((p) => '--allow-fs-write=' + p),
       ...(permissions.includes('process') ? ['--allow-child-process'] : []), '--max-old-space-size=512', '--disable-warning=SecurityWarning', '--disable-warning=ExperimentalWarning']
   }
-  private start() {
+  /** @param again the caller has its own patience and decides when to stop trying */
+  private start(again = false) {
     return this.starting ??= new Promise<ChildProcess>((resolve, reject) => {
       const recent = this.crashes = this.crashes.filter((at) => Date.now() - at < 60_000)
-      if (recent.length >= 3) throw Error('插件后台连续崩溃，已暂停启动。修正后重新打开标签，或稍后再试')
+      if (!again && recent.length >= 3) throw Error('插件后台连续崩溃，已暂停启动。修正后重新打开标签，或稍后再试')
       const { runner, dir, main, data, target, project, permissions, tools } = this.options
       const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => KEEP.test(name))), ELECTRON_RUN_AS_NODE: '1', ...(permissions.includes('process') && tools) }
       const shared = permissions.some((p) => p.startsWith('project:')) ? project : undefined
-      const child = fork(runner, [JSON.stringify({ main, context: { target, files: target, data, project: shared } })], {
+      const child = fork(runner, [JSON.stringify({ main, context: { target, files: target, data, project: shared, trial: !!this.options.trial } })], {
         cwd: dir, env, execPath: process.execPath, execArgv: this.flags(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'json',
         // Its own group, so programs it started stop with it.
         detached: process.platform !== 'win32',
@@ -107,9 +112,9 @@ export class PluginProcess {
     if (!this.calls.size && this.options.idleMs !== 0) this.idle = setTimeout(() => this.stop(), this.options.idleMs ?? 60_000).unref()
   }
   /** Runs it without asking anything. */
-  async launch() {
+  async launch(again = false) {
     if (this.closed) throw Error('插件已关闭')
-    await this.start()
+    await this.start(again)
   }
   async call(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     if (this.closed) throw Error('插件已关闭')

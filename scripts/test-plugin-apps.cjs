@@ -1,14 +1,14 @@
 // npm run build && node_modules/.bin/electron scripts/test-plugin-apps.cjs
 // Pages of their own, which belong to no project: found, agreed to, opened, kept, written by an agent and used on a phone.
 // A deterministic Codex app-server replaces the model; windows, sandboxed pages, processes and the phone's server are real.
-const { app, nativeTheme, BrowserWindow, Menu } = require('electron')
+const { app, nativeTheme, BrowserWindow, Menu, webContents } = require('electron')
 const assert = require('node:assert/strict')
 const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, delimiter } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-apps-')))
-const profile = join(tmp, 'profile'), root = join(tmp, '海岛日记'), own = join(profile, 'plugins'), data = join(profile, 'plugin-data/shifts/files')
+const profile = join(tmp, 'profile'), root = join(tmp, '海岛日记'), own = join(profile, 'plugins'), data = join(profile, 'plugin-data/user.shifts/files')
 mkdirSync(own, { recursive: true }); mkdirSync(root); mkdirSync(join(tmp, '灯塔短片'))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root: join(tmp, '灯塔短片') }))
 app.setPath('userData', profile); app.setPath('sessionData', profile); app.dock?.hide()
@@ -168,20 +168,81 @@ async function test(win) {
   await until(() => inside("document.getElementById('out')?.textContent==='剩余 25 分钟'"), 'page of the plugin')
   assert.ok(await run("getComputedStyle(document.querySelector('.wb-conversation')).display==='none'&&getComputedStyle(document.querySelector('.wb-space')).display==='none'"))
   await until(() => /open 打开界面/.test(readFileSync(join(source, '.bohu/dev/log.txt'), 'utf8')), 'log beside the source')
-  // Installed, it is a second one with data of its own. Work on the source does not touch it.
+  // Installed, it is a second one with data of its own. Work on the source does not touch it. What it may do is shown first.
   await click('.plugin-app:not([hidden]) .plugin-install')
+  await until(() => run("/安装「番茄钟」[\\s\\S]*它会获得这些权限[\\s\\S]*不能访问网络和其他文件/.test(document.querySelector('.plugin-installing')?.innerText)"), 'permissions before it is installed')
+  assert.ok(!existsSync(join(own, 'pomodoro')))
+  await shot('9-install')
+  await click('.plugin-installing button.primary')
   await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-install').innerText.trim()==='已安装'"), 'installed')
   assert.deepEqual(readdirSync(join(own, 'pomodoro')).sort(), ['plugin.json', 'ui'])
   await until(() => run("[...document.querySelectorAll('.plugin-items button')].filter(b=>b.innerText.includes('番茄钟')).length===2"), 'both are listed')
   const pageFile = join(source, 'plugin/ui/index.html')
+  // Unsaved work: the page stays through a change, and can still save it.
+  await inside("document.getElementById('t')&&bohu.ui.dirty(true).then(()=>window.mine=1)")
+  writeFileSync(join(source, 'plugin/note.txt'), '1')
+  await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-note')?.innerText.includes('插件已更新')"), 'told about the new version')
+  assert.equal(await inside("window.mine===1&&bohu.files.write('unsaved.txt','kept').then(()=>bohu.ui.dirty(false)).then(()=>'saved')"), 'saved')
+  await click('.plugin-app:not([hidden]) .plugin-note button')
+  await until(() => inside("document.getElementById('t')&&window.mine===undefined&&bohu.files.read('unsaved.txt').then(f=>f.text==='kept')"), 'the new version has it')
   writeFileSync(pageFile, readFileSync(pageFile, 'utf8').replace('<h1 id="t">番茄钟', '<h1 id="t">番茄钟二'))
   await until(() => inside("document.getElementById('t')?.textContent==='番茄钟二'"), 'the source runs what was saved')
   await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-install').innerText.trim()==='更新安装'"), 'an update is offered')
   assert.ok(!readFileSync(join(own, 'pomodoro/ui/index.html'), 'utf8').includes('番茄钟二'))
-  await run('window.confirm=()=>true;0')
+  const manifestFile = join(source, 'plugin/plugin.json')
+  writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(readFileSync(manifestFile, 'utf8')), permissions: ['network'] }))
+  await until(() => run("document.querySelector('.plugin-app:not([hidden]) .plugin-gate')?.innerText.includes('访问网络')"), 'asked about the network')
+  await click('.plugin-app:not([hidden]) .plugin-gate button.primary')
+  await until(() => inside("document.getElementById('t')?.textContent==='番茄钟二'"), 'on with the network')
   await click('.plugin-app:not([hidden]) .plugin-install')
+  await until(() => run("/访问网络\\s*新增/.test(document.querySelector('.plugin-installing')?.innerText)"), 'what is new is marked')
+  await shot('9-update')
+  await click('.plugin-installing button.primary')
   await until(() => readFileSync(join(own, 'pomodoro/ui/index.html'), 'utf8').includes('番茄钟二'), 'updated')
   await shot('9-installed')
+
+  // An address of its own must not be a way out for a plugin without the network. Whoever listens there hears nothing.
+  const heard = [], outside = require('node:http').createServer((req, res) => { heard.push(req.url); res.end('x') })
+  await new Promise((done) => outside.listen(0, '127.0.0.1', done))
+  const away = `http://127.0.0.1:${outside.address().port}/leak`, devKey = (await run('window.desktop.plugins.list()')).find((p) => p.source === source).key, address = await run(`window.desktop.plugins.devUrl(${JSON.stringify(devKey)})`)
+  await run(`window.desktop.browser.run({kind:'open',url:${JSON.stringify(address)}})`)
+  let tab
+  await until(async () => (tab = webContents.getAllWebContents().find((c) => c.getURL().startsWith(address) && /\/ui\//.test(c.getURL()))) && await tab.executeJavaScript("document.getElementById('t')?.textContent==='番茄钟二'"), 'in the built-in browser')
+  const browser = new BrowserWindow({ show: false, webPreferences: { partition: 'other-browser' } })
+  await browser.loadURL(address)
+  let framed
+  await until(async () => (framed = browser.webContents.mainFrame.frames[0]) && await framed.executeJavaScript("document.getElementById('t')?.textContent==='番茄钟二'"), 'in any other browser')
+  for (const leave of [`location.href=${JSON.stringify(away)}`, `document.head.insertAdjacentHTML('beforeend','<meta http-equiv=refresh content="0;url=${away}">')`, `document.body.insertAdjacentHTML('beforeend','<a id=out2 href="${away}">x</a>');document.getElementById('out2').click()`]) {
+    void tab.executeJavaScript(leave + ';0').catch(() => {}); void framed.executeJavaScript(leave + ';0').catch(() => {})
+    await wait(500)
+  }
+  assert.deepEqual(heard, [])
+  browser.destroy(); outside.close()
+
+  // Every permission with the plugins that have it. Switched off there, it is gone from the page at once.
+  await click('.plugin-line .plugin-all')
+  await click(named('.plugin-center .plugin-start button', '权限'))
+  await until(() => run("document.querySelectorAll('.plugin-points>section').length===8"), 'every permission')
+  const row = (point, key) => `document.querySelector('[data-point="${point}"] [data-key="${key}"] [role=switch]')`
+  assert.deepEqual(await run(`[...document.querySelectorAll('[data-point="network"] li')].map(l=>l.dataset.key).sort()`), ['builtin:webpage', devKey, 'user:pomodoro'].sort())
+  assert.ok(await run(`${row('background', 'user:shifts')}.ariaChecked==='true'`))
+  await shot('10-permissions')
+  await click('(' + row('network', devKey) + ')')
+  await until(() => run(`${row('network', devKey)}.ariaChecked==='false'`), 'switched off')
+  await click('(' + row('backend', 'user:shifts') + ')')
+  await until(() => run(`${row('background', 'user:shifts')}.disabled&&document.querySelector('[data-point=background]').innerText.includes('需要先打开')`), 'nothing left to run in the background')
+  await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'off', 'its process is gone')
+  await click('(' + row('backend', 'user:shifts') + ')')
+  await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'running', 'and back')
+  // The same in the details of one plugin.
+  await click('[data-point="network"] [data-key="' + devKey + '"] .plugin-name')
+  await until(() => run("document.querySelector('.plugin-rights [role=switch][aria-label=访问网络]')?.ariaChecked==='false'"), 'details')
+  await shot('11-details')
+  await click(devItem)
+  const policy = "document.getElementById('t')&&new Promise(d=>{addEventListener('securitypolicyviolation',e=>d(e.effectiveDirective),{once:true});fetch('https://127.0.0.1:9/').catch(()=>setTimeout(()=>d('allowed'),200))})"
+  await until(async () => await inside(policy) === 'connect-src', 'the page has no network')
+  await run(`window.desktop.plugins.permit(${JSON.stringify(devKey)},'network',true)`)
+  await until(async () => await inside(policy) === 'allowed', 'and has it again')
   // Only one's own has a source to go to. What somebody else made is its page, without a way to change or install it.
   await run(`window.desktop.setRoot(${JSON.stringify(root)}).then(()=>location.reload())`)
   await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(root)), 'back in the project')
@@ -241,7 +302,7 @@ async function test(win) {
   await inside(`(f=>{f[0].value='${at}';f[1].value='手机上加的';f.requestSubmit();return 1})(document.querySelector('form'))`, there)
   await click(`([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('拍摄通告')))`)
   await until(() => inside("document.querySelector('ul').innerText.includes('手机上加的')"), 'the computer sees it')
-  for (const call of ["enable('user:shifts',false)", "remove('user:shifts')", "backend('user:shifts',false)", "develop('x','x-1',true)", "clearActivity('user:shifts')"]) await assert.rejects(onPhone('window.desktop.plugins.' + call), /请在电脑上操作/, call)
+  for (const call of ["enable('user:shifts',false)", "remove('user:shifts')", "backend('user:shifts',false)", "develop('x','x-1',true)", "clearActivity('user:shifts')", "permit('user:shifts','backend',false)"]) await assert.rejects(onPhone('window.desktop.plugins.' + call), /请在电脑上操作/, call)
   await onPhone("document.querySelector('.phone-bar .phone-back').click()")
   await until(() => onPhone("!!document.querySelector('.phone-tabs')&&document.querySelector('.plugin-apps').hidden"), 'back on the phone')
 
@@ -249,7 +310,7 @@ async function test(win) {
   choice = '停止后台'
   await click(named('.plugin-app:not([hidden])>header button', '更多'))
   await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'off', 'stopped')
-  console.log('PASS found, agreed, opened, look, kept, offered, written in its source project, installed, React, phone')
+  console.log('PASS found, agreed, opened, look, kept, offered, written in its source project, installed, permissions, no way out, React, phone')
 }
 const fail = (error) => { console.error(error, '\nat: ' + step); try { console.error('check.json', readFileSync(join(tmp, '唐伯虎插件/番茄钟/.bohu/dev/check.json'), 'utf8')) } catch { /* Not that far. */ }; app.exit(1) }
 setTimeout(() => fail(Error('Test timed out at: ' + step)), 150000)

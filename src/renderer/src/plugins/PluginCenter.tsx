@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AppWindow, ArrowLeft, FolderOpen, Hammer, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, FolderOpen, Hammer, LoaderCircle, Search, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
 import { localized } from '@core/pluginLook'
 import { permissionLabels, type PluginInfo } from '@core/plugins'
 import type { Entry } from '@core/types'
@@ -12,12 +12,12 @@ import { useUi, workspaceReference } from '../ui/store'
 import { engine } from '../App'
 import { PluginIcon, tintOf, useLook } from './look'
 import { Activity } from './Activity'
-import { Permissions, problem as message } from './AppLayer'
+import { problem as message } from './AppLayer'
+import { PermissionCenter, Permissions, scopeNames as scopes } from './Permissions'
 import { closeApp, enablePlugin, keepWriting, offerPlugin, openSource, pluginName, refreshPlugins, showApp, startWriting, usePlugins, type Wish } from './store'
 import '../workbench/skills.css'
 import './plugins.css'
 
-const scopes = { builtin: '内置', user: '个人', project: '当前项目', dev: '开发版' } as const
 const placeKey = 'plugin-source-place'
 
 /** What a plugin opens, in words a person can check. */
@@ -34,13 +34,15 @@ type Group = '全部' | '内置' | '我的'
 
 export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
   const tr = useT(), list = usePlugins((s) => s.list)
-  const key = usePlugins((s) => s.detail), building = usePlugins((s) => s.build), [asking, ask] = useState(false)
+  const key = usePlugins((s) => s.detail), building = usePlugins((s) => s.build), points = usePlugins((s) => s.points), [asking, ask] = useState(false)
   const select = (detail?: string) => usePlugins.setState({ detail })
   const [group, filter] = useState<Group>('全部'), [query, search] = useState(''), [error, fail] = useState('')
   const close = () => usePlugins.setState({ center: false })
   const active = list.find((p) => p.key === key)
   useEffect(() => { void refreshPlugins().catch((e) => fail(message(e))) }, [])
-  const back = () => { usePlugins.setState({ detail: undefined, build: undefined }); ask(false); fail('') }
+  const inside = !!(active || building || points)
+  /** From a plugin that was opened in the list of permissions back to that list. */
+  const back = () => { usePlugins.setState(active ? { detail: undefined } : { build: undefined, points: false }); ask(false); fail('') }
   const enable = async (plugin: PluginInfo, on: boolean) => {
     fail('')
     try {
@@ -63,7 +65,7 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
     try { const key = await window.desktop.plugins.link(source); await refreshPlugins(); showApp(key) } catch (e) { fail(message(e)) }
   }
   const remove = async (plugin: PluginInfo) => {
-    if (!confirm(tr('把「{name}」移到废纸篓吗？它保存的数据会保留。').replace('{name}', nameOf(plugin)))) return
+    if (!confirm(tr('把「{name}」移到废纸篓吗？它的数据会另外保留，从同一份源码重新安装时恢复。').replace('{name}', nameOf(plugin)))) return
     try { closeApp(plugin.key); usePlugins.setState({ list: await window.desktop.plugins.remove(plugin.key), detail: undefined }) } catch (e) { fail(message(e)) }
   }
   // What did not come with the application is shown in full before it runs.
@@ -74,17 +76,17 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
   }
   const shown = list.filter((p) => (group === '全部' || (p.scope === 'builtin') === (group === '内置')) &&
     [nameOf(p), aboutOf(p) ?? '', ...opens(p)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-  return <section className="skill-page plugin-center" aria-label={tr('插件')} onKeyDown={(e) => { if (e.key === 'Escape' && (active || building)) { e.stopPropagation(); back() } }}>
+  return <section className="skill-page plugin-center" aria-label={tr('插件')} onKeyDown={(e) => { if (e.key === 'Escape' && inside) { e.stopPropagation(); back() } }}>
     <header>
-      <button onClick={active || building ? back : close}><ArrowLeft />{active || building ? tr('全部插件') : tr('返回工作区')}</button>
+      <button onClick={inside ? back : close}><ArrowLeft />{tr(!inside ? '返回工作区' : active && points ? '插件权限' : '全部插件')}</button>
       <span>{tr('插件')}</span>
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
-          <div className="plugin-start">{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
+          <div className="plugin-start"><button onClick={() => usePlugins.setState({ points: true })}><ShieldCheck />{tr('权限')}</button>{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
         </div>
         <div className="skill-filter">
           {(['全部', '内置', '我的'] as const).map((g) => <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>)}
@@ -146,8 +148,8 @@ function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, re
       {plugin.source && <><dt>{tr('源码目录')}</dt><dd className="plugin-path">{plugin.source}</dd></>}
       {!!kinds.length && <><dt>{tr('打开')}</dt><dd><Kinds list={kinds} /></dd></>}
       {!!made.length && <><dt>{tr('可以新建')}</dt><dd>{made.join('、')}</dd></>}
-      <dt>{tr('权限')}</dt><dd><Permissions plugin={plugin} /></dd>
-    </dl>
+      </dl>
+    {plugin.manifest && <section className="plugin-rights"><h2>{tr('权限')}</h2><Permissions plugin={plugin} edit /></section>}
     {(app || plugin.scope !== 'builtin') && <Activity plugin={plugin} />}
     {plugin.scope === 'dev' && <button className="plugin-remove" onClick={unlink}>{tr('从列表移除，保留源码')}</button>}
     {plugin.scope === 'user' && native && <button className="plugin-remove" onClick={remove}><Trash2 />{tr('删除插件')}</button>}

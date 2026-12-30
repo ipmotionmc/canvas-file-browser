@@ -34,6 +34,6 @@ export function Activity({ plugin, close }: { plugin: PluginInfo; close?: () => 
     <div className="plugin-activity-kinds" role="group" aria-label={tr('筛选')}>{(Object.keys(groups) as (keyof typeof groups)[]).map((g) => <button type="button" key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>)}</div>
     {shown && !shown.length && <p className="plugin-activity-none">{tr(group === '全部' ? '打开、调用和报错都会记在这里，只保存在这台电脑上。' : '没有这类记录')}</p>}
     <ol>{shown?.map((l) => <li key={l.id} data-kind={l.kind}><time dateTime={new Date(l.at).toISOString()}>{time(l.at)}</time>
-      <span>{l.kind === 'call' ? tr('调用') + ' ' + l.text : tr(l.text)}<small>{[l.phone && tr('手机'), l.ms !== undefined && l.ms + ' ms', l.n && '×' + l.n].filter(Boolean).join(' · ')}</small></span></li>)}</ol>
+      <span>{l.kind === 'call' ? tr('调用') + ' ' + l.text : l.kind === 'allow' ? l.text.split('：').map(tr).join(tr('：')) : tr(l.text)}<small>{[l.phone && tr('手机'), l.ms !== undefined && l.ms + ' ms', l.n && '×' + l.n].filter(Boolean).join(' · ')}</small></span></li>)}</ol>
   </aside>
 }

@@ -26,7 +26,7 @@
   "main": "main.mjs", "app": { "entry": "ui/index.html", "background": true } }
 ```
 
-它属于用户，不属于项目：放在 `用户数据/plugins/<编号>`，数据在 `用户数据/plugin-data/<编号>/files`，切换项目时继续运行。项目里的插件写 `app` 会提示有误。
+它属于用户，不属于项目：放在 `用户数据/plugins/<编号>`，数据在 `用户数据/plugin-data/user.<编号>/files`，切换项目时继续运行。项目里的插件写 `app` 会提示有误。
 
 | 部分 | 行为 |
 | --- | --- |
@@ -42,14 +42,15 @@
 | --- | --- | --- |
 | 位置 | 用户选的任何地方，默认 `~/唐伯虎插件/<名称>` | `用户数据/plugins/<编号>` |
 | 运行的内容 | `plugin.json` 所在的文件夹。先找 `plugin`、`dist`、`build`、`out`，再找根目录和三层以内的其他位置 | 点「安装」时的副本 |
-| 数据 | `plugin-data/<编号>.dev` | `plugin-data/<编号>` |
-| 文件变化 | 直接生效，权限增加时才询问 | 重新确认，或再次安装 |
+| 数据 | `plugin-data/dev.<源码路径的散列>` | `plugin-data/user.<编号>` |
+| 文件变化 | 直接生效。权限或会打开的文件增加时询问；有 `process` 权限的每次改动都询问，用户可以选择不再确认 | 重新确认，或再次安装 |
 
 - 两者的键不同，同时运行，互不影响。`store.install` 先写到隐藏的临时文件夹再换过去，中途失败时原来的保留。
-- 源码目录记在 `plugins.json` 的 `sources` 里。打开的项目如果是插件源码（`api` 为 1 且有 `app`），会以「待确认」列出，启用后才加入。
+- 点「安装」先列出权限，更新时标出新增的。开发版里关掉的权限，安装后同样关着。
+- 源码目录记在 `plugins-more.json` 的 `sources` 里。这个文件和 `plugins.json` 分开，旧版客户端保存时不会丢掉它。打开的项目如果是插件源码（`api` 为 1 且有 `app`），会以「待确认」列出，启用后才加入。
 - 文件变化停下 1.2 秒后自动检查一次，结果写到源码目录的 `.bohu/dev/check.json`，活动写到 `log.txt`，说明写到 `guide.md`。这样在任何工具里运行的 Agent 都能调试，不需要接入客户端。
 - 源码目录就是普通项目，对话、画布和文件都用现有的功能，会话系统不知道插件的存在。`bridge` 只按工作目录决定给哪些工具。界面右上角的「修改」把源码作为项目打开，只有自己开发的插件才有。插件本身没有会话。
-- 开发版有一个本机地址，由 [src/main/plugins/devServer.ts](../src/main/plugins/devServer.ts) 提供：只监听 `127.0.0.1`，地址里的密钥由本机种子算出，重启后不变。页面仍在没有来源的沙箱里，`bohu.js` 发现自己没有被嵌入时，改用 HTTP 和事件流调用同一套接口，数据和后台与侧边栏里的相同。写插件的对话因此可以直接用内置浏览器截图、点击和看控制台，不需要另外的截图功能。已安装的插件没有这个地址。
+- 开发版有一个本机地址，由 [src/main/plugins/devServer.ts](../src/main/plugins/devServer.ts) 提供：只监听 `127.0.0.1`，地址里的密钥由本机种子算出，重启后不变。页面仍在没有来源的沙箱里，`bohu.js` 发现自己没有被嵌入时，改用 HTTP 和事件流调用同一套接口，数据和后台与侧边栏里的相同。地址本身是一层外框，只允许装下这个插件，没有联网权限的页面因此不能靠跳转把内容带出去；内置浏览器直接打开里面的页面（`page/`），由 `leavesPlugin` 拦住跳转。写插件的对话因此可以直接用内置浏览器截图、点击和看控制台，不需要另外的截图功能。已安装的插件没有这个地址。
 - 后台用 `notify` 弹系统通知，由 `PluginOptions.notify` 显示，不需要 `process` 权限，每分钟最多三条。
 
 **对话不受影响。** 普通对话只多一个 `plugin_new` 工具和一行说明，用户要求写插件时，它打开填好的表单，不读取任何说明。编写插件的对话开始时只有必要的部分，后台、数据、联网、手机、外观各是一篇，用 `plugin_guide` 按需读取。`plugin_check` 用空数据在电脑和手机宽度下各打开一次，`plugin_log` 读取活动记录。`用户数据/plugins/README.md` 是完整说明，供其他 Agent 工具使用，每次启动时更新。
@@ -78,7 +79,7 @@
 
 没有写的部分使用通用图标和主题色。让 Agent 写插件时，它会一并画好。
 
-图片在插件启用之前就会显示，因此只当作图片处理：SVG 里的脚本、外部图片和字体都不会生效，也不能引用插件以外的文件。换图标和其他改动一样，会要求重新确认。旧版本的客户端不认识 `look`，会提示清单有误。
+图片在插件启用之前就会显示，因此只当作图片处理：SVG 里的脚本、外部图片和字体都不会生效，也不能引用插件以外的文件。换图标和其他改动一样，会要求重新确认。
 
 ## 网页
 
@@ -137,7 +138,8 @@
 | `用户数据/plugins/<编号>` | 已安装的插件，所有项目可用 | 在「插件」中确认 |
 | 任意源码目录 | 正在写的独立界面插件，以开发版运行 | 新建时自动启用，已有的在侧边栏确认 |
 | `项目/.bohu/plugins/<编号>` | 随项目共享，Agent 构建的插件也在这里 | 在「插件」中确认 |
-| `用户数据/plugin-data/<编号>` | 插件自己的设置和可写目录 | |
+| `用户数据/plugin-data/<来源和编号>` | 插件自己的设置和可写目录。内置的是 `<编号>`，已安装的是 `user.<编号>`，以前就启用的沿用原来的 | |
+| `用户数据/plugin-runtime/copies/<散列>` | 正在运行的副本，每次启动时清空 | |
 | `文件所在文件夹/.canvas/plugins/<编号>` | 插件用 `settings` 接口为某个文件保存的设置，随文件夹一起带走 | |
 
 编号相同时，项目优先于个人，个人优先于内置。新增内置插件只需把文件夹放进仓库的 `plugins/`，构建时自动带上，测试会检查清单是否完整。Agent 写好的插件也可以这样变成内置。
@@ -155,6 +157,28 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 - 保存后，打开的标签自动重新载入。有未保存的修改时只提示，不会丢掉。
 - 新插件没有任何额外权限。Agent 申请权限时，需要用户在「插件」中确认。
 
+## 权限
+
+插件能做的事都在 `permissionPoints`（[src/core/plugins.ts](../src/core/plugins.ts)）里，只有这一份。启用前的确认、安装、插件详情、「权限」页和官网文档都由它生成。
+
+| 权限点 | 怎么申请 | 关掉以后 |
+| --- | --- | --- |
+| `files` 打开项目里的文件 | 写了 `views` | 文件用普通方式显示 |
+| `project:read`、`project:write` | `permissions` | 只剩打开的那个文件。关掉读取时，修改也一起关掉 |
+| `network` | `permissions` | 页面不能联网，也不能在浏览器里打开网页 |
+| `backend` | 写了 `main` | 后台不启动，`process` 和 `background` 随之无效 |
+| `process` | `permissions` | 后台不能启动其他程序 |
+| `background` | 写了 `app.background` | 后台只在页面用到时运行 |
+| `notify` | 写了 `app` | 通知不显示，活动记录里会写明 |
+
+- 「插件」页的「权限」按权限点列出用到它的插件，每个都能单独关掉，内置插件也一样。详情里有同样的开关。只能在电脑上操作。
+- 关掉的项记在 `plugins-more.json` 的 `grants[键].denied`，插件更新后仍然有效。
+- `PluginStore.running()` 交出的插件已经去掉关闭的部分，之后的代码不用再判断。其他地方用 `may(plugin, point)`，不要自己读清单。
+- 关掉后，失去权限的页面和进程立即结束，再用剩下的权限打开。有未保存的修改时先询问。`background` 和 `notify` 不影响打开着的页面。
+- Node 不能禁止进程联网，所以只关「访问网络」时，后台仍然可以联网，界面上写明了这一点。
+
+增加权限点：在 `permissionPoints` 加一项，在 `pointsOf` 说明谁需要它，在 `granted`（store.ts）里去掉对应的能力。
+
 ## 隔离
 
 **页面。** 每个打开的页面是没有来源的沙箱 iframe，读不到工作台、登录状态和本地存储，也不能联网或跳转到其他网址。它只能通过一次性地址和消息接口，访问用它打开的那个文件或文件夹。写入时可带上读取时的版本，避免覆盖别处的修改。客户端里每个页面有独立进程，死循环不会影响应用和其他插件。浏览器版的插件页面可能共用一个进程，但仍与工作台隔开。
@@ -163,16 +187,15 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 
 **后台。** 有 `main` 的插件在第一次调用时启动 Node 进程，每个打开的文件或文件夹一个。关闭标签、切换项目或空闲 1 分钟后结束，它启动的程序一并结束。1 分钟内崩溃 3 次会暂停启动。进程由 Node 权限模型限制，只能读写打开的内容、自己的数据目录和获准的项目目录，环境变量中不含密钥。
 
-**同意。** 项目和个人插件要用户看过权限后才能运行。内容或权限变化后需要重新确认，只有在这台电脑上用「插件」新建的除外，它们新增权限时仍会询问。插件不能包含指向别处的链接。
+**同意。** 项目和个人插件要用户看过权限和会打开的文件后才能运行。内容或权限变化后需要重新确认。在这台电脑上编写的除外：它们新增权限或会打开的文件时才询问，但能运行本机程序的每次改动都要确认，因为 Agent 改代码时不会逐条询问。插件不能包含链接。
 
-| 权限 | 含义 |
-| --- | --- |
-| 无 | 只能查看和修改用它打开的文件或文件夹 |
-| `project:read`、`project:write` | 读取、修改整个项目 |
-| `network` | 页面可以访问网络 |
-| `app.background` | 客户端打开期间一直在后台运行 |
-| `main` | 运行后台程序。Node 无法禁止进程联网，所以视为可以联网 |
-| `process` | 后台可以运行其他程序，那些程序不再受目录限制，只给可信的插件 |
+**运行的就是确认过的。** 同意按内容的散列记录，运行时先复制一份并核对散列，页面和后台都来自这份副本。之后磁盘上的文件怎么变，隐藏文件写了什么，都不影响它。打开着的页面保留自己的版本，更新后仍能保存。
+
+**缩略图。** 不用打开就会绘制，所以不能联网，也不能使用后台。只查看的视图，后台同样不能写入。
+
+**数据。** 每个插件一个文件夹，按来源区分，编号相同也互不相见。删除插件时数据改名为 `<原名>.removed-<时间>` 留在原处，从同一份源码重新安装时恢复。
+
+**清单里不认识的字段**会被忽略并在检查时提示，新插件因此能在旧客户端上运行。不认识的权限仍然是错误。需要新客户端时写 `requires`。这从包含本功能的版本开始，更早的客户端仍会提示清单有误。
 
 ## 代码结构
 
@@ -180,6 +203,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | --- | --- |
 | [src/core/plugins.ts](../src/core/plugins.ts) | 清单格式、匹配规则、检查和接口表 |
 | [src/main/plugins/store.ts](../src/main/plugins/store.ts) | 查找插件，记录用户同意的内容 |
+| [src/main/plugins/copies.ts](../src/main/plugins/copies.ts) | 核对并保存正在运行的副本 |
 | [src/main/plugins/cloud.ts](../src/main/plugins/cloud.ts) | 下载内置插件的新版本，决定从哪个文件夹运行 |
 | [src/main/plugins/service.ts](../src/main/plugins/service.ts) | 打开页面、提供文件、缩略图和构建工具 |
 | [src/main/plugins/files.ts](../src/main/plugins/files.ts) | 页面访问磁盘的唯一入口 |
@@ -190,7 +214,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | [src/core/pluginLook.ts](../src/core/pluginLook.ts) | 外观数据、变量和 `bohu.css` |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
-验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugin-cloud.cjs`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
+验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`tests/pluginRights.test.mts`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugin-cloud.cjs`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
 
 ## 目前没有
 

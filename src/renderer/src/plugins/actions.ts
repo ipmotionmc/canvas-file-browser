@@ -1,4 +1,4 @@
-import type { ComposedDraft } from '@core/plugins'
+import { may, type ComposedDraft } from '@core/plugins'
 import { pathFrom } from '@core/seedSelection'
 import { shotLinkSchema } from '@core/seed'
 import { draftSeed } from '@core/storyboard'
@@ -26,7 +26,8 @@ export async function pageAction(entry: Entry, token: string, method: string, [v
     case 'ui.reference': return void referenceEntry(entry, value)
     case 'ui.browse': {
       // An address can carry content out, so this is as much as using the network.
-      if (entry.plugin?.key.startsWith('builtin:') || usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)?.permissions.includes('network')) return void await window.desktop.browser.run({ kind: 'open', url: value })
+      const plugin = usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)
+      if (plugin && (may(plugin, 'network') || plugin.scope === 'builtin' && !plugin.denied.includes('network'))) return void await window.desktop.browser.run({ kind: 'open', url: value })
       throw Error('插件没有访问网络的权限')
     }
     case 'ui.open': return useUi.getState().open([await resolve()], 0, kind)
@@ -48,7 +49,8 @@ async function compose(entry: Entry, token: string, drafts: ComposedDraft[]) {
   if (!root) return
   if (!(await settleComposer())) throw Error('请先完成正在写的提示词')
   const dir = dirOf(entry.path)
-  if (drafts.length > 1 && !usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)?.permissions.includes('project:write')) throw Error('插件没有修改项目的权限')
+  const plugin = usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)
+  if (drafts.length > 1 && !(plugin && may(plugin, 'project:write'))) throw Error('插件没有修改项目的权限')
   const names = (await directorySource.list(dir)).map(({ name }) => ({ name })), paths = new Map<string, string>()
   for (const ref of new Set(drafts.flatMap((d) => d.refs))) {
     const file = await window.desktop.plugins.resolve(token, ref).catch(() => null)

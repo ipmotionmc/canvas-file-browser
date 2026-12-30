@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { PluginInfo, PluginStatus } from '@core/plugins'
-import { createSuffix } from '@core/plugins'
+import type { PluginInfo, PluginPoint, PluginStatus } from '@core/plugins'
+import { createSuffix, may } from '@core/plugins'
 import { localized } from '@core/pluginLook'
 import type { Locale } from '@core/preferences'
 import { newModel, useAgent } from '../agent/store'
@@ -16,6 +16,8 @@ export const usePlugins = create<{
   plain: ReadonlySet<string>
   dirty: ReadonlySet<string>
   center: boolean
+  /** The list of permissions in place of the list of plugins. */
+  points?: boolean
   /** Opened in the list. */
   detail?: string
   /** The form for a new one, filled in when a conversation prepared it. */
@@ -37,7 +39,7 @@ export async function installPlugin(plugin: PluginInfo) {
 export function showPlugins(detail?: string) {
   leaveApp()
   useUsage.setState({ page: false, open: false })
-  usePlugins.setState({ center: true, detail, build: undefined })
+  usePlugins.setState({ center: true, detail, points: false, build: undefined })
 }
 export const offerPlugin = (build: Wish = { name: '', wish: '' }) => { showPlugins(); usePlugins.setState({ build }) }
 
@@ -86,8 +88,18 @@ export async function openSource(source: string, onRoot: (entry: Entry) => void)
   leaveApp()
   return true
 }
-export async function enablePlugin(plugin: PluginInfo, on: boolean) {
-  usePlugins.setState({ list: await window.desktop.plugins.enable(plugin.key, on, plugin.permissions) })
+export async function enablePlugin(plugin: PluginInfo, on: boolean, auto = false) {
+  usePlugins.setState({ list: await window.desktop.plugins.enable(plugin.key, on, plugin.permissions, { opens: plugin.opens, auto }) })
+}
+
+/** Which plugin an open page belongs to, by the name it has among everything that can have unsaved changes. */
+export const pageOwners = new Map<string, string>()
+/** Its pages are loaded again with what is left, so unsaved work on them is asked about first. */
+export async function permitPlugin(plugin: PluginInfo, point: PluginPoint, on: boolean, tr: (text: string) => string) {
+  const unsaved = on || point === 'notify' || point === 'background' ? [] : [...usePlugins.getState().dirty].filter((id) => pageOwners.get(id) === plugin.key)
+  if (unsaved.length && !confirm(tr('插件中有未保存的修改，关掉权限会重新载入它。仍要继续吗？'))) return
+  for (const id of unsaved) markDirty(id, false)
+  usePlugins.setState({ list: await window.desktop.plugins.permit(plugin.key, point, on) })
 }
 
 const change = (key: 'plain' | 'dirty', path: string, on: boolean) => usePlugins.setState((state) => {
@@ -109,5 +121,5 @@ export async function refreshPlugins() {
   for (const key of usePlugins.getState().apps) { const now = list.find((p) => p.key === key); if (!now || now.state === 'off' && before.get(key) === 'on') closeApp(key) }
 }
 /** What the "new" menus offer in addition to ordinary files. */
-export const creators = () => usePlugins.getState().list.flatMap((p) => p.state === 'on' && p.manifest
+export const creators = () => usePlugins.getState().list.flatMap((p) => p.manifest && p.state === 'on' && may(p, 'files')
   ? p.manifest.views.filter((v) => v.create && createSuffix(v)).map((v) => ({ id: 'plugin:' + p.key + '/' + v.id, label: v.create!, key: p.key, view: v.id })) : [])
