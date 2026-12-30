@@ -18,6 +18,7 @@ src/renderer/src/canvas/  画布核心（从原型搬过来）：相机、布局
 src/renderer/src/ui/      React 界面：路径导航、缩放工具栏、全局定位图、预览层
 src/renderer/src/agent/   Agent 会话、三种工作区布局、文件引用与交付定位
 plugins/table/            CSV 表格，内置插件
+skills/                   随客户端安装的官方技能，每个是一个文件夹
 src/renderer/src/table/   云端工作区使用的 CSV 表格
 prototype/index.html      最初的单文件原型，假数据，双击用浏览器打开
 docs/                     设计文档与整体方案

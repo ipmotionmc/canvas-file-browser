@@ -59,3 +59,14 @@
 .cut-mode button { display:grid; justify-content:start; text-align:left; padding:15px; flex:1 1 164px }
 .cut-mode button span { font-size:12px; color:var(--night-muted,#667587) }
 .skill-page details summary { color:var(--night-body,#536379); font-size:13px; cursor:pointer }
+.skill-page .skill-error { margin:0 0 18px;white-space:pre-line }
+.skill-page .skill-note { padding:10px 13px;border-radius:9px;background:var(--night-warm-wash,#fdf3ec);color:var(--night-warm,#8f4a2a) }
+.skill-card[data-problem] .skill-icon { background:var(--night-warm-wash,#fdf3ec);color:var(--night-warm,#a1412d) }
+.skill-place { display:grid;gap:8px;justify-items:start;font-weight:550;color:var(--night-body,#445167) }
+.skill-page .skill-place button.ui-select { justify-content:space-between;min-width:220px;max-width:100%;font-weight:500 }
+.skill-files ul { margin:10px 0 0;padding:0;list-style:none;display:grid;gap:5px;font-size:12.5px;color:var(--night-muted,#677587) }
+.skill-files li { display:flex;align-items:center;gap:7px;overflow-wrap:anywhere;min-width:0 }
+.skill-files li svg { flex:none;width:14px;height:14px }
+/* Cards of one row are as tall as the tallest. What is in them starts at the top. */
+.skill-grid button.skill-card { display:grid;align-content:start;justify-content:stretch;justify-items:stretch;gap:0 }
+.skill-page .skill-place button.ui-select { border:1px solid var(--night-line,#dbe2e8) }

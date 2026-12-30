@@ -1,6 +1,11 @@
 import { useT } from '../preferences/i18n'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  FileText,
+  FolderOpen,
+  PenLine,
+  Sparkles,
+  TriangleAlert,
   BookOpen,
   Scissors,
   ScanEye,
@@ -28,10 +33,13 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react'
-import { applicationSkills, personalSkills, personalSkillsKey } from './skillCatalog'
-import { skillPrompt, cutPrompt, cutRatios, type CutRatio, type Skill } from '@core/skills'
+import { agreed, loadSkills, plain, removeSkill, saveSkill, useSkills } from './skillCatalog'
+import { Select } from '../ui/Select'
+import { showPopup } from '../ui/CanvasMenu'
+import { toast } from '../ui/ops'
+import { skillPrompt, cutChoices, cutRatios, ownSkill, type CutRatio, type SkillDraft, type SkillInfo } from '@core/skills'
 import { defaultWorkLimit, maxWorks, shareAddress, targetPage } from '@core/douyin'
-import { maxSkillBytes, readSkillDocument, writeSkillDocument } from '@core/skillDocument'
+import { maxSkillBytes, maxSkillText, readSkillDocument, writeSkillDocument } from '@core/skillDocument'
 import { isCsv } from '@core/csvTable'
 import { referenceEntries } from '../agent/actions'
 import { desktop, native } from '../sources/runtime'
@@ -45,7 +53,8 @@ const icons: Record<string, typeof Download> = {
   research: Telescope,
   plan: ListVideo,
   cut: Film,
-  production: Video,
+  'storyboard-production': Video,
+  'write-skill': PenLine,
   'creative-memory': BookOpen,
   'film-review': ScanEye,
   'revise-shot': Scissors,
@@ -55,20 +64,30 @@ const icons: Record<string, typeof Download> = {
   story: Clapperboard,
   review: TextSearch,
 }
+const filterOf = (scope?: string) => (scope === 'project' ? '项目' : '我的')
 export function SkillCenter({ close }: { close: () => void }) {
   const tr = useT()
   const picker = useRef<HTMLInputElement>(null)
-  const [skills, setSkills] = useState(personalSkills)
+  const root = useUi((s) => s.root)
+  const skills = useSkills((s) => s.list)
   const [query, search] = useState('')
   const [group, filter] = useState('全部')
-  const [active, select] = useState<Skill>()
-  const [draft, edit] = useState<Skill>()
+  const [chosen, select] = useState<string>()
+  // The page follows the folder: an edit made elsewhere shows at once.
+  const active = skills.find((s) => s.id === chosen)
+  const [draft, edit] = useState<SkillDraft & { imported?: boolean }>()
+  const [busy, work] = useState(false)
+  useEffect(() => {
+    const load = () => void loadSkills().catch((e) => fail(plain(e)))
+    load()
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [root?.path])
   const [target, change] = useState('')
   const [works, setWorks] = useState(String(defaultWorkLimit))
   const [limit, amount] = useState('100')
   const [error, fail] = useState('')
   const [deleting, confirm] = useState(false)
-  const root = useUi((s) => s.root)
   const [includeSelection, setIncludeSelection] = useState(true)
   const current = useUi(workspaceReference)
   const multiple = useUi((s) =>
@@ -79,7 +98,8 @@ export function SkillCenter({ close }: { close: () => void }) {
   const [checkOnly, setCheckOnly] = useState(false)
   const cutting = active?.id === 'cut'
   const tableSkill = cutting || active?.id === 'plan' || active?.id === 'insight'
-  const attachable = desktop && (active?.attach || active?.group === '我的')
+  const mine = !!active && ownSkill(active)
+  const attachable = desktop && !active?.problem && (active?.attach || mine)
   const selection =
     attachable && multiple?.length
       ? multiple
@@ -87,13 +107,14 @@ export function SkillCenter({ close }: { close: () => void }) {
         ? [current]
         : []
   const selectedNames = selection.map((file) => file.name).join('、')
-  const list = [...skills, ...applicationSkills].filter(
+  const list = skills.filter(
     (s) =>
       (!s.capture || native || !desktop) &&
       (group === '全部' || s.group === group) &&
       [s.title, s.summary, tr(s.title), tr(s.summary), s.output ?? ''].join(' ').toLowerCase().includes(query.trim().toLowerCase())
   )
   const Mark = icons[active?.id ?? ''] ?? WandSparkles
+  const cutText = cutting ? [active!.instructions, cutChoices(ratio, checkOnly)].filter(Boolean).join('\n') : ''
   function back() {
     fail('')
     confirm(false)
@@ -108,31 +129,58 @@ export function SkillCenter({ close }: { close: () => void }) {
     fail('')
     try {
       if (file.size > maxSkillBytes) throw Error('技能文件超过 96 KB')
-      const imported = readSkillDocument(await file.text(), crypto.randomUUID())
-      edit(imported)
+      const { title, summary, instructions, slug } = readSkillDocument(await file.text(), '')
+      edit({ title, summary, instructions, slug, scope: 'user', imported: true })
     } catch (error) {
       fail(error instanceof Error ? error.message : '技能文件读取失败')
     }
   }
-  function exportSkill(skill: Skill) {
+  async function importFolder() {
+    fail('')
+    try {
+      const result = await window.desktop.skills.pick()
+      if (!result) return
+      await loadSkills()
+      if (result.made.length) {
+        filter('我的')
+        search('')
+        toast(tr('已导入技能') + (result.made.length > 1 ? ' · ' + result.made.length : ''), { kind: 'ok' })
+        if (result.made.length === 1) select(result.made[0])
+      }
+      if (result.failed.length) fail(result.failed.join('\n'))
+    } catch (error) {
+      fail(plain(error))
+    }
+  }
+  async function openImport(button: HTMLButtonElement) {
+    if (!native) return picker.current?.click()
+    const rect = button.getBoundingClientRect()
+    const id = await showPopup([{ id: 'directory', label: tr('技能文件夹…') }, { id: 'document', label: tr('SKILL.md 文件…') }], rect.left, rect.bottom + 5)
+    if (id === 'directory') void importFolder()
+    else if (id) picker.current?.click()
+  }
+  function exportSkill(skill: SkillInfo) {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([writeSkillDocument(skill)], { type: 'text/markdown;charset=utf-8' }))
     link.download = 'SKILL.md'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 30000)
   }
-  function persist(next: Skill[]) {
+  async function update(action: () => Promise<unknown>, group = filterOf(draft?.scope)) {
+    fail('')
+    work(true)
     try {
-      localStorage.setItem(personalSkillsKey, JSON.stringify(next))
-      setSkills(next)
+      await action()
       back()
-      filter('我的')
+      filter(group)
       search('')
-    } catch {
-      fail('无法保存，请检查本机存储空间')
+    } catch (error) {
+      fail(plain(error))
+    } finally {
+      work(false)
     }
   }
-  function run(skill: Skill, mode: 'capture' | 'attach' | 'insert') {
+  async function run(skill: SkillInfo, mode: 'capture' | 'attach' | 'insert') {
     const url = shareAddress(target)
     const n = Number(limit)
     const workLimit = Number(works)
@@ -158,13 +206,16 @@ export function SkillCenter({ close }: { close: () => void }) {
         .catch((e) => fail(e.message))
       return
     }
+    if (!(await agreed(skill))) return
     const agent = useAgent.getState()
-    const text = cutting ? cutPrompt(ratio, checkOnly) : skillPrompt(skill, url ?? '', n, workLimit)
+    const text = cutting ? cutText : skillPrompt(skill, url ?? '', n, workLimit)
     const attach = mode === 'attach'
     const withFiles = selection.length > 0 && includeSelection
     if (withFiles && !referenceEntries(selection, attach ? undefined : text)) return
     if (attach) {
-      agent.setSkill({ title: skill.title, instructions: text })
+      agent.setSkill({ title: skill.title, instructions: text, ...(skill.scope !== 'builtin' && { id: skill.id }) })
+      // Writing a skill starts from what it is about, which only the person knows.
+      if (skill.id === 'write-skill' && !agent.drafts[draftKey(agent)]?.text) agent.draft(tr('帮我写一个技能：'))
     } else if (desktop && !withFiles) {
       const previous = agent.drafts[draftKey(agent)]?.text
       if (!previous?.endsWith(text)) agent.draft([previous, text].filter(Boolean).join('\n\n'))
@@ -187,27 +238,34 @@ export function SkillCenter({ close }: { close: () => void }) {
         </button>
       </header>
       <main>
-        {error && !active && !draft && <p role="alert">{error}</p>}
+        {error && !active && !draft && <p role="alert" className="skill-error">{error}</p>}
         {draft ? (
           <form
             onSubmit={(e) => {
               e.preventDefault()
               if (!draft.title.trim() || !draft.instructions.trim()) return fail(tr('请填写名称和技能说明'))
-              persist([
-                {
-                  ...draft,
-                  title: draft.title.trim(),
-                  summary: draft.summary || draft.instructions.slice(0, 80),
-                },
-                ...skills.filter((s) => s.id !== draft.id),
-              ])
+              const { imported: _, ...skill } = draft
+              void update(() => saveSkill({ ...skill, title: skill.title.trim(), summary: skill.summary || skill.instructions.slice(0, 80) }))
             }}
           >
-            <h1>{skills.some((s) => s.id === draft.id) ? tr('编辑技能') : tr('新建技能')}</h1>
-            {draft.slug && !skills.some((s) => s.id === draft.id) ? (
-              <p>导入预览 · 只保存名称、简介和正文，不安装脚本或附件。请核对说明后另存为个人技能。</p>
-            ) : (
-              <p>保存在本机，所有项目和会话均可使用。使用时先填入对话草稿。</p>
+            <h1>{draft.id ? tr('编辑技能') : tr('新建技能')}</h1>
+            <p>
+              {draft.imported ? tr('导入预览。只含说明文字，带脚本或资料的技能请导入整个文件夹。')
+                : desktop ? tr('技能是一个文件夹，里面的 SKILL.md 就是下面的内容。') : tr('保存在本机，所有项目和会话均可使用。使用时先填入对话草稿。')}
+            </p>
+            {desktop && !draft.id && (
+              <div className="skill-place">
+                <span>{tr('保存到')}</span>
+                <Select
+                  label={tr('保存到')}
+                  value={draft.scope}
+                  options={[
+                    { value: 'user', label: tr('我的 · 所有项目可用') },
+                    ...(root ? [{ value: 'project' as const, label: tr('当前项目') + ' · ' + root.name }] : []),
+                  ]}
+                  onChange={(scope) => edit({ ...draft, scope })}
+                />
+              </div>
             )}
             <label>
               {tr('名称')}<input
@@ -229,7 +287,7 @@ export function SkillCenter({ close }: { close: () => void }) {
             <label>
               {tr('技能说明')}<textarea
                 required
-                maxLength={16000}
+                maxLength={maxSkillText}
                 rows={9}
                 value={draft.instructions}
                 onChange={(e) => edit({ ...draft, instructions: e.target.value })}
@@ -237,7 +295,7 @@ export function SkillCenter({ close }: { close: () => void }) {
               />
             </label>
             <div className="skill-actions">
-              <button type="submit" className="primary">
+              <button type="submit" className="primary" disabled={busy}>
                 <Check />
                 {tr('保存技能')}</button>
               <button type="button" onClick={back}>
@@ -249,9 +307,11 @@ export function SkillCenter({ close }: { close: () => void }) {
             <div className={'skill-icon i-' + active.id}>
               <Mark />
             </div>
-            <h1>{active.group === '我的' ? active.title : tr(active.title)}</h1>
-            <p>{active.group === '我的' ? active.summary : tr(active.summary)}</p>
-            {active.capture ? (
+            <h1>{mine ? active.title : tr(active.title)}</h1>
+            <p>{mine ? active.summary : tr(active.summary)}</p>
+            {active.problem && <p role="alert">{tr(active.problem)}</p>}
+            {active.ask && <p className="skill-note">{active.ask === 'changed' ? tr('这个技能在你确认之后有变化，使用前会再问一次。') : tr('这个技能来自项目，第一次使用前会先问你。')}</p>}
+            {active.problem ? null : active.capture ? (
               <>
                 {desktop ? (
                   <>
@@ -383,23 +443,30 @@ export function SkillCenter({ close }: { close: () => void }) {
                   desktop && (
                     <details>
                       <summary>{cutting ? tr('查看将填入的任务') : tr('查看技能说明')}</summary>
-                      <pre>{cutting ? cutPrompt(ratio, checkOnly) : active.instructions}</pre>
+                      <pre>{cutting ? cutText : active.instructions}</pre>
                     </details>
                   )
                 ) : (
                   <pre>{active.instructions}</pre>
                 )}
+                {!!active.files.length && (
+                  <details className="skill-files">
+                    <summary>{tr('附带文件')} · {active.files.length}</summary>
+                    <ul>{active.files.slice(0, 60).map((file) => <li key={file}><FileText />{file}</li>)}</ul>
+                    {active.files.length > 60 && <p>…</p>}
+                  </details>
+                )}
               </>
             )}
             <div className="skill-actions">
               {active.capture && desktop && (
-                <button className="primary" onClick={() => run(active, 'capture')}>
+                <button className="primary" onClick={() => void run(active, 'capture')}>
                   {active.capture === 'research' ? tr('仅采集评论') : tr('运行技能')}
                   <ArrowRight />
                 </button>
               )}
               {attachable && (
-                <button className="primary" onClick={() => run(active, 'attach')}>
+                <button className="primary" onClick={() => void run(active, 'attach')}>
                   {tr('加到对话')}<ArrowRight />
                 </button>
               )}
@@ -407,9 +474,8 @@ export function SkillCenter({ close }: { close: () => void }) {
                 <button
                   onClick={() =>
                     edit({
-                      id: crypto.randomUUID(),
-                      group: '我的',
-                      title: active.title + ' · 副本',
+                      scope: 'user',
+                      title: tr(active.title) + ' · ' + tr('副本'),
                       summary: active.summary,
                       instructions: active.instructions,
                     })
@@ -418,10 +484,10 @@ export function SkillCenter({ close }: { close: () => void }) {
                   <Copy />
                   {tr('复制为个人技能')}</button>
               )}
-              {!active.attach && ((!active.capture && !cutting) || desktop) && (
+              {!active.attach && !active.problem && !active.files.length && ((!active.capture && !cutting) || desktop) && (
                 <button
                   className={active.capture || attachable ? '' : 'primary'}
-                  onClick={() => run(active, 'insert')}
+                  onClick={() => void run(active, 'insert')}
                 >
                   {active.capture === 'research' ? tr('填入完整策划任务') : attachable ? tr('填入正文') : tr('填入对话')}
                   <ArrowRight />
@@ -437,17 +503,29 @@ export function SkillCenter({ close }: { close: () => void }) {
                 >
                   {tr('打开抖音')}</button>
               )}
-              {active.group === '我的' && (
+              {mine && (
                 <>
-                  <button onClick={() => exportSkill(active)}>
-                    <Download />
-                    {tr('导出 SKILL.md')}</button>
-                  <button onClick={() => edit(active)}>
-                    <Pencil />
-                    {tr('编辑')}</button>
-                  <button
-                    onClick={() => (deleting ? persist(skills.filter((s) => s.id !== active.id)) : confirm(true))}
-                  >
+                  {active.scope === 'project' && !active.problem && (
+                    <button disabled={busy} onClick={async () => { if (await agreed(active)) void update(() => window.desktop.skills.copy(active.id).then(loadSkills), '我的') }}>
+                      <Copy />
+                      {tr('存为个人技能')}</button>
+                  )}
+                  {native && (
+                    <button onClick={() => void window.desktop.skills.reveal(active.id).catch((e) => fail(plain(e)))}>
+                      <FolderOpen />
+                      {tr('打开文件夹')}</button>
+                  )}
+                  {!active.problem && !active.files.length && !native && (
+                    <button onClick={() => exportSkill(active)}>
+                      <Download />
+                      {tr('导出 SKILL.md')}</button>
+                  )}
+                  {!active.problem && (
+                    <button onClick={() => edit({ id: active.id, scope: active.scope === 'project' ? 'project' : 'user', title: active.title, summary: active.summary, instructions: active.instructions, slug: active.slug })}>
+                      <Pencil />
+                      {tr('编辑')}</button>
+                  )}
+                  <button disabled={busy} onClick={() => (deleting ? void update(() => removeSkill(active.id), filterOf(active.scope)) : confirm(true))}>
                     {deleting ? tr('确认删除') : tr('删除')}
                   </button>
                 </>
@@ -473,13 +551,18 @@ export function SkillCenter({ close }: { close: () => void }) {
                     if (file) void importSkill(file)
                   }}
                 />
-                <button onClick={() => picker.current?.click()}>
+                <button onClick={(e) => void openImport(e.currentTarget)} aria-haspopup={native ? 'menu' : undefined}>
                   <Upload />
-                  {tr('导入 SKILL.md')}</button>
+                  {native ? tr('导入') : tr('导入 SKILL.md')}</button>
+                {desktop && root && skills.some((s) => s.id === 'write-skill') && (
+                  <button onClick={() => void run(skills.find((s) => s.id === 'write-skill')!, 'attach')}>
+                    <Sparkles />
+                    {tr('让 Agent 来写')}</button>
+                )}
                 <button
                   className="primary"
                   onClick={() =>
-                    edit({ id: crypto.randomUUID(), title: '', group: '我的', summary: '', instructions: '' })
+                    edit({ scope: group === '项目' && root ? 'project' : 'user', title: '', summary: '', instructions: '' })
                   }
                 >
                   <Plus />
@@ -487,7 +570,7 @@ export function SkillCenter({ close }: { close: () => void }) {
               </div>
             </div>
             <div className="skill-filter">
-              {['全部', '采集', '创作', '我的'].map((g) => (
+              {['全部', '采集', '创作', '我的', ...(desktop ? ['项目'] : [])].map((g) => (
                 <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>
                   {tr(g)}
                 </button>
@@ -504,22 +587,22 @@ export function SkillCenter({ close }: { close: () => void }) {
             </div>
             <div className="skill-grid">
               {list.map((s) => {
-                const Icon = icons[s.id] ?? WandSparkles
+                const Icon = s.problem ? TriangleAlert : (icons[s.id] ?? WandSparkles)
                 return (
-                  <button className="skill-card" key={s.id} onClick={() => select(s)}>
+                  <button className="skill-card" key={s.id} onClick={() => select(s.id)} data-problem={!!s.problem || undefined}>
                     <div>
                       <span className={'skill-icon i-' + s.id}>
                         <Icon />
                       </span>
-                      <small>{s.output ? tr('桌面端 ·') + ' ' + tr(s.output) : s.group === '我的' ? tr('我的技能') : tr('对话')}</small>
+                      <small>{s.output ? tr('桌面端 ·') + ' ' + tr(s.output) : s.scope === 'project' ? tr('项目技能') + (s.ask ? ' · ' + tr('未确认') : '') : ownSkill(s) ? tr('我的技能') : tr('对话')}</small>
                     </div>
-                    <strong>{s.group === '我的' ? s.title : tr(s.title)}</strong>
-                    <p>{s.group === '我的' ? s.summary : tr(s.summary)}</p>
+                    <strong>{ownSkill(s) ? s.title : tr(s.title)}</strong>
+                    <p>{s.problem ? tr(s.problem) : ownSkill(s) ? s.summary : tr(s.summary)}</p>
                   </button>
                 )
               })}
             </div>
-            {!list.length && <p>{query ? tr('没有匹配的技能') : tr('还没有个人技能，点击「新建技能」开始。')}</p>}
+            {!list.length && <p>{query ? tr('没有匹配的技能') : group === '项目' ? tr('这个项目还没有技能。放在项目的 .bohu/skills 里，会随项目一起分享。') : tr('还没有个人技能，点击「新建技能」开始。')}</p>}
           </>
         )}
         {error && (active || draft) && <p role="alert">{error}</p>}

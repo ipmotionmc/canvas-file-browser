@@ -329,7 +329,7 @@ test('model retry uses the original request once, with its references and thread
   const session = await service.create('codex', work)
   const skill = { title: '分镜制作', instructions: '仅生成要求的镜头。' }
   const input = {sessionId: session.id, text: '整理分镜', replyLanguage: 'en' as const, references: [{path, name: '分镜表.csv', kind: 'file' as const}], skill}
-  for (const invalid of [null, { ...skill, title: '' }, { ...skill, instructions: 'x'.repeat(16001) }])
+  for (const invalid of [null, { ...skill, title: '' }, { ...skill, instructions: 'x'.repeat(48001) }])
     await assert.rejects(service.send({ ...input, skill: invalid }), /技能/)
   assert.equal(session.messages.length, 0)
   await service.send(input)

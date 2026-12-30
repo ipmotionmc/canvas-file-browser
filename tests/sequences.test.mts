@@ -225,7 +225,7 @@ test(
       path,
     ])
     provider.download = async () => fs.readFile(path)
-    const raw = await fs.readFile(new URL('../docs/skills/storyboard-production/SKILL.md', import.meta.url), 'utf8')
+    const raw = await fs.readFile(new URL('../skills/storyboard-production/SKILL.md', import.meta.url), 'utf8')
     const { title, instructions } = readSkillDocument(raw, 'production')
     const source = join(scope.cwd, '随手记录.csv')
     const brief = '色调,想法\n蓝,海边\n黄,黄昏'

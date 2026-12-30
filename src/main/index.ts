@@ -148,6 +148,11 @@ function registerNative(workspace: Workspace) {
     return entry
   })
   ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
+  ipcMain.handle('skills:pick', async event => {
+    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory'], title: '选择技能文件夹', buttonLabel: '导入' })
+    return picked.canceled || !picked.filePaths[0] ? null : workspace.skills.take(await fs.realpath(picked.filePaths[0]))
+  })
+  ipcMain.handle('skills:reveal', (event, id: string) => { mainWindow(event); shell.showItemInFolder(join(workspace.skills.dir(String(id)), 'SKILL.md')) })
   registry.handle('clip:write', (_, text: string) => clipboard.writeText(String(text)))
   registry.handle('fs:reveal', (_, path: string) => { if (workspace.inRoot(path)) shell.showItemInFolder(path) })
   registry.handle('fs:open', (_, path: string) => { if (workspace.inRoot(path)) return shell.openPath(path) })
@@ -230,7 +235,7 @@ async function startWorkspace() {
     userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
-      cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard,
+      cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard, skills: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
     openExternal: url => shell.openExternal(url),
     media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),

@@ -68,7 +68,7 @@ function poll() {
 function refreshOnReturn() {
   if (!document.hidden) void poll()
 }
-export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'saveImages' | 'seeds' | 'agent' | 'history' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser' | 'updates' | 'logs' | 'sample' | 'mediaSettings' | 'plugins' | 'usage' | 'account' | 'runtime' | 'shell' | 'assets' | 'phone' | 'canvas' | 'onProject' | 'onProjectSettle'> & {
+export type DirectoryHost = Omit<DesktopApi, 'list' | 'listUpdates' | 'saveImages' | 'seeds' | 'agent' | 'history' | 'recording' | 'currentFileTask' | 'onFileTask' | 'browser' | 'updates' | 'logs' | 'sample' | 'mediaSettings' | 'plugins' | 'skills' | 'usage' | 'account' | 'runtime' | 'shell' | 'assets' | 'phone' | 'canvas' | 'onProject' | 'onProjectSettle'> & {
   remoteThumbnails?: boolean
   list(path: string, first?: (entries: Entry[]) => void, signal?: AbortSignal): Promise<Entry[]>
 }

@@ -29,7 +29,7 @@ const icons: Record<string, LucideIcon> = {
   canvas: Scan, grid: LayoutGrid, list: List, settings: SlidersHorizontal, help: CircleHelp,
   back: ArrowLeft, forward: ArrowRight, origin: Undo2, 'edit-path': PenLine, search: Search, pick: FolderOpen, recent: Clock, notes: StickyNote, 'trash-bin': Trash2,
   close: X, others: SquareX, right: ArrowRightToLine, left: ArrowLeftToLine, all: CopyX, locate: LocateFixed, browser: Globe,
-  images: ImageIcon, reference: AtSign, directory: FolderOpen, recording: History, history: History, toggle: CircleDot, resume: Play, export: FileOutput,
+  document: FileText, images: ImageIcon, reference: AtSign, directory: FolderOpen, recording: History, history: History, toggle: CircleDot, resume: Play, export: FileOutput,
   'ancestor:': Folder, 'recent:': Folder, 'dir:': Folder, 'tab:': FileText, 'new:': FileText, 'plugin:': Blocks,
 }
 /** Recording is a menu of its own and part of another. */

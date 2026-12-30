@@ -15,6 +15,7 @@ import { useEarlierRows } from './earlierRows'
 import { same } from './same'
 import { runningStepShown, sessionTimeline, type TimelineRow } from './timeline'
 import { skillPrompt } from '@core/skills'
+import { agreed } from '../workbench/skillCatalog'
 import { useComposerPicker } from './ComposerPicker'
 import { replaceSuggestion } from './composerSuggestions'
 import { PromptMentions } from './PromptMentions'
@@ -99,8 +100,10 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         return result.caret
       }
       const next = replaceSuggestion(draft.text, query, '')
-      state.setSkill({ title: skill.title, instructions: skillPrompt(skill, '', 100) })
       state.draft(next.text)
+      const attach = () => state.setSkill({ title: skill.title, instructions: skillPrompt(skill, '', 100), ...(skill.scope !== 'builtin' && { id: skill.id }) })
+      if (!skill.ask) attach()
+      else void agreed(skill).then(yes => { if (yes) attach(); textRef.current?.focus() })
       return next.caret
     },
   })
