@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, FoldVertical } from 'lucide-react'
 import { agentBusy, type AgentSession } from '@core/agent'
-import { contextDetail, contextLimits, contextLists, contextParts, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
+import { contextDetail, contextLimits, contextParts, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import type { Locale } from '@core/preferences'
@@ -12,7 +12,6 @@ import { agoText, useNow, useUsage } from './store'
 import './usage.css'
 
 const names: Record<ContextPart, string> = { results: '工具结果', talk: '对话内容', rest: '对话与系统说明', tools: '系统工具', mcp: 'MCP 工具', prompt: '系统提示词', system: '系统与工具说明', skills: '技能', notes: 'MCP 使用说明', agents: '子 Agent', memory: '记忆文件' }
-const listNames = { mcp: 'MCP 工具', memory: '记忆文件', skills: '技能', later: 'MCP 工具（按需加载）' } as const
 
 /** In the composer: how full this conversation's context is. A click tells what fills it and makes room. */
 export function ContextMeter({ session }: { session: AgentSession }) {
@@ -49,7 +48,8 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
   const spent = tokens(report.rows.filter((r) => r.session === session.id).reduce((a, r) => ({ input: a.input + r.input, cached: 0, output: a.output + r.output }), noTokens()))
   const made = report.made.filter((r) => r.session === session.id).reduce((n, r) => n + r.count, 0)
   const compacted = session.messages.findLast((m) => m.compact && !m.compact.failed)?.at
-  const lists = [{ id: 'results', name: names.results, items: detail.tools.map((t) => ({ ...t, name: tr(t.name) })) as ContextItem[] }, ...contextLists.map((id) => ({ id, name: listNames[id], items: answer.lists?.[id] ?? [] }))].filter((l) => l.items.length)
+  // The names behind a part, where they are known.
+  const lists: Record<string, ContextItem[] | undefined> = { ...answer.lists, results: detail.tools.map((t) => ({ ...t, name: tr(t.name) })) }
   const said = (error: unknown) => toast((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' })
   const compact = async () => { try { await window.desktop.agent.compact(session.id) } catch (error) { said(error) } }
   const limit = async (value: string) => {
@@ -59,7 +59,12 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
   }
   // A limit above what the model holds would change nothing.
   const limits = contextLimits.filter((n) => n === answer.limit || answer.limit || n < use.window)
-  const row = (id: string, name: string, n: number, out = false) => <li key={id} data-part={id}><i aria-hidden /><span>{tr(name)}</span><em>{text(n)}</em><b>{out ? '—' : share(n)}</b></li>
+  const row = (id: string, name: string, n: number, out = false) => {
+    const items = lists[id], cells = <><i aria-hidden /><span>{tr(name)}{!!items?.length && <small>{items.length}<ChevronRight aria-hidden /></small>}</span><em>{text(n)}</em><b>{out ? '—' : share(n)}</b></>
+    return items?.length ? <details key={id} name="context-part" data-part={id}><summary>{cells}</summary>
+      <ol>{items.map((item, i) => <li key={i} title={item.from ? item.from + ' · ' + item.name : item.name}><span>{item.name}{item.from && <small> {item.from}</small>}</span><em>{text(item.tokens)}</em></li>)}</ol></details>
+      : <div key={id} data-part={id}>{cells}</div>
+  }
   return <>
     <h3>{tr('上下文')}</h3>
     <div className="context-total"><strong data-near={near || undefined}>{tr('已用 {n}%').replace('{n}', String(full))}</strong><span>{text(use.used)} / {text(use.window)}</span></div>
@@ -68,15 +73,15 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
       {buffer > 0 && <i data-part="buffer" style={{ width: buffer / use.window * 100 + '%' }} />}
     </div>
     {session.provider === 'claude' && !phone ? <>
-      <label className="context-limit"><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
+      <label className="context-limit" title={tr('对所有 Claude Code 会话生效')}><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
         <option value="">{tr('自动')}</option>{limits.map((n) => <option key={n} value={n}>{text(n)}</option>)}</select><ChevronDown aria-hidden /></span></label>
-      <p>{tr('调低更省额度，较早的内容会更早被总结。对所有 Claude Code 会话生效。')}{busy ? ' ' + tr('下一条消息起生效。') : ''}</p>
+      <p>{tr('调低更省额度，较早的内容会更早被总结。')}{busy ? ' ' + tr('下一条消息起生效。') : ''}</p>
     </> : <p>{use.compactAt ? tr('到 {n}% 时自动压缩').replace('{n}', String(Math.round(use.compactAt / use.window * 100))) : tr('接近用满时自动压缩')}</p>}
-    <ul>{parts.map((p) => row(p.id, names[p.id], p.tokens))}</ul>
-    <ul>{buffer > 0 && row('buffer', '自动压缩预留', buffer)}{row('free', '剩余空间', free)}</ul>
-    {use.later && <ul>{!!use.later.mcp && row('later', 'MCP 工具（按需加载）', use.later.mcp, true)}{!!use.later.system && row('later-system', '系统工具（按需加载）', use.later.system, true)}</ul>}
-    {!!lists.length && <div className="context-lists">{lists.map((l) => <details key={l.id} name="context-list"><summary><ChevronRight aria-hidden /><span>{tr(l.name)}</span><em>{l.items.length}</em></summary>
-      <ol>{l.items.map((item, i) => <li key={i} title={item.from ? item.from + ' · ' + item.name : item.name}><span>{item.name}{item.from && <small> {item.from}</small>}</span><em>{text(item.tokens)}</em></li>)}</ol></details>)}</div>}
+    <div className="context-parts" tabIndex={-1}>
+      <section>{parts.map((p) => row(p.id, names[p.id], p.tokens))}</section>
+      <section>{buffer > 0 && row('buffer', '自动压缩预留', buffer)}{row('free', '剩余空间', free)}</section>
+      {use.later && <section>{!!use.later.mcp && row('later', 'MCP 工具（按需加载）', use.later.mcp, true)}{!!use.later.system && row('later-system', '系统工具（按需加载）', use.later.system, true)}</section>}
+    </div>
     <button type="button" className="context-compact" disabled={busy || !session.providerSessionId} title={busy ? tr('本轮结束后可以压缩') : tr('把前面的内容总结成摘要，腾出空间。聊天记录仍会保留。')} onClick={() => { close(); void compact() }}>
       <FoldVertical />{tr('压缩会话')}</button>
     <footer>{[compacted && tr('{time}压缩过').replace('{time}', agoText(compacted, now, locale)), busy && tr('本轮结束后可以压缩'), !!spent && tr('本会话累计') + ' ' + text(spent) + ' Token', !!made && made + ' ' + tr('次生成')].filter(Boolean).join(' · ')}</footer>

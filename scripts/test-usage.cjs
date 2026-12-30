@@ -115,15 +115,23 @@ async function test(win) {
   await shot('chat')
   await click('.context-meter')
   await until(async () => /工具结果/.test(await text('.context-card')), 'details')
-  await until(() => run("document.querySelectorAll('.context-lists details').length===5"), 'the names behind it')
-  assert.match(await text('.context-card'), new RegExp('^上下文 已用 5% 5 万 / 100 万 自动压缩上限 .*' + ['工具结果 1.2 万 1.2%', '对话内容 1.8 万 1.8%', '系统工具 1.3 万 1.3%', 'MCP 工具 1,000 0.1%', '系统提示词 3,000 0.3%', '技能 2,000 0.2%', 'MCP 使用说明 400 <0.1%', '记忆文件 600 0.1%',
-    '自动压缩预留 3.3 万 3.3%', '剩余空间 91.7 万 91.7%', 'MCP 工具（按需加载） 6.9 万 —', '系统工具（按需加载） 2.7 万 —', '工具结果 1 MCP 工具 1 记忆文件 2 技能 2 MCP 工具（按需加载） 117 压缩会话 本会话累计 17 万 Token$'].join(' ')))
+  await until(() => run("document.querySelectorAll('.context-parts details').length===5"), 'the names behind it')
+  // Folded lists are not part of what is shown.
+  assert.match(await text('.context-card'), new RegExp('^上下文 已用 5% 5 万 / 100 万 自动压缩上限 .*' + ['工具结果 ?1 1.2 万 1.2%', '对话内容 1.8 万 1.8%', '系统工具 1.3 万 1.3%', 'MCP 工具 ?1 1,000 0.1%', '系统提示词 3,000 0.3%', '技能 ?2 2,000 0.2%', 'MCP 使用说明 400 <0.1%', '记忆文件 ?2 600 0.1%',
+    '自动压缩预留 3.3 万 3.3%', '剩余空间 91.7 万 91.7%', 'MCP 工具（按需加载） ?117 6.9 万 —', '系统工具（按需加载） 2.7 万 —', '压缩会话 本会话累计 17 万 Token$'].join(' ')))
+  // Low enough to leave the conversation in sight, also with a long list open, and in a low window.
+  const size = () => run("(c=>{const p=c.querySelector('.context-parts'),b=c.querySelector('.context-compact').getBoundingClientRect(),r=c.getBoundingClientRect();return {height:r.height,top:r.top,button:b.bottom<=r.bottom&&b.top>=r.top,scrolls:p.scrollHeight>p.clientHeight+1}})(document.querySelector('.context-card'))")
+  const folded = await size(); assert.ok(folded.height <= 540 && folded.button && !folded.scrolls, JSON.stringify(folded))
   await shot('context')
-  await run("document.querySelectorAll('.context-lists summary')[2].click()")
-  await until(async () => /AGENTS.md 400 CLAUDE.md ~\/.claude 200/.test(await text('.context-lists details[open]')), 'memory files by name')
-  await run("document.querySelectorAll('.context-lists summary')[4].click()")
-  await until(async () => /^MCP 工具（按需加载） 117 tool_0 Docs 590/.test(await text('.context-lists details[open]')), 'one list at a time')
+  await run("document.querySelector('details[data-part=memory] summary').click()")
+  await until(async () => /AGENTS.md 400 CLAUDE.md ~\/.claude 200/.test(await text('.context-parts details[open]')), 'memory files by name')
+  await run("document.querySelector('details[data-part=later] summary').click()")
+  await until(async () => /^MCP 工具（按需加载） ?117 6.9 万 — tool_0 Docs 590/.test(await text('.context-parts details[open]')), 'one list at a time')
+  const long = await size(); assert.ok(long.height <= 560 && long.button && long.scrolls, JSON.stringify(long))
   await shot('context-list')
+  const [wide, tall] = win.getContentSize(); win.setContentSize(wide, 560)
+  await until(async () => { const low = await size(); return low.top >= 0 && low.height < 500 && low.button && low.scrolls }, 'a low window')
+  await shot('context-low'); win.setContentSize(wide, tall)
   nativeTheme.themeSource = 'dark'
   await until(() => run("document.documentElement.dataset.theme==='dark'"), 'dark')
   await shot('context-dark'); nativeTheme.themeSource = 'light'
