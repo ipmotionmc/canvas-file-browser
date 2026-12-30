@@ -817,7 +817,7 @@ export class PluginService {
     const topics = Object.keys(appTopics) as [AppTopic, ...AppTopic[]]
     const none = z.strictObject({}), topic = z.strictObject({ topic: z.enum(topics) }), sample = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('Only for a plugin that also opens files: one in the project, relative to its root.') })
     return {
-      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户随时会从侧边栏打开开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。安装由用户自己点，不要改动安装目录。${this.dev.url(key) ? `\n\n开发版的地址是 ${this.dev.url(key)} 。用 workspace_browser 打开它，截图看画面，点一点、填一填，像用户那样用一遍，它和侧边栏里的开发版共用数据和后台。用 viewport 375×812 看手机宽度，地址后加 ?theme=dark 看深色主题，用 logs 看控制台。保存后页面自动更新。界面有变化时先看过画面再告诉用户做好了。` : ''}\n\n${appStart}`,
+      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}用户随时会从侧边栏打开开发版，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。新建和修改文件用编辑工具，不要用终端命令写入，否则每次都要用户确认。检查语法和页面用 plugin_check，也不需要终端。安装由用户自己点，不要改动安装目录。${this.dev.url(key) ? `\n\n开发版的地址是 ${this.dev.url(key)} 。用 workspace_browser 打开它，截图看画面，点一点、填一填，像用户那样用一遍，它和侧边栏里的开发版共用数据和后台。用 viewport 375×812 看手机宽度，地址后加 ?theme=dark 看深色主题，用 logs 看控制台。保存后页面自动更新。界面有变化时先看过画面再告诉用户做好了。` : ''}\n\n${appStart}`,
       browser: true,
       tools: {
         plugin_check: {

@@ -49,6 +49,7 @@
 - 源码目录记在 `plugins.json` 的 `sources` 里。打开的项目如果是插件源码（`api` 为 1 且有 `app`），会以「待确认」列出，启用后才加入。
 - 文件变化停下 1.2 秒后自动检查一次，结果写到源码目录的 `.bohu/dev/check.json`，活动写到 `log.txt`，说明写到 `guide.md`。这样在任何工具里运行的 Agent 都能调试，不需要接入客户端。
 - 源码目录就是普通项目，对话、画布和文件都用现有的功能，会话系统不知道插件的存在。`bridge` 只按工作目录决定给哪些工具。界面右上角的「修改」把源码作为项目打开，只有自己开发的插件才有。插件本身没有会话。
+- 开发版有一个本机地址，由 [src/main/plugins/devServer.ts](../src/main/plugins/devServer.ts) 提供：只监听 `127.0.0.1`，地址里的密钥由本机种子算出，重启后不变。页面仍在没有来源的沙箱里，`bohu.js` 发现自己没有被嵌入时，改用 HTTP 和事件流调用同一套接口，数据和后台与侧边栏里的相同。写插件的对话因此可以直接用内置浏览器截图、点击和看控制台，不需要另外的截图功能。已安装的插件没有这个地址。
 - 后台用 `notify` 弹系统通知，由 `PluginOptions.notify` 显示，不需要 `process` 权限，每分钟最多三条。
 
 **对话不受影响。** 普通对话只多一个 `plugin_new` 工具和一行说明，用户要求写插件时，它打开填好的表单，不读取任何说明。编写插件的对话开始时只有必要的部分，后台、数据、联网、手机、外观各是一篇，用 `plugin_guide` 按需读取。`plugin_check` 用空数据在电脑和手机宽度下各打开一次，`plugin_log` 读取活动记录。`用户数据/plugins/README.md` 是完整说明，供其他 Agent 工具使用，每次启动时更新。
@@ -185,6 +186,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | [src/main/plugins/process.ts](../src/main/plugins/process.ts) | 后台进程的启动、限制和回收 |
 | [src/main/plugins/apps.ts](../src/main/plugins/apps.ts) | 独立界面共用的进程、常驻和重启 |
 | [src/main/plugins/activity.ts](../src/main/plugins/activity.ts) | 活动记录 |
+| [src/main/plugins/devServer.ts](../src/main/plugins/devServer.ts) | 开发版的本机地址 |
 | [src/core/pluginLook.ts](../src/core/pluginLook.ts) | 外观数据、变量和 `bohu.css` |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
