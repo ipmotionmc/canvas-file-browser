@@ -151,6 +151,10 @@ function registerNative(workspace: Workspace) {
     const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择文件夹', buttonLabel: '选择' })
     return picked.canceled ? null : picked.filePaths[0] ?? null
   })
+  ipcMain.handle('projects:pickFile', async (event, title: string, extensions: string[]) => {
+    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openFile'], title: '打开' + title, buttonLabel: '打开', filters: [{ name: title, extensions: extensions.map(String) }] })
+    return picked.canceled ? null : picked.filePaths[0] ?? null
+  })
   ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
   registry.handle('clip:write', (_, text: string) => clipboard.writeText(String(text)))
   registry.handle('fs:reveal', (_, path: string) => { if (workspace.inRoot(path)) shell.showItemInFolder(path) })
@@ -231,7 +235,7 @@ async function startWorkspace() {
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
-    userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
+    userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
       cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard,

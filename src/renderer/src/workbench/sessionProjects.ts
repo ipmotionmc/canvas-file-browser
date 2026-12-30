@@ -33,6 +33,10 @@ export function rememberFolder(path: string) {
   return paths
 }
 
+export function forgetFolder(path: string) {
+  try { localStorage.setItem('workbench-projects', JSON.stringify(recentFolders().filter(p => p !== path))) } catch { /* private storage */ }
+}
+
 // A working directory can be a subfolder. Infer only for legacy sessions with no explicit owner.
 export function sessionProject(session: Pick<AgentSession, 'cwd' | 'projectRoot'>, roots: string[]) {
   if (session.projectRoot) return session.projectRoot

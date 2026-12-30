@@ -36,6 +36,10 @@ import { leaveApp, pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
+import { MissingPlugin, ProjectPage } from '../projects/ProjectPage'
+import { NewProject } from '../projects/NewProject'
+import { listedProjects, useProjectKind, useProjectList, useProjects } from '../projects/store'
+import { PluginIcon, tintOf } from '../plugins/look'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
 import { PhoneRequests } from '../preferences/PhoneAccess'
@@ -55,18 +59,24 @@ import { showUsage, UsageFeed, useUsage } from '../usage/store'
 
 const chatShortcut = host.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
 
-function Tabs({ root, onPick, onRoot, tools, onSearch, back }: { back?: () => void; onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
+/** Brings back the conversation, which can still wait for an answer while it is put away. */
+function ChatButton() {
+  const tr = useT(), view = useAgent(s => s.view), setView = useAgent(s => s.setView)
+  const state = useAgent(s => s.sessions.some(x => x.status === 'waiting') ? 'waiting' : s.sessions.some(x => agentBusy(x.status)) ? 'busy' : undefined)
+  const label = tr('展开 Agent 对话') + (state === 'waiting' ? ' · ' + tr('等待你确认操作') : state ? ' · ' + tr('正在处理任务') : '')
+  return view === 'workspace' && <button className="wb-open-chat" data-state={state} aria-expanded={false} aria-label={label} title={label + ' · ' + chatShortcut}
+    onClick={() => setView('split')}><Icon name="spark" size={17} /></button>
+}
+
+function Tabs({ root, onPick, onRoot, tools, onSearch, back, first }: { back?: () => void; /** Before everything else in the row. */ first?: ReactNode; onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
-  // Put away, a conversation can still wait for an answer.
-  const state = useAgent(s => s.sessions.some(x => x.status === 'waiting') ? 'waiting' : s.sessions.some(x => agentBusy(x.status)) ? 'busy' : undefined)
-  const label = tr('展开 Agent 对话') + (state === 'waiting' ? ' · ' + tr('等待你确认操作') : state ? ' · ' + tr('正在处理任务') : '')
   return (
     <div className="wb-tab-row">
       {back && <button className="phone-back" aria-label={tr('返回 Agent 对话')} onClick={back}><ChevronLeft /></button>}
-      {view === 'workspace' && <button className="wb-open-chat" data-state={state} aria-expanded={false} aria-label={label} title={label + ' · ' + chatShortcut}
-        onClick={() => setView('split')}><Icon name="spark" size={17} /></button>}
+      <ChatButton />
+      {first}
       <TopBar onPick={onPick} onRoot={onRoot}>
         <WorkspaceTabs root={root} />
       </TopBar>
@@ -126,7 +136,10 @@ export function Workbench({
   const draft = useUi((s) => s.seedDraft)
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
   const wideSide = usePreferences(s => s.settings.showSessionList)
-  const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
+  useProjectList(root)
+  const { items, making, files: asFiles, loaded: listed } = useProjects(), { item, kind } = useProjectKind(root?.path)
+  const shownBy = usePlugins(s => kind && s.list.find(p => p.key === kind.key))
+  const recent = useMemo(() => desktop ? [...new Set([...listedProjects(items), ...listed ? [] : recentFolders()])] : [], [root?.path, items, listed])
   const [previousPaths, rememberPaths] = useState(() => readProjectOrder(desktop))
   const paths = projectOrder(previousPaths, root?.path, desktop ? recent : cloud.recentProjects,
     desktop ? agent.sessions : cloud.sessions)
@@ -235,7 +248,11 @@ export function Workbench({
   useBack(mobile && !!skills, hidePages)
   useBack(mobile && !!searchDir, () => setSearchDir(null))
   const tabs = mobile && !chat && !file && !over && !skills && !searchDir
-  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation'
+  // The page of a plugin is the project, unless a file, the browser or the canvas is asked for.
+  const byProject = !!root && !!shownBy && !asFiles && !browsing && !preview && view !== 'conversation' && (!mobile || mode === 'canvas')
+  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation' && !byProject
+  const backToPage = root && shownBy && !mobile ? <button className="project-return" style={tintOf(shownBy)} title={tr('回到「{name}」').replace('{name}', kind!.title)} aria-label={tr('回到「{name}」').replace('{name}', kind!.title)}
+    onClick={() => { useProjects.setState({ files: false }); useUi.getState().set({ preview: null, ...(browsing && { browser: 'background' as const }) }) }}><PluginIcon plugin={shownBy} /></button> : null
   useEffect(() => {
     if (engine) engine.suspended = !visible
   }, [visible])
@@ -248,6 +265,7 @@ export function Workbench({
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {native && <LoginDialog />}
+      {native && making && <NewProject onRoot={onRoot} pick={onPick} close={() => useProjects.setState({ making: false })} />}
       {native && <PhoneRequests />}
       {phone && <PhoneConnection />}
       {settings && <Settings start={settings} close={() => showSettings(false)} onRoot={onRoot} guide={() => { showSettings(false); hidePages(); startGuide() }} />}
@@ -257,12 +275,14 @@ export function Workbench({
         openSearch={() => { showTab('canvas'); openSearch() }} />}
       <div className="wb-conversation">{desktop ? <AgentWorkspace tools={view !== 'workspace' && conversationTools} recording={recording} /> : <CloudConversation threads={cloud} />}</div>
       <section className="wb-space" aria-label={tr('工作区')}>
-        {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
+        {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} first={backToPage} />}
+        {root && shownBy && <ProjectPage key={root.path + '\n' + shownBy.key} root={root} plugin={shownBy} visible={byProject && !skills} tools={!mobile && <ChatButton />} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={native ? () => showSettings('media') : undefined} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
+          {item && listed && !shownBy && !preview && !browsing && <MissingPlugin item={item} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
           {preview && active && !byPlugin && (
             <div className="wb-preview">

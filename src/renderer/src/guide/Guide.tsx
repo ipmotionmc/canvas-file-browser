@@ -74,7 +74,7 @@ function useSteps(root: Entry, open: () => void): Step[] {
       }) },
     ...(sample ? [{ id: 'own', target: ['.wb-sidebar .open-project', '#directory-bar'], sides: ['right', 'bottom'] as Side[],
       title: t('轮到你了'),
-      text: t('这个示例可以随便改。想做自己的作品，点「打开项目」选一个文件夹，空的也行。'),
+      text: t('这个示例可以随便改。想做自己的作品，点「新建项目」。'),
       action: { label: t('打开我的文件夹'), run: () => { endGuide(); open() } }, later: t('先看看示例') }] : []),
   ]
 }

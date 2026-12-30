@@ -26,6 +26,10 @@ import { openProjectPath, toast } from '../ui/ops'
 import { showPopup } from '../ui/CanvasMenu'
 import { turn, useMobile } from '../mobile/nav'
 import { SidebarPlugins } from '../plugins/SidebarPlugins'
+import { PluginIcon, tintOf } from '../plugins/look'
+import { usePlugins } from '../plugins/store'
+import { kindOf } from '@core/projects'
+import { forgetProject, newProject, useProjects } from '../projects/store'
 import type { Entry, MenuItem } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
@@ -181,10 +185,14 @@ export function Sidebar({
   const groups = projectGroups(threads.sessions, paths, needle)
   const first = groups[0]?.rows[0]
   const [folded, setFolded] = useState<Set<string>>(() => new Set())
-  const projectMenu = async (event: React.MouseEvent, project: string) => {
+  const { items, kinds } = useProjects(), plugins = usePlugins(s => s.list)
+  const projectMenu = async (event: React.MouseEvent, project: string, bare: boolean) => {
     try {
       const label = tr(host.platform === 'darwin' ? '在 Finder 中打开' : '在资源管理器中打开')
-      const action = await rowMenu(event, project.split(/[\\/]/).at(-1)!, '项目操作', [...(native ? [{ id: 'enter', label }] : []), { id: 'copy-path', label: tr('复制路径') }])
+      const action = await rowMenu(event, project.split(/[\\/]/).at(-1)!, '项目操作', [...(native ? [{ id: 'enter', label }] : []), { id: 'copy-path', label: tr('复制路径') },
+        // A project with conversations is listed because of them.
+        ...(bare && !phone && project !== root?.path && items.get(project)?.listed ? [{ type: 'separator' as const }, { id: 'close', label: tr('从列表移除') }] : [])])
+      if (action === 'close') return await forgetProject(project)
       if (action === 'enter') await window.desktop.agent.openDirectory({ project })
       if (action === 'copy-path') await window.desktop.copyText(project).then(
         () => toast(tr('已复制路径'), { kind: 'ok' }),
@@ -208,6 +216,7 @@ export function Sidebar({
     const state = useUi.getState()
     if (path !== state.root?.path && !reading) {
       switching.current = true
+      useProjects.setState({ talk: id === undefined ? undefined : path })
       const opened = await openProjectPath(path, onRoot)
       switching.current = false
       if (!opened) return
@@ -240,13 +249,11 @@ export function Sidebar({
           <PanelLeft />
         </button>}
       </div>
-      {!phone && <button className="open-project" onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
-        {desktop ? <FolderOpen /> : <FolderPlus />}
-        {desktop ? tr('打开项目') : tr('新建项目')}</button>}
-      {!mobile && <><button onClick={() => choose(null)}>
-        <SquarePen />
-        {tr('新建会话')}</button>
-      <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button></>}
+      {/* A conversation belongs to a project, so it starts at the plus beside one. */}
+      {!phone && <button className="open-project" onClick={native ? newProject : onProject} title={native ? tr('新建，或打开已有的文件夹') : tr('选择一个文件夹作为项目目录')}>
+        {desktop && !native ? <FolderOpen /> : <FolderPlus />}
+        {desktop && !native ? tr('打开项目') : tr('新建项目')}</button>}
+      {!mobile && <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>}
       {desktop && !mobile && <SidebarPlugins opened={() => { if (window.innerWidth <= 850) hide() }} />}
       {query === null ? (
         <button className="open-search" onClick={() => search('')}>
@@ -276,13 +283,13 @@ export function Sidebar({
         {groups.map(({ path, rows, name, parent }) => {
           const current = path === root?.path
           const collapsed = !needle && folded.has(path)
-          const Mark = current ? FolderOpen : Folder
+          const Mark = current ? FolderOpen : Folder, kind = kindOf(kinds, items.get(path)), plugin = kind && plugins.find(p => p.key === kind.key)
           const busy = rows.some(row => row.status === 'running' || row.status === 'starting' || row.status === 'waiting')
           return <section key={path} className="thread-project" data-current={current} aria-label={path}>
-            <div className="project-line" data-collapsed={collapsed} onContextMenu={desktop ? event => void projectMenu(event, path) : undefined}>
+            <div className="project-line" data-collapsed={collapsed} onContextMenu={desktop ? event => void projectMenu(event, path, !threads.sessions.some(s => s.projectRoot === path)) : undefined}>
               <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
                 onClick={() => current && !needle ? leave ? leave() : fold(path, !collapsed) : void choose(undefined, path)}>
-                <Mark /><span>{name}{parent && <small>{parent}</small>}</span>
+                {plugin ? <span className="project-kind" style={tintOf(plugin)}><PluginIcon plugin={plugin} /></span> : <Mark />}<span>{name}{parent && <small>{parent}</small>}</span>
               </button>
               {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
                 aria-expanded={!collapsed} onClick={() => fold(path, !collapsed)}><ChevronRight /></button>}

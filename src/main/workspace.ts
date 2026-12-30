@@ -22,6 +22,8 @@ import { readProjectLayout } from './projectLayout'
 import { CanvasService } from './canvas/service'
 import { canvasTools } from './canvas/tools'
 import { localSearch } from './projectSearch'
+import { homedir } from 'node:os'
+import { ProjectList } from './projects'
 import { pathWithin } from './pathWithin'
 import { ProjectHistoryService } from './recording/history'
 import { ReplayJournal } from './recording/journal'
@@ -58,6 +60,8 @@ export interface WorkspaceOptions {
   browser?: BrowserTask
   web?: WebTask
   webDone?(session: object): void
+  /** Where a new project goes unless the user chooses another place. */
+  documents?: string
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
   plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
 }
@@ -70,6 +74,7 @@ export class Workspace {
   readonly capture: RecordingService
   readonly history?: ProjectHistoryService
   readonly plugins: PluginService
+  readonly projects: ProjectList
   readonly canvas: CanvasService
   usage?: UsageService
   private watchers = new Map<string, DirectoryWatcher>()
@@ -100,6 +105,7 @@ export class Workspace {
       thumbnail: options.thumbnail, trash: options.trash, notify: options.notify,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
+    this.projects = new ProjectList(options.userData, { kinds: () => this.plugins.projectKinds(), documents: options.documents ?? homedir(), changed: () => options.broadcast('projects:changed') })
   }
 
   async start() {
@@ -115,6 +121,9 @@ export class Workspace {
     this.media.onCapabilities = () => this.options.broadcast('media:configured')
     this.registerFiles(registry)
     this.canvas.register(registry)
+    this.projects.register(registry)
+    await this.projects.start()
+    if (this.root) await this.projects.opened(this.root)
     await this.plugins.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
     try {
@@ -157,6 +166,7 @@ export class Workspace {
   async openRoot(path: string) {
     await this.agents?.openProject(path)
     this.root = path
+    await this.projects.opened(path)
     await this.plugins.openRoot(path)
     this.historyStatus()
     for (const watcher of this.watchers.values()) watcher.reset(path)
@@ -199,8 +209,8 @@ export class Workspace {
     return path
   }
   async inside(path: string) { return (await resolveInput(path, this.root)).inRoot }
-  /** Projects that already have conversations here, and the open one. */
-  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
+  /** Projects that already have conversations here, ones of a plugin, and the open one. */
+  knows(path: string) { return path === this.root || this.projects.brings(path) || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
 
   private files?: FileOperations
   /** Moving or renaming keeps the project's history connected to the file. */

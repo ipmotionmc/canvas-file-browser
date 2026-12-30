@@ -84,16 +84,16 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
 
 function AppFrame({ plugin, visible, reload }: { plugin: PluginInfo; visible: boolean; reload: React.RefObject<(() => void) | undefined> }) {
   const tr = useT(), place = useRef<HTMLDivElement>(null)
-  const page = usePage(place, { id: appId(plugin.key), plugin: plugin.key, visible, open: () => window.desktop.plugins.openApp(plugin.key, phone), ui: (method, args, page) => action(plugin, page, method, args) })
+  const page = usePage(place, { id: appId(plugin.key), plugin: plugin.key, visible, open: () => window.desktop.plugins.openApp(plugin.key, phone), ui: (method, args, page) => ownAction(appId(plugin.key), plugin, page, method, args) })
   reload.current = page.reload
   return <div className="plugin-app-main"><PageNotes page={page} />
     <PagePlace place={place} page={page}>{!phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button>}</PagePlace></div>
 }
 /** What such a page may ask the window to do. None of it touches the open project. */
-async function action(plugin: PluginInfo, page: PluginPage, method: string, [value, kind]: any[]) {
+export async function ownAction(id: string, plugin: PluginInfo, page: PluginPage, method: string, [value, kind]: any[]) {
   switch (method) {
     case 'ui.toast': return toast(value, { kind: kind ?? 'ok' })
-    case 'ui.dirty': return markDirty(appId(plugin.key), value)
+    case 'ui.dirty': return markDirty(id, value)
     case 'ui.copy': return host.copyText(value)
     case 'ui.browse':
       if (!may(usePlugins.getState().list.find((p) => p.key === plugin.key) ?? plugin, 'network')) throw Error('插件没有访问网络的权限')
