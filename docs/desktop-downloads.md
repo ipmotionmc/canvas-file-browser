@@ -13,7 +13,7 @@
 1. 每次更换二进制都递增版本，包括重新构建。审核对应提交后推送版本标签。用 `gh run download RUN_ID -D dist/ci` 下载该次成功的产物，在两个平台目录中分别校验 SHA256SUMS。
 2. Mac 将 Bohu-macos-arm64 里的 DMG、ZIP 和 Bohu-signed-update 里的签名 JSON 放进本机 dist/releases/版本号/，运行 `npm run mac:publish`。脚本验证签名和文件，先发布 OSS 更新，再同步官网。如仅官网同步失败，执行 `npm run mac:sync-site`。
 3. Windows 执行 `npm run win:publish -- dist/ci/Bohu-windows-x64/Bohu-win-版本号-x64.exe`。必须提供同目录 CI 校验文件。Windows 暂时通过下载新版安装包更新。
-4. 检查两个下载地址。website 下两个 release.json 是官网构建时的备用值，发布后不必提交；重新构建并部署官网前，先用线上的同名文件更新它们。安装包在服务器 /srv/canvas-replay/packages 保留，部署新版静态站时将已发布包硬链接到同一文件系统的站点 files 目录。下载元数据只能指向已验证的版本，禁止覆盖同版本包。官网 SSH 和 OSS 的凭证仅由发布机持有。
+4. 检查两个下载地址。再开一个 PR 更新 website 下两个 release.json（命令见 [mac-release.md](mac-release.md) 的「自动发布」）。安装包在服务器 /srv/canvas-replay/packages 保留，部署新版静态站时将已发布包硬链接到同一文件系统的站点 files 目录。下载元数据只能指向已验证的版本，禁止覆盖同版本包。官网 SSH 和 OSS 的凭证仅由发布机持有。
 
 ## 更新下载页
 
