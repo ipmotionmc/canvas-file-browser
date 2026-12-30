@@ -14,6 +14,7 @@ import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
 import { MAX_IMAGES, saveToolImage, toolImageFile } from './toolImages'
+import type { Shrink } from './imageInput'
 import { withMediaCommands } from './mediaCommands'
 import { ProjectSessions } from './projectSessions'
 import { changedFiles, pathWithin, snapshotFiles } from './files'
@@ -40,6 +41,8 @@ interface Dependencies {
   /** A turn that used the browser is over. */
   webDone?: (session: object) => void
   media?: MediaService
+  /** Makes a large picture smaller before a model gets it. */
+  shrink?: Shrink
   /** Counts what a turn uses. */
   usage?: { meter(turn: string, session: AgentSession): Pick<AgentSink, 'usage' | 'account' | 'context'>; held?(session: string): ContextUse | undefined; context?(session: string, use: ContextUse, settled?: boolean): void; lists?(session: string): ContextLists | undefined }
   /** Reads how full a Claude conversation is while nothing runs. */
@@ -514,7 +517,7 @@ export class AgentService {
       }
       const invoke = (env?: NodeJS.ProcessEnv) =>
         runner(executable, session, prompt, sink, signal, references, tools, browser, retry === 'defaultModel', env, {
-          compatibility: this.verifiedTransport, fork: retry === 'fork', limit: this.limits[session.provider],
+          compatibility: this.verifiedTransport, fork: retry === 'fork', limit: this.limits[session.provider], shrink: this.deps.shrink,
         })
       if (media) await withMediaCommands(executable, invoke)
       else await invoke()

@@ -9,6 +9,7 @@ import { taskFinished, type FileTaskProgress } from '@core/fileTask'
 import { SearchIndex } from '@core/searchIndex'
 import { AgentService } from './agents/service'
 import { registerAgentIpc } from './agents/ipc'
+import type { Shrink } from './agents/imageInput'
 import { CsvRepository } from './csvRepository'
 import { DirectoryWatcher } from './directoryWatcher'
 import { FileOperations, type FileClipboard } from './fileOperations'
@@ -48,6 +49,8 @@ export interface WorkspaceOptions {
   clipboard: FileClipboard
   trash(path: string): Promise<void>
   thumbnail(path: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string): Promise<Uint8Array | null>
+  /** Makes a large picture smaller before a model gets it. Without it the files go out as they are. */
+  shrink?: Shrink
   media(observe: MediaService['onObservation']): Promise<MediaService>
   openExternal?(url: string): Promise<void>
   browser?: BrowserTask
@@ -117,7 +120,7 @@ export class Workspace {
       this.usage.register(registry)
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
-      usage: this.usage,
+      usage: this.usage, shrink: this.options.shrink,
       directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })

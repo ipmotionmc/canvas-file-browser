@@ -39,6 +39,8 @@ interface AgentUi {
   select(id: string | null): void
   draft(text: string): void
   restoreDraft(sessionId: string, draft: Draft): void
+  /** Starts a new conversation with the same CLI and folder, with this in its composer to read and send. */
+  startFrom(session: AgentSession, draft: Draft): void
   setSkill(skill?: Draft['skill']): void
   reference(file: AgentReference | AgentReference[], cwd?: string): string | undefined
   removeReference(path: string): void
@@ -125,6 +127,16 @@ export const useAgent = create<AgentUi>((set, get) => ({
     const key = draftKey(get()), current = get().drafts[key] ?? { references: [] }
     const drafts = { ...get().drafts, [key]: { ...current, text } }
     save('agent-drafts', drafts); set({ drafts })
+  },
+  startFrom: (session, draft) => {
+    const { projectRoot, setProvider, select, setDirectory, restoreDraft } = get()
+    if (session.projectRoot !== projectRoot) return
+    setProvider(session.provider)
+    select(null)
+    setDirectory(session.cwd === projectRoot ? null : session.cwd)
+    const key = draftKey(get())
+    // Coming back to the button must not write it twice.
+    if (!get().drafts[key]?.text.includes(draft.text)) restoreDraft(key, draft)
   },
   setSkill: skill => {
     const key = draftKey(get()), current = get().drafts[key] ?? { text: '', references: [] }
