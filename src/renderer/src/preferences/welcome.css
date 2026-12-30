@@ -37,6 +37,10 @@
 .setup-description div,.setup-description small,.setup-note {font-size:12px;color:var(--dim)}
 .welcome-folder [title],.welcome-folder strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .welcome-folder [role=alert] {color:var(--ui-warm)}
+.welcome-body button.welcome-sample {display:flex;width:100%;gap:11px;justify-content:flex-start;margin:-6px 0 19px;padding:11px 13px;border:1px dashed var(--ui-strongLine);border-radius:11px;text-align:left;white-space:normal}
+.welcome-sample span {flex:1;min-width:0;font-size:12px;line-height:1.55;color:var(--dim)}
+.welcome-sample b {display:block;font-size:13px;font-weight:550;color:var(--ink)}
+.wb .welcome-sample svg {width:16px;height:16px;flex:none;color:var(--accent-ink)}
 .setup-actions {gap:10px;justify-content:flex-end;margin-top:22px}
 .setup-note {line-height:1.6;margin:10px 0 0 48px}
 .welcome-body .setup-line button,.pref-shell .setup-line button {border:1px solid var(--edge);background:var(--panel);font-size:12px;padding:7px 11px}

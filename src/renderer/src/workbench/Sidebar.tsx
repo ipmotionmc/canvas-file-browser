@@ -231,7 +231,7 @@ export function Sidebar({
           <PanelLeft />
         </button>}
       </div>
-      {!phone && <button onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
+      {!phone && <button className="open-project" onClick={onProject} title={desktop ? tr('打开已有项目和会话，或创建文件夹') : tr('选择一个文件夹作为项目目录')}>
         {desktop ? <FolderOpen /> : <FolderPlus />}
         {desktop ? tr('打开项目') : tr('新建项目')}</button>}
       {!mobile && <><button onClick={() => choose(null)}>
