@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { Check, FolderOpen, Languages } from 'lucide-react'
+import { ArrowRight, Check, Clapperboard, FolderOpen, Languages } from 'lucide-react'
 import { builtins } from '@core/skins'
 import type { Entry } from '@core/types'
 import { changePreferences, usePreferences } from './store'
@@ -8,6 +8,7 @@ import { useT } from './i18n'
 import { Select } from '../ui/Select'
 import { CanvasPreview, SkinPreview } from './AppearanceSettings'
 import { CodexConnection } from './CodexConnection'
+import { askForGuide, samplePath } from '../guide/store'
 import './settings.css'
 import './welcome.css'
 
@@ -28,6 +29,7 @@ export function DesktopStart({ children }: { children: ReactNode }) {
   if (stage === 'loading') return null
   if (stage === 'work') return children
   return <Welcome folder={folder} onFolder={setFolder} done={() => {
+    askForGuide()
     try { localStorage.removeItem(pending) } catch { /* The main process also remembers the root. */ }
     show('work')
   }} />
@@ -35,7 +37,7 @@ export function DesktopStart({ children }: { children: ReactNode }) {
 
 function Welcome({ folder, onFolder, done }: { folder: Entry | null; onFolder: (entry: Entry) => void; done: () => void }) {
   const t = useT()
-  const { settings, palette, dark } = usePreferences()
+  const { settings, palette, dark, locale } = usePreferences()
   const [error, setError] = useState(false)
   const [picking, setPicking] = useState(false)
   useEffect(() => {
@@ -50,6 +52,17 @@ function Welcome({ folder, onFolder, done }: { folder: Entry | null; onFolder: (
       if (selected) onFolder(selected)
     } catch { setError(true) }
     finally { setPicking(false) }
+  }
+  // People who only want to look around need no folder of their own, no account and no agent.
+  async function trySample() {
+    setPicking(true)
+    setError(false)
+    try {
+      const entry = await window.desktop.setRoot(await samplePath(locale))
+      if (!entry) throw Error()
+      onFolder(entry)
+      done()
+    } catch { setError(true); setPicking(false) }
   }
   return (
     <main className="wb welcome">
@@ -95,6 +108,11 @@ function Welcome({ folder, onFolder, done }: { folder: Entry | null; onFolder: (
             {t(folder ? '更换文件夹' : '选择文件夹')}
           </button>
         </div>
+        <button className="welcome-sample" disabled={picking} onClick={() => void trySample()}>
+          <Clapperboard aria-hidden />
+          <span><b>{t('先用示例项目逛逛')}</b>{t('一支做好的短片，不用登录，也不用准备素材')}</span>
+          <ArrowRight aria-hidden />
+        </button>
         <CodexConnection enter={done} hasFolder={!!folder && !picking} />
       </div>
     </main>

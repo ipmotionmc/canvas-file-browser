@@ -26,6 +26,7 @@ import { installOnStart, registerUpdates } from './updates/service'
 import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
 import { systemBinary } from './media/ffmpeg'
 import { startDiagnostics } from './diagnostics/service'
+import { sampleProject } from './sample'
 
 configureProfile()
 let release: UpdateStore | undefined
@@ -145,6 +146,7 @@ function registerNative(workspace: Workspace) {
     if (entry) phone.broadcast('project:changed', entry)
     return entry
   })
+  ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
   registry.handle('clip:write', (_, text: string) => clipboard.writeText(String(text)))
   // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
   ipcMain.handle('menu:popup', (event, items: MenuItem[], x: number, y: number) => new Promise<string | null>(done => {

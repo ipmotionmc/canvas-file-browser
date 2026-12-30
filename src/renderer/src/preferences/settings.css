@@ -36,6 +36,8 @@
 .pref-shell .feedback-actions .feedback-save {background:var(--ui-solid);border-color:transparent;color:white}
 .pref-shell .feedback-save:disabled {opacity:.6;cursor:default}
 .pref-feedback .feedback-note {font-size:12px;padding-top:12px;border-top:1px solid var(--edge)}
+.pref-guide span {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.pref-shell .pref-guide button {padding:6px 11px;font-size:13px;color:var(--ink);border:1px solid var(--edge);border-radius:8px;background:var(--soft)}
 @media(max-width:620px){
   .pref-shell {grid-template:50px auto minmax(0,1fr) / 100%;height:min(540px,88dvh)}
   .pref-shell nav {flex-direction:row;overflow:auto;border:none;padding:6px}
