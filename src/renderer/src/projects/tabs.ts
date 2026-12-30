@@ -6,6 +6,8 @@ interface Kept { open: ProjectTab[]; at: string | null }
 interface State extends Kept {
   /** The project these belong to. */
   root?: string
+  /** As the page last said, also for things without a tab. */
+  items: ProjectTab[]
   /** What its page has the user look at, for the next message. */
   context: ProjectContext[]
   /** Left out by the user, for as long as it stays the same. */
@@ -14,7 +16,7 @@ interface State extends Kept {
 }
 const KEY = 'project-tabs', LIMIT = 100
 const read = (): Record<string, Kept> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {} } catch { return {} } }
-export const useProjectTabs = create<State>(() => ({ open: [], at: null, context: [], dropped: [] }))
+export const useProjectTabs = create<State>(() => ({ items: [], open: [], at: null, context: [], dropped: [] }))
 useProjectTabs.subscribe(({ root, open, at }, before) => {
   if (!root || root !== before.root || open === before.open && at === before.at) return
   const { [root]: _, ...rest } = read()
@@ -24,25 +26,21 @@ useProjectTabs.subscribe(({ root, open, at }, before) => {
 /** Before the page of a project is there, its tabs are the ones of the last time. */
 export function enterProject(root: string) {
   const { open = [], at = null } = read()[root] ?? {}
-  useProjectTabs.setState({ root, open, at, context: [], dropped: [], reload: undefined })
+  useProjectTabs.setState({ root, items: open, open, at, context: [], dropped: [], reload: undefined })
 }
-export function leaveProject(root: string) { if (useProjectTabs.getState().root === root) useProjectTabs.setState({ root: undefined, open: [], at: null, context: [], dropped: [], reload: undefined }) }
+export function leaveProject(root: string) { if (useProjectTabs.getState().root === root) useProjectTabs.setState({ root: undefined, items: [], open: [], at: null, context: [], dropped: [], reload: undefined }) }
 
 /** The page says what there is. Tabs of what is gone close, and one that was never open begins with the first thing. */
 export function setItems(root: string, items: ProjectTab[]): { id: string | null } {
   const { root: now, open, at } = useProjectTabs.getState()
   if (now !== root) return { id: null }
-  known = items
+  useProjectTabs.setState({ items })
   if (!read()[root] && !open.length && items.length) { useProjectTabs.setState({ open: [items[0]], at: items[0].id }); return { id: items[0].id } }
   const names = new Map(items.map((i) => [i.id, i.name])), next = without(open, at, (id) => !names.has(id))
   const named = next.open.map((t) => names.get(t.id) === t.name ? t : { id: t.id, name: names.get(t.id)! })
   if (named.length !== open.length || named.some((t, i) => t !== open[i]) || next.at !== at) useProjectTabs.setState({ open: named, at: next.at })
   return { id: next.at }
 }
-/** As the page last said, for names of things without a tab. */
-let known: ProjectTab[] = []
-export const itemName = (id: string) => known.find((i) => i.id === id)?.name
-
 /** Closing what is shown goes on with the one to its right, or the last one. */
 export function without(all: ProjectTab[], at: string | null, gone: (id: string) => boolean): Kept {
   const left = all.filter((t) => !gone(t.id)), index = all.findIndex((t) => t.id === at)
@@ -52,7 +50,7 @@ export function without(all: ProjectTab[], at: string | null, gone: (id: string)
 export function openItem(id: string | null) {
   const { root, open } = useProjectTabs.getState(), ui = useUi.getState()
   if (!root) return
-  const name = id === null ? undefined : itemName(id)
+  const name = id === null ? undefined : useProjectTabs.getState().items.find((i) => i.id === id)?.name
   if (id !== null && !open.some((t) => t.id === id)) {
     if (name === undefined) return
     useProjectTabs.setState({ open: [...open, { id, name }] })

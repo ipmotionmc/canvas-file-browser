@@ -9,6 +9,7 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import { entryRevision, type Entry } from '@core/types'
 import { engine, source } from '../App'
 import { useUi } from './store'
+import { hasCanvas } from '../projects/store'
 import { loadFullText } from '../canvas/text'
 import { Icon } from './Icon'
 import { isCsv } from '@core/csvTable'
@@ -160,10 +161,10 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
 
   return (
     <>
-    <div className="reader-tools"><span title={entry.path}>{entry.name}</span>{onTable && <button onClick={onTable}>{tr('表格视图')}</button>}<button onClick={() => tab ? useUi.getState().set({preview:null}) : engine?.closeReader()}><Icon name="back" size={14} />{tab ? tr('返回目录') : tr('返回画布')} <kbd>Esc</kbd></button></div>
+    <div className="reader-tools"><span title={entry.path}>{entry.name}</span>{onTable && <button onClick={onTable}>{tr('表格视图')}</button>}<button onClick={() => tab ? useUi.getState().set({preview:null}) : engine?.closeReader()}><Icon name="back" size={14} />{tr(!hasCanvas(useUi.getState().root?.path) ? '返回' : tab ? '返回目录' : '返回画布')} <kbd>Esc</kbd></button></div>
     <div className="codeview" ref={boxRef} style={{ visibility: tab ? 'visible' : 'hidden' }}>
       <div className="cv-host" ref={hostRef} />
-      <div className="cv-hint">{note ? note + ' · ' : ''}{MOD}F 搜索 · Esc 返回画布</div>
+      <div className="cv-hint">{note ? note + ' · ' : ''}{MOD}F 搜索 · Esc {hasCanvas(useUi.getState().root?.path) ? '返回画布' : '返回'}</div>
     </div>
     {note && <div className="reader-note" role="status">{note}</div>}
     </>

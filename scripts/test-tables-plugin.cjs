@@ -143,16 +143,23 @@ async function test(win) {
   console.log('width of the page:', await inside('innerWidth'))
   const find = async (filter) => (await use('query_rows', { table, filter })).rows
 
+  // What is selected goes with the message.
+  // The window stays hidden, so the page is touched from the inside. Rows 4 to 6 by their numbers.
+  const press = (x, y, shift) => inside(`(()=>{const e=document.elementFromPoint(${x},${y}),o={bubbles:true,cancelable:true,composed:true,clientX:${x},clientY:${y},button:0,shiftKey:${shift},pointerId:1,isPrimary:true,pointerType:'mouse',view:window};for(const [t,b] of [['move',0],['down',1],['up',0]]){e.dispatchEvent(new PointerEvent('pointer'+t,{...o,buttons:b}));e.dispatchEvent(new MouseEvent('mouse'+t,{...o,buttons:b}))}e.dispatchEvent(new MouseEvent('click',o));return e.tagName+'.'+e.className})()`)
+  for (const y of [186, 226, 266]) { await press(32, y, false); await wait(200) }
+  await wait(600); await shot('t4-selected')
+  assert.equal(await run("document.querySelector('.agent-context')?.innerText.trim()"), '已选 3 行')
+
   // Moves three of them. The open table shows it at once.
-  const told = await say('8 号有雨，把那天的三条挪到 12 号，状态改成待确认')
-  assert.match(told, /镜头表/, 'the table in front of the user')
+  const told = await say('8 号有雨，把选中的三条挪到 12 号，状态改成待确认')
+  assert.match(told, /已选 3 行[\s\S]*守塔人出门[\s\S]*海风吹灯/, 'what is selected in front of the user')
   const wet = await find([{ field: '拍摄日期', op: '=', value: '2027-01-08' }])
   assert.equal(wet.length, 3)
   await use('update_rows', { table, ids: wet.map((r) => r.id), values: { 拍摄日期: '2027-01-12', 状态: '待确认' } })
   await wait(500); await shot('t5-changed')
   await finish('改好了。12 号现在排了 5 条：灯塔 4 条，港口 1 条，当天要转一次场。')
   await shot('t5-done')
-  const undo = (text) => `[...document.querySelectorAll('.project-change')].at(-1).querySelector('button:last-of-type')`
+  const undo = (text) => `[...document.querySelectorAll('.project-change')].at(-1).querySelector(':scope>button')`
   await run(undo() + '.click()')
   await until(() => run("!!document.querySelector('.project-change[data-undone]')"), 'undone')
   await wait(600); await shot('t5-undone')
