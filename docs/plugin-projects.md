@@ -1,0 +1,97 @@
+# 插件提供的项目
+
+插件可以带来一种新的项目。它在新建项目时出现，列在项目列表里，打开后由插件的界面占满工作区。第一个使用者是星汉多维表格。
+
+一个项目始终是磁盘上的一个文件夹。对话、Git 和文件操作都照常可用，工作目录就是这个文件夹。
+
+## 清单
+
+```json
+{
+  "id": "xinghan", "name": "多维表格", "version": "0.1.0", "api": 1,
+  "server": {
+    "run": {
+      "darwin-arm64": "bin/darwin-arm64/xinghan", "darwin-x64": "bin/darwin-x64/xinghan",
+      "win32-x64": "bin/win32-x64/xinghan.exe", "linux-x64": "bin/linux-x64/xinghan"
+    },
+    "keep": true
+  },
+  "projects": [{ "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格" }]
+}
+```
+
+- `projects[].files`：项目的主文件。`create`：新建菜单里的名称，不写就只能打开已有的。新文件的后缀取第一个 `*.ext`。
+- `server`：本机程序，见下文。键是 `process.platform-process.arch`。一个包可以只带部分平台，当前平台没有时，插件说明原因，不启动。
+- 两者互相独立：`server` 也可以给 `app` 和 `views` 用，`projects` 也可以不带 `server`。
+
+权限点：`projects` 归入「打开项目里的文件」；`server` 归入「运行本机程序，不再受目录限制」；`keep` 归入「客户端打开期间一直在后台运行」。
+
+## 项目的标记
+
+文件夹里的 `.bohu/project.json`：
+
+```json
+{ "version": 1, "plugin": "xinghan", "kind": "base", "file": "报价.shing" }
+```
+
+`plugin` 是插件编号，`file` 相对于项目文件夹，不能指向外面。标记跟着文件夹走，拷到别的电脑仍能认出来。没有装这个插件时，按普通文件夹打开，并提示需要哪个插件。
+
+新建：用户填名称、选位置，宿主建立 `<位置>/<名称>/` 和标记。主文件由插件的程序在第一次打开时建立。打开已有的主文件：它所在的文件夹成为项目。
+
+## 本机程序
+
+宿主负责启动、转发和结束，一个插件只有一个进程，所有项目和所有设备共用。
+
+| 环节 | 约定 |
+| --- | --- |
+| 环境变量 | `BOHU_SERVER=1`；`BOHU_DATA`：程序自己的可写目录；`BOHU_TOKEN`：64 位十六进制密钥，每次启动都不同；`BOHU_LOCALE` |
+| 监听 | 只监听 `127.0.0.1`，端口用 0，由系统分配 |
+| 就绪 | 向标准输出写一行 `BOHU_READY {"port":12345}`，30 秒内。其他输出进入活动记录 |
+| 鉴权 | 每个请求都带 `X-Bohu-Token`，不符的一律 403，包括 WebSocket 升级 |
+| 结束 | 标准输入关闭就是要结束：保存数据，5 秒内退出。宿主崩溃时标准输入也会关闭，所以各系统上都不会留下进程。超时会被强制结束 |
+| 崩溃 | 有页面打开或 `keep` 时，隔 2、10、30、60 秒重启 |
+| 启动时机 | 第一次打开页面时。`keep` 为真且项目列表里有这种项目时，客户端启动 5 秒后也会启动，此后一直运行。`keep` 为假时，最后一个页面关闭 5 分钟后结束 |
+
+转发时宿主加上这些头，页面自己写的同名头会先被去掉。`Cookie`、`Authorization` 和 `Origin` 不转发。
+
+| 头 | 内容 |
+| --- | --- |
+| `X-Bohu-Token` | 密钥 |
+| `X-Bohu-Project` | 项目文件夹的绝对路径，经 `encodeURIComponent` |
+| `X-Bohu-File` | 主文件的绝对路径，经 `encodeURIComponent`。文件可能还不存在 |
+| `X-Bohu-Device` | `computer` 或 `phone` |
+
+页面不知道密钥，也不能指定路径。程序必须只让一个请求访问它头里的那个项目。
+
+## 页面
+
+和其他插件页面一样在没有来源的沙箱里，`localStorage`、`IndexedDB`、cookie 和同源 Worker 都不可用，弹窗和直接下载被禁止。`bohu.js` 另外提供：
+
+- `bohu.server.url(path)` → `http(s)` 地址，`bohu.server.socket(path)` → `ws(s)` 地址。引入 `bohu.js` 后立刻同步可用，不用等 `ready`。电脑和手机上都一样用。支持任意方法、流式响应、Range 和大文件上传。
+- `bohu.ui.download(blob, name)`：把内容交给用户保存。
+- `bohu.ready` 里的 `target` 是 `{ name, folder: true }`，`device`、`theme`、`locale` 不变。
+- 外观变化仍是 `look` 事件。
+
+## 代码分工
+
+| 位置 | 内容 |
+| --- | --- |
+| `src/core/plugins.ts` | 清单里的 `projects`、`server`，权限点 |
+| `src/main/plugins/server.ts` | 程序的启动、就绪、重启和结束 |
+| `src/main/plugins/gateway.ts` | 转发到程序，本机地址用一次性令牌 |
+| `src/main/projects.ts` | 项目列表、标记、新建 |
+| `src/renderer/src/projects/` | 新建项目、列表里的图标、工作区里的插件界面 |
+
+`PluginService` 提供给项目部分的接口：
+
+```ts
+projectKinds(): { key: string; plugin: string; kind: string; title: string; create?: string; files: string[]; suffix?: string }[]  // 已启用，且没有关掉「打开项目里的文件」
+openProject(caller, { phone }): Promise<PluginPage>   // 当前打开的项目，PluginPage.project = true
+```
+
+`src/main/projects.ts` 提供给 `PluginService`：
+
+```ts
+mark(dir: string): Promise<{ plugin: string; kind: string; file: string } | undefined>   // 读 .bohu/project.json，已校验
+uses(plugin: string): boolean   // 项目列表里有没有这种项目
+```
