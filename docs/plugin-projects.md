@@ -95,3 +95,36 @@ openProject(caller, { phone }): Promise<PluginPage>   // 当前打开的项目�
 mark(dir: string): Promise<{ plugin: string; kind: string; file: string } | undefined>   // 读 .bohu/project.json，已校验
 uses(plugin: string): boolean   // 项目列表里有没有这种项目
 ```
+
+## 打包、上传和安装
+
+星汉自己的仓库负责构建和上传，唐伯虎只负责安装和更新，两边各发各的版本。
+
+推送标签 `bohu-plugin-v<版本>` 时，星汉的 CI 构建全部平台、签名并上传到 `https://oss.zqyd.setbug.com/bohu/plugins/xinghan/`：
+
+| 文件 | 内容 |
+| --- | --- |
+| `<版本>-<平台>.tgz` | 只含一个平台的插件文件夹，根目录是 `xinghan/`。上传后不再改变 |
+| `index.json` | 签名的清单，最后上传 |
+
+```json
+{
+  "kind": "bohu-plugin", "id": "xinghan", "serial": 3,
+  "releases": [{
+    "version": "0.1.0", "app": "0.2.0",
+    "permissions": ["process", "background"], "opens": ["*.shing"],
+    "platforms": {
+      "darwin-arm64": { "size": 21000000, "sha256": "<压缩包>", "content": "<解压后的文件>" }
+    }
+  }],
+  "signature": "<Ed25519，Base64>"
+}
+```
+
+- `releases` 从新到旧，最多 10 个。`serial` 每次加一。`app` 是最低的唐伯虎版本。`permissions` 和 `opens` 与插件清单算出来的一致，安装前据此列出权限。
+- `signature` 对去掉它之后的 `JSON.stringify` 结果签名。
+- `content`：按下面的顺序遍历文件，依次把 `相对路径 + "\0"` 和文件内容的 SHA-256（32 字节原始值）送入一个 SHA-256，结果写成十六进制。每个文件夹里的项按名称的 UTF-16 码元从小到大排，遇到文件夹就进去。以 `.` 开头的跳过，不允许链接。路径用 `/`。与 `src/main/plugins/store.ts` 的 `contents` 相同。
+- 压缩包是 ustar 加 gzip，只有普通文件，同样的内容总得到同样的字节，可参照 `scripts/release/pluginPackage.mjs` 的 `pack`。
+- 签名用星汉插件自己的密钥，和唐伯虎更新、官方插件的密钥都分开。它只能签这一个插件。私钥放在星汉仓库 `release` 环境的 `BOHU_PLUGIN_PRIVATE_KEY`，公钥写进唐伯虎。
+
+唐伯虎在「插件」和「新建项目」里提供安装。用户看过权限后才下载，装到 `用户数据/plugins/xinghan`。之后定期检查：权限和会打开的文件没有增加时自动更新，没有页面打开时才切换；增加时先询问。
