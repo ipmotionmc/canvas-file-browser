@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { referenceFiles } from '../src/main/agents/files.ts'
 import { mention } from '../src/core/agent.ts'
 import {
+  filesIn,
+  folderAbove,
   matchFiles,
   replaceSuggestion,
   suggestionQuery,
@@ -68,4 +70,20 @@ test('bounded project name scan ignores private files and never follows symlinks
   const shallow = await referenceFiles(root, cwd, 10, 1)
   assert.ok(shallow.partial && !shallow.files.some((f) => f.name === '桥.jpg'))
   await assert.rejects(referenceFiles(cwd, join(cwd, 'linked')), /工作目录无效/)
+})
+
+test('folders open level by level, whatever is in their names', () => {
+  const at = (slash: string, root: string) => ['01 样本', '01 样本/夜 景', '01 样本/夜 景/a.png', '01 样本/b.png', '01 样本 2', '01 样本 2/c.png'].map((path) => ({
+    path: root + slash + path.replaceAll('/', slash), name: path.split('/').at(-1)!, kind: /png$/.test(path) ? ('file' as const) : ('dir' as const),
+  }))
+  for (const [slash, cwd] of [['/', '/work'], ['\\', 'C:\\work']]) {
+    const files = at(slash, cwd), names = (list: typeof files) => list.map((f) => f.name)
+    // A folder whose name starts the same is another folder.
+    assert.deepEqual(names(filesIn(files, files[0].path)), ['夜 景', 'b.png'])
+    assert.deepEqual(names(filesIn(files, files[0].path, true)), ['夜 景', 'a.png', 'b.png'])
+    assert.deepEqual(names(filesIn(files, files[1].path)), ['a.png'])
+    assert.deepEqual(names(filesIn(files, cwd)), ['01 样本', '01 样本 2'])
+    assert.equal(folderAbove(files[1].path, cwd), files[0].path)
+    assert.equal(folderAbove(files[0].path, cwd), undefined)
+  }
 })
