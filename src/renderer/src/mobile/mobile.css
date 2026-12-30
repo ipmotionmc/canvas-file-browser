@@ -191,8 +191,9 @@
   .wb .ui-sheet :is(.gen-chips button,.gen-ratios button) { min-height:44px; font-size:14px; }
   .wb .ui-sheet .gen-slider { height:36px; }
   .wb .ui-sheet.context-card h3 { display:none; }
-  .wb .agent-tools .ui-sheet.context-card button.context-compact.context-compact { height:48px; font-size:16px; border-radius:12px; }
-  .wb .ui-sheet.context-card :is(p,footer,ol li) { font-size:13px; }
+  .wb .ui-sheet.context-card footer { margin-inline:-18px; padding-inline:18px; }
+  .wb .agent-tools .ui-sheet.context-card button.context-compact.context-compact { height:44px; padding:0 18px 0 14px; font-size:15px; border-radius:12px; }
+  .wb .ui-sheet.context-card :is(p,ol li) { font-size:13px; }
   .wb .ui-sheet.context-card .context-parts { max-height:none; overflow:visible; }
   .wb .ui-sheet.context-card .context-parts :is(section > div,summary) { font-size:15px; line-height:32px; }
   .wb .ui-sheet.context-card .context-parts summary { line-height:44px; }

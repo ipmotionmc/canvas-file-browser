@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, FoldVertical } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsDownUp } from 'lucide-react'
 import { agentBusy, type AgentSession } from '@core/agent'
 import { contextDetail, contextLimits, contextParts, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
 import { useT } from '../preferences/i18n'
@@ -75,16 +75,19 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
     {session.provider === 'claude' && !phone ? <>
       <label className="context-limit" title={tr('对所有 Claude Code 会话生效')}><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
         <option value="">{tr('自动')}</option>{limits.map((n) => <option key={n} value={n}>{text(n)}</option>)}</select><ChevronDown aria-hidden /></span></label>
-      <p>{tr('调低更省额度，较早的内容会更早被总结。')}{busy ? ' ' + tr('下一条消息起生效。') : ''}</p>
+      <p>{busy ? tr('修改后从下一条消息起生效。') : tr('调低更省额度，较早的内容会更早被总结。')}</p>
     </> : <p>{use.compactAt ? tr('到 {n}% 时自动压缩').replace('{n}', String(Math.round(use.compactAt / use.window * 100))) : tr('接近用满时自动压缩')}</p>}
     <div className="context-parts" tabIndex={-1}>
       <section>{parts.map((p) => row(p.id, names[p.id], p.tokens))}</section>
       <section>{buffer > 0 && row('buffer', '自动压缩预留', buffer)}{row('free', '剩余空间', free)}</section>
       {use.later && <section>{!!use.later.mcp && row('later', 'MCP 工具（按需加载）', use.later.mcp, true)}{!!use.later.system && row('later-system', '系统工具（按需加载）', use.later.system, true)}</section>}
     </div>
-    <button type="button" className="context-compact" disabled={busy || !session.providerSessionId} title={busy ? tr('本轮结束后可以压缩') : tr('把前面的内容总结成摘要，腾出空间。聊天记录仍会保留。')} onClick={() => { close(); void compact() }}>
-      <FoldVertical />{tr('压缩会话')}</button>
-    <footer>{[compacted && tr('{time}压缩过').replace('{time}', agoText(compacted, now, locale)), busy && tr('本轮结束后可以压缩'), !!spent && tr('本会话累计') + ' ' + text(spent) + ' Token', !!made && made + ' ' + tr('次生成')].filter(Boolean).join(' · ')}</footer>
+    <footer>
+      <p><span>{busy ? tr('本轮结束后可以压缩') : compacted ? tr('{time}压缩过').replace('{time}', agoText(compacted, now, locale)) : tr('压缩后聊天记录仍保留')}</span>
+        {(!!spent || !!made) && <span>{[!!spent && tr('累计') + ' ' + text(spent) + ' Token', !!made && made + ' ' + tr('次生成')].filter(Boolean).join(' · ')}</span>}</p>
+      <button type="button" className="context-compact" disabled={busy || !session.providerSessionId} title={tr('把前面的内容总结成摘要，腾出空间。聊天记录仍会保留。')} onClick={() => { close(); void compact() }}>
+        <ChevronsDownUp />{tr('压缩会话')}</button>
+    </footer>
   </>
 }
 

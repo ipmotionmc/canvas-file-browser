@@ -163,12 +163,15 @@ div.context-card:popover-open:not(.ui-sheet) { display:flex; flex-direction:colu
 .context-parts ol { margin:1px 0 5px; padding:0 0 0 18px; list-style:none }
 .context-parts ol li { display:flex; justify-content:space-between; gap:12px; font-size:12px; line-height:21px }
 .context-parts ol small { margin-left:4px }
-.wb .agent-tools .context-card button.context-compact.context-compact { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:32px; margin:10px 0 0; border:1px solid var(--ui-line); border-radius:9px; background:var(--ui-panel); color:var(--ui-ink); font:500 13px var(--font-ui); cursor:pointer }
-.wb .agent-tools .context-card button.context-compact.context-compact:hover:enabled { background:var(--ui-hover) }
-.wb .agent-tools .context-card button.context-compact.context-compact:disabled { opacity:.5; cursor:default }
-.context-compact svg { width:15px; height:15px }
-.context-card footer { margin-top:8px; font-size:12px; line-height:1.5; color:var(--ui-muted) }
-.context-card footer:empty { display:none }
+.context-card footer { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:10px -16px 0; padding:11px 16px 0; border-top:1px solid var(--ui-line) }
+.context-card footer p { display:grid; min-width:0; margin:0; font-size:12px; line-height:1.45 }
+.context-card footer span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.wb .agent-tools .context-card button.context-compact.context-compact { flex:none; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 13px 0 10px; border:0; border-radius:9px; background:color-mix(in srgb,var(--ui-accent) 12%,transparent); color:var(--ui-accent); font:500 13px var(--font-ui); cursor:pointer; transition:background .12s,scale .12s }
+.wb .agent-tools .context-card button.context-compact.context-compact:hover:enabled { background:color-mix(in srgb,var(--ui-accent) 20%,transparent) }
+.wb .agent-tools .context-card button.context-compact.context-compact:active:enabled { scale:.97 }
+.wb .agent-tools .context-card button.context-compact.context-compact:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px }
+.wb .agent-tools .context-card button.context-compact.context-compact:disabled { background:var(--ui-inset); color:var(--ui-muted); opacity:.75; cursor:default }
+.wb .agent-tools .context-card button.context-compact svg { width:15px; height:15px; stroke-width:2 }
 .compact-notice { display:flex; align-items:center; gap:12px; margin:22px 0; color:var(--ui-muted); font-size:12px; font-variant-numeric:tabular-nums }
 .compact-notice::before,.compact-notice::after { content:''; flex:1; height:1px; background:var(--ui-line) }
 .wb .tool-steps small.step-cost+.step-chevron { margin-left:6px }

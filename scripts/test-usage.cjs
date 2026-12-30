@@ -102,7 +102,7 @@ async function test(win) {
   await click('.context-meter')
   await until(async () => /本轮结束后可以压缩/.test(await text('.context-card')), 'details while it runs')
   assert.equal(await run("document.querySelector('.context-compact').disabled"), true)
-  await click('.context-meter'); writeFileSync(join(tmp, 'go'), '')
+  await shot('context-busy'); await click('.context-meter'); writeFileSync(join(tmp, 'go'), '')
   await until(async () => /用了 12 万 Token/.test(await tip()), 'the first turn')
   await until(async () => await text('.context-meter') === '12%', 'the ring at the end of the turn')
   // What a step gave back is written on it, once it is worth a word.
@@ -118,7 +118,7 @@ async function test(win) {
   await until(() => run("document.querySelectorAll('.context-parts details').length===5"), 'the names behind it')
   // Folded lists are not part of what is shown.
   assert.match(await text('.context-card'), new RegExp('^上下文 已用 5% 5 万 / 100 万 自动压缩上限 .*' + ['工具结果 ?1 1.2 万 1.2%', '对话内容 1.8 万 1.8%', '系统工具 1.3 万 1.3%', 'MCP 工具 ?1 1,000 0.1%', '系统提示词 3,000 0.3%', '技能 ?2 2,000 0.2%', 'MCP 使用说明 400 <0.1%', '记忆文件 ?2 600 0.1%',
-    '自动压缩预留 3.3 万 3.3%', '剩余空间 91.7 万 91.7%', 'MCP 工具（按需加载） ?117 6.9 万 —', '系统工具（按需加载） 2.7 万 —', '压缩会话 本会话累计 17 万 Token$'].join(' ')))
+    '自动压缩预留 3.3 万 3.3%', '剩余空间 91.7 万 91.7%', 'MCP 工具（按需加载） ?117 6.9 万 —', '系统工具（按需加载） 2.7 万 —', '压缩后聊天记录仍保留 累计 17 万 Token 压缩会话$'].join(' ')))
   // Low enough to leave the conversation in sight, also with a long list open, and in a low window.
   const size = () => run("(c=>{const p=c.querySelector('.context-parts'),b=c.querySelector('.context-compact').getBoundingClientRect(),r=c.getBoundingClientRect();return {height:r.height,top:r.top,button:b.bottom<=r.bottom&&b.top>=r.top,scrolls:p.scrollHeight>p.clientHeight+1}})(document.querySelector('.context-card'))")
   const folded = await size(); assert.ok(folded.height <= 540 && folded.button && !folded.scrolls, JSON.stringify(folded))
@@ -153,7 +153,7 @@ async function test(win) {
   assert.equal(await run("!!document.querySelector('.context-card')"), false, 'and stay away')
   await shot('compacted')
   await click('.context-meter')
-  await until(async () => /刚刚压缩过 · 本会话累计 17 万 Token$/.test(await text('.context-card')), 'when it was compacted')
+  await until(async () => /刚刚压缩过 累计 17 万 Token 压缩会话$/.test(await text('.context-card')), 'when it was compacted')
   await shot('context-lower')
   await click('.context-meter')
 
