@@ -14,7 +14,6 @@ import {
   Pause,
   PanelLeft,
   PanelRight,
-  Puzzle,
   Search,
   SquarePen,
   Settings2,
@@ -26,7 +25,7 @@ import { useUi } from '../ui/store'
 import { openProjectPath, toast } from '../ui/ops'
 import { showPopup } from '../ui/CanvasMenu'
 import { turn, useMobile } from '../mobile/nav'
-import { showPlugins } from '../plugins/store'
+import { SidebarPlugins } from '../plugins/SidebarPlugins'
 import type { Entry, MenuItem } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
@@ -152,6 +151,7 @@ export function Sidebar({
   onProject,
   onRoot,
   hide,
+  leave,
   query,
   search,
 }: {
@@ -162,6 +162,8 @@ export function Sidebar({
   threads: ConversationList
   paths: string[]
   hide: () => void
+  /** Goes back from a page that covers the workspace. Not there while none does. */
+  leave?: () => void
   query: string | null
   search: (value: string | null) => void
 }) {
@@ -211,6 +213,7 @@ export function Sidebar({
       if (!opened) return
     }
     turn('in', () => {
+      leave?.()
       fold(path, false)
       if (id !== undefined) threads.select(id, path)
       search(null)
@@ -244,7 +247,7 @@ export function Sidebar({
         <SquarePen />
         {tr('新建会话')}</button>
       <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button></>}
-      {desktop && !phone && <button onClick={showPlugins}><Puzzle/>{tr('插件')}</button>}
+      {desktop && !mobile && <SidebarPlugins opened={() => { if (window.innerWidth <= 850) hide() }} />}
       {query === null ? (
         <button className="open-search" onClick={() => search('')}>
           <Search />
@@ -278,7 +281,7 @@ export function Sidebar({
           return <section key={path} className="thread-project" data-current={current} aria-label={path}>
             <div className="project-line" data-collapsed={collapsed} onContextMenu={desktop ? event => void projectMenu(event, path) : undefined}>
               <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
-                onClick={() => current && !needle ? fold(path, !collapsed) : void choose(undefined, path)}>
+                onClick={() => current && !needle ? leave ? leave() : fold(path, !collapsed) : void choose(undefined, path)}>
                 <Mark /><span>{name}{parent && <small>{parent}</small>}</span>
               </button>
               {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}

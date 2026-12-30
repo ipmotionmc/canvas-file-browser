@@ -1,7 +1,7 @@
 import type { AgentMessage, BrowserStep } from './agent'
 
 export const browserTitles = {
-  open: '打开抖音',
+  open: '打开网页',
   works: '整理博主作品',
   comments: '采集作品评论',
   research: '博主评论调研',

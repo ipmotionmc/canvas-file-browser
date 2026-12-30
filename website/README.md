@@ -53,7 +53,7 @@ npm run site:page -- docs
 
 - 开头的 `title`、`description`、`order` 必填，`order` 决定目录顺序。新增页面只需新增一个文件。
 - 页面之间写 `[标题](名称.md)`，构建时换成对应的地址，链接失效会报错。
-- `<!-- models -->`、`<!-- plugin-calls -->`、`<!-- plugin-permissions -->` 由代码填入，避免和客户端不一致。
+- `<!-- models -->`、`<!-- plugin-calls -->`、`<!-- plugin-app-calls -->`、`<!-- plugin-look -->`、`<!-- plugin-permissions -->` 由代码填入，避免和客户端不一致。
 - 只写已经发布的功能。界面上的按钮和菜单名称要和客户端一致。
 
 发布 `docs` 时会整体替换线上的 `docs/`，删除的页面也会一起消失。首次上线先发布文档，再发布带导航链接的首页、下载页和账户页。

@@ -7,7 +7,7 @@ import { attachBrowser } from './browser'
 import { attachWindowResize } from './windowResize'
 import { PAGE } from './httpHost'
 import { phoneAccess } from './phone/service'
-import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
+import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import { extname, join } from 'node:path'
 import type { Caller, Registry } from './host'
@@ -147,6 +147,10 @@ function registerNative(workspace: Workspace) {
     if (entry) phone.broadcast('project:changed', entry)
     return entry
   })
+  ipcMain.handle('plugins:pickPlace', async event => {
+    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择文件夹', buttonLabel: '选择' })
+    return picked.canceled ? null : picked.filePaths[0] ?? null
+  })
   ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
   ipcMain.handle('skills:pick', async event => {
     const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory'], title: '选择技能文件夹', buttonLabel: '导入' })
@@ -233,10 +237,16 @@ async function startWorkspace() {
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
     userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
+    plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
       cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard, skills: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
+    notify: (title, body, chosen) => {
+      if (!Notification.isSupported()) return
+      const note = new Notification({ title, body })
+      note.on('click', () => { if (workbench) { if (workbench.isMinimized()) workbench.restore(); workbench.show(); workbench.focus() } else createWindow(); chosen() })
+      note.show()
+    },
     openExternal: url => shell.openExternal(url),
     media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
     browser: async (...args) => {

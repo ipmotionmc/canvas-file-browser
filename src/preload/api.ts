@@ -229,20 +229,67 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
     look: (key: string, kind: import('@core/plugins').LookKind): Promise<Uint8Array | null> => ipc.invoke('plugins:look', key, kind),
     /** seen: the permissions the user was shown. */
-    enable: (key: string, on: boolean, seen?: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:enable', key, on, seen),
+    /** opens: the files it opens, as shown. auto: while it is written, changed code runs at once. */
+    enable: (key: string, on: boolean, seen?: string[], more?: { opens?: string[]; auto?: boolean }): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:enable', key, on, seen, more),
+    /** Switches one permission off or on again. Pages of the plugin are closed when they lose something. */
+    permit: (key: string, point: import('@core/plugins').PluginPoint, on: boolean): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:permit', key, point, on),
     /** Takes a newer version that asks for more. seen: the additional permissions the user was shown. */
     update: (key: string, seen: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:update', key, seen),
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
+    /** A page of its own, which belongs to no project. */
+    openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
+    status: (): Promise<Record<string, import('@core/plugins').PluginStatus>> => ipc.invoke('plugins:status'),
+    activity: (key: string): Promise<import('@core/plugins').PluginActivity[]> => ipc.invoke('plugins:activity', key),
+    clearActivity: (key: string): Promise<void> => ipc.invoke('plugins:clearActivity', key),
+    /** An error on a page, for its activity. */
+    report: (token: string, text: string): Promise<void> => ipc.invoke('plugins:report', token, text),
+    /** Starts the process again, or ends it. */
+    backend: (key: string, on: boolean): Promise<void> => ipc.invoke('plugins:backend', key, on),
+    remove: (key: string): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:remove', key),
     close: (token: string): Promise<void> => ipc.invoke('plugins:close', token),
     call: (token: string, method: string, args: unknown[]): Promise<unknown> => ipc.invoke('plugins:call', token, method, args),
     resolve: (token: string, path: string): Promise<Entry | null> => ipc.invoke('plugins:resolve', token, path),
     log: (token: string): Promise<string[]> => ipc.invoke('plugins:log', token),
     picture: (entry: Entry): Promise<Uint8Array | import('@core/plugins').PluginPage | null> => ipc.invoke('plugins:picture', entry),
     keepPicture: (token: string, entry: Entry, base64: string): Promise<void> => ipc.invoke('plugins:keepPicture', token, entry, base64),
-    checked: (id: string, result: { errors: string[]; text: string; ready: boolean }): Promise<void> => ipc.invoke('plugins:checked', id, result),
+    checked: (id: string, result: { errors: string[]; text: string; ready: boolean; over?: number }): Promise<void> => ipc.invoke('plugins:checked', id, result),
     plain: (path: string, plain: boolean): Promise<void> => ipc.invoke('plugins:plain', path, plain),
     create: (dir: string, key: string, view: string): Promise<string> => ipc.invoke('plugins:create', dir, key, view),
-    develop: (name: string, id: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id),
+    /** place: where to make the source folder of a page of its own. Without it the plugin opens files of this project. */
+    develop: (name: string, id: string, place?: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id, ...(place ? [place] : [])),
+    /** Copies what runs from a source folder to the installed plugins. Returns the key it has there. */
+    install: (key: string): Promise<string> => ipc.invoke('plugins:install', key),
+    /** Where source folders go unless the user chooses another place. */
+    home: (): Promise<string> => ipc.invoke('plugins:home'),
+    /** Lists a source folder that is already there. */
+    link: (source: string): Promise<string> => ipc.invoke('plugins:link', source),
+    /** How pages look now, and would in the other theme. */
+    looks: (looks: Record<'now' | 'light' | 'dark', import('@core/pluginLook').HostLook>): Promise<void> => ipc.invoke('plugins:looks', looks),
+    /** Where any browser on this computer can open one that is being written. */
+    devUrl: (key: string): Promise<string | null> => ipc.invoke('plugins:devUrl', key),
+    pickPlace: (): Promise<string | null> => ipc.invoke('plugins:pickPlace'),
+    onStatus: (listener: (status: Record<string, import('@core/plugins').PluginStatus>) => void) => {
+      const handler = (_event: unknown, status: Record<string, import('@core/plugins').PluginStatus>) => listener(status)
+      ipc.on('plugins:status', handler)
+      return () => { ipc.removeListener('plugins:status', handler) }
+    },
+    onActivity: (listener: (key: string) => void) => {
+      const handler = (_event: unknown, key: string) => listener(key)
+      ipc.on('plugins:activity', handler)
+      return () => { ipc.removeListener('plugins:activity', handler) }
+    },
+    /** Somebody clicked a notification of a plugin. */
+    onReveal: (listener: (key: string) => void) => {
+      const handler = (_event: unknown, key: string) => listener(key)
+      ipc.on('plugins:reveal', handler)
+      return () => { ipc.removeListener('plugins:reveal', handler) }
+    },
+    /** A conversation prepared a new plugin for the user to confirm. */
+    onOffer: (listener: (offer: { name: string; wish: string; folder?: string }) => void) => {
+      const handler = (_event: unknown, offer: { name: string; wish: string; folder?: string }) => listener(offer)
+      ipc.on('plugins:offer', handler)
+      return () => { ipc.removeListener('plugins:offer', handler) }
+    },
     onChange: (listener: (keys: string[]) => void) => {
       const handler = (_event: unknown, keys: string[]) => listener(keys)
       ipc.on('plugins:changed', handler)

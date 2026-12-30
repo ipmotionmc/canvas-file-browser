@@ -50,6 +50,7 @@ export interface WorkspaceOptions {
   assets: string
   clipboard: FileClipboard
   trash(path: string): Promise<void>
+  notify?(title: string, text: string, chosen: () => void): void
   thumbnail(path: string, mtime: number, fileSize: number, size: number, fileType: string, id?: string): Promise<Uint8Array | null>
   /** Makes a large picture smaller before a model gets it. Without it the files go out as they are. */
   shrink?: Shrink
@@ -59,7 +60,7 @@ export interface WorkspaceOptions {
   web?: WebTask
   webDone?(session: object): void
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
-  plugins: { pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
+  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
   /** The folder with the skills that come with the application. */
   skills?: string
 }
@@ -101,7 +102,7 @@ export class Workspace {
         return { BOHU_FFMPEG, BOHU_FFPROBE }
       },
       entries: async dir => this.media.cards(this.root!, await listDir(dir)),
-      thumbnail: options.thumbnail,
+      thumbnail: options.thumbnail, trash: options.trash, notify: options.notify,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
   }
@@ -128,7 +129,7 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
