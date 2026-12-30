@@ -4,6 +4,7 @@ import { createSuffix } from '@core/plugins'
 import { localized } from '@core/pluginLook'
 import type { Locale } from '@core/preferences'
 import { leaveWorkshop, newModel, useAgent } from '../agent/store'
+import type { AgentSession } from '@core/agent'
 import type { Entry } from '@core/types'
 import { desktop } from '../sources/runtime'
 import { useUsage } from '../usage/store'
@@ -67,10 +68,16 @@ export async function startWriting(dir: string, text: string) {
   agent.setView('split')
   if (text) agent.upsert(await window.desktop.agent.send({ sessionId: session.id, text, references: [] }))
 }
-/** Goes on with the conversation that wrote it. Only plugins written here have one. */
-export async function keepWriting(plugin: PluginInfo) {
-  const agent = useAgent.getState()
-  const session = agent.sessions.filter((s) => s.cwd === plugin.dir).sort((a, b) => b.updatedAt - a.updatedAt)[0]
+/** Conversations about a plugin, the latest first. Improving one can take several. */
+export const writings = (sessions: AgentSession[], plugin: PluginInfo) => sessions.filter((s) => s.cwd === plugin.dir).sort((a, b) => b.updatedAt - a.updatedAt)
+/**
+ * Goes on with a conversation about it. Only plugins written here have one.
+ * @param id one of them, or null for a new one. Without it the latest.
+ */
+export async function keepWriting(plugin: PluginInfo, id?: string | null) {
+  const agent = useAgent.getState(), all = writings(agent.sessions, plugin)
+  // One that nobody wrote into yet is as good as new.
+  const session = id === null ? all.find((s) => !s.messages.length && !s.partial) : id ? all.find((s) => s.id === id) : all[0]
   if (session) { agent.select(session.id); agent.setView('split') } else await startWriting(plugin.dir, '')
   if (plugin.manifest?.app && plugin.scope === 'user') showApp(plugin.key, true)
   else usePlugins.setState({ center: false })

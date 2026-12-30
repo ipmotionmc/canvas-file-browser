@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { ChevronLeft, Ellipsis, ListTree, PanelLeft, PencilLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
+import { ChevronLeft, Ellipsis, ListTree, MessagesSquare, PanelLeft, PencilLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { permissionLabels, type PluginInfo, type PluginPage } from '@core/plugins'
 import type { MenuItem } from '@core/types'
+import { useAgent } from '../agent/store'
 import { goBack, useMobile } from '../mobile/nav'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -10,7 +11,7 @@ import { toast } from '../ui/ops'
 import { Activity } from './Activity'
 import { PluginIcon, tintOf } from './look'
 import { PageNotes, PagePlace } from './PluginLayer'
-import { appId, closeApp, enablePlugin, keepWriting, markDirty, pluginName, showApp, showPlugins, usePlugins } from './store'
+import { appId, closeApp, enablePlugin, keepWriting, markDirty, pluginName, showApp, showPlugins, usePlugins, writings } from './store'
 import { usePage } from './usePage'
 import './plugins.css'
 import './apps.css'
@@ -53,12 +54,19 @@ function AppPage({ plugin, visible }: { plugin: PluginInfo; visible: boolean }) 
     if (id === 'folder') act(window.desktop.agent.openDirectory({ project: plugin.dir }))
     if (id === 'about') showPlugins(plugin.key)
   }
+  const talks = async (event: React.MouseEvent) => {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect(), { sessions, activeId } = useAgent.getState(), all = writings(sessions, plugin).slice(0, 20)
+    const id = await host.popupMenu([{ id: 'new', label: tr('新对话') }, ...(all.length ? [{ type: 'separator' as const }] : []),
+      ...all.map((s) => ({ id: s.id, label: s.title + (beside && s.id === activeId ? '  ✓' : '') }))], left, bottom)
+    if (id) act(keepWriting(plugin, id === 'new' ? null : id))
+  }
   return <section className="plugin-app" hidden={!visible} aria-label={name} style={tintOf(plugin)}>
     {mobile ? <header className="phone-bar"><button type="button" className="phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button><div><h2>{name}</h2></div>
       <button type="button" aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button></header>
       : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}</strong>
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
         {plugin.dev && !phone && <button type="button" aria-pressed={beside} title={tr('和写它的对话并排，边说边改')} onClick={() => beside ? showApp(plugin.key) : act(keepWriting(plugin))}>{beside ? <PanelLeft /> : <PencilLine />}{tr(beside ? '收起对话' : '修改')}</button>}
+        {plugin.dev && !phone && <button type="button" className="plugin-icon" title={tr('开发对话')} aria-label={tr('开发对话')} aria-haspopup="menu" onClick={(e) => void talks(e)}><MessagesSquare /></button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
         <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={close}><X /></button>

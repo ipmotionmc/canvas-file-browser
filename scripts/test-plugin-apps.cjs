@@ -144,6 +144,14 @@ async function test(win) {
   assert.ok(!await run("document.querySelector('.wb-sessions').innerText.includes('番茄钟：')||document.querySelector('.wb-sessions').innerText.includes('pomodoro')"))
   assert.equal(await run("document.querySelectorAll('.wb-sessions .wb-session').length"), 1)
   await shot('6-beside')
+  // Another conversation about the same plugin, and back to the first. The page beside them stays.
+  choice = '新对话'
+  await click(named('.plugin-app:not([hidden])>header button', '开发对话'))
+  await until(() => run("!document.querySelector('.agent-messages').innerText.includes('番茄钟写好了')&&document.querySelector('.wb').classList.contains('app-beside')"), 'new conversation')
+  assert.deepEqual(await run("window.desktop.agent.snapshot().then(s=>s.sessions.filter(x=>x.plugin==='pomodoro').map(x=>x.cwd===s.sessions.find(y=>y.plugin==='pomodoro').cwd))"), [true, true])
+  choice = await run("window.desktop.agent.snapshot().then(s=>s.sessions.find(x=>x.plugin==='pomodoro'&&x.messages.length).title)")
+  await click(named('.plugin-app:not([hidden])>header button', '开发对话'))
+  await until(() => run("document.querySelector('.agent-messages').innerText.includes('番茄钟写好了')"), 'the first conversation')
   // Its files are on no canvas. Looking for one opens its folder and leaves the project alone.
   const opened = [], { shell } = require('electron')
   shell.openPath = async (path) => { opened.push(path); return '' }

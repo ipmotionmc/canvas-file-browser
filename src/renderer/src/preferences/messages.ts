@@ -676,6 +676,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "建在用户数据的 plugins 里，代码都在这个文件夹，可以从插件的菜单打开": ["Made under plugins in your user data. All its code is there, and its menu opens it.", "建在使用者資料的 plugins 裡，程式碼都在這個資料夾，可以從外掛的選單開啟"],
   "建在项目的 .bohu/plugins 里，代码都在这个文件夹": ["Made in .bohu/plugins of the project. All its code is there.", "建在專案的 .bohu/plugins 裡，程式碼都在這個資料夾"],
   "只能用小写字母、数字和短横线，至少 2 位": ["Only lowercase letters, digits and dashes, at least 2", "只能用小寫字母、數字和短橫線，至少 2 位"],
+  "开发对话": ["Conversations about it", "開發對話"],
+  "新对话": ["New conversation", "新對話"],
   "写一个插件": ["Write a plugin", "寫一個外掛"],
   "折叠插件": ["Fold plugins", "折疊外掛"],
   "展开插件": ["Unfold plugins", "展開外掛"],
