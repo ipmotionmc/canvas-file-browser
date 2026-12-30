@@ -292,16 +292,17 @@ export function paintSeedLink(ctx: Context, from: Frame, to: Frame, neighbors: r
   curve()
   ctx.globalAlpha = .28
   ctx.stroke()
+  // Everything in its way is left out at once. A clip for each would be paid for by the frame, and there can be hundreds.
   const left = Math.min(ax, bx) - 6, top = Math.min(ay, by) - 6
   const width = Math.abs(ax - bx) + 12, height = Math.abs(ay - by) + 12
+  let hidden = false
   for (const other of neighbors) {
     if (other === from || other === to || other.sx > left + width || other.sx + other.sw < left ||
         other.sy > top + height || other.sy + other.sh < top) continue
-    ctx.beginPath()
-    ctx.rect(left, top, width, height)
+    if (!hidden) { hidden = true; ctx.beginPath(); ctx.rect(left, top, width, height) }
     ctx.rect(other.sx, other.sy, other.sw, other.sh)
-    ctx.clip('evenodd')
   }
+  if (hidden) ctx.clip('evenodd')
   curve()
   ctx.globalAlpha = 1
   ctx.stroke()

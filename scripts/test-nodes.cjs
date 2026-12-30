@@ -146,9 +146,22 @@ async function test(win) {
   await until("document.querySelector('.seed-media-actions')", 'the node is a picture now')
   await wait(1500)
 
-  // The finished picture still has its prompt, and going again starts beside it.
-  await press('.seed-media-actions [data-view=prompt]')
-  await until("/重新生成/.test(document.querySelector('.seed-node-panel')?.innerText)", 'prompt of a finished node')
+  // Selecting the finished picture shows its prompt below and the actions above, without a second click.
+  const prompt = "/重新生成/.test(document.querySelector('.seed-node-panel')?.innerText)", place = selector => run(`(b=>({x:b.left,y:b.top,w:b.width,h:b.height}))(document.querySelector('${selector}').getBoundingClientRect())`)
+  await until(prompt, 'prompt of a finished node'); await wait(700)
+  const bar = await place('.seed-media-actions'), below = await place('.seed-node-panel')
+  assert.ok(bar.y + bar.h < below.y, 'both are there, apart from each other')
+  assert.ok(!(await run("document.activeElement.closest('.seed-node-panel')")), 'the keys still belong to the canvas')
+  const picture = [Math.round(bar.x + bar.w / 2), Math.round((bar.y + bar.h + below.y) / 2)]
+  await press('.seed-node-panel .origin-close'); await until("!document.querySelector('.seed-node-panel')", 'put away'); await wait(500)
+  assert.equal(await run("!!document.querySelector('.seed-node-panel')"), false, 'and stays away')
+  await press('.seed-media-actions [data-view=prompt]'); await until(prompt, 'by hand'); await press('.seed-media-actions [data-view=prompt]'); await until("!document.querySelector('.seed-node-panel')", 'and away by hand')
+  await click(...spare); await until("!document.querySelector('.seed-media-actions')", 'nothing selected')
+  // Held or dragged, it is being moved and not read.
+  web.sendInputEvent({ type: 'mouseMove', x: picture[0], y: picture[1] }); web.sendInputEvent({ type: 'mouseDown', x: picture[0], y: picture[1], button: 'left', clickCount: 1 })
+  await wait(700); assert.equal(await run("!!document.querySelector('.seed-node-panel')"), false, 'not while the button is held')
+  web.sendInputEvent({ type: 'mouseUp', x: picture[0], y: picture[1], button: 'left', clickCount: 1 })
+  await until(prompt, 'after a click on the picture'); await wait(700)
   await plain()
   await shot('7-finished')
   await run("[...document.querySelectorAll('.seed-node-panel footer button')].find(b=>b.innerText==='重新生成').click()")
@@ -160,7 +173,6 @@ async function test(win) {
   assert.equal(files().length, 2, 'looking is not making')
   await run("[...document.querySelectorAll('.seed-node-panel footer button')].find(b=>b.innerText==='重新生成')?.click()")
   if (!(await run('!!' + open))) {
-    await press('.seed-media-actions [data-view=prompt]')
     await until("document.querySelector('.seed-node-panel footer')", 'prompt again')
     await run("[...document.querySelectorAll('.seed-node-panel footer button')].find(b=>b.innerText==='重新生成').click()")
   }

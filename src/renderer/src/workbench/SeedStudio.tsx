@@ -1304,32 +1304,17 @@ function SeedSummary({ entry, open }: { entry: Entry; open: () => void }) {
   )
 }
 
-export function CanvasNodeTools({
-  entry,
-  close,
-  compact,
-  openRecipe,
-}: {
-  compact?: boolean
-  entry: Entry
-  close: () => void
-  openRecipe: () => void
-}) {
-  const tr = useT()
-  const panel = useRef<HTMLElement>(null)
-  const [history, showHistory] = useState<HistoryView>()
-  const mode = compact ? 'summary' : !entry.seed && !history ? 'actions' : 'detail'
-  const media = mode === 'actions'
-  const returnTo = useRef<HistoryView | undefined>(undefined)
+/** Keeps a panel beside the selected card while the canvas moves. */
+function useNodePlace(panel: React.RefObject<HTMLElement | null>, mode: Parameters<typeof nodeToolsPosition>[5] | undefined, path: string) {
   useLayoutEffect(() => {
     const el = panel.current
-    if (!el || !engine) return
+    if (!el || !engine || !mode) return
     // Measure only when the contents change. Pan and zoom share the canvas
     // renderer’s frame, including title bounds and the drag visibility state.
     const measure = () => ({ w: el.offsetWidth, h: el.offsetHeight })
     let size = measure()
     // Opening a prompt moves the canvas only as far as the panel needs to fit under the card.
-    const card = mode === 'detail' ? engine.seedNode(entry.path) : undefined
+    const card = mode === 'detail' ? engine.seedNode(path) : undefined
     const observer = new ResizeObserver(() => {
       const grew = measure().h > size.h
       size = measure()
@@ -1348,26 +1333,86 @@ export function CanvasNodeTools({
       if (el.style.visibility !== 'visible') el.style.visibility = 'visible'
     })
     return () => { observer.disconnect(); unsubscribe() }
-  }, [mode, entry.path])
+  }, [mode, path])
+}
+
+/** A card is selected as the button goes down, before anything here could hear of it. */
+let held = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => { held = true }, true)
+  for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, () => { held = false }, true)
+}
+/** Selecting what was generated opens its prompt, once the canvas is still and no button is held, so that a drag or
+ * a double click goes first. A card that fills the view is being looked at, and is left alone. */
+function useOpenOnSelect(wanted: boolean, path: string, open: () => void) {
+  const latest = useRef(open)
+  latest.current = open
+  useEffect(() => {
+    const active = engine
+    if (!wanted || !active) return
+    let timer: ReturnType<typeof setTimeout> | undefined, last = '', high = false
+    const settle = () => { clearTimeout(timer); timer = setTimeout(() => { if (!held) { stop(); if (!high) latest.current() } }, 260) }
+    const release = () => { held = false; settle() }
+    const unsubscribe = active.subscribeSelectionFrame((rect, _width, height) => {
+      const now = rect ? [rect.x, rect.y, rect.w, rect.h].map(Math.round).join() : ''
+      if (now === last) return
+      last = now
+      if (!rect) return clearTimeout(timer)
+      high = rect.h > height * .5
+      settle()
+    })
+    const stop = () => { clearTimeout(timer); unsubscribe(); window.removeEventListener('pointerup', release, true); window.removeEventListener('pointercancel', release, true) }
+    window.addEventListener('pointerup', release, true); window.addEventListener('pointercancel', release, true)
+    return stop
+  }, [wanted, path])
+}
+
+export function CanvasNodeTools({
+  entry,
+  close,
+  compact,
+  openRecipe,
+}: {
+  compact?: boolean
+  entry: Entry
+  close: () => void
+  openRecipe: () => void
+}) {
+  const tr = useT(), small = useMobile()
+  const panel = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null)
+  const [history, showHistory] = useState<HistoryView>()
+  // Opened by hand it takes the keyboard. Opened by selecting, the keys still belong to the canvas.
+  const asked = useRef(false)
+  const result = !compact && !entry.seed
+  // There is no room for both on a phone.
+  const actions = result && !(small && history)
+  const detail = !compact && (!!entry.seed || !!history)
+  useNodePlace(bar, actions ? history ? 'above' : 'actions' : undefined, entry.path)
+  useNodePlace(panel, compact ? 'summary' : detail ? 'detail' : undefined, entry.path)
+  useOpenOnSelect(result && !small && (!!entry.seedSlot || !!entry.generationRefs?.length), entry.path, () => showHistory((old) => old ?? 'prompt'))
+  const returnTo = useRef<HistoryView | undefined>(undefined)
+  const choose = (view?: HistoryView) => { asked.current = true; showHistory((old) => old === view ? undefined : view) }
   useLayoutEffect(() => {
     if (history) {
+      if (!asked.current) return
       returnTo.current = history
       panel.current?.querySelector<HTMLButtonElement>('.origin-close')?.focus({ preventScroll: true })
     } else if (returnTo.current) {
-      panel.current?.querySelector<HTMLButtonElement>('[data-view="' + returnTo.current + '"]')?.focus({ preventScroll: true })
+      bar.current?.querySelector<HTMLButtonElement>('[data-view="' + returnTo.current + '"]')?.focus({ preventScroll: true })
       returnTo.current = undefined
     }
   }, [history])
-  return (
-    <aside
+  return <>
+    {actions && <aside ref={bar} className="seed-media-actions" aria-label={tr('素材操作')}><MediaActions entry={entry} view={history} onHistory={choose} /></aside>}
+    {(compact || detail) && <aside
       ref={panel}
-      className={compact ? 'seed-summary' : media ? 'seed-media-actions' : 'seed-node-panel'}
-      aria-label={compact ? tr('节点') : media ? tr('素材操作') : tr('提示词')}
+      className={compact ? 'seed-summary' : 'seed-node-panel'}
+      aria-label={compact ? tr('节点') : tr('提示词')}
       onKeyDown={(event) => {
         if (!event.currentTarget.contains(event.target as Node)) return
-        if (mode === 'detail' && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c')
+        if (detail && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c')
           event.stopPropagation()
-        if (event.key === 'Escape' && mode === 'detail' && !event.defaultPrevented) {
+        if (event.key === 'Escape' && detail && !event.defaultPrevented) {
           event.stopPropagation()
           event.preventDefault()
           if (history) showHistory(undefined)
@@ -1377,17 +1422,15 @@ export function CanvasNodeTools({
     >
       {compact ? (
         <SeedSummary entry={entry} open={openRecipe} />
-      ) : media ? (
-        <MediaActions entry={entry} onHistory={showHistory} />
       ) : history ? (
         <div className="seed-inner">
-          <History key={entryRevision(entry)} entry={entry} view={history} close={() => showHistory(undefined)} />
+          <History key={entryRevision(entry) + history} entry={entry} view={asked.current ? history : undefined} close={() => showHistory(undefined)} />
         </div>
       ) : (
         <SeedDetail entry={entry} close={close} />
       )}
-    </aside>
-  )
+    </aside>}
+  </>
 }
 
 export function SeedDetail({ entry, close }: { entry: Entry; close?: () => void }) {

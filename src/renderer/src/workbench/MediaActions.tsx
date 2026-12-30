@@ -13,7 +13,7 @@ import { Price } from './MediaPrice'
 
 export type HistoryView = 'prompt' | 'references'
 
-export function MediaActions({ entry, onHistory }: { entry: Entry; onHistory: (view: HistoryView) => void }) {
+export function MediaActions({ entry, view, onHistory }: { entry: Entry; /** What is open below. */ view?: HistoryView; onHistory: (view: HistoryView) => void }) {
   const tr = useT()
   const count = entry.generationRefs?.length ?? 0
   const image = canReference('image', entry)
@@ -26,13 +26,13 @@ export function MediaActions({ entry, onHistory }: { entry: Entry; onHistory: (v
           <Play />
         </button>
       )}
-      <button className={known ? 'asset-prompt' : ''} data-view="prompt"
+      <button className={known ? 'asset-prompt' : ''} data-view="prompt" aria-pressed={view === 'prompt'}
         title={tr('查看提示词和参考')} onClick={() => onHistory('prompt')}>
         <TextQuote />
         {tr('提示词')}
       </button>
       {count > 0 && (
-        <button data-view="references" title="查看当时的参考快照" aria-label={'查看参考快照，共 ' + count + ' 份'}
+        <button data-view="references" aria-pressed={view === 'references'} title="查看当时的参考快照" aria-label={'查看参考快照，共 ' + count + ' 份'}
           onClick={() => onHistory('references')}>
           <Images /><span>{tr('参考')}</span><small>{count}</small>
         </button>
