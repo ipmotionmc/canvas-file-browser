@@ -66,7 +66,7 @@ async function test(win) {
   await leave()
   await menu(() => click('.view-choice'), 'view')
   assert.equal(await run("document.querySelector('.canvas-menu .menu-check').closest('button').dataset.command"), 'canvas'); await pick('list')
-  await until("document.querySelector('.directory')", 'the list'); assert.equal(await run("document.querySelectorAll('.directory-entry').length"), 9)
+  await until("document.querySelectorAll('.directory-entry').length===9", 'the list')
   assert.equal((await menu(() => click('.location-ancestors'), 'path'))[0], root); await leave()
   await menu(() => click('[aria-label="工作区菜单"],[title="工作区菜单"]'), 'workspace'); await leave()
   await run("document.querySelector('.directory-entry[title=\"剧本.md\"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))"); await until("document.querySelector('.wb-tab')", 'a tab')
