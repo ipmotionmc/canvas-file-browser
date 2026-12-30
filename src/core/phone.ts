@@ -33,11 +33,12 @@ export const phoneChannels: ReadonlySet<string> = new Set([
   'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
   'plugins:list', 'plugins:look', 'plugins:open', 'plugins:close', 'plugins:call', 'plugins:resolve', 'plugins:picture', 'plugins:keepPicture', 'plugins:plain', 'plugins:create',
   'plugins:openApp', 'plugins:status', 'plugins:activity', 'plugins:report',
+  'skills:list', 'skills:allow', 'skills:save', 'skills:remove', 'skills:copy', 'skills:adopt',
   'usage:read', 'runtime:status',
 ])
 /** Events a phone hears. The rest is about windows, accounts and tools of the computer. */
 export const phoneEvents: ReadonlySet<string> = new Set([
-  'fs:changed', 'canvas:activity', 'fs:taskProgress', 'agent:event', 'media:configured', 'plugins:changed', 'plugins:event', 'plugins:status', 'plugins:activity', 'usage:changed', 'project:changed', 'host:reload', 'host:hello',
+  'fs:changed', 'canvas:activity', 'fs:taskProgress', 'agent:event', 'media:configured', 'plugins:changed', 'plugins:event', 'plugins:status', 'plugins:activity', 'skills:changed', 'usage:changed', 'project:changed', 'host:reload', 'host:hello',
 ])
 
 /** "iPhone", "Pixel 8": enough to recognize the phone in one's hand. */

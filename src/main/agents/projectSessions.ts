@@ -39,7 +39,7 @@ const message = z.object({
   state: z.enum(['running', 'completed', 'failed']).optional(),
   references: ref.array().optional(),
   images: str.regex(TOOL_IMAGE_NAME).array().max(12).optional(),
-  skill: z.object({ title: str, instructions: str }).optional(),
+  skill: z.object({ title: str, instructions: str, id: str.optional() }).optional(),
   replyLanguage: z.enum(['en', 'zh-CN', 'zh-TW']).optional(),
   browserStep: z
     .object({ kind: z.enum(['comments', 'works', 'download', 'research', 'open']), file: ref.optional() })

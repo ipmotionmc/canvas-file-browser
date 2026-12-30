@@ -32,7 +32,7 @@ export interface AgentReference { path: string; name: string; kind: 'file' | 'di
 /** A picture pasted into the composer: its bytes in base64, and where it came from when it was a copied file. */
 export interface PastedImage { data: string; name?: string; path?: string }
 /** Snapshot the selected instructions for this turn, including retries after a skill edit. */
-export interface AgentSkill { title: string; instructions: string }
+export interface AgentSkill { title: string; instructions: string; /** The skill in a folder that it came from, for the files beside its instructions. */ id?: string }
 export interface BrowserStep {
   kind: import('./douyin').CaptureRequest['kind'] | 'open'
   file?: AgentReference

@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { EventEmitter } from 'node:events'
 import { runInNewContext } from 'node:vm'
 import { shareAddress, targetPage } from '../src/core/douyin.ts'
-import { builtins, skillPrompt } from '../src/core/skills.ts'
+import { existingCommentsPrompt, skillPrompt } from '../src/core/skills.ts'
+import { officialSkills as builtins } from './officialSkills.mts'
 import { parseCsv } from '../src/core/csvTable.ts'
 import { browserBridge } from '../src/main/douyin/agent.ts'
 import { collectRows } from '../src/main/douyin/collect.ts'
@@ -312,7 +313,7 @@ test('research skill guides the agent through acquisition, evidence and file del
     '评论洞察.md',
   ])
     assert.ok(prompt.includes(fragment))
-  assert.match(skillPrompt(builtins.find((s) => s.id === 'plan')!, '', 1), /不重复采集/)
+  assert.equal(skillPrompt(builtins.find((s) => s.id === 'plan')!, '', 1), existingCommentsPrompt)
 })
 
 test('research tool drives one visible tab serially and exports correctly attributed, anonymized comments', async (t) => {

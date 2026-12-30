@@ -30,6 +30,7 @@ import { streamFile } from './streamFile'
 import { binary } from './media/ffmpeg'
 import type { CloudOptions } from './plugins/cloud'
 import { PluginService } from './plugins/service'
+import { SkillStore } from './skills/store'
 import { UsageService } from './usage/service'
 import type { BrowserTask } from './douyin/agent'
 import type { WebTask } from './web/browse'
@@ -60,6 +61,8 @@ export interface WorkspaceOptions {
   webDone?(session: object): void
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
   plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
+  /** The folder with the skills that come with the application. */
+  skills?: string
 }
 
 /** Everything behind the interface that does not need a native window. */
@@ -70,6 +73,7 @@ export class Workspace {
   readonly capture: RecordingService
   readonly history?: ProjectHistoryService
   readonly plugins: PluginService
+  readonly skills: SkillStore
   readonly canvas: CanvasService
   usage?: UsageService
   private watchers = new Map<string, DirectoryWatcher>()
@@ -90,6 +94,7 @@ export class Workspace {
         rmdirEmpty: path => this.files!.removeEmptyFolder(path),
       },
     })
+    this.skills = new SkillStore({ userData: options.userData, builtin: options.skills, root: () => this.root, broadcast: options.broadcast, trash: options.trash })
     this.plugins = new PluginService({
       userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
       tools: async () => {
@@ -116,6 +121,7 @@ export class Workspace {
     this.registerFiles(registry)
     this.canvas.register(registry)
     await this.plugins.start(registry)
+    await this.skills.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
     try {
       this.usage = new UsageService({ directory: userData, broadcast: this.options.broadcast, sessions: () => this.agents.snapshot().sessions, installed: () => this.agents.snapshot().installations, produced: () => this.media.produced(), root: () => this.root })
@@ -123,7 +129,7 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
@@ -344,6 +350,7 @@ export class Workspace {
   closeWatchers() { for (const watcher of this.watchers.values()) watcher.dispose() }
   async dispose() {
     this.closeWatchers()
+    this.skills.dispose()
     await this.plugins.dispose()
     await this.agents?.dispose().catch(error => console.error('Unable to save agent sessions', error))
     this.usage?.close()

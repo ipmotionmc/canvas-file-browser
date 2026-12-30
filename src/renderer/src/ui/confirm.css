@@ -7,3 +7,5 @@
 .wb .confirm-dialog footer button:hover { background:var(--night-hover,#192d4e0b); }
 .wb .confirm-dialog footer .confirm-go { border-color:transparent; background:var(--night-warm-wash,#fdf0ef); color:var(--night-warm,#b7433a); }
 .wb .confirm-dialog footer .confirm-go:hover { background:color-mix(in srgb,var(--night-warm,#b7433a) 18%,var(--night-panel,#fff)); }
+.wb .confirm-dialog footer .confirm-go[data-safe=true] { background:var(--night-green-wash,#e7f4ee); color:var(--night-green,#197665); }
+.wb .confirm-dialog footer .confirm-go[data-safe=true]:hover { background:color-mix(in srgb,var(--night-green,#197665) 18%,var(--night-panel,#fff)); }

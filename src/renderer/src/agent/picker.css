@@ -25,3 +25,4 @@
 .wb .picker-heading bdi { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wb .picker-heading span { flex:none; }
 .wb .picker-into { width:15px; height:15px; flex:none; color:var(--dim); }
+.wb .picker-body strong em { margin-left:7px; padding:1px 6px; border-radius:5px; background:var(--soft); color:var(--dim); font:400 11px/1.5 var(--font-ui); }
