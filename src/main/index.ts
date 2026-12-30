@@ -239,7 +239,7 @@ async function startWorkspace() {
     userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
-      cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard,
+      cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
     notify: (title, body, chosen) => {
       if (!Notification.isSupported()) return

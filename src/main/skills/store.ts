@@ -3,17 +3,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { editSkillDocument, maxSkillBytes, readSkillDocument, skillName, writeSkillDocument } from '@core/skillDocument'
-import type { Skill, SkillDraft, SkillInfo, SkillScope } from '@core/skills'
+import { byOrder, type Skill, type SkillDraft, type SkillInfo, type SkillScope } from '@core/skills'
 import type { Broadcast, Registry } from '../host'
 import { atomicFile } from '../projectStorage'
 
 const MAX_FILES = 500, MAX_BYTES = 100 * 1024 * 1024
-const saved = z.object({ version: z.literal(1), /** What somebody here agreed to, by project and name. */ allowed: z.record(z.string(), z.string()) })
+const saved = z.object({ version: z.literal(1), /** What somebody here agreed to, by project and name. */ allowed: z.record(z.string(), z.string()), /** What the library had when a skill was installed from it, by name. */ installed: z.record(z.string(), z.string()).default({}) })
 const draft = z.object({ id: z.string().optional(), scope: z.enum(['user', 'project']), title: z.string().trim().min(1).max(64), summary: z.string().max(1024), instructions: z.string().trim().min(1), slug: z.string().optional() })
 export const projectSkills = (root: string) => join(root, '.bohu', 'skills')
 
 interface Options {
   userData: string
+  /** Skills that come with the application and can be installed. */
+  library?: string
   root(): string | null
   broadcast: Broadcast
   trash(path: string): Promise<void>
@@ -22,7 +24,7 @@ type Held = { path: string; size: number; stamp: string }
 
 /** Skills are folders with a SKILL.md: one's own and those of the open project. */
 export class SkillStore {
-  private state: z.infer<typeof saved> = { version: 1, allowed: {} }
+  private state: z.infer<typeof saved> = { version: 1, allowed: {}, installed: {} }
   private digests = new Map<string, { stamp: string; digest: string }>()
   private watchers: FSWatcher[] = []
   private watched = ''
@@ -41,6 +43,7 @@ export class SkillStore {
     handle('skills:allow', (_, id: string, digest: string) => this.allow(String(id), String(digest)))
     handle('skills:save', (_, value: SkillDraft) => this.save(value))
     handle('skills:remove', (_, id: string) => this.remove(String(id)))
+    handle('skills:install', (_, id: string) => this.install(String(id)))
     handle('skills:copy', (_, id: string) => this.copy(String(id)))
     handle('skills:adopt', (_, list: Skill[]) => this.adopt(list))
   }
@@ -84,7 +87,7 @@ export class SkillStore {
     this.digests.set(dir, { stamp, digest })
     return digest
   }
-  private async read(scope: SkillScope, dir: string): Promise<SkillInfo | undefined> {
+  private async read(scope: SkillInfo['scope'], dir: string): Promise<SkillInfo | undefined> {
     const name = basename(dir), id = scope + ':' + name
     try {
       const files = await this.held(dir), main = files.find(f => f.path === 'SKILL.md')
@@ -100,14 +103,16 @@ export class SkillStore {
       return { id, scope, title: name, summary: '', instructions: '', files: [], problem: error instanceof Error ? error.message : String(error) }
     }
   }
-  private async folder(scope: SkillScope, dir: string) {
+  private async folder(scope: SkillInfo['scope'], dir: string) {
     const items = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
     const found = await Promise.all(items.filter(i => i.isDirectory() && !i.name.startsWith('.')).map(i => this.read(scope, join(dir, i.name))))
     return found.filter(s => s !== undefined)
   }
   async list(): Promise<SkillInfo[]> {
     const root = this.options.root(), project = root ? projectSkills(root) : undefined
-    const [own, shared] = await Promise.all([this.folder('user', this.own), project ? this.folder('project', project) : []])
+    const { library } = this.options
+    const [own, shared, offered] = await Promise.all([this.folder('user', this.own), project ? this.folder('project', project) : [], library ? this.folder('library', library) : []])
+    await Promise.all(own.map(async skill => { const update = await this.newer(skill.id); if (update) skill.update = update }))
     this.watch([this.own, ...(project ? [project] : [])])
     // Nothing takes the place of another skill before it can be used itself.
     const names = new Set<string>(), all: SkillInfo[] = []
@@ -117,7 +122,8 @@ export class SkillStore {
       if (!skill.problem && !skill.ask) names.add(name)
       all.push(skill)
     }
-    return all
+    const here = new Set(own.map(s => s.id.slice('user:'.length)))
+    return [...all, ...offered.filter(s => !s.problem && !here.has(s.id.slice('library:'.length))).sort(byOrder)]
   }
   private watch(places: string[]) {
     const wanted = places.join('\n')
@@ -152,6 +158,9 @@ export class SkillStore {
   }
   private agree(dir: string, digest: string) {
     this.state.allowed[this.key(dir)] = digest
+    return this.keep()
+  }
+  private keep() {
     return fs.mkdir(this.options.userData, { recursive: true }).then(() => atomicFile(this.file, JSON.stringify(this.state, null, 2)))
   }
   /** @param digest what the person was shown. Agreement covers exactly that. */
@@ -204,14 +213,46 @@ export class SkillStore {
   remove(id: string) {
     return this.queue(async () => {
       const dir = this.dir(id)
-      // Without a trash it is put aside instead, never deleted.
-      await this.options.trash(dir).catch(async () => {
-        const aside = join(this.options.userData, 'removed-skills')
-        await fs.mkdir(aside, { recursive: true })
-        await fs.cp(dir, await this.free(aside, basename(dir)), { recursive: true })
-        await fs.rm(dir, { recursive: true })
-      })
+      await this.discard(dir)
+      if (id.startsWith('user:') && this.state.installed[basename(dir)]) { delete this.state.installed[basename(dir)]; await this.keep() }
       this.changed()
+    })
+  }
+  /** Without a trash it is put aside instead, never deleted. */
+  private async discard(dir: string) {
+    await this.options.trash(dir).catch(async () => {
+      const aside = join(this.options.userData, 'removed-skills')
+      await fs.mkdir(aside, { recursive: true })
+      await fs.cp(dir, await this.free(aside, basename(dir)), { recursive: true })
+      await fs.rm(dir, { recursive: true })
+    })
+  }
+  private whole = async (dir: string) => this.digest(dir, await this.held(dir))
+  /** Whether the library has another version of an installed skill than the one that was installed. */
+  private async newer(id: string): Promise<SkillInfo['update']> {
+    const name = id.slice('user:'.length), had = this.state.installed[name], { library } = this.options
+    if (!had || !library) return
+    const now = await this.whole(join(library, name)).catch(() => undefined)
+    if (!now || now === had) return
+    const mine = await this.whole(join(this.own, name)).catch(() => undefined)
+    // It was brought up to date by hand.
+    return mine === now ? undefined : mine === had ? 'new' : 'edited'
+  }
+  /** Installs a skill of the library, or its present version over the one that is here, which goes to the trash. */
+  install(id: string) {
+    return this.queue(async () => {
+      const [, name] = /^(?:library|user):([^/\\.][^/\\]*)$/.exec(id) ?? [], { library } = this.options
+      if (!name || !library) throw Error('找不到这个技能，请刷新')
+      const from = join(library, name), digest = await this.whole(from).catch(() => { throw Error('找不到这个技能，请刷新') }), dir = join(this.own, name)
+      if (await fs.lstat(dir).catch(() => undefined)) {
+        if (!await this.newer('user:' + name)) throw Error('「我的」里已有同名技能 ' + name + '，请先删除它')
+        await this.discard(dir)
+      }
+      const made = await this.bring(from)
+      this.state.installed[name] = digest
+      await this.keep()
+      this.changed()
+      return made
     })
   }
   private async bring(from: string) {

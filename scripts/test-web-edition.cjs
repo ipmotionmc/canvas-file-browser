@@ -29,6 +29,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   return send({ type: 'result', session_id, subtype: 'success', is_error: false, result: 'ok', queued_turn_count: 0 })
  }
  if (data.type !== 'user') return
+ // Asked for a name for the conversation. Its answer must not take the place of the one under test.
+ if (JSON.stringify(data.message.content).includes('用户：')) return send({ type: 'result', session_id: 'ffffbf5b-4b1f-41a8-8c22-5c0e20e3c3f0', subtype: 'success', is_error: false, result: '', queued_turn_count: 0 })
  send({ type: 'system', subtype: 'init', session_id, model: 'claude-opus-9' })
  send({ type: 'assistant', session_id, message: { id: 'u', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'touch x' } }] } })
  send({ type: 'control_request', request_id: 'permission', request: { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 't', input: { command: 'touch x' } } })

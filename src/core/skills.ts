@@ -1,5 +1,5 @@
-/** Where a skill comes from. One in the project goes before one's own. The application brings none: what an agent
- * can do here is in the descriptions of its tools, and how to work is for people to say. */
+/** Where a skill comes from. One in the project goes before one's own. Nothing is installed by itself: what an agent
+ * can do here is in the descriptions of its tools, and how to work is for people to choose. */
 export type SkillScope = 'user' | 'project'
 export type Skill = {
   /** Its scope and the name of its folder. */
@@ -11,7 +11,8 @@ export type Skill = {
 }
 /** A skill in a folder on this computer. */
 export type SkillInfo = Skill & {
-  scope: SkillScope
+  /** One of the library is not installed yet, and only text to look at. */
+  scope: SkillScope | 'library'
   /** What the folder holds besides SKILL.md. An agent reads or runs these when the skill says so. */
   files: string[]
   /** Why it cannot be used. */
@@ -20,8 +21,15 @@ export type SkillInfo = Skill & {
   ask?: 'new' | 'changed'
   /** What was agreed to, or would be. */
   digest?: string
+  /** It was installed from the library, which has another version now. `edited`: taking it replaces changes made here. */
+  update?: 'new' | 'edited'
 }
 export type SkillDraft = Pick<Skill, 'title' | 'summary' | 'instructions' | 'slug'> & { id?: string; scope: SkillScope }
+
+/** The skills that can be installed, in the order they are shown. One that is new here comes last. */
+const order = ['storyboard-production', 'revise-shot', 'film-review', 'cut', 'creative-memory', 'story', 'review', 'research', 'plan', 'insight']
+const place = (id: string) => order.indexOf(id.replace('library:', '')) + 1 || order.length + 1
+export const byOrder = (a: Pick<Skill, 'id'>, b: Pick<Skill, 'id'>) => place(a.id) - place(b.id)
 
 /** What an agent has to know to write a skill, for the button that asks it to. */
 export const skillGuide = `按用户的描述，在项目根目录的 \`.bohu/skills/<名称>/\` 里写一个技能。名称只用小写字母、数字和短横线，例如 \`short-video-hook\`。同名文件夹已经存在时先读它，再问是修改还是另起名称。

@@ -1,21 +1,21 @@
 import { useT } from '../preferences/i18n'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Copy, Download, FileText, FolderOpen, Pencil, Plus, Search, Sparkles, TriangleAlert, Upload, WandSparkles, X } from 'lucide-react'
-import { agreed, loadSkills, plain, removeSkill, saveSkill, useSkills } from './skillCatalog'
+import { ArrowLeft, ArrowRight, ArrowUpCircle, Check, Copy, Download, FileText, FolderOpen, Pencil, Plus, Search, Sparkles, TriangleAlert, Upload, WandSparkles, X } from 'lucide-react'
+import { agreed, installSkill, loadSkills, plain, removeSkill, saveSkill, useSkills } from './skillCatalog'
 import { skillGuide, type SkillDraft, type SkillInfo } from '@core/skills'
 import { maxSkillBytes, maxSkillText, readSkillDocument, writeSkillDocument } from '@core/skillDocument'
 import { Select } from '../ui/Select'
 import { showPopup } from '../ui/CanvasMenu'
 import { toast } from '../ui/ops'
 import { referenceEntries } from '../agent/actions'
-import { desktop, native } from '../sources/runtime'
+import { desktop, native, phone } from '../sources/runtime'
 import { draftKey, useAgent } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
 import { leaveLists } from '../mobile/pages'
 import './skills.css'
 
-type Group = '全部' | '我的' | '项目'
-const groupOf = (scope?: string): Group => (scope === 'project' ? '项目' : '我的')
+type Group = '全部' | '我的' | '项目' | '可安装'
+const groupOf = (scope?: string): Group => (scope === 'project' ? '项目' : scope === 'library' ? '可安装' : '我的')
 
 export function SkillCenter({ close }: { close: () => void }) {
   const tr = useT()
@@ -43,8 +43,11 @@ export function SkillCenter({ close }: { close: () => void }) {
   const attached = useAgent((s) => s.drafts[draftKey(s)]?.skill)
   const selection = !desktop ? [] : multiple?.length ? multiple : current ? [current] : []
   const selectedNames = selection.map((file) => file.name).join('、')
+  // Those of the library have names in every language. Installed, a skill is its owner's text.
+  const name = (text: string, s: SkillInfo) => (s.scope === 'library' ? tr(text) : text)
   const needle = query.trim().toLowerCase()
-  const list = skills.filter((s) => (group === '全部' || groupOf(s.scope) === group) && [s.title, s.summary].join(' ').toLowerCase().includes(needle))
+  const found = skills.filter((s) => (group === '全部' || groupOf(s.scope) === group) && [s.title, s.summary, name(s.title, s), name(s.summary, s)].join(' ').toLowerCase().includes(needle))
+  const list = found.filter((s) => s.scope !== 'library'), library = found.filter((s) => s.scope === 'library')
 
   function back() {
     fail('')
@@ -109,6 +112,28 @@ export function SkillCenter({ close }: { close: () => void }) {
       work(false)
     }
   }
+  async function install(skill: SkillInfo) {
+    fail('')
+    work(true)
+    try {
+      const made = await installSkill(skill)
+      if (made) select(made.id)
+    } catch (error) {
+      fail(plain(error))
+    } finally {
+      work(false)
+    }
+  }
+  const card = (s: SkillInfo) => (
+    <button className="skill-card" key={s.id} onClick={() => select(s.id)} data-problem={!!s.problem || undefined}>
+      <div>
+        <span className="skill-icon">{s.problem ? <TriangleAlert /> : <WandSparkles />}</span>
+        <small>{s.scope === 'library' ? tr('可安装') : s.scope === 'project' ? tr('项目技能') + (s.ask ? ' · ' + tr('未确认') : '') : tr('我的技能') + (s.update ? ' · ' + tr('有新版本') : '')}</small>
+      </div>
+      <strong>{name(s.title, s)}</strong>
+      <p>{s.problem ? tr(s.problem) : name(s.summary, s)}</p>
+    </button>
+  )
   /** On to the conversation, where the person says what it is about and sends it. */
   function converse() {
     leaveLists()
@@ -234,19 +259,21 @@ export function SkillCenter({ close }: { close: () => void }) {
         ) : active ? (
           <article>
             <div className="skill-icon">{active.problem ? <TriangleAlert /> : <WandSparkles />}</div>
-            <h1>{active.title}</h1>
-            <p>{active.summary}</p>
+            <h1>{name(active.title, active)}</h1>
+            <p>{name(active.summary, active)}</p>
             {active.problem && <p role="alert">{tr(active.problem)}</p>}
             {active.ask && <p className="skill-note">{active.ask === 'changed' ? tr('这个技能在你确认之后有变化，使用前会再问一次。') : tr('这个技能来自项目，第一次使用前会先问你。')}</p>}
+            {active.scope === 'library' && <p className="skill-note quiet">{tr('安装后放在「我的」里，可以按自己的做法修改。不安装，Agent 也能完成这类任务。')}</p>}
+            {active.update && <p className="skill-note quiet">{active.update === 'edited' ? tr('这个技能有新版本。你改过它，更新会替换你的版本。') : tr('这个技能有新版本。')}</p>}
             {!active.problem && (
               <>
-                {desktop && (
+                {desktop && active.scope !== 'library' && (
                   <p>
                     {tr('技能只用于本轮对话。补充具体要求并发送后，Agent 才会执行。')}
                     {attached && '当前草稿的「' + attached.title + '」将被替换。'}
                   </p>
                 )}
-                {!!selection.length && (
+                {!!selection.length && active.scope !== 'library' && (
                   <label className="skill-table">
                     <input type="checkbox" checked={includeSelection} onChange={(e) => setIncludeSelection(e.target.checked)} />
                     <span title={selection.map((file) => file.path).join('\n')}>
@@ -264,11 +291,24 @@ export function SkillCenter({ close }: { close: () => void }) {
                 )}
               </>
             )}
-            <div className="skill-actions">
+            {active.scope === 'library' ? (
+              <div className="skill-actions">
+                <button className="primary" disabled={busy} onClick={() => void install(active)}>
+                  <Download />
+                  {tr('安装')}
+                </button>
+              </div>
+            ) : <div className="skill-actions">
               {!active.problem && (
                 <button className="primary" onClick={() => void use(active)}>
                   {desktop ? tr('加到对话') : tr('填入对话')}
                   <ArrowRight />
+                </button>
+              )}
+              {active.update && !phone && (
+                <button disabled={busy} onClick={() => void install(active)}>
+                  <ArrowUpCircle />
+                  {tr('更新')}
                 </button>
               )}
               {active.scope === 'project' && !active.problem && (
@@ -289,7 +329,7 @@ export function SkillCenter({ close }: { close: () => void }) {
                 </button>
               )}
               {!active.problem && (
-                <button onClick={() => edit({ id: active.id, scope: active.scope, title: active.title, summary: active.summary, instructions: active.instructions, slug: active.slug })}>
+                <button onClick={() => edit({ id: active.id, scope: active.scope === 'project' ? 'project' : 'user', title: active.title, summary: active.summary, instructions: active.instructions, slug: active.slug })}>
                   <Pencil />
                   {tr('编辑')}
                 </button>
@@ -297,7 +337,7 @@ export function SkillCenter({ close }: { close: () => void }) {
               <button disabled={busy} onClick={() => (deleting ? void update(() => removeSkill(active.id), groupOf(active.scope)) : confirm(true))}>
                 {deleting ? tr('确认删除') : tr('删除')}
               </button>
-            </div>
+            </div>}
           </article>
         ) : !skills.length ? (
           <div className="skill-empty">
@@ -311,12 +351,12 @@ export function SkillCenter({ close }: { close: () => void }) {
             <div className="skill-intro">
               <div>
                 <h1>{tr('技能中心')}</h1>
-                <p>{tr('把常用的创作步骤留给每个项目。')}</p>
+                <p>{list.length || query || group !== '全部' ? tr('把常用的创作步骤留给每个项目。') : tr('反复用到的步骤、风格和标准，写成技能，对话时输入 / 就能用。平常的任务不需要技能，直接说就行。')}</p>
               </div>
               <div className="skill-library-actions">{actions}</div>
             </div>
             <div className="skill-filter">
-              {(['全部', '我的', ...(desktop ? ['项目' as const] : [])] as Group[]).map((g) => (
+              {(['全部', '我的', ...(desktop ? ['项目' as const] : []), ...(desktop && !phone ? ['可安装' as const] : [])] as Group[]).map((g) => (
                 <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>
               ))}
               <label>
@@ -324,19 +364,14 @@ export function SkillCenter({ close }: { close: () => void }) {
                 <input aria-label={tr('搜索技能')} placeholder={tr('搜索技能')} value={query} onChange={(e) => search(e.target.value)} />
               </label>
             </div>
-            <div className="skill-grid">
-              {list.map((s) => (
-                <button className="skill-card" key={s.id} onClick={() => select(s.id)} data-problem={!!s.problem || undefined}>
-                  <div>
-                    <span className="skill-icon">{s.problem ? <TriangleAlert /> : <WandSparkles />}</span>
-                    <small>{s.scope === 'project' ? tr('项目技能') + (s.ask ? ' · ' + tr('未确认') : '') : tr('我的技能')}</small>
-                  </div>
-                  <strong>{s.title}</strong>
-                  <p>{s.problem ? tr(s.problem) : s.summary}</p>
-                </button>
-              ))}
-            </div>
-            {!list.length && <p>{query ? tr('没有匹配的技能') : group === '项目' ? tr('这个项目还没有技能。放在项目的 .bohu/skills 里，会随项目一起分享。') : tr('还没有个人技能，点击「新建技能」开始。')}</p>}
+            {!!list.length && <div className="skill-grid">{list.map(card)}</div>}
+            {!!library.length && (
+              <>
+                {group !== '可安装' && <h2 className="skill-section">{tr('可以安装')}</h2>}
+                <div className="skill-grid">{library.map(card)}</div>
+              </>
+            )}
+            {!found.length && <p>{query ? tr('没有匹配的技能') : group === '可安装' ? tr('都已经安装了。') : group === '项目' ? tr('这个项目还没有技能。放在项目的 .bohu/skills 里，会随项目一起分享。') : tr('还没有个人技能，点击「新建技能」开始。')}</p>}
           </>
         )}
         {error && (active || draft) && <p role="alert">{error}</p>}

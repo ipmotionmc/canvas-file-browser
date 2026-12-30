@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Skill, SkillDraft, SkillInfo } from '@core/skills'
 import { translate } from '../preferences/translate'
 import { usePreferences } from '../preferences/store'
-import { desktop } from '../sources/runtime'
+import { desktop, phone } from '../sources/runtime'
 import { confirmed } from '../ui/confirm'
 import { toast } from '../ui/ops'
 
@@ -33,13 +33,16 @@ const move = () => moved ??= (async () => {
 })().catch((error) => { moved = undefined; console.warn('Personal skills could not be moved', error) })
 
 let asked = 0
-export async function loadSkills() {
-  if (!desktop) return useSkills.setState({ list: personalSkills() })
+/** Returns what it read, also when a later look was faster and is what is shown. */
+export async function loadSkills(): Promise<SkillInfo[]> {
+  if (!desktop) { const list = personalSkills(); useSkills.setState({ list }); return list }
   const mine = ++asked
   await move()
-  const list = await window.desktop.skills.list()
+  // Installing is done at the computer.
+  const list = (await window.desktop.skills.list()).filter((s) => !phone || s.scope !== 'library')
   // A slower answer from before the project changed must not win.
   if (mine === asked) useSkills.setState({ list })
+  return list
 }
 
 if (desktop) window.desktop.skills.onChange(() => void loadSkills().catch(() => {}))
@@ -69,5 +72,17 @@ export async function agreed(skill: SkillInfo) {
   })) return false
   try { useSkills.setState({ list: await window.desktop.skills.allow(skill.id, skill.digest!) }); return true }
   catch (error) { toast(plain(error), { kind: 'bad' }); void loadSkills(); return false }
+}
+/** Installs a skill of the library, or its present version over the installed one. */
+export async function installSkill(skill: SkillInfo) {
+  const locale = usePreferences.getState().locale, tr = (text: string) => translate(locale, text)
+  if (skill.update === 'edited' && !await confirmed({ title: tr('用新版本替换你改过的技能吗？'), detail: '「' + skill.title + '」\n' + tr('你的版本会移到废纸篓。'), action: tr('替换') })) return
+  const id = await window.desktop.skills.install(skill.id)
+  return (await loadSkills()).find((s) => s.id === id)
+}
+/** The skill as it can be used now: installed when it was not, and agreed to when it came with the project. */
+export async function readySkill(skill: SkillInfo) {
+  if (skill.scope !== 'library') return await agreed(skill) ? skill : undefined
+  try { return await installSkill(skill) } catch (error) { toast(plain(error), { kind: 'bad' }) }
 }
 export const plain = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')
