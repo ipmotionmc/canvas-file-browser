@@ -107,6 +107,8 @@ export function AgentPicker({ session, provider, detecting, detect }: {
         {efforts.length > 0 && <>
           <p className="agent-menu-heading">{tr('思考强度')}</p>
           <div className="agent-run-efforts" role="group" aria-label={tr('思考强度')}>
+            {/* Where nobody told which level the default is, it is a choice of its own. */}
+            {!efforts.includes(row?.defaultEffort ?? '') && <button type="button" role="menuitemradio" disabled={fixed} aria-checked={!effort} onClick={() => void setEffort(null)}>{tr('默认')}</button>}
             {efforts.map(e => <button key={e} type="button" role="menuitemradio" disabled={fixed}
               aria-checked={(effort ?? row?.defaultEffort) === e}
               title={[EFFORT_HINTS[e] && tr(EFFORT_HINTS[e]), e === row?.defaultEffort && tr('默认')].filter(Boolean).join(' · ') || undefined}

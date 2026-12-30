@@ -13,6 +13,7 @@ mkdirSync(root)
 writeFileSync(log, '')
 app.setPath('userData', profile)
 app.setPath('sessionData', profile)
+app.commandLine.appendSwitch('lang', 'zh-CN')
 app.dock?.hide()
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
 process.env.PATH = tmp + delimiter + process.env.PATH
@@ -24,15 +25,21 @@ const full = { '': 'claude-opus-9', opus: 'claude-opus-9', haiku: 'claude-haiku-
 const send = data => console.log(JSON.stringify(data))
 const models = [
  { value: 'default', resolvedModel: 'claude-opus-9', displayName: 'Default (recommended)', description: '' },
- { value: 'opus', resolvedModel: 'claude-opus-9', displayName: 'Opus 9', description: '' },
- { value: 'haiku', resolvedModel: 'claude-haiku-9', displayName: 'Haiku 9', description: '' },
+ { value: 'opus', resolvedModel: 'claude-opus-9', displayName: 'Opus 9', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+ { value: 'haiku', resolvedModel: 'claude-haiku-9', displayName: 'Haiku 9', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
 ]
+const flag = process.argv.findIndex(a => a === '--effort' || a.startsWith('--effort='))
+const effort = flag < 0 ? 'unset' : process.argv[flag].split('=')[1] ?? process.argv[flag + 1]
+let asked = 'opus'
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
  const data = JSON.parse(line)
+ if (data.request?.subtype === 'apply_flag_settings') asked = data.request.settings.model
  if (data.type === 'control_request') send({ type: 'control_response', response: { subtype: 'success', request_id: data.request_id,
-   response: data.request.subtype === 'initialize' ? { models, commands: [], agents: [], account: {} } : { applied: { model: 'claude-opus-9' } } } })
+   response: data.request.subtype === 'initialize' ? { models, commands: [], agents: [], account: {} } : { applied: { model: full[asked] ?? asked, effort: asked === 'haiku' ? 'high' : 'medium' } } } })
  if (data.type !== 'user') return
- require('node:fs').appendFileSync(${JSON.stringify(log)}, (model || 'unset') + '\\n')
+ // Asked for a name for the conversation, which is not part of it.
+ if (JSON.stringify(data.message.content).includes('用户：')) return send({ type: 'result', session_id: 'ffffbf5b-4b1f-41a8-8c22-5c0e20e3c3f0', subtype: 'success', is_error: false, result: '', queued_turn_count: 0 })
+ require('node:fs').appendFileSync(${JSON.stringify(log)}, (model || 'unset') + ' ' + effort + '\\n')
  const session_id = 'dcbbbf5b-4b1f-41a8-8c22-5c0e20e3c3f0'
  send({ type: 'system', subtype: 'init', session_id, model: full[model] })
  setTimeout(() => {
@@ -58,47 +65,61 @@ async function test(win) {
     const parts = await run("[...document.querySelectorAll('.agent-tools > *')].map(e=>e.className+':'+Math.round(e.getBoundingClientRect().width))")
     assert.ok(sizes[0] <= sizes[1] + 1, JSON.stringify([sizes, parts]))
     // Shrinking must not squeeze the name away while the picker is usable.
-    assert.ok(await run("(e=>!e || e.disabled || e.querySelector('span').getBoundingClientRect().width>=36)(document.querySelector('.agent-model'))"), JSON.stringify(parts))
+    assert.ok(await run("(e=>!e || e.disabled || e.querySelector('span').getBoundingClientRect().width>=36)(document.querySelector('.agent-run'))"), JSON.stringify(parts))
   }
-  const picker = "document.querySelector('.agent-model')"
+  const picker = "document.querySelector('.agent-run')"
+  const name = "document.querySelector('.agent-run-model').innerText.trim()", level = "document.querySelector('.agent-run-effort')?.innerText.replace('·','').trim()"
+  const open = async () => { await run("document.querySelector('.agent-run-menu')||" + picker + '.click()'); await until("document.querySelector('.agent-run-models')") }
+  const close = async () => { await run("document.querySelector('.agent-run-menu')&&" + picker + '.click()'); await until("!document.querySelector('.agent-run-menu')") }
+  const levels = () => run("[...document.querySelectorAll('.agent-run-efforts button')].map(b=>b.innerText+(b.getAttribute('aria-checked')==='true'?'*':'')+(b.title?'='+b.title:'')).join(' ')")
   const choose = async label => {
-    await run(picker + '.click()')
-    await until("document.querySelector('.ui-select-list')")
+    await open()
     await shot('list-' + label.replace(' ', ''))
-    await run(`[...document.querySelectorAll('.ui-select-list [role=option]')].find(o=>o.textContent.startsWith(${JSON.stringify(label)})).click()`)
-    await until(picker + `.innerText.trim()===${JSON.stringify(label)}`)
+    await run(`[...document.querySelectorAll('.agent-run-models button')].find(o=>o.textContent.startsWith(${JSON.stringify(label)})).click()`)
+    await until(name + `===${JSON.stringify(label)}`)
+    await close()
+  }
+  const think = async label => {
+    await open()
+    await run(`[...document.querySelectorAll('.agent-run-efforts button')].find(o=>o.textContent===${JSON.stringify(label)}).click()`)
+    await until(level + `===${JSON.stringify(label)}`)
+    await close()
   }
   const send = async text => {
     await run(`(()=>{const el=document.querySelector('#agent-prompt');el.focus();Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(text)});el.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     await wait(60)
     await run("document.querySelector('#agent-prompt').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))")
     await until("document.querySelector('.agent-send.stop')")
-    assert.ok(await run(picker + '.disabled'))
+    await open(); assert.ok(await run("[...document.querySelectorAll('.agent-run-models button')].every(b=>b.disabled)")); await close()
     await fits()
     await until("!document.querySelector('.agent-send.stop')")
   }
   await until("document.querySelector('#agent-prompt') && " + picker)
-  await until(picker + ".innerText.trim()==='Opus 9'")
+  await until(name + "==='Opus 9'")
   await shot('initial')
   await fits()
-  await run(picker + '.click()')
-  await until("document.querySelector('.ui-select-list')")
-  assert.equal(await run("document.querySelectorAll('.ui-select-list [role=option]').length"), 2)
-  await run(picker + '.click()')
+  await open()
+  assert.equal(await run("document.querySelectorAll('.agent-run-models button').length"), 2)
+  assert.equal(await levels(), '低 中*=默认 高', 'the level the CLI tells for this model')
+  await close()
   await send('one')
   await choose('Haiku 9')
+  await open(); assert.equal(await levels(), '低 中 高*=默认', 'each model has its own'); await close()
   await fits()
   await send('two')
-  await until(picker + ".innerText.trim()==='Haiku 9'")
+  await until(name + "==='Haiku 9'")
+  await think('低'); await send('low')
+  await think('高'); await send('default again')
   // Returning to the default inside a conversation must be explicit: threads remember their model.
   await choose('Opus 9')
+  await until(level + "==='中'")
   await send('three')
-  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['unset', 'haiku', 'opus'])
+  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['unset unset', 'haiku unset', 'haiku low', 'haiku unset', 'opus unset'])
   const session = await run('window.desktop.agent.snapshot().then(s=>s.sessions[0])')
   assert.equal(session.usedModel, 'claude-opus-9')
   assert.equal(session.status, 'completed')
   await shot('done')
-  console.log('PASS list, default, switch and explicit return to default')
+  console.log('PASS list, default model and level, switch and explicit return to default')
 }
 const fail = error => { console.error(error); app.exit(1) }
 setTimeout(() => fail(Error('Test timed out')), 60000)

@@ -9,7 +9,7 @@ import { CANVAS_INSTRUCTIONS, canvasTool, type CanvasTools } from '../canvas/too
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { agentBusy, effortValue, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
+import { agentBusy, effortValue, findModel, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -72,6 +72,7 @@ function modelId(value: unknown) {
   if (typeof value !== 'string' || !/^[\w][\w.:/@[\]-]{0,199}$/.test(value)) throw Error('模型参数无效')
   return value
 }
+const catalogKey = (cli: AgentInstallation) => JSON.stringify([cli.provider, cli.executable, cli.version])
 const validLimit = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 100_000 && value <= 1_000_000
 interface ActiveRun {
   controller: AbortController
@@ -219,13 +220,20 @@ export class AgentService {
   models(provider: AgentProvider, refresh = false): Promise<AgentModel[]> {
     const cli = this.installations.find(item => item.provider === provider && item.available)
     if (!cli) return Promise.reject(Error('未检测到 CLI'))
-    const key = JSON.stringify([provider, cli.executable, cli.version])
+    const key = catalogKey(cli)
     const cached = this.catalogs.get(key)
     if (cached && !refresh) return cached
     const request = (this.deps.models ?? listModels)(cli)
     this.catalogs.set(key, request)
     request.catch(() => { if (this.catalogs.get(key) === request) this.catalogs.delete(key) })
     return request
+  }
+  /** A Codex conversation goes on with the level of its last turn. Without a choice it has to be told the default, the one the picker shows. */
+  private async defaultLevel(session: AgentSession, defaultModel: boolean) {
+    const cli = this.installations.find(item => item.provider === session.provider && item.available)
+    if (session.provider !== 'codex' || session.effort || !session.providerSessionId || !cli) return
+    const list = await this.catalogs.get(catalogKey(cli))?.catch(() => undefined), id = session.model ?? session.usedModel
+    return (defaultModel || !id ? list?.find(m => m.isDefault) : findModel(list, id))?.defaultEffort
   }
   setEffort(sessionId: string, effort: string | null) {
     this.mutable()
@@ -515,9 +523,10 @@ export class AgentService {
           if (session.status === 'running') sink.activity(state === 'running' ? title : '正在处理网页结果')
         })
       }
+      const level = await this.defaultLevel(session, retry === 'defaultModel')
       const invoke = (env?: NodeJS.ProcessEnv) =>
         runner(executable, session, prompt, sink, signal, references, tools, browser, retry === 'defaultModel', env, {
-          compatibility: this.verifiedTransport, fork: retry === 'fork', limit: this.limits[session.provider], shrink: this.deps.shrink,
+          compatibility: this.verifiedTransport, fork: retry === 'fork', limit: this.limits[session.provider], shrink: this.deps.shrink, ...(level && { level }),
         })
       if (media) await withMediaCommands(executable, invoke)
       else await invoke()

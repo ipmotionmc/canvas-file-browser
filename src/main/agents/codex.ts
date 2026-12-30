@@ -46,7 +46,7 @@ export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<st
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink }
+export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number; shrink?: Shrink; /** How hard to think where the conversation has no choice of its own. */ level?: string }
 
 export function codexContext(record: CodexRecord, limit?: number, used = record.used, window = record.window): ContextUse | undefined {
   if (!used || !window) return
@@ -82,7 +82,7 @@ export async function forkConversation(rpc: Pick<StdioRpc, 'call'>, threadId: st
   return result
 }
 
-export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false, limit, shrink }: CodexOptions = {}): Promise<void> {
+export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false, limit, shrink, level }: CodexOptions = {}): Promise<void> {
   if (signal.aborted) throw new Error('任务已停止')
   // Older profiles can resume a copy made using the local HTTP provider.
   // Registration alone does not select it for an existing thread.
@@ -261,7 +261,8 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     if (signal.aborted) return
     // On the 唐伯虎 account the gateway serves one model.
     const model = bohu.model() ?? (retryWithDefault ? await defaultCodexModel(rpc) : session.model)
-    const override = { ...(model && { model }), ...(session.effort && { effort: session.effort }) }
+    const effort = session.effort ?? level
+    const override = { ...(model && { model }), ...(effort && { effort }) }
     if (signal.aborted) return
     if (retryWithDefault) sink.activity('正在使用 ' + model + ' 重试')
     // A fork creates a fresh runtime. The CLI otherwise drops the source
