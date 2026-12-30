@@ -151,8 +151,9 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
         if (!seen) tabView.setBounds({ x: 0, y: 0, ...(size ?? area ?? { width: 1280, height: 800 }) })
         if (!tab.control.active) return
         tab.control.resized = !!(seen && size)
+        tab.control.drawn = seen && size ? Math.min(1, area!.width / size.width, area!.height / size.height) : 1
         if (seen && size) await tab.control.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 0, mobile: size.width < 600,
-          scale: Math.min(1, area!.width / size.width, area!.height / size.height) })
+          scale: tab.control.drawn })
         else await tab.control.send('Emulation.clearDeviceMetricsOverride')
       },
     }

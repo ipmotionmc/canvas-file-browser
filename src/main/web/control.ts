@@ -21,6 +21,8 @@ export class PageControl {
   shotScale = 1
   /** The page is told it has another size than its panel, so only the page itself can draw a true picture. */
   resized = false
+  /** How large the page is drawn. A simulated page larger than its panel is drawn smaller, and input counts on the panel. */
+  drawn = 1
   private attached = false
   private chooser?: (backendNodeId: number) => void
   private dragged?: (data: unknown) => void
@@ -95,7 +97,7 @@ export class PageControl {
     try { await Promise.race([done, opened]) } finally { this.dialogOpened = undefined }
   }
   private mouse(type: string, { x, y }: Point, extra: Record<string, unknown> = {}) {
-    return this.send('Input.dispatchMouseEvent', { type, x, y, ...extra })
+    return this.send('Input.dispatchMouseEvent', { type, x: x * this.drawn, y: y * this.drawn, ...extra })
   }
   async point(to: Point, signal: AbortSignal) {
     await this.call('movePointer', [to.x, to.y, !this.hidden(), this.look()], signal)
@@ -138,7 +140,7 @@ export class PageControl {
         await wait(12)
       }
       if (!data) await wait(60)
-      if (data) for (const type of ['dragEnter', 'dragOver', 'drop']) await this.send('Input.dispatchDragEvent', { type, x: to.x, y: to.y, data })
+      if (data) for (const type of ['dragEnter', 'dragOver', 'drop']) await this.send('Input.dispatchDragEvent', { type, x: to.x * this.drawn, y: to.y * this.drawn, data })
       await this.input(() => this.mouse('mouseReleased', to, { button: 'left', clickCount: 1 }))
     } finally {
       this.dragged = undefined

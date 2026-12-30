@@ -258,6 +258,15 @@ async function test(win) {
   assert.equal((await raw({ action: 'screenshot' })).data.width, 390)
   data = await act({ action: 'click', ref: ref(data, /button "开始"/) })
   assert.match(seen(data).text, /开始true/)
+  // Larger than the panel it is drawn smaller, and what is clicked is still what was meant: by number and by the picture.
+  data = await act({ action: 'viewport', width: 2400, height: 1500 })
+  assert.deepEqual(seen(data).size, { width: 2400, height: 1500 })
+  await act({ action: 'evaluate', script: "window.at=[];addEventListener('mousedown',e=>at.push([e.clientX,e.clientY,e.target.textContent.trim().slice(0,4)]),true)" })
+  const middle = JSON.parse((await act({ action: 'evaluate', script: "(r=>[r.x+r.width/2,r.y+r.height/2])([...document.querySelectorAll('button')].find(b=>b.textContent.includes('开始')).getBoundingClientRect())" })).untrustedResult)
+  await act({ action: 'click', ref: ref(data, /button "开始"/) })
+  const drawn = (await raw({ action: 'screenshot' })).data
+  await act({ action: 'click', x: middle[0] * drawn.width / 2400, y: middle[1] * drawn.width / 2400 })
+  for (const [x, y, name] of JSON.parse((await act({ action: 'evaluate', script: 'at' })).untrustedResult)) assert.deepEqual([Math.abs(x - middle[0]) < 3, Math.abs(y - middle[1]) < 3, name], [true, true, '开始'], JSON.stringify([x, y, middle]))
   await act({ action: 'viewport' })
   assert.ok((await act({ action: 'logs' })).logs.some(l => l.includes('一条日志')))
   assert.equal((await act({ action: 'evaluate', script: 'await Promise.resolve(document.title)' })).untrustedResult, '"工作台"')
