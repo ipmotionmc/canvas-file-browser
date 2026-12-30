@@ -211,16 +211,43 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     /** seen: the permissions the user was shown. */
     enable: (key: string, on: boolean, seen?: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:enable', key, on, seen),
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
+    /** A page of its own, which belongs to no project. */
+    openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
+    status: (): Promise<Record<string, import('@core/plugins').PluginStatus>> => ipc.invoke('plugins:status'),
+    activity: (key: string): Promise<import('@core/plugins').PluginActivity[]> => ipc.invoke('plugins:activity', key),
+    clearActivity: (key: string): Promise<void> => ipc.invoke('plugins:clearActivity', key),
+    /** An error on a page, for its activity. */
+    report: (token: string, text: string): Promise<void> => ipc.invoke('plugins:report', token, text),
+    /** Starts the process again, or ends it. */
+    backend: (key: string, on: boolean): Promise<void> => ipc.invoke('plugins:backend', key, on),
+    remove: (key: string): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:remove', key),
     close: (token: string): Promise<void> => ipc.invoke('plugins:close', token),
     call: (token: string, method: string, args: unknown[]): Promise<unknown> => ipc.invoke('plugins:call', token, method, args),
     resolve: (token: string, path: string): Promise<Entry | null> => ipc.invoke('plugins:resolve', token, path),
     log: (token: string): Promise<string[]> => ipc.invoke('plugins:log', token),
     picture: (entry: Entry): Promise<Uint8Array | import('@core/plugins').PluginPage | null> => ipc.invoke('plugins:picture', entry),
     keepPicture: (token: string, entry: Entry, base64: string): Promise<void> => ipc.invoke('plugins:keepPicture', token, entry, base64),
-    checked: (id: string, result: { errors: string[]; text: string; ready: boolean }): Promise<void> => ipc.invoke('plugins:checked', id, result),
+    checked: (id: string, result: { errors: string[]; text: string; ready: boolean; over?: number }): Promise<void> => ipc.invoke('plugins:checked', id, result),
     plain: (path: string, plain: boolean): Promise<void> => ipc.invoke('plugins:plain', path, plain),
     create: (dir: string, key: string, view: string): Promise<string> => ipc.invoke('plugins:create', dir, key, view),
-    develop: (name: string, id: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id),
+    /** app: a page of its own for the user, instead of one that opens files of this project. */
+    develop: (name: string, id: string, app?: boolean): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id, app),
+    onStatus: (listener: (status: Record<string, import('@core/plugins').PluginStatus>) => void) => {
+      const handler = (_event: unknown, status: Record<string, import('@core/plugins').PluginStatus>) => listener(status)
+      ipc.on('plugins:status', handler)
+      return () => { ipc.removeListener('plugins:status', handler) }
+    },
+    onActivity: (listener: (key: string) => void) => {
+      const handler = (_event: unknown, key: string) => listener(key)
+      ipc.on('plugins:activity', handler)
+      return () => { ipc.removeListener('plugins:activity', handler) }
+    },
+    /** A conversation prepared a new plugin for the user to confirm. */
+    onOffer: (listener: (offer: { name: string; wish: string; folder?: string }) => void) => {
+      const handler = (_event: unknown, offer: { name: string; wish: string; folder?: string }) => listener(offer)
+      ipc.on('plugins:offer', handler)
+      return () => { ipc.removeListener('plugins:offer', handler) }
+    },
     onChange: (listener: (keys: string[]) => void) => {
       const handler = (_event: unknown, keys: string[]) => listener(keys)
       ipc.on('plugins:changed', handler)

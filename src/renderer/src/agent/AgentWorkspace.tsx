@@ -41,7 +41,7 @@ import { engine } from '../App'
 import { Icon } from '../ui/Icon'
 import { useUi, workspaceReference } from '../ui/store'
 import { jumpToPath, toast } from '../ui/ops'
-import { mentionReferences, previewAgentFile, referenceEntry, viewAgentFile } from './actions'
+import { mentionReferences, outsideProjects, previewAgentFile, referenceEntry, viewAgentFile } from './actions'
 import { draftKey, readConversation, useAgent } from './store'
 import { MediaJobCard } from './MediaJobCard'
 import { CodexInstall } from './CodexInstall'
@@ -142,7 +142,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
     try { await window.desktop.agent.stop(session.id) } catch (error) { setStopping(false); toast(String(error), { kind: 'bad' }) }
   }
   const revealDirectory = () => {
-    if (!cwd) return
+    if (!cwd || outsideProjects()) return
     useUi.getState().set({ preview: null })
     state.setView('split')
     void jumpToPath(cwd)

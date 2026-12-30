@@ -42,6 +42,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: { input: {
         gallery: resolve(__dirname, 'website/index.html'),
         download: resolve(__dirname, 'website/download/index.html'),
+        plugins: resolve(__dirname, 'website/plugins/index.html'),
         account: resolve(__dirname, 'website/account/index.html'),
       } },
     },

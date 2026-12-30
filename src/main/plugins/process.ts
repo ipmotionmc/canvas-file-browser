@@ -7,11 +7,17 @@ export interface ProcessOptions {
   main: string
   data: string
   target: string
-  project: string
+  /** Not there for a page of its own, which belongs to no project. */
+  project?: string
   permissions: PluginPermission[]
   /** Paths of FFmpeg and similar, only for plugins that may run programs. */
   tools?: Record<string, string>
   onEvent(name: string, value: unknown): void
+  /** Each line it prints, and each error. */
+  onLog?(line: string): void
+  /** It runs, or it does not any more. With a problem when nobody asked it to end. */
+  onState?(running: boolean, problem?: string): void
+  /** 0 keeps it running. */
   idleMs?: number
   startMs?: number
 }
@@ -35,15 +41,15 @@ export class PluginProcess {
   get pid() { return this.child?.pid }
 
   private write(text: string) {
-    for (const line of text.split('\n')) if (line.trim()) this.log.push(line.slice(0, 1000))
+    for (const line of text.split('\n')) if (line.trim()) { this.log.push(line.slice(0, 1000)); this.options.onLog?.(line.slice(0, 1000)) }
     this.log.splice(0, Math.max(0, this.log.length - 200))
   }
   private flags() {
     const { runner, dir, data, target, project, permissions } = this.options
     const both = (path: string) => [path, path + (process.platform === 'win32' ? '\\*' : '/*')]
     const read = [runner, ...both(dir), ...both(data), ...both(target)], write = [...both(data), ...both(target)]
-    if (permissions.includes('project:read') || permissions.includes('project:write')) read.push(...both(project))
-    if (permissions.includes('project:write')) write.push(...both(project))
+    if (project && (permissions.includes('project:read') || permissions.includes('project:write'))) read.push(...both(project))
+    if (project && permissions.includes('project:write')) write.push(...both(project))
     return ['--permission', ...read.map((p) => '--allow-fs-read=' + p), ...write.map((p) => '--allow-fs-write=' + p),
       ...(permissions.includes('process') ? ['--allow-child-process'] : []), '--max-old-space-size=512', '--disable-warning=SecurityWarning', '--disable-warning=ExperimentalWarning']
   }
@@ -54,7 +60,7 @@ export class PluginProcess {
       const { runner, dir, main, data, target, project, permissions, tools } = this.options
       const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => KEEP.test(name))), ELECTRON_RUN_AS_NODE: '1', ...(permissions.includes('process') && tools) }
       const shared = permissions.some((p) => p.startsWith('project:')) ? project : undefined
-      const child = fork(runner, [JSON.stringify({ main, context: { target, data, project: shared } })], {
+      const child = fork(runner, [JSON.stringify({ main, context: { target, files: target, data, project: shared } })], {
         cwd: dir, env, execPath: process.execPath, execArgv: this.flags(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'json',
         // Its own group, so programs it started stop with it.
         detached: process.platform !== 'win32',
@@ -64,7 +70,7 @@ export class PluginProcess {
       child.stdout!.setEncoding('utf8').on('data', (text) => this.write(text))
       child.stderr!.setEncoding('utf8').on('data', (text) => this.write(text))
       child.on('message', (message: any) => {
-        if (message.ready) { ready = true; clearTimeout(timer); this.child = child; resolve(child) }
+        if (message.ready) { ready = true; clearTimeout(timer); this.child = child; this.options.onState?.(true); resolve(child) }
         else if (message.fatal) { fatal = message.fatal; this.write(message.fatal) }
         else if (message.event !== undefined) this.options.onEvent(String(message.event), message.value)
         else {
@@ -82,6 +88,8 @@ export class PluginProcess {
         this.starting = undefined
         const wanted = this.closed || this.stopping === child
         if (!wanted) this.crashes.push(Date.now())
+        // What did not even start is told to whoever asked for it, and here for a process that nobody asked for.
+        if (ready || !wanted) this.options.onState?.(false, wanted ? undefined : fatal.split('\n')[0] || reason)
         const error = Error(wanted ? '插件已关闭' : '插件后台已退出：' + (fatal.split('\n')[0] || reason))
         if (!ready) reject(error)
         for (const call of this.calls.values()) call.reject(error)
@@ -94,7 +102,12 @@ export class PluginProcess {
   private stopping?: ChildProcess
   private rest() {
     clearTimeout(this.idle)
-    if (!this.calls.size) this.idle = setTimeout(() => this.stop(), this.options.idleMs ?? 60_000).unref()
+    if (!this.calls.size && this.options.idleMs !== 0) this.idle = setTimeout(() => this.stop(), this.options.idleMs ?? 60_000).unref()
+  }
+  /** Runs it without asking anything. */
+  async launch() {
+    if (this.closed) throw Error('插件已关闭')
+    await this.start()
   }
   async call(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     if (this.closed) throw Error('插件已关闭')

@@ -8,17 +8,19 @@ npm run website:build
 npm run website:preview
 ```
 
-## 三个页面
+## 四个页面
 
 | 页面 | 入口 | 内容 |
 | --- | --- | --- |
 | 首页 | `src/main.tsx` → `App.tsx` → `Gallery.tsx` | 产品介绍、创作回放和播放器 |
 | 下载 | `src/download.tsx` | 安装包、首次使用、更新日志 |
+| 写插件 | `src/plugins-page.tsx` | 插件文档。接口、外观变量和权限取自 `src/core`，示例在 `src/plugin-examples.ts`，由测试检查 |
 | 账户 | `src/account-page.tsx` | 登录、余额与礼物、客户端授权 |
 
-- 色彩、字体、按钮和页头页脚在 `src/site/site.css` 与 `src/site/Chrome.tsx`，三页共用。
+- 色彩、字体、按钮和页头页脚在 `src/site/site.css` 与 `src/site/Chrome.tsx`，四页共用。
 - 首页开头是一张画布（`Reel.tsx`、`Board.tsx`），滚动时镜头沿着《罗弗敦的渔夫》的真实文件从剧本走到成片。文字、表格和镜头取自这个项目公开的回放，集中在 `film.ts`。修改时请和回放核对。
 - `src/site/media/` 里的 `app-*.webp` 是客户端真实截图，用独立的用户目录打开还原出的同一个项目后截取。界面有较大变化时重拍。
+- 写插件页的截图来自 `scripts/test-plugin-apps.cjs`，设置 `BOHU_TEST_SHOT` 后取 `2-page.png` 和 `8-phone-page.png`。
 - 标题用朱雀仿宋（SIL OFL 1.1），只保留页面用到的字。改了标题后运行 `node scripts/build-website-font.mjs <ZhuqueFangsong-Regular.ttf>`，缺字时 `npm test` 会报错。
 - `?case=<案例 ID>` 打开首页并停在这个作品上，和以前分享出去的链接一致。`?embed=1`、`?replay=`、`?download=` 的行为不变。
 - 下载按钮的版本、大小、日期和 SHA-256 来自 `mac-release.json`、`windows-release.json`，页面打开时会再读一次站点上的同名文件，发现新版本就换成新版本。
@@ -33,10 +35,11 @@ npx vite preview --config vite.website.config.ts --mode live
 npm run site:page -- home --dry-run
 ```
 
-预览时，封面、回放和影片直接读取线上公开文件。确认后去掉 `--dry-run` 发布首页。下载页和账户页用默认构建发布：
+预览时，封面、回放和影片直接读取线上公开文件。确认后去掉 `--dry-run` 发布首页。其他页面用默认构建发布。页头有「写插件」的链接，所以先发布 `plugins`，并等包含这个功能的客户端版本发布后再上线：
 
 ```sh
 npx vite build --config vite.website.config.ts
+npm run site:page -- plugins
 npm run site:page -- download
 npm run site:page -- account
 ```

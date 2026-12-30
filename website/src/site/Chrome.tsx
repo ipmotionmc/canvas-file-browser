@@ -8,7 +8,7 @@ import logo from '../../../src/brand/logo-cn.svg'
 let landed = false
 
 /** root is the site root relative to the page, so the site works in any folder. */
-export function SiteHeader({ root, here, children }: { root: './' | '../'; here?: 'download' | 'account'; children?: ReactNode }) {
+export function SiteHeader({ root, here, children }: { root: './' | '../'; here?: 'download' | 'account' | 'plugins'; children?: ReactNode }) {
   const section = (id: string) => (root === './' ? '' : root) + '#' + id
   useEffect(() => {
     if (landed) return
@@ -23,6 +23,7 @@ export function SiteHeader({ root, here, children }: { root: './' | '../'; here?
       <nav aria-label="主导航">
         <a href={section('abilities')}>能做什么</a>
         <a href={section('works')}>创作回放</a>
+        <a href={root + 'plugins/'} aria-current={here === 'plugins' ? 'page' : undefined}>写插件</a>
         <a href={root + 'download/#changelog'}>更新日志</a>
       </nav>
       {here !== 'download' && <a className="cta small" href={root + 'download/'}><Download size={16} />下载</a>}
@@ -39,6 +40,7 @@ export function SiteFooter({ root }: { root: './' | '../' }) {
       <nav aria-label="页脚">
         <a href={root + '#works'}>创作回放</a>
         <a href={root + 'download/'}>下载客户端</a>
+        <a href={root + 'plugins/'}>写插件</a>
         <a href={root + 'download/#changelog'}>更新日志</a>
         <a href={root + 'account/'}>我的账户</a>
       </nav>

@@ -158,6 +158,12 @@
   .wb .phone-jobs>button>span { display:block; }
   .wb .phone-jobs>button>small { margin:0 22px 0 0; padding:1px 8px; border-radius:9px; background:var(--ui-wash); color:var(--ui-accent); }
   .phone-jobs>svg { position:absolute; right:14px; top:17px; pointer-events:none; }
+  .phone-plugins button>.plugin-glyph { width:22px; height:22px; flex:none; border-radius:0; }
+  .phone-plugins button>i.plugin-glyph { background:var(--tint); }
+  .wb .phone-plugins button>svg:first-child { color:var(--tint); }
+  [data-shell=phone] .plugin-app { background:var(--panel); }
+  [data-shell=phone] .plugin-app .plugin-activity { position:absolute; inset:0; z-index:3; width:auto; border:0; font-size:14px; }
+  [data-shell=phone] .plugin-app .plugin-activity button { min-height:40px; min-width:44px; font-size:14px; }
   .phone-more>p { margin:-8px 6px 0; color:var(--dim); font-size:13px; line-height:1.6; }
 
   /* ---- Sheets ---- */

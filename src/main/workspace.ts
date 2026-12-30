@@ -95,7 +95,7 @@ export class Workspace {
         return { BOHU_FFMPEG, BOHU_FFPROBE }
       },
       entries: async dir => this.media.cards(this.root!, await listDir(dir)),
-      thumbnail: options.thumbnail,
+      thumbnail: options.thumbnail, trash: options.trash,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
   }
@@ -121,11 +121,11 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => this.plugins.agentTool(cwd, signal), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), workshop: dir => this.plugins.workshop(dir), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
-    await registerAgentIpc(registry, this.agents, { userData, currentRoot: () => this.root, openExternal: this.options.openExternal })
+    await registerAgentIpc(registry, this.agents, { userData, currentRoot: () => this.root, workshop: dir => !!this.plugins.workshop(dir), openExternal: this.options.openExternal })
     this.agents.subscribe(session => this.capture.observeSession(session))
     this.agents.subscribe(session => this.history?.session(session))
   }
@@ -198,7 +198,7 @@ export class Workspace {
   }
   async inside(path: string) { return (await resolveInput(path, this.root)).inRoot }
   /** Projects that already have conversations here, and the open one. */
-  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
+  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path && !s.plugin) }
 
   private files?: FileOperations
   /** Moving or renaming keeps the project's history connected to the file. */

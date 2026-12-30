@@ -1,50 +1,58 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, Hammer, LoaderCircle, Search, ShieldCheck, TriangleAlert, X } from 'lucide-react'
-import { permissionLabels, type PluginInfo } from '@core/plugins'
+import { AppWindow, ArrowLeft, Hammer, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { localized } from '@core/pluginLook'
+import { pluginId, type PluginInfo } from '@core/plugins'
 import { useT } from '../preferences/i18n'
+import { usePreferences } from '../preferences/store'
+import { native } from '../sources/runtime'
+import { AGENT_LABELS } from '@core/agent'
 import { useAgent } from '../agent/store'
-import { newModel } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
 import { engine } from '../App'
 import { PluginIcon, tintOf, useLook } from './look'
-import { refreshPlugins, usePlugins } from './store'
+import { Activity } from './Activity'
+import { Permissions, problem as message } from './AppLayer'
+import { closeApp, enablePlugin, keepWriting, offerPlugin, pluginName, refreshPlugins, showApp, startWriting, usePlugins, type Wish } from './store'
 import '../workbench/skills.css'
 import './plugins.css'
 
 const scopes = { builtin: '内置', user: '个人', project: '当前项目' } as const
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '')
 
 /** What a plugin opens, in words a person can check. */
 function opens(plugin: PluginInfo) {
   // Its own presets are part of it, not something it offers.
   const others = [...new Set(plugin.manifest?.presets?.filter((p) => p.for !== plugin.id).map((p) => p.for === 'table' ? '多维表格' : p.for))]
   const offers = others.length ? ['为「' + others.join('、') + '」提供预设'] : []
-  return [...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers]
+  return [...(plugin.manifest?.app ? ['独立界面'] : []), ...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers]
 }
 
-const nameOf = (plugin: PluginInfo) => plugin.manifest?.name ?? plugin.id
+const nameOf = (plugin: PluginInfo) => pluginName(plugin, usePreferences.getState().locale)
+const aboutOf = (plugin: PluginInfo) => plugin.manifest && localized(plugin.manifest, usePreferences.getState().locale).description
 type Group = '全部' | '内置' | '我的'
 
 export function PluginCenter() {
   const tr = useT(), list = usePlugins((s) => s.list)
-  const [key, select] = useState<string>(), [building, build] = useState(false), [asking, ask] = useState(false)
+  const key = usePlugins((s) => s.detail), building = usePlugins((s) => s.build), [asking, ask] = useState(false)
+  const select = (detail?: string) => usePlugins.setState({ detail })
   const [group, filter] = useState<Group>('全部'), [query, search] = useState(''), [error, fail] = useState('')
   const close = () => usePlugins.setState({ center: false })
   const active = list.find((p) => p.key === key)
   useEffect(() => { void refreshPlugins().catch((e) => fail(message(e))) }, [])
-  const back = () => { select(undefined); build(false); ask(false); fail('') }
+  const back = () => { usePlugins.setState({ detail: undefined, build: undefined }); ask(false); fail('') }
   const enable = async (plugin: PluginInfo, on: boolean) => {
     fail('')
     try {
-      usePlugins.setState({ list: await window.desktop.plugins.enable(plugin.key, on, plugin.permissions) })
+      await enablePlugin(plugin, on)
       ask(false)
       void engine?.refreshLoaded()
     } catch (e) { fail(message(e)) }
   }
   const resume = (plugin: PluginInfo) => {
-    const session = useAgent.getState().sessions.filter((s) => s.cwd === plugin.dir).sort((a, b) => b.updatedAt - a.updatedAt)[0]
-    if (session) { useAgent.getState().select(session.id); useAgent.getState().setView('split'); return close() }
-    void start(plugin.dir, '').then(close, (e) => fail(message(e)))
+    void keepWriting(plugin).catch((e) => fail(message(e)))
+  }
+  const remove = async (plugin: PluginInfo) => {
+    if (!confirm(tr('把「{name}」移到废纸篓吗？它保存的数据会保留。').replace('{name}', nameOf(plugin)))) return
+    try { closeApp(plugin.key); usePlugins.setState({ list: await window.desktop.plugins.remove(plugin.key), detail: undefined }) } catch (e) { fail(message(e)) }
   }
   // What did not come with the application is shown in full before it runs.
   const toggle = (plugin: PluginInfo) => {
@@ -53,7 +61,7 @@ export function PluginCenter() {
     select(plugin.key); ask(true)
   }
   const shown = list.filter((p) => (group === '全部' || (p.scope === 'builtin') === (group === '内置')) &&
-    [nameOf(p), p.manifest?.description ?? '', ...opens(p)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    [nameOf(p), aboutOf(p) ?? '', ...opens(p)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   return <section className="skill-page plugin-center" aria-label={tr('插件')} onKeyDown={(e) => { if (e.key === 'Escape' && (active || building)) { e.stopPropagation(); back() } }}>
     <header>
       <button onClick={active || building ? back : close}><ArrowLeft />{active || building ? tr('全部插件') : tr('返回工作区')}</button>
@@ -61,10 +69,10 @@ export function PluginCenter() {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build tr={tr} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} resume={() => resume(active)} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} resume={() => resume(active)} remove={() => void remove(active)} /> : <>
         <div className="skill-intro">
-          <div><h1>{tr('插件')}</h1><p>{tr('插件让特殊的文件和文件夹有自己的查看和编辑方式。')}</p></div>
-          <button className="primary" onClick={() => build(true)}><Hammer />{tr('让 Agent 写一个')}</button>
+          <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
+          <button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button>
         </div>
         <div className="skill-filter">
           {(['全部', '内置', '我的'] as const).map((g) => <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>)}
@@ -80,7 +88,7 @@ export function PluginCenter() {
                 <button className="plugin-open" onClick={() => select(plugin.key)}>{nameOf(plugin)}</button>
                 <small>{plugin.dev ? tr('开发中') : plugin.scope === 'builtin' ? '' : tr(scopes[plugin.scope])}</small>
                 {plugin.state !== 'invalid' && <Switch plugin={plugin} toggle={() => toggle(plugin)} />}</div>
-              {bad ? <p className="plugin-alert"><TriangleAlert />{plugin.state === 'changed' ? tr('内容或权限已变化，需要重新确认才能运行。') : plugin.problems[0]}</p> : <p>{plugin.manifest?.description}</p>}
+              {bad ? <p className="plugin-alert"><TriangleAlert />{plugin.state === 'changed' ? tr('内容或权限已变化，需要重新确认才能运行。') : plugin.problems[0]}</p> : <p>{aboutOf(plugin)}</p>}
               <Kinds list={opens(plugin)} most={3} />
             </div>
           </li>
@@ -96,18 +104,20 @@ function Switch({ plugin, toggle }: { plugin: PluginInfo; toggle: () => void }) 
   return <button type="button" role="switch" aria-checked={plugin.state === 'on'} aria-label={tr('启用') + ' ' + nameOf(plugin)} className="plugin-switch" onClick={toggle}><i /></button>
 }
 function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
-  return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{kind}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
+  const tr = useT()
+  return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{tr(kind)}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
 }
 
-function Detail({ plugin, asking, ask, error, toggle, enable, resume }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; resume: () => void }) {
-  const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? []
+function Detail({ plugin, asking, ask, error, toggle, enable, resume, remove }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; resume: () => void; remove: () => void }) {
+  const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app
   return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
     <Art plugin={plugin} />
     <div className="plugin-title"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
       <div><h1>{nameOf(plugin)}</h1><small>{[tr(scopes[plugin.scope]), plugin.manifest?.version, plugin.dev && tr('开发中')].filter(Boolean).join(' · ')}</small></div>
+      {app && plugin.state === 'on' && <button className="primary" onClick={() => showApp(plugin.key)}><AppWindow />{tr('打开')}</button>}
       {plugin.dev && <button onClick={resume}><Hammer />{tr('继续开发')}</button>}
       {plugin.state !== 'invalid' && !asking && <Switch plugin={plugin} toggle={toggle} />}</div>
-    {plugin.manifest?.description && <p className="plugin-about">{plugin.manifest.description}</p>}
+    {about && <p className="plugin-about">{about}</p>}
     {error && <p role="alert" className="plugin-alert">{error}</p>}
     {plugin.state === 'changed' && <p className="plugin-alert"><TriangleAlert />{tr('内容或权限已变化，需要重新确认才能运行。')}</p>}
     {plugin.problems.map((text) => <p key={text} className="plugin-alert"><TriangleAlert />{text}</p>)}
@@ -118,9 +128,10 @@ function Detail({ plugin, asking, ask, error, toggle, enable, resume }: { plugin
     <dl>
       {!!kinds.length && <><dt>{tr('打开')}</dt><dd><Kinds list={kinds} /></dd></>}
       {!!made.length && <><dt>{tr('可以新建')}</dt><dd>{made.join('、')}</dd></>}
-      <dt>{tr('权限')}</dt><dd>{plugin.permissions.length ? <ul>{plugin.permissions.map((p) => <li key={p} data-strong={p === 'process' || undefined}><ShieldCheck />{tr(permissionLabels[p])}</li>)}</ul>
-        : <ul><li><ShieldCheck />{tr('只能查看和修改用它打开的文件，不能访问网络和其他文件。')}</li></ul>}</dd>
+      <dt>{tr('权限')}</dt><dd><Permissions plugin={plugin} /></dd>
     </dl>
+    {(app || plugin.scope !== 'builtin') && <Activity plugin={plugin} />}
+    {plugin.scope === 'user' && native && <button className="plugin-remove" onClick={remove}><Trash2 />{tr('删除插件')}</button>}
   </article>
 }
 
@@ -138,39 +149,42 @@ function Art({ plugin }: { plugin: PluginInfo }) {
   return <div className="plugin-art" aria-hidden>{own ? <img src={own.url} alt="" draggable={false} /> : draw[kind] ? <svg viewBox="0 0 260 108">{draw[kind]}</svg> : <PluginIcon plugin={plugin} />}</div>
 }
 
-/** The conversation works inside the plugin's folder, so the agent can only write there. */
-async function start(dir: string, text: string) {
-  const agent = useAgent.getState()
-  const session = await window.desktop.agent.create(agent.provider, dir, newModel(agent, agent.provider))
-  agent.upsert(session)
-  agent.select(session.id)
-  agent.setView('split')
-  if (text) agent.upsert(await window.desktop.agent.send({ sessionId: session.id, text, references: [] }))
-}
-function Build({ tr, done }: { tr: (text: string) => string; done: () => void }) {
+function Build({ tr, from, done }: { tr: (text: string) => string; from: Wish; done: () => void }) {
   const root = useUi((s) => s.root), selected = useUi(workspaceReference)
-  const [name, setName] = useState(''), [wish, setWish] = useState(''), [sample, useSample] = useState(true)
+  const [name, setName] = useState(from.name), [wish, setWish] = useState(from.wish), [sample, useSample] = useState(true), [files, open] = useState(false)
+  // A name in Latin letters is one for the folder too. For any other there is a plain one until somebody has a better idea.
+  const [spare] = useState(() => 'plugin-' + crypto.randomUUID().slice(0, 4)), [typed, setFolder] = useState(from.folder)
+  const word = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-$/, '')
+  const folder = typed ?? (/^[a-z]/.test(word) && word.length > 1 ? word : spare), fits = pluginId.safeParse(folder).success
   const [busy, setBusy] = useState(false), [error, fail] = useState('')
   const path = root && selected && selected.path !== root.path ? selected.path.slice(root.path.length + 1).replaceAll('\\', '/') : ''
   const submit = async () => {
     setBusy(true)
     fail('')
     try {
-      const word = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30)
-      const id = (/^[a-z]/.test(word) && word.length > 1 ? word : 'plugin') + '-' + crypto.randomUUID().slice(0, 4)
-      const { dir } = await window.desktop.plugins.develop(name.trim(), id)
-      await start(dir, [`开发插件「${name.trim()}」：${wish.trim()}`, path && sample ? `样例：${path}（相对项目根目录）` : ''].filter(Boolean).join('\n\n'))
-      done()
+      const { provider, installations } = useAgent.getState()
+      if (!installations.some((i) => i.provider === provider && i.available)) throw Error(tr('还没有可用的 {name}，请先在设置里连接。').replace('{name}', AGENT_LABELS[provider]))
+      const { dir, key } = await window.desktop.plugins.develop(name.trim(), folder, !files)
+      // The page is there while it is written, beside the conversation.
+      const writing = startWriting(dir, [`开发插件「${name.trim()}」：${wish.trim()}`, files && path && sample ? `样例：${path}（相对项目根目录）` : ''].filter(Boolean).join('\n\n'))
+      await writing
+      if (files) done(); else showApp(key, true)
     } catch (e) { fail(message(e)) } finally { setBusy(false) }
   }
-  return <form className="plugin-build" onSubmit={(e) => { e.preventDefault(); if (!busy && name.trim() && wish.trim() && root) void submit() }}>
+  return <form className="plugin-build" onSubmit={(e) => { e.preventDefault(); if (!busy && name.trim() && wish.trim() && fits && (root || !files)) void submit() }}>
     <h1>{tr('让 Agent 写一个')}</h1>
-    <p>{tr('说清楚它打开什么、怎样显示。Agent 会在对话里写好并自己检查，你确认后才会启用。')}</p>
-    <label>{tr('名称')}<input autoFocus value={name} maxLength={40} placeholder={tr('例如：分镜看板')} onChange={(e) => setName(e.target.value)} /></label>
-    <label>{tr('要求')}<textarea value={wish} rows={7} maxLength={4000} placeholder={tr('它打开什么文件或文件夹，怎样显示，能做哪些修改')} onChange={(e) => setWish(e.target.value)} /></label>
+    <p>{tr('说清楚要做什么。Agent 会在单独的对话里写好并自己检查，需要权限时再问你。')}</p>
+    <fieldset className="plugin-ways">
+      <label><input type="radio" name="kind" checked={!files} onChange={() => open(false)} />{tr('独立界面')}<small>{tr('挂在侧边栏「插件」下面，和项目无关，手机上也能打开')}</small></label>
+      <label><input type="radio" name="kind" checked={files} onChange={() => open(true)} />{tr('打开某类文件')}<small>{tr(root ? '用自己的方式显示和编辑当前项目里的文件' : '需要先打开项目')}</small></label>
+    </fieldset>
+    <label>{tr('名称')}<input autoFocus value={name} maxLength={40} placeholder={tr(files ? '例如：分镜看板' : '例如：拍摄报价单')} onChange={(e) => setName(e.target.value)} /></label>
+    <label>{tr('文件夹')}<input className="plugin-folder" value={folder} maxLength={40} spellCheck={false} autoCapitalize="off" aria-invalid={!fits} onChange={(e) => setFolder(e.target.value.toLowerCase().replace(/[\s_]+/g, '-'))} />
+      <small>{tr(fits ? files ? '建在项目的 .bohu/plugins 里，代码都在这个文件夹' : '建在用户数据的 plugins 里，代码都在这个文件夹，可以从插件的菜单打开' : '只能用小写字母、数字和短横线，至少 2 位')}</small></label>
+    <label>{tr('要求')}<textarea value={wish} rows={7} maxLength={4000} placeholder={tr(files ? '它打开什么文件或文件夹，怎样显示，能做哪些修改' : '它做什么，需要记录哪些内容，要不要联网或在后台运行')} onChange={(e) => setWish(e.target.value)} /></label>
     <footer>
-      {path && <label className="plugin-sample"><input type="checkbox" checked={sample} onChange={(e) => useSample(e.target.checked)} />{tr('用选中的内容作样例')} · {path.split('/').at(-1)}</label>}
-      <button type="submit" className="primary" disabled={busy || !name.trim() || !wish.trim() || !root}>{busy ? <LoaderCircle className="step-spin" /> : tr('开始构建')}</button>
+      {files && path && <label className="plugin-sample"><input type="checkbox" checked={sample} onChange={(e) => useSample(e.target.checked)} />{tr('用选中的内容作样例')} · {path.split('/').at(-1)}</label>}
+      <button type="submit" className="primary" disabled={busy || !name.trim() || !wish.trim() || !fits || files && !root}>{busy ? <LoaderCircle className="step-spin" /> : tr('开始构建')}</button>
     </footer>
     {error && <p role="alert" className="plugin-alert">{error}</p>}
   </form>

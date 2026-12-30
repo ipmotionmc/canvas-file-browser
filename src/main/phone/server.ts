@@ -61,7 +61,7 @@ export function phoneServer(o: PhoneServerOptions) {
     const value = await run()
     if (channel === 'agent:snapshot') return { ...value as AgentSnapshot, sessions: (value as AgentSnapshot).sessions.map(talks.head) }
     if (channel === 'agent:send') return talks.head(value as AgentSession)
-    if (channel !== 'plugins:open' && channel !== 'plugins:picture') return value
+    if (channel !== 'plugins:open' && channel !== 'plugins:openApp' && channel !== 'plugins:picture') return value
     // Plugin pages come from here as well, under their one-time address.
     const page = value as { base?: string; origin?: boolean } | null
     const token = page?.base && pluginBase.exec(page.base)?.[1]

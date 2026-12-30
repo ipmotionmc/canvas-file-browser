@@ -1,14 +1,20 @@
-import { pluginCalls, type PluginPage } from '@core/plugins'
+import type { HostLook } from '@core/pluginLook'
+import { appCall, pluginCalls, type PluginPage } from '@core/plugins'
+import { contrast } from '@core/skins'
+import { phone } from '../sources/runtime'
 import { usePreferences } from '../preferences/store'
 
-/** The page draws with these, so it follows the theme and the skin of the workbench. */
-export function pageTheme() {
-  const { dark, palette } = usePreferences.getState(), { sidebar, panel, ink, muted, line, accent } = palette.ui
-  return { theme: dark ? 'dark' : 'light', colors: { bg: sidebar, panel, text: ink, muted, line, accent, danger: dark ? '#e58a63' : '#b4491f' } }
+/** The page draws with these, so it follows the theme, the skin and the language of the workbench. */
+export function pageLook(): HostLook {
+  const { dark, palette, locale, settings } = usePreferences.getState(), { sidebar, panel, ink, muted, line, accent, inset, hover } = palette.ui
+  const { fontFamily } = getComputedStyle(document.documentElement), font = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fontFamily
+  return { theme: dark ? 'dark' : 'light', locale, skin: palette.id, motion: settings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduce' : 'full', tokens: {
+    bg: sidebar, panel, inset, hover, text: ink, muted, line, accent, 'on-accent': contrast('#ffffff', accent) >= contrast('#14201c', accent) ? '#ffffff' : '#14201c', danger: dark ? '#e58a63' : '#b4491f',
+    radius: '14px', 'radius-small': '9px', shadow: dark ? '0 10px 34px #0007' : '0 10px 34px #25395c1f', font: font('--font-ui'), 'font-mono': font('--font-mono'), 'text-size': settings.textSize + 'px',
+  } }
 }
 export function pageAddress(page: PluginPage) {
-  const { theme, colors } = pageTheme()
-  return page.base + 'ui/' + page.page.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ theme, colors: JSON.stringify(colors), lang: usePreferences.getState().locale })
+  return page.base + 'ui/' + page.page.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(pageLook()) })
 }
 
 export interface PageHandlers {
@@ -18,7 +24,7 @@ export interface PageHandlers {
   /** Calls the window answers itself. */
   ui?(method: string, args: any[]): unknown
 }
-export interface PageLink { send(event: string, value: unknown): void; alive(ms: number): Promise<boolean>; /** What the page shows, for checking it. */ text(ms: number): Promise<string>; close(): void }
+export interface PageLink { send(event: string, value: unknown): void; alive(ms: number): Promise<boolean>; /** What the page shows, and how much wider it is than its window, for checking it. */ text(ms: number): Promise<{ text: string; over: number }>; close(): void }
 
 /**
  * Connect one sandboxed page. It has no origin, or one of its own, and no access to this window, so it can only ask through a private
@@ -26,13 +32,14 @@ export interface PageLink { send(event: string, value: unknown): void; alive(ms:
  */
 export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers: PageHandlers): PageLink {
   let port: MessagePort | undefined
-  const pings = new Map<number, (text: string) => void>()
+  const pings = new Map<number, (answer: { text: string; over: number }) => void>()
   let next = 0
   const answer = async ({ id, method, args }: { id: number; method: string; args: unknown[] }) => {
     try {
       const spec = Object.hasOwn(pluginCalls, method) ? pluginCalls[method as keyof typeof pluginCalls] : undefined
       let value: unknown
       if (spec && 'ui' in spec) {
+        if (page.app ? !appCall(method) : 'only' in spec) throw Error(method + (page.app ? ' 需要打开项目里的文件，独立界面不能使用' : ' 只能在独立界面里使用'))
         const parsed = spec.args.safeParse(args)
         if (!parsed.success || !handlers.ui) throw Error(method + ' 的参数无效')
         value = await handlers.ui(method, parsed.data)
@@ -51,17 +58,17 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
     port = channel.port1
     port.onmessage = ({ data }) => {
       if (!data || typeof data !== 'object') return
-      if (typeof data.pong === 'number') { pings.get(data.pong)?.(typeof data.text === 'string' ? data.text : ''); pings.delete(data.pong) }
+      if (typeof data.pong === 'number') { pings.get(data.pong)?.({ text: typeof data.text === 'string' ? data.text : '', over: Number(data.over) || 0 }); pings.delete(data.pong) }
       else if (typeof data.error === 'string') handlers.error?.(data.error)
       else if (data.thumbnail instanceof ArrayBuffer) handlers.thumbnail?.(data.thumbnail)
       else if (typeof data.id === 'number' && typeof data.method === 'string' && Array.isArray(data.args)) void answer(data)
     }
-    const { theme } = pageTheme()
-    frame.contentWindow!.postMessage({ bohu: 'connect', context: { target: { name: page.name, folder: page.folder, path: page.path }, theme, locale: usePreferences.getState().locale, readonly: page.readonly } }, '*', [channel.port2])
+    const look = pageLook()
+    frame.contentWindow!.postMessage({ bohu: 'connect', context: { target: { name: page.name, folder: page.folder, path: page.path }, theme: look.theme, locale: look.locale, readonly: page.readonly, device: phone ? 'phone' : 'computer' } }, '*', [channel.port2])
     handlers.ready?.()
   }
   window.addEventListener('message', hello)
-  const ping = (ms: number, text = false) => new Promise<string | null>((done) => {
+  const ping = (ms: number, text = false) => new Promise<{ text: string; over: number } | null>((done) => {
     if (!port) return done(null)
     const id = ++next
     const timer = setTimeout(() => { pings.delete(id); done(null) }, ms)
@@ -71,7 +78,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
   return {
     send: (event, value) => port?.postMessage({ event, value }),
     alive: async (ms) => !port || await ping(ms) !== null,
-    text: async (ms) => await ping(ms, true) ?? '',
+    text: async (ms) => await ping(ms, true) ?? { text: '', over: 0 },
     close: () => { window.removeEventListener('message', hello); port?.close() },
   }
 }

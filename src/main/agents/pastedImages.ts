@@ -37,7 +37,7 @@ function pastedName(name: unknown, ext: string, now: Date) {
 export async function agentDirectory(cwd: unknown, root: string | null, sessionFolders: string[]) {
   if (typeof cwd !== 'string' || !cwd) throw new Error('工作目录无效')
   const canonical = await fs.realpath(cwd)
-  if (!root || (!pathWithin(await fs.realpath(root), canonical) && !sessionFolders.includes(canonical))) throw new Error('工作目录无效')
+  if (!(root && pathWithin(await fs.realpath(root), canonical)) && !sessionFolders.includes(canonical)) throw new Error('工作目录无效')
   return canonical
 }
 

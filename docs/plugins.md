@@ -1,13 +1,14 @@
 # 插件
 
-插件让特殊的文件或文件夹有自己的缩略图和查看、编辑界面。一个插件就是一个文件夹，包含 `plugin.json` 和一个 HTML 页面，不需要构建。
+插件可以有自己的界面，挂在侧边栏「插件」下面，也可以让特殊的文件或文件夹有自己的缩略图和查看、编辑方式。一个插件就是一个文件夹，包含 `plugin.json` 和一个 HTML 页面，不需要构建。
 
-写插件的完整接口说明在 [src/core/plugins.ts](../src/core/plugins.ts) 的 `pluginGuide`。它由接口表生成，Agent 构建插件时读到的是同一份。
+写插件的完整接口说明在 [src/core/plugins.ts](../src/core/plugins.ts) 的 `pluginGuide`（打开文件）和 `appStart`、`appTopics`（独立界面）。它们由接口表生成，Agent 构建插件时读到的是同一份。面向用户的文档在官网的「写插件」页，源码是 [website/src/plugins-page.tsx](../website/src/plugins-page.tsx)。
 
 ## 能扩展什么
 
 | 扩展点 | 清单字段 | 例子 |
 | --- | --- | --- |
+| 独立界面，挂在侧边栏 | `app` | 报价单、拍摄通告，见下文 |
 | 打开某类文件 | `views[].files` | 字幕：`*.srt`，网页：`*.html` |
 | 把文件夹当成一个整体，不再展开为画布 | `views[].folders`、`views[].folderWith` | 剪辑台：`*.cut` |
 | 缩略图 | `views[].thumbnail` | 用页面绘制，或指定文件夹里的图片 |
@@ -17,6 +18,37 @@
 | 让对话操作打开的内容 | `views[].agent` | 剪辑台：按要求剪片。目前只对内置插件开放 |
 
 剪辑工程这样的文件夹在画布、网格和列表里显示为一项，双击在标签页中打开。需要看里面的文件时，点「作为普通文件夹浏览」，之后可从右键菜单切回来。
+
+## 独立界面
+
+```json
+{ "id": "shifts", "name": "拍摄通告", "version": "0.1.0", "api": 1,
+  "main": "main.mjs", "app": { "entry": "ui/index.html", "background": true } }
+```
+
+它属于用户，不属于项目：放在 `用户数据/plugins/<编号>`，数据在 `用户数据/plugin-data/<编号>/files`，切换项目时继续运行。项目里的插件写 `app` 会提示有误。
+
+| 部分 | 行为 |
+| --- | --- |
+| 侧边栏 | 点「插件」打开全部插件，点箭头展开。文件夹一出现就会列出，未确认的标「待确认」 |
+| 界面 | 占满侧边栏右边。离开后保留，最多 5 个，有未保存修改的不会被收走 |
+| 后台 | 每个插件一个进程，所有界面共用。默认按需启动，`background` 随客户端启动，意外退出后隔 2、10、30、60 秒重启 |
+| 手机 | 列在「更多」里，和电脑共用数据和后台。`"phone": false` 时不列出。启用、停用、删除只能在电脑上 |
+| 活动记录 | 打开、调用、写入、输出和报错，每个插件最近 500 条，存在 `用户数据/plugin-activity`，插件碰不到 |
+
+写插件的对话只在插件文件夹里进行，不属于任何项目，也不出现在项目的会话列表里，从插件界面的「修改」进入。它只是编写工具：插件本身没有会话，别人写好放进来的插件也没有。
+
+**对话不受影响。** 普通对话只多一个 `plugin_new` 工具和一行说明，用户要求写插件时，它打开填好的表单，不读取任何说明。编写插件的对话开始时只有必要的部分，后台、数据、联网、手机、外观各是一篇，用 `plugin_guide` 按需读取。`plugin_check` 用空数据在电脑和手机宽度下各打开一次，`plugin_log` 读取活动记录。`用户数据/plugins/README.md` 是完整说明，供其他 Agent 工具使用，每次启动时更新。
+
+## 主题、语言和皮肤
+
+客户端把外观作为一份数据 `HostLook` 交给页面，定义在 [src/core/pluginLook.ts](../src/core/pluginLook.ts)：主题、语言、皮肤编号、动态效果和一组变量。任何一项改变时发送 `look` 事件，页面库更新变量、`data-theme`、`data-skin`、`data-motion` 和 `lang`，不重新载入。
+
+- 变量按用途命名，皮肤只改变取值。要增加新的外观信息，在 `HostLook` 或 `lookTokens` 里加一项，在 `bridge.ts` 的 `pageLook` 里给出值，说明和官网文档会一起更新。已有的名称不删除、不改变含义。
+- 后来增加的变量用 `:where(:root)` 写入，插件自己用了同名变量时以插件为准。
+- `bohu.css` 是可选的基础样式，只使用变量，优先级为零。以后皮肤需要改变控件样式时，也从这里提供。
+- `bohu.t({ "zh-CN": …, en: … })` 按当前语言取一种。清单里的 `locales` 翻译名称和说明。
+- 旧插件使用的 `theme` 事件和七个颜色变量保持不变。
 
 ## 图标和配图
 
@@ -100,7 +132,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 
 ## 让 Agent 写插件
 
-点侧边栏的「插件」，填写名称和要求。应用会建立一个可运行的起始插件，并在插件文件夹中开始一个新会话：
+点侧边栏「插件」下的「写一个插件」，选择独立界面或打开某类文件，填写名称、文件夹和要求。每个插件是一个独立的目录，对话的工作目录就是它。应用会建立一个可运行的起始插件，并在插件文件夹中开始一个新会话：
 
 - Agent 只能写这个插件文件夹，可以读取项目里的真实文件作参考。
 - 它有一个 `plugin_check` 工具，会检查清单、在应用中真正打开页面、启动后台，并返回报错和页面上的文字。
@@ -122,6 +154,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | 无 | 只能查看和修改用它打开的文件或文件夹 |
 | `project:read`、`project:write` | 读取、修改整个项目 |
 | `network` | 页面可以访问网络 |
+| `app.background` | 客户端打开期间一直在后台运行 |
 | `main` | 运行后台程序。Node 无法禁止进程联网，所以视为可以联网 |
 | `process` | 后台可以运行其他程序，那些程序不再受目录限制，只给可信的插件 |
 
@@ -134,12 +167,16 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | [src/main/plugins/service.ts](../src/main/plugins/service.ts) | 打开页面、提供文件、缩略图和构建工具 |
 | [src/main/plugins/files.ts](../src/main/plugins/files.ts) | 页面访问磁盘的唯一入口 |
 | [src/main/plugins/process.ts](../src/main/plugins/process.ts) | 后台进程的启动、限制和回收 |
+| [src/main/plugins/apps.ts](../src/main/plugins/apps.ts) | 独立界面共用的进程、常驻和重启 |
+| [src/main/plugins/activity.ts](../src/main/plugins/activity.ts) | 活动记录 |
+| [src/core/pluginLook.ts](../src/core/pluginLook.ts) | 外观数据、变量和 `bohu.css` |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
-验证：`tests/plugins.test.mts`、`tests/tablePlugin.test.mts`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
+验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
 
 ## 目前没有
 
 - 插件市场、在线安装和更新。安装就是复制文件夹。
-- 项目和个人插件给对话增加能力、改动画布本身或增加侧边栏的扩展点。
+- 项目和个人插件给对话增加能力，或改动画布本身。
+- 独立界面读取项目里的文件。需要时由用户在界面里选择文件。
 - 云端工作台和官网回放中的插件。

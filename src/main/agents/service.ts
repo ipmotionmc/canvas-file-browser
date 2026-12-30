@@ -49,6 +49,8 @@ interface Dependencies {
   resting?: typeof restingContext
   /** Tools for a session that works inside a plugin's folder. */
   plugins?: (cwd: string) => HostedTools | undefined
+  /** The plugin of the user a folder holds. A conversation there works whatever project is open, also without one. */
+  workshop?: (dir: string) => string | undefined
   /** What enabled plugins can do in any conversation. */
   pluginTools?: (cwd: string, signal: AbortSignal) => HostedTools['tools']
   /** The canvas beside the conversation. */
@@ -124,7 +126,7 @@ export class AgentService {
     const root = this.deps.currentRoot()
     try {
       for (const session of await this.repository.load(root)) {
-        this.sessions.set(session.id, session)
+        this.sessions.set(session.id, this.owned(session))
         if (session.projectRoot) this.loadedProjects.add(session.projectRoot)
       }
       if (root) this.loadedProjects.add(root)
@@ -173,7 +175,7 @@ export class AgentService {
   /** Only pictures of a conversation in the open project are served to the window. */
   imageFile(id: string, name: string) {
     const session = this.get(id)
-    if (!session.projectRoot || session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (!session.projectRoot || !this.here(session)) throw Error('请先切换到会话所属的项目')
     return toolImageFile(session.projectRoot, name)
   }
   private mode(session: AgentSession) { return this.approvalModes.get(session) ?? (this.autoApprove ? 'session' : 'ask') }
@@ -207,7 +209,7 @@ export class AgentService {
     this.mutable()
     const session = this.get(sessionId)
     if (!['ask', 'turn', 'session'].includes(mode)) throw Error('无效的授权范围')
-    if (mode !== 'ask' && session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (mode !== 'ask' && !this.here(session)) throw Error('请先切换到会话所属的项目')
     this.approvalModes.set(session, mode)
     if (mode !== 'ask') this.approveWaiting(session)
     this.deps.emit({ type: 'session', session, approvalMode: mode })
@@ -230,7 +232,7 @@ export class AgentService {
   setEffort(sessionId: string, effort: string | null) {
     this.mutable()
     const session = this.get(sessionId)
-    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (!this.here(session)) throw Error('请先切换到会话所属的项目')
     if (agentBusy(session.status) || this.active.has(session.id)) throw Error('任务结束后可切换思考强度')
     if (effort === null) delete session.effort
     else session.effort = effortValue(effort) ?? (() => { throw Error('思考强度参数无效') })()
@@ -239,10 +241,17 @@ export class AgentService {
   setModel(sessionId: string, model: string) {
     this.mutable()
     const session = this.get(sessionId)
-    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (!this.here(session)) throw Error('请先切换到会话所属的项目')
     if (agentBusy(session.status) || this.active.has(session.id)) throw Error('任务结束后可切换模型')
     session.model = modelId(model)
     this.publish(session, true)
+  }
+  /** Whether it can go on now. */
+  private here(session: AgentSession) { return !!session.plugin || session.projectRoot === this.deps.currentRoot() }
+  private owned(session: AgentSession) {
+    const plugin = session.projectRoot && this.deps.workshop?.(session.projectRoot)
+    if (plugin) session.plugin = plugin
+    return session
   }
   private get(id: string) { const session = this.sessions.get(id); if (!session) throw new Error('会话不存在'); return session }
   private mutable() { if (this.readOnly) throw new Error(this.warning); if (this.closing) throw new Error('客户端正在关闭') }
@@ -251,14 +260,14 @@ export class AgentService {
     if (!['codex', 'claude'].includes(provider) || typeof cwd !== 'string') throw new Error('会话参数无效')
     if (model !== undefined) modelId(model)
     if (effort !== undefined && !effortValue(effort)) throw new Error('思考强度参数无效')
-    const root = this.deps.currentRoot()
+    const plugin = this.deps.workshop?.(cwd), current = () => plugin ? cwd : this.deps.currentRoot(), root = current()
     if (!root) throw new Error('请先打开一个文件夹')
     const [realRoot, realCwd] = await Promise.all([fs.realpath(root), fs.realpath(cwd)])
     if (!pathWithin(realRoot, realCwd) || !(await fs.stat(realCwd)).isDirectory()) throw new Error('请选择当前画布内的工作目录')
-    if (root !== this.deps.currentRoot()) throw new Error('文件夹已切换，请重试')
+    if (root !== current()) throw new Error('文件夹已切换，请重试')
     this.mutable()
     const time = Date.now()
-    const session: AgentSession = { id: randomUUID(), title: UNTITLED, provider, projectRoot: root, cwd: realCwd, createdAt: time, updatedAt: time, status: 'idle', activity: '准备就绪', messages: [], requests: [], changes: [], ...(model && { model }), ...(effort && { effort }) }
+    const session: AgentSession = { id: randomUUID(), title: UNTITLED, provider, projectRoot: root, ...(plugin && { plugin }), cwd: realCwd, createdAt: time, updatedAt: time, status: 'idle', activity: '准备就绪', messages: [], requests: [], changes: [], ...(model && { model }), ...(effort && { effort }) }
     await this.repository.save([session])
     this.sessions.set(session.id, session)
     this.publish(session, true)
@@ -270,7 +279,7 @@ export class AgentService {
         ('input' in request) !== (request.action === 'queue' || request.action === 'steer'))
       throw Error('会话参数无效')
     const session = this.get('input' in request ? request.input.sessionId : request.sessionId)
-    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (!this.here(session)) throw Error('请先切换到会话所属的项目')
     const run = this.active.get(session.id)
     const queued = !('input' in request) ? session.queue?.find(item => item.id === request.id) : undefined
     if (!('input' in request) && !queued) throw Error('消息已发送或移除')
@@ -291,7 +300,7 @@ export class AgentService {
     const enqueue = async () => {
       if (queued) { queued.automatic = true; this.publish(session, true); return }
       const references = await resolveReferences(session.cwd, input.references)
-      if (run.finishing || run.controller.signal.aborted || session.projectRoot !== this.deps.currentRoot())
+      if (run.finishing || run.controller.signal.aborted || !this.here(session))
         throw Error('当前任务已结束，请重新发送')
       const queue = session.queue ??= []
       if (queue.length >= 20) throw Error('队列已满，请先处理待发送消息')
@@ -309,7 +318,7 @@ export class AgentService {
     run.moving = queued?.id
     const steer = async () => {
       const references = await resolveReferences(session.cwd, input.references)
-      if (run.finishing || run.controller.signal.aborted || session.projectRoot !== this.deps.currentRoot())
+      if (run.finishing || run.controller.signal.aborted || !this.here(session))
         throw Error('当前任务已结束，请重新发送')
       const id = randomUUID()
       await deliver(userPrompt(input, references), references, id)
@@ -336,7 +345,7 @@ export class AgentService {
     this.mutable()
     if (!request || typeof request.sessionId !== 'string') throw new Error('会话参数无效')
     const session = this.get(request.sessionId)
-    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (!this.here(session)) throw Error('请先切换到会话所属的项目')
     let input: AgentSendInput
     let retry: RetryStrategy | undefined
     if ('retryMessageId' in request) {
@@ -429,6 +438,7 @@ export class AgentService {
           // The canvas reports its own steps, with what was done and the picture.
           if ((this.deps.media && redundantMediaTool(title, state)) || canvasTool(title)) return
           title = title.replace(/^(?:mcp__canvas_media__)?plugin_check$/, '检查插件').replace(/^(?:mcp__canvas_media__)?plugin_use$/, '使用插件')
+            .replace(/^(?:mcp__canvas_media__)?plugin_guide$/, '查阅插件说明').replace(/^(?:mcp__canvas_media__)?plugin_log$/, '查看插件活动').replace(/^(?:mcp__canvas_media__)?plugin_new$/, '准备新插件')
           const references = files && before ? sourceReferences(session.cwd,files,before.files) : []
           const existing = session.messages.find(m => m.id === `${prefix}:${id}`)
           upsert(id, { role: 'tool', title, text: text.slice(0, 20000), state, ...(references.length && {references}), ...(step && {step}),
@@ -581,7 +591,7 @@ export class AgentService {
   }
   /** What was written during a run and goes out now. When the run did not end well, it waits for the user instead. */
   private queued(session: AgentSession, well: boolean) {
-    const next = well && !this.closing && session.projectRoot === this.deps.currentRoot() ? session.queue?.find(item => item.automatic) : undefined
+    const next = well && !this.closing && this.here(session) ? session.queue?.find(item => item.automatic) : undefined
     if (!next) for (const item of session.queue ?? []) delete item.automatic
     return next
   }
@@ -618,7 +628,7 @@ export class AgentService {
   compact(sessionId: string) {
     this.mutable()
     const session = this.get(sessionId)
-    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    if (!this.here(session)) throw Error('请先切换到会话所属的项目')
     if (agentBusy(session.status) || this.active.has(session.id)) throw new Error('当前任务尚未结束')
     if (!session.providerSessionId) throw new Error('这段会话还没有可以压缩的内容')
     const executable = this.installations.find(item => item.provider === session.provider && item.available)?.executable

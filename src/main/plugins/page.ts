@@ -1,3 +1,4 @@
+import { firstTokens } from '@core/pluginLook'
 import { pluginCalls } from '@core/plugins'
 
 /** Served to every plugin page as bohu.js. Plain JavaScript, since pages have no build step. */
@@ -6,14 +7,22 @@ export const pageLibrary = `(() => {
   const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
   const root = document.documentElement, params = new URLSearchParams(location.search)
   const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
-  let port, next = 0, finish
-  const colors = (theme, values) => {
-    root.dataset.theme = theme
-    root.style.colorScheme = theme
-    for (const [name, value] of Object.entries(values || {})) root.style.setProperty('--' + name, value)
+  let port, next = 0, finish, look
+  const first = new Set(${JSON.stringify(firstTokens)}), sheet = document.createElement('style')
+  const paint = value => {
+    look = value
+    root.dataset.theme = look.theme
+    root.dataset.skin = look.skin
+    root.dataset.motion = look.motion
+    root.lang = look.locale
+    root.style.colorScheme = look.theme
+    const rest = []
+    for (const [name, value] of Object.entries(look.tokens)) if (first.has(name)) root.style.setProperty('--' + name, value); else rest.push('--' + name + ':' + value)
+    // Without any weight, so a page may use the same names for something of its own.
+    sheet.textContent = ':where(:root){' + rest.join(';') + '}'
   }
-  colors(params.get('theme') || 'light', JSON.parse(params.get('colors') || '{}'))
-  root.lang = params.get('lang') || 'zh-CN'
+  paint({ theme: 'light', locale: 'zh-CN', skin: '', motion: 'full', tokens: {}, ...JSON.parse(params.get('look') || '{}') })
+  ;(document.head || root).prepend(sheet)
   const post = message => { if (port) port.postMessage(message); else queue.push(message) }
   const call = (method, args) => new Promise((resolve, reject) => {
     // Trailing gaps would arrive as null, which has its own meaning for some calls.
@@ -48,6 +57,9 @@ export const pageLibrary = `(() => {
       if (missed.has(name)) { const value = missed.get(name); missed.delete(name); queueMicrotask(() => listener(value)) }
       return () => listeners.get(name).delete(listener)
     },
+    get look() { return look },
+    /** One text out of several languages. Chinese readers would rather have the other Chinese than English. */
+    t: texts => typeof texts === 'string' ? texts : texts[look.locale] ?? (look.locale === 'zh-TW' ? texts['zh-CN'] : look.locale === 'zh-CN' ? texts['zh-TW'] : undefined) ?? texts.en ?? Object.values(texts)[0] ?? '',
     url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
     site: (path, { online } = {}) => base.replace(/file\\/$/, online ? 'web/' : 'site/') + path.replace(/^project:/, '').split('/').map(encodeURIComponent).join('/'),
     thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
@@ -96,14 +108,20 @@ export const pageLibrary = `(() => {
     if (event.source !== parent || port || !event.data || event.data.bohu !== 'connect') return
     port = event.ports[0]
     port.onmessage = ({ data }) => {
-      if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined })
+      if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined, over: Math.max(0, root.scrollWidth - innerWidth) })
       if (data.id) {
         const entry = waiting.get(data.id)
         waiting.delete(data.id)
         if (entry) data.error === undefined ? entry.resolve(data.value) : entry.reject(Error(data.error))
         return
       }
-      if (data.event === 'theme') colors(data.value.theme, data.value.colors)
+      if (data.event === 'look') {
+        const before = JSON.stringify(look)
+        paint(data.value)
+        if (before === JSON.stringify(look)) return
+        // Pages written before there was a look listen for this one.
+        for (const listener of listeners.get('theme') || []) listener({ theme: look.theme, colors: Object.fromEntries([...first].map(name => [name, look.tokens[name]])) })
+      }
       if (!listeners.has(data.event)) missed.set(data.event, data.value)
       for (const listener of listeners.get(data.event) || []) listener(data.value)
     }
@@ -119,16 +137,17 @@ export const pageLibrary = `(() => {
 export const runner = `import { pathToFileURL } from 'node:url'
 // Zero means the whole group, so programs started here do not outlive the application.
 process.on('disconnect', () => { if (process.platform !== 'win32') process.kill(0, 'SIGKILL'); process.exit(0) })
-const { main, context } = JSON.parse(process.argv[2])
+const { main, context } = JSON.parse(process.argv[2]), ending = new AbortController()
 const running = new Map()
 const send = message => { if (process.connected) process.send(message) }
 const text = error => String(error && error.stack || error).slice(0, 4000)
 process.on('uncaughtException', error => { console.error(text(error)); send({ fatal: text(error) }); process.exitCode = 1; setTimeout(() => process.exit(1), 50) })
 process.on('unhandledRejection', error => { throw error })
-let methods
+let methods, begin
 try {
   const plugin = (await import(pathToFileURL(main))).default
-  methods = plugin && plugin.methods
+  begin = plugin && plugin.start
+  methods = plugin && plugin.methods || typeof begin === 'function' && {}
   if (!methods || typeof methods !== 'object') throw Error('main 需要 export default { methods: { … } }')
 } catch (error) { send({ fatal: text(error) }); process.exitCode = 1; setTimeout(() => process.exit(1), 50) }
 process.on('message', async ({ id, method, params, cancel }) => {
@@ -143,4 +162,9 @@ process.on('message', async ({ id, method, params, cancel }) => {
   finally { running.delete(id) }
 })
 if (methods) send({ ready: Object.keys(methods) })
+if (methods && typeof begin === 'function') {
+  // It gets a moment to put away what it holds. The host does not wait longer than two seconds.
+  process.on('SIGTERM', () => { ending.abort(); setTimeout(() => process.exit(0), 300) })
+  await begin.call(null, { ...context, signal: ending.signal, emit: (name, value) => send({ event: String(name), value }) })
+}
 `

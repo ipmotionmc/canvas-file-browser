@@ -1,0 +1,199 @@
+// npm run build && node_modules/.bin/electron scripts/test-plugin-apps.cjs
+// Pages of their own, which belong to no project: found, agreed to, opened, kept, written by an agent and used on a phone.
+// A deterministic Codex app-server replaces the model; windows, sandboxed pages, processes and the phone's server are real.
+const { app, nativeTheme, BrowserWindow, Menu } = require('electron')
+const assert = require('node:assert/strict')
+const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join, delimiter } = require('node:path')
+const { setTimeout: wait } = require('node:timers/promises')
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-apps-')))
+const profile = join(tmp, 'profile'), root = join(tmp, '海岛日记'), own = join(profile, 'plugins'), data = join(profile, 'plugin-data/shifts/files')
+mkdirSync(own, { recursive: true }); mkdirSync(root); mkdirSync(join(tmp, '灯塔短片'))
+writeFileSync(join(profile, 'config.json'), JSON.stringify({ root: join(tmp, '灯塔短片') }))
+app.setPath('userData', profile); app.setPath('sessionData', profile); app.dock?.hide()
+app.commandLine.appendSwitch('lang', 'zh-CN')
+// The pictures of the website come from here.
+nativeTheme.themeSource = 'light'
+process.env.PATH = tmp + delimiter + process.env.PATH
+const log = join(tmp, 'log.json')
+writeFileSync(join(tmp, 'codex'), `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('codex-cli 99.0.0'); process.exit(0) }
+const fs = require('node:fs'), path = require('node:path')
+const send = data => console.log(JSON.stringify(data)), answers = new Map(), seen = {}
+let next = 100
+const tool = (tool, args) => new Promise(done => { const id = next++; answers.set(id, done); send({ id, method: 'item/tool/call', params: { threadId: 't', turnId: 'u', callId: 'c' + id, tool, arguments: args } }) })
+async function work(cwd) {
+  if (seen.tools.includes('plugin_new')) seen.offer = await tool('plugin_new', { name: '番茄钟', wish: '二十五分钟专注，五分钟休息', folder: 'pomodoro' })
+  else {
+    const page = script => '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="bohu.css"><style>h1{padding:40px}</style><h1 id="t">番茄钟</h1><p id="out"></p><script src="bohu.js"></script><script>' + script + '</script>'
+    seen.guide = await tool('plugin_guide', { topic: 'look' })
+    fs.writeFileSync(path.join(cwd, 'ui/index.html'), page('bohu.ready.then(() => brokenName())'))
+    seen.first = await tool('plugin_check', {})
+    fs.writeFileSync(path.join(cwd, 'ui/index.html'), page("bohu.ready.then(async () => { await bohu.storage.set('n', 25); out.textContent = '剩余 ' + await bohu.storage.get('n') + ' 分钟' })"))
+    seen.second = await tool('plugin_check', {})
+  }
+  fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(seen))
+  send({ method: 'item/completed', params: { threadId: 't', item: { type: 'agentMessage', id: 'm', text: seen.offer ? '请确认表单。' : '番茄钟写好了。' } } })
+  send({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'u', status: 'completed' } } })
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line)
+  if (!method) return answers.get(id)?.(result)
+  if (id === undefined) return
+  if (method === 'thread/start') { seen.tools = (params.dynamicTools ?? []).map(t => t.name); seen.instructions = params.developerInstructions; send({ id, result: { thread: { id: 't' }, model: 'test' } }) }
+  else if (method === 'turn/start') { seen.cwd = params.cwd; seen.writable = params.sandboxPolicy.writableRoots; send({ id, result: { turn: { id: 'u' } } }); void work(params.cwd) }
+  else send({ id, result: method === 'model/list' ? { data: [] } : {} })
+})
+`, { mode: 0o700 })
+const phoneAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
+
+let step = 'start', phone
+async function test(win) {
+  const web = win.webContents, run = (code) => web.executeJavaScript(code)
+  const until = async (work, note) => { step = note; for (let n = 0; n < 300; n++) { if (await Promise.race([Promise.resolve(work()).catch(() => false), wait(3000)])) return; await wait(50) } throw Error('Timeout: ' + note + '\n' + await run('document.body.innerText.slice(0,1500)') + '\nphone: ' + await phone?.webContents.executeJavaScript('document.body.innerText.slice(0,700)').catch(() => '')) }
+  const shot = async (name, from = web) => { if (process.env.BOHU_TEST_SHOT) { await wait(600); writeFileSync(join(process.env.BOHU_TEST_SHOT, name + '.png'), (await from.capturePage(undefined, { stayHidden: true })).toPNG()) } }
+  const click = (selector) => run(`(e=>{if(!e)throw Error('nothing to click: '+${JSON.stringify(selector)});e.click()})(${selector.startsWith('(') ? selector : `document.querySelector(${JSON.stringify(selector)})`})`)
+  const named = (scope, text) => `([...document.querySelectorAll(${JSON.stringify(scope)})].find(b=>b.innerText.trim()===${JSON.stringify(text)}||b.getAttribute('aria-label')===${JSON.stringify(text)}))`
+  const fill = (selector, text) => run(`((e)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(selector)}))`)
+  /** The visible page with this in its text. */
+  const inside = async (code, contents = web) => { for (const f of contents.mainFrame.framesInSubtree) if (f !== contents.mainFrame && /\/ui\//.test(f.url)) { const v = await Promise.race([f.executeJavaScript(code).catch(() => undefined), wait(800)]); if (v) return v } }
+  let choice = ''
+  Menu.prototype.popup = function ({ callback }) { this.items.find((i) => i.label === choice)?.click(); callback?.() }
+
+  // Nothing is installed. The row unfolds, and offers to write one.
+  await until(() => run("!!document.querySelector('.plugin-line .plugin-fold')"), 'sidebar')
+  assert.equal(await run("!!document.querySelector('.plugin-items')"), false)
+  assert.match(readFileSync(join(own, 'README.md'), 'utf8'), /plugin\.json/)
+
+  // A folder put there by anything at all is found while the client runs, and asks before it does something.
+  cpSync(join(__dirname, '../tests/fixtures/shifts'), join(own, 'shifts'), { recursive: true })
+  await until(() => run("[...document.querySelectorAll('.plugin-items button')].some(b=>b.innerText.includes('拍摄通告')&&b.innerText.includes('待确认'))"), 'found')
+  await wait(400)
+  assert.ok(!existsSync(data), 'it has not run')
+  await click('.plugin-items button')
+  await until(() => run("document.querySelector('.plugin-gate')?.innerText.includes('一直在后台运行')"), 'permissions')
+  await shot('1-gate')
+  await click('.plugin-gate button.primary')
+  await until(() => inside("document.querySelector('#next strong').textContent==='还没有安排'"), 'opened')
+  await until(() => run("!!document.querySelector('.plugin-items button i[role=img]')"), 'running mark')
+  assert.ok(await run("getComputedStyle(document.querySelector('.wb-space')).display==='none' && document.querySelector('.plugin-items button').getAttribute('aria-current')==='true'"))
+  // Used, saved, and answered by its process.
+  const at = new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 16)
+  await inside(`(f=>{f[0].value='${at}';f[1].value='灯塔北侧码头';f.requestSubmit();return 1})(document.querySelector('form'))`)
+  await until(() => inside("document.querySelector('#next strong').textContent.includes('灯塔北侧码头')"), 'saved')
+  assert.equal(JSON.parse(readFileSync(join(data, 'days.json'), 'utf8'))[0].place, '灯塔北侧码头')
+  await click(named('.plugin-app>header button', '活动记录'))
+  await until(() => run("/写入 days\\.json[\\s\\S]*后台已启动/.test(document.querySelector('.plugin-activity')?.innerText)"), 'activity')
+  await shot('2-page')
+  await click(named('.plugin-app>header button', '活动记录'))
+
+  // Skin, theme and language change under it, without loading it again.
+  await inside('window.kept=1')
+  const prefs = (value) => run(`localStorage.setItem('workbench.preferences.v1',${JSON.stringify(JSON.stringify(value))});dispatchEvent(new StorageEvent('storage',{key:'workbench.preferences.v1'}))`)
+  await prefs({ theme: 'dark', language: 'en', darkSkin: 'midnight' })
+  await until(() => inside("window.kept===1&&document.documentElement.dataset.theme==='dark'&&document.documentElement.dataset.skin==='midnight'&&document.querySelector('#next small').textContent==='Next call'"), 'look')
+  await until(() => run("document.querySelector('.plugin-app>header strong').innerText==='Call sheet'&&document.querySelector('.plugin-items button').innerText.includes('Call sheet')"), 'name')
+  assert.notEqual(await inside("getComputedStyle(document.documentElement).backgroundColor"), 'rgb(255, 255, 255)')
+  await shot('3-look')
+  await prefs({ theme: 'light', language: 'zh-CN' })
+  await until(() => inside("window.kept===1&&document.querySelector('#next small').textContent==='下一次集合'"), 'back')
+
+  // Opening another project ends pages of the old one. This one goes on, and is still the same afterwards.
+  await run(`window.desktop.setRoot(${JSON.stringify(root)})`)
+  assert.equal(await inside("bohu.files.read('days.json').then(f=>f.text.includes('码头'))"), true, 'it does not depend on the project')
+  await run('location.reload()')
+  await until(() => run("document.querySelector('.project-open[aria-current]')?.title===" + JSON.stringify(root)), 'other project')
+  await click('.plugin-items button')
+  await until(() => inside("document.querySelector('#next strong').textContent.includes('码头')&&(window.kept=2)"), 'open again')
+  await click('.project-open[aria-current]')
+  await until(() => run("getComputedStyle(document.querySelector('.wb-space')).display!=='none'&&document.querySelector('.plugin-apps').hidden"), 'back to the project')
+  await click('.plugin-items button')
+  await until(() => inside('window.kept===2'), 'the same page')
+  await click('.plugin-line .plugin-all')
+  await until(() => run("document.querySelectorAll('.plugin-center .plugin-card').length>=5"), 'all plugins')
+  await shot('4-list')
+  await click(named('.plugin-center header button', '关闭'))
+
+  // Asked for in an ordinary conversation: it has one tool more, gets no guide, and the form is ready.
+  await until(() => run("window.desktop.agent.snapshot().then(s=>s.installations.some(i=>i.provider==='codex'&&i.available)&&!!document.querySelector('.agent-choice'))"), 'agent')
+  await fill('#agent-prompt', '帮我写一个番茄钟插件')
+  await run("document.querySelector('#agent-task-form').requestSubmit()")
+  await until(() => run("document.querySelector('.plugin-build input:not([type=radio])')?.value==='番茄钟'"), 'prepared form')
+  let seen
+  await until(() => { try { seen = JSON.parse(readFileSync(log, 'utf8')); return true } catch { return false } }, 'conversation')
+  assert.ok(seen.tools.includes('plugin_new') && !seen.tools.includes('plugin_guide'))
+  assert.doesNotMatch(seen.instructions, /plugin\.json|bohu\.js/)
+  assert.equal(seen.cwd, root)
+  await until(() => run("window.desktop.agent.snapshot().then(s=>s.sessions.every(x=>x.status==='completed'))"), 'conversation is over')
+  await shot('5-form')
+  rmSync(log)
+  await run("document.querySelector('.plugin-build').requestSubmit()")
+  await until(() => run("document.querySelector('.agent-messages')?.innerText.includes('番茄钟写好了')"), 'written')
+  seen = JSON.parse(readFileSync(log, 'utf8'))
+  const id = 'pomodoro'
+  assert.ok(readdirSync(own).includes(id))
+  assert.deepEqual([seen.tools, seen.cwd, seen.writable], [['plugin_check', 'plugin_guide', 'plugin_log'], join(own, id), [join(own, id)]])
+  assert.match(seen.instructions, /plugin_guide/)
+  assert.ok(!seen.instructions.includes('SIGTERM') && !seen.instructions.includes('export default'))
+  assert.match(seen.first.contentItems[0].text, /brokenName is not defined/)
+  assert.equal(seen.second.success, true, seen.second.contentItems[0].text)
+  // It shows beside its conversation and is new after every save. The project's own list does not know that conversation.
+  await until(() => inside("document.getElementById('out')?.textContent==='剩余 25 分钟'"), 'live page')
+  assert.ok(await run("document.querySelector('.wb').classList.contains('app-beside')&&getComputedStyle(document.querySelector('.wb-conversation')).display!=='none'"))
+  assert.ok(!await run("document.querySelector('.wb-sessions').innerText.includes('番茄钟：')||document.querySelector('.wb-sessions').innerText.includes('pomodoro')"))
+  assert.equal(await run("document.querySelectorAll('.wb-sessions .wb-session').length"), 1)
+  await shot('6-beside')
+  // Its files are on no canvas. Looking for one opens its folder and leaves the project alone.
+  const opened = [], { shell } = require('electron')
+  shell.openPath = async (path) => { opened.push(path); return '' }
+  await click('.result-row .result-action')
+  await until(() => opened.length, 'folder of the plugin')
+  assert.deepEqual([opened, (await run('window.desktop.root()')).path], [[join(own, id)], root])
+  await click(named('.plugin-app:not([hidden])>header button', '收起对话'))
+  await until(() => run("getComputedStyle(document.querySelector('.wb-conversation')).display==='none'&&!document.querySelector('.plugin-app:not([hidden])').hidden"), 'page alone')
+  await click('.wb-sessions .wb-session')
+  await until(() => run("document.querySelector('.plugin-apps').hidden&&document.querySelector('.agent-messages').innerText.includes('请确认表单')"), 'the conversation of the project again')
+
+  // On a phone: listed below 更多, the same page with the same data.
+  await run('window.desktop.phone.enable(true)')
+  const { link } = await run('window.desktop.phone.status()')
+  phone = new BrowserWindow({ show: false, width: 390, height: 844, webPreferences: { partition: 'phone', backgroundThrottling: false } })
+  const there = phone.webContents, onPhone = (code) => there.executeJavaScript(code)
+  there.setUserAgent(phoneAgent)
+  await there.loadURL('about:blank'); there.debugger.attach('1.3')
+  await there.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  void there.loadURL(link).catch(() => {})
+  await until(async () => (await run('window.desktop.phone.status()')).requests.length, 'pairing')
+  await run("window.desktop.phone.status().then(s=>window.desktop.phone.answer(s.requests[0].id,true))")
+  await until(() => onPhone("!!document.querySelector('.phone-tabs')"), 'phone')
+  await onPhone("document.querySelector('.phone-tabs [data-tab=more]').click()")
+  await until(() => onPhone("document.querySelectorAll('.phone-plugins button').length===2"), 'plugins on the phone')
+  await shot('7-phone-more', there)
+  await onPhone("[...document.querySelectorAll('.phone-plugins button')].find(b=>b.innerText.includes('拍摄通告')).click()")
+  await until(() => inside("document.querySelector('#next strong')?.textContent.includes('码头')", there), 'page on the phone')
+  assert.equal(await inside("bohu.ready.then(r=>r.device)", there), 'phone')
+  assert.equal(await inside("document.documentElement.scrollWidth<=innerWidth&&'fits'", there), 'fits')
+  await shot('8-phone-page', there)
+  await inside(`(f=>{f[0].value='${at}';f[1].value='手机上加的';f.requestSubmit();return 1})(document.querySelector('form'))`, there)
+  await click(`([...document.querySelectorAll('.plugin-items button')].find(b=>b.innerText.includes('拍摄通告')))`)
+  await until(() => inside("document.querySelector('ul').innerText.includes('手机上加的')"), 'the computer sees it')
+  for (const call of ["enable('user:shifts',false)", "remove('user:shifts')", "backend('user:shifts',false)", "develop('x','x-1',true)", "clearActivity('user:shifts')"]) await assert.rejects(onPhone('window.desktop.plugins.' + call), /请在电脑上操作/, call)
+  await onPhone("document.querySelector('.phone-bar .phone-back').click()")
+  await until(() => onPhone("!!document.querySelector('.phone-tabs')&&document.querySelector('.plugin-apps').hidden"), 'back on the phone')
+
+  // Ended by the person: the process stops, the page says so in its activity.
+  choice = '停止后台'
+  await click(named('.plugin-app:not([hidden])>header button', '更多'))
+  await until(async () => (await run('window.desktop.plugins.status()'))['user:shifts'].backend === 'off', 'stopped')
+  console.log('PASS found, agreed, opened, look, kept, offered, written beside, phone')
+}
+const fail = (error) => { console.error(error, '\nat: ' + step); app.exit(1) }
+setTimeout(() => fail(Error('Test timed out at: ' + step)), 150000)
+app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
+app.once('browser-window-created', (_event, win) => {
+  win.hide()
+  win.webContents.setBackgroundThrottling(false)
+  win.webContents.once('did-finish-load', () => test(win).then(() => app.exit(0), fail))
+})
+require('../out/main/index.js')

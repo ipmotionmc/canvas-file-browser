@@ -89,10 +89,7 @@
 .plugin-detail dt { color:var(--night-muted,#7b8594); }
 .plugin-detail dd { color:var(--night-text,#263142); }
 .plugin-detail dd ul { display:grid; gap:7px; }
-.plugin-detail dd li { display:flex; gap:8px; }
-.plugin-detail dd li svg { flex:none; width:15px; height:15px; margin-top:4px; color:var(--night-muted,#7b8594); }
-.plugin-detail dd li[data-strong] { color:var(--night-warm,#a8481f); font-weight:600; }
-.plugin-detail dd li[data-strong] svg { color:inherit; }
+.plugin-center button.plugin-remove { justify-self:start; color:var(--night-warm,#a8481f); }
 .plugin-consent { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-radius:13px; background:var(--night-surface,#f3f6f8); }
 .plugin-consent>div { display:flex; gap:6px; margin-left:auto; }
 .plugin-build footer { display:flex; align-items:center; gap:12px; }

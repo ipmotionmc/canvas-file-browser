@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lookTokens } from './pluginLook'
 
 /** Raised only when an existing plugin would stop working. */
 export const PLUGIN_API = 1
@@ -13,6 +14,8 @@ export const permissionLabels = {
   process: '运行本机程序，不再受目录限制',
   /** Implied by "main". Node cannot withhold the network from a process. */
   backend: '在独立进程里运行程序，可访问网络',
+  /** Implied by "app.background". */
+  background: '客户端打开期间一直在后台运行',
 } as const
 export type PluginPermission = keyof typeof permissionLabels
 
@@ -42,6 +45,7 @@ const view = z.strictObject({
   /** Lets a conversation work with an opened item. Only the short line is known beforehand, the guide is read when it is needed. */
   agent: z.strictObject({ use: z.string().min(1).max(120), guide: inside.regex(/\.md$/) }).optional(),
 })
+const named = z.strictObject({ name: z.string().min(1).max(40).optional(), description: z.string().max(200).optional() })
 export const pluginManifest = z.strictObject({
   id: pluginId,
   name: z.string().min(1).max(40),
@@ -53,8 +57,18 @@ export const pluginManifest = z.strictObject({
     cover: inside.regex(/\.(svg|png|jpe?g|webp)$/i, '配图需为 .svg、.png、.jpg 或 .webp').optional(),
     color: z.string().regex(/^#[0-9a-f]{6}$/i, '颜色形如 #3f86c9').optional(),
   }).optional(),
+  /** Its name and description in other languages of the interface. */
+  locales: z.strictObject({ en: named.optional(), 'zh-CN': named.optional(), 'zh-TW': named.optional() }).optional(),
   api: z.literal(PLUGIN_API),
   views: view.array().max(10).default([]),
+  /** A page of its own below 插件 in the sidebar. It belongs to the user and to no project. */
+  app: z.strictObject({
+    entry: inside.regex(/\.html$/, '界面入口需为 .html 文件'),
+    /** Its process starts with the client and is started again after a crash. Otherwise it runs while it is asked something. */
+    background: z.literal(true).optional(),
+    /** Written for a computer only. Phones do not list it. */
+    phone: z.literal(false).optional(),
+  }).optional(),
   /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
   presets: z.strictObject({ for: pluginId, file: inside.regex(/\.json$/, '预设需为 .json 文件') }).array().max(20).optional(),
   /** Optional logic, run in its own process. */
@@ -90,8 +104,14 @@ export interface PluginInfo {
   problems: string[]
 }
 /** An opened page. The address works until the page is closed. */
-export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string }
-export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : [])])]
+export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true }
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.app?.background ? ['background' as const] : [])])]
+
+/** What an application is doing right now, on this computer and on phones. */
+export interface PluginStatus { pages: number; backend: 'off' | 'running' | 'waiting' | 'failed'; /** Since when it is so. */ since?: number; error?: string }
+export type PluginActivityKind = 'open' | 'close' | 'call' | 'write' | 'log' | 'error' | 'start' | 'stop' | 'allow'
+/** One line of what a plugin did. The same thing again shortly after counts up instead of adding a line. */
+export interface PluginActivity { id: number; at: number; kind: PluginActivityKind; text: string; n?: number; ms?: number; phone?: true }
 
 const patterns = new Map<string, RegExp>()
 export function matchesName(pattern: string, name: string) {
@@ -112,7 +132,12 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   const m = parsed.data, problems: string[] = []
   const need = (path: string, where: string) => { if (!exists(path)) problems.push(`${where}：找不到 ${path}`) }
   if (m.main) need(m.main, 'main')
-  if (!m.views.length && !m.presets?.length) problems.push('views：至少需要一个视图，或者提供 presets')
+  if (!m.views.length && !m.presets?.length && !m.app) problems.push('views：至少需要一个视图或 app，或者提供 presets')
+  if (m.app) {
+    need(m.app.entry, 'app')
+    if (m.app.background && !m.main) problems.push('app.background：需要同时填写 main')
+    if (!m.views.length && m.permissions?.some((p) => p.startsWith('project:'))) problems.push('permissions：独立界面不属于任何项目，不能申请 project 权限')
+  }
   for (const p of m.presets ?? []) need(p.file, 'presets')
   for (const kind of ['icon', 'cover'] as const) if (m.look?.[kind]) need(m.look[kind], 'look.' + kind)
   if (new Set(m.views.map((v) => v.id)).size !== m.views.length) problems.push('views：视图编号重复')
@@ -139,37 +164,42 @@ const composed = z.strictObject({
 export type ComposedDraft = z.infer<typeof composed>
 /**
  * What a plugin page can ask for. One table validates the calls, builds the page library and documents it for agents.
- * Calls marked ui are answered by the window, the rest by the host.
+ * Calls marked ui are answered by the window, the rest by the host. Those marked app also work in a page of its own,
+ * where no file is open: `path` is then relative to the folder of the application.
  */
 export const pluginCalls = {
-  'files.read': { args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
-  'files.write': { args: z.tuple([path, z.union([text, z.strictObject({ base64: text })]), z.string().nullish()]),
+  'files.read': { app: true, args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
+  'files.write': { app: true, args: z.tuple([path, z.union([text, z.strictObject({ base64: text })]), z.string().nullish()]),
     doc: 'files.write(path, text | { base64 }, revision?) → { revision }。整体写入，自动建立上级文件夹。传入读取时的 revision 可避免覆盖别处的修改，冲突时抛错；传 null 表示必须是新文件。' },
-  'files.list': { args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
-  'files.remove': { args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
+  'files.list': { app: true, args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
+  'files.remove': { app: true, args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
   'project.media': { args: z.tuple([z.enum(['image', 'video', 'audio']).array().optional()]), doc: 'project.media(types?) → [{ name, path, type, size, mtime }]。项目里的媒体文件，最多 2000 个。需要 project:read。' },
   'project.find': { args: z.tuple([z.string().min(3).max(80).array().min(1).max(10)]), doc: 'project.find(["*.csv"]) → [{ name, path, size, mtime }]。按文件名查找整个项目，最多 2000 个。需要 project:read。' },
   'project.siblings': { args: z.tuple([]), doc: 'project.siblings() → [{ name, path, type, mtime, id, seed?, status? }]。与当前文件同一层的文件。seed 是图片、视频、音频节点的提示词摘要，status 是它的状态文字。需要 project:read。' },
-  'storage.get': { args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
-  'storage.set': { args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
+  'storage.get': { app: true, args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
+  'storage.set': { app: true, args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
   'settings.get': { args: z.tuple([path.optional()]), doc: 'settings.get(path?) → { value, revision } 或 null。只和当前文件有关的设置，存在它旁边的隐藏目录里，复制文件夹时一起带走，不改动文件本身。path 用 project: 开头时读取另一个文件的设置，需要 project:read。' },
   'settings.set': { args: z.tuple([z.unknown(), z.string().nullish(), path.optional()]), doc: 'settings.set(value, revision?, path?) → { revision }。不超过 256 KB。传入读取时的 revision 可避免覆盖别处的修改，传 null 表示之前没有设置。修改另一个文件的设置需要 project:write，打开着它的页面会收到 settings 事件。' },
   'settings.lost': { args: z.tuple([]), doc: 'settings.lost() → [{ name, value }]。同一文件夹里，文件已经不在的设置，通常是文件改了名。' },
   'settings.adopt': { args: z.tuple([z.string().min(1).max(255)]), doc: 'settings.adopt(name) → { value, revision }。把 settings.lost() 里的一份设置转给当前文件。' },
   'presets.list': { args: z.tuple([]), doc: 'presets.list() → [{ id, plugin, value?, problem? }]。各个已启用插件为这个插件提供的预设。' },
-  'backend.call': { args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
+  'backend.call': { app: true, args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
   'agent.ready': { args: z.tuple([]), doc: 'agent.serve({ 方法名: async (input, { cwd }) => 结果 })。让对话里的 Agent 调用这个页面，需要在 plugin.json 的视图里声明 agent，目前只对应用自带的插件开放。cwd 是对话所在的目录，相对于项目。' },
   'agent.answer': { args: z.tuple([z.string().uuid(), z.strictObject({ value: z.unknown().optional(), error: z.string().max(4000).optional() })]), doc: 'agent.answer(id, { value } | { error })。由 agent.serve 调用，一般不直接使用。' },
-  'ui.toast': { ui: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
-  'ui.dirty': { ui: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
-  'ui.copy': { ui: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
+  'ui.toast': { ui: true, app: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
+  'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
+  'ui.copy': { ui: true, app: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
   'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },
   'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成待生成的节点，需要 project:write。' },
   'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
-  'ui.browse': { ui: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
+  'ui.browse': { ui: true, app: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
-} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true }>
+  'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },
+  'log.write': { app: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
+} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true }>
+/** Calls a page of its own may use. The rest is about an opened file. */
+export const appCall = (method: string) => Object.hasOwn(pluginCalls, method) && 'app' in pluginCalls[method as PluginCall]
 export type PluginCall = keyof typeof pluginCalls
 
 export const pluginGuide = `# 唐伯虎插件
@@ -204,9 +234,10 @@ export const pluginGuide = `# 唐伯虎插件
 
 const { target, theme, locale, readonly } = await bohu.ready
 // target: { name, folder, path }，path 是项目内的相对路径，需要 project:read。theme: "light" | "dark"，切换时触发 bohu.on('theme')。
-// 颜色使用 CSS 变量：--bg --panel --text --muted --line --accent --danger，会随主题变化。
+// 颜色使用 CSS 变量：--bg --panel --text --muted --line --accent --danger，会随主题变化。还有 --inset --hover --on-accent --radius --radius-small --shadow --font --font-mono --text-size。
+// 可以引入 <link rel="stylesheet" href="bohu.css">，按钮和输入框就和应用一致。语言切换时触发 bohu.on('look')，bohu.t({ "zh-CN": "保存", en: "Save" }) 按当前语言返回。
 
-${Object.values(pluginCalls).map((c) => '- bohu.' + c.doc).join('\n')}
+${Object.values(pluginCalls).filter((c) => !('only' in c)).map((c) => '- bohu.' + c.doc).join('\n')}
 - bohu.url(path?)：文件地址，可用于 img、video、audio 和 fetch，支持拖动进度。同步返回。
 - bohu.site("project:网页/index.html", { online? })：项目里一个网页的地址，放进 iframe 就能按原样显示，它引用的样式、脚本和图片也会载入。不联网时网页脚本可以读取项目文件，online 为 true 时可以联网但读不到本地文件的内容，需要 network 权限。
 - bohu.thumb(path, 尺寸)：图片或视频的小图地址，用于列表和表格。没有小图时返回原图或 404。
@@ -255,3 +286,135 @@ export default {
 - 不使用 alert、confirm、prompt、localStorage 和 cookie，它们在隔离环境中不可用。
 - 修改后调用 plugin_check 检查，直到没有问题。
 `
+
+/**
+ * What an agent has to know before it writes a page of its own. It stays short: each topic is read when it is needed.
+ * Only the conversation that writes a plugin sees any of this.
+ */
+const appGuide = `# 唐伯虎插件：独立界面
+
+插件是一个文件夹：plugin.json 加一个 HTML 页面，不需要构建。它挂在侧边栏「插件」下面，点开占满右侧，手机上也能打开。它属于用户，和项目无关。直接写原生 HTML、CSS、JavaScript，需要的库放进文件夹，不能从网络加载脚本。
+
+## plugin.json
+
+{
+  "id": "与文件夹同名", "name": "番茄钟", "version": "0.1.0", "api": ${PLUGIN_API},
+  "description": "一句话说明",
+  "look": { "icon": "icon.svg", "color": "#c2553a" },
+  "app": { "entry": "ui/index.html" }
+}
+
+可选：locales（其他语言的名称和说明，如 { "en": { "name": "Pomodoro" } }）、main（后台程序）、app.background（一直运行）、app.phone 为 false（不在手机上列出）、permissions（只有 network 和 process）。没有的字段不要写，写错会列为问题。
+
+## 页面
+
+<script src="bohu.js"></script> 由应用提供，与页面同级引用，不要自己创建。
+
+const { device } = await bohu.ready   // "computer" | "phone"
+
+外观和语言由应用决定，用户随时会改，页面要跟着变：
+- 在自己的样式前引入 <link rel="stylesheet" href="bohu.css">，按钮、输入框、表格就和应用一致。主要按钮写 class="primary"，卡片写 class="card"。
+- 颜色、圆角、字体只用变量：${Object.keys(lookTokens).map((t) => '--' + t).join(' ')}。不要写死颜色，也不要按皮肤名称写样式。
+- 文字写成 bohu.t({ "zh-CN": "保存", "zh-TW": "儲存", en: "Save" })，按当前语言返回一种。只有一种语言时直接写字符串。
+- bohu.look 是当前的 { theme, locale, skin, motion, tokens }。变量会自动更新；用画布绘图或文字用了 bohu.t 时，在 bohu.on('look', 重画) 里更新。
+
+${Object.values(pluginCalls).filter((c) => 'app' in c).map((c) => '- bohu.' + c.doc).join('\n')}
+- bohu.url(path)：自己文件夹里一个文件的地址，可用于 img、video、audio、fetch。
+- bohu.save(path, blob, 进度 => {})：写入任意大小的文件。
+- bohu.on('change', () => {})：文件被后台或另一台设备改了，重新读取。bohu.on('storage', () => {})：设置在别处改了。
+- bohu.on(名称, 数据 => {})：后台用 emit 发来的事件。
+
+files 的路径相对于这个插件自己的数据文件夹，第一次打开时是空的。读取不存在的文件会抛错。
+
+## 要求
+
+- 空数据、读取失败和断线都要有看得懂的提示。
+- 适配手机宽度和深色主题，按钮可用键盘操作，触摸目标不小于 40 像素。
+- 不使用 alert、confirm、prompt、localStorage、cookie，它们在隔离环境里不可用。选择文件用 <input type="file">。
+- 每次修改后调用 plugin_check，直到没有问题。页面会自动重新载入，用户就在旁边看着。
+
+## 需要时再读
+
+先判断是否用得到，再用 plugin_guide 读取对应的一篇：
+{{topics}}
+`
+
+export const appTopics = {
+  backend: { about: '后台程序：运行 Node 代码、定时任务、访问网络接口、调用本机程序', text: `# 后台程序
+
+页面做不到时才需要。plugin.json 写 "main": "main.mjs"，用户要确认后才会运行。
+
+export default {
+  // 可选。进程启动时执行一次，适合定时任务和监听。
+  async start({ data, files, emit, signal }) {
+    const timer = setInterval(() => emit('tick', Date.now()), 60_000)
+    signal.addEventListener('abort', () => clearInterval(timer))
+  },
+  // 页面用 bohu.backend.call('方法名', 参数) 调用，返回值需能转成 JSON。
+  methods: {
+    async refresh({ city }, { files, data, emit, signal }) { return { ok: true } },
+  },
+}
+
+- files：页面 files.* 用的同一个文件夹。data：后台自己的可写文件夹，页面看不到。其他位置会得到 ERR_ACCESS_DENIED。
+- emit(名称, 数据)：发给这个插件打开着的所有页面，电脑和手机都会收到。没有页面打开时会丢掉，要保留的内容写进 files。
+- console.log 和报错会进入活动记录。不要输出密钥。
+- 整个插件只有一个进程，所有页面共用。
+
+运行方式二选一：
+- 默认：第一次调用时启动，空闲 1 分钟后结束。不要把状态只放在内存里。
+- "app": { "background": true }：随客户端启动并一直运行，退出后自动重启。只在确实要在没打开页面时工作的插件里使用，用户会看到这项权限。
+
+代码保存后进程会自动重启。Node 自带的 fetch、fs、http 都能用，没有 npm 依赖时最可靠。监听端口时用 0，让系统分配。
+要运行 ffmpeg 等本机程序，再申请 permissions: ["process"]，此时有环境变量 BOHU_FFMPEG、BOHU_FFPROBE。
+` },
+  data: { about: '数据：存什么、放在哪、多台设备同步、导入和导出', text: `# 数据
+
+- 少量设置用 storage，合计不超过 1 MB。内容用 files，建议一个 JSON 文件，或每条记录一个文件。
+- 电脑和手机可能同时打开。写入时带上读取得到的 revision，冲突会抛错，此时重新读取再合并。
+  const { text, revision } = await bohu.files.read('list.json'); await bohu.files.write('list.json', 新内容, revision)
+- 第一次使用时文件不存在：用 files.list() 判断，或捕获错误后当作空数据。新建时 revision 传 null。
+- 收到 change 后重新读取。正在输入时不要覆盖输入框。
+- 导入：<input type="file">，拖入文件也可以。导出：写到 files 后调用 ui.export(path)。
+- 改数据格式时先读懂旧格式再转换，不要丢弃用户原有内容。
+- plugin_check 使用临时的空数据，不会碰到用户的数据。
+` },
+  network: { about: '联网：页面直接访问，或由后台访问', text: `# 联网
+
+- 页面：permissions 写 "network"，可以用 fetch 和图片地址访问 https。对方要允许跨域，页面没有来源，Origin 是 null。脚本仍然不能从网络加载。
+- 后台：有 main 就能用 fetch，没有跨域限制，适合大多数接口。
+- 接口需要密钥时，让用户在界面里填写并存进 storage，不要写进代码，也不要显示在日志里。
+- 离线、超时和限流都要处理，保留上一次的结果并注明时间。
+` },
+  phone: { about: '手机：布局、触摸、断线', text: `# 手机
+
+同一个页面在手机浏览器里打开，宽约 375 像素，数据和后台都在电脑上。
+
+- 用单列布局，内容不要横向溢出，plugin_check 会按手机宽度检查。底部操作留出 env(safe-area-inset-bottom)。
+- 输入框字号不小于 16 像素，否则 iOS 会放大页面。不要依赖悬停和右键。
+- 页面顶部已有返回和标题，不用再写一条标题栏。
+- 锁屏或离开网络时调用会失败，提示后允许重试，不要丢掉输入。
+- 只适合大屏幕时在 app 里写 "phone": false。
+` },
+  look: { about: '图标、配图，以及每个外观变量的用途', text: `# 外观
+
+页面可用的变量，随主题和皮肤变化：
+${Object.entries(lookTokens).map(([name, use]) => `- --${name}：${use}`).join('\n')}
+
+bohu.css 里的规则优先级为零，自己写的样式总会生效。用户选了减少动态效果时，它会停掉动画。
+
+插件自己的图标在 plugin.json 里：
+
+"look": { "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }，都可以省略。
+
+- icon：24×24，最大 256 KB。线条 SVG 用 currentColor，粗细 2，圆头，会跟随插件颜色和深浅主题。
+- cover：插件页卡片上的配图，建议 900×400，最大 2 MB。用几个简单色块画出它做什么，深浅背景下都要看得清，不写小字。
+- color：图标和卡片底色。
+- SVG 里的脚本、外部图片和字体不会生效。
+` },
+} as const
+export type AppTopic = keyof typeof appTopics
+/** What a conversation that writes such a plugin starts with. */
+export const appStart = appGuide.replace('{{topics}}', () => Object.entries(appTopics).map(([id, t]) => `- ${id}：${t.about}`).join('\n'))
+/** All of it in one text, for agents outside of the application. */
+export const appManual = appStart.replace(/## 需要时再读[\s\S]*$/, '') + Object.values(appTopics).map((t) => t.text).join('\n')

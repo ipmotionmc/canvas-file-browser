@@ -52,9 +52,13 @@ export class PluginStore {
   private root: string | null = null
   private file: string
   private tail: Promise<unknown> = Promise.resolve()
-  constructor(readonly userData: string, private builtin: string | undefined, private onChange: (keys: string[]) => void) { this.file = join(userData, 'plugins.json') }
+  /** Plugins of the user. A folder that appears here is found at once, and runs after the user agreed. */
+  own: string
+  constructor(readonly userData: string, private builtin: string | undefined, private onChange: (keys: string[]) => void) { this.file = join(userData, 'plugins.json'); this.own = join(userData, 'plugins') }
 
   async start() {
+    await fs.mkdir(this.own, { recursive: true, mode: 0o700 })
+    this.own = await fs.realpath(this.own)
     try { this.state = saved.parse(JSON.parse(await fs.readFile(this.file, 'utf8'))) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Plugin choices could not be read, all are off', error) }
   }
@@ -79,6 +83,7 @@ export class PluginStore {
         const path = manifest?.look?.[kind], bytes = path && files.has(path) ? await fs.readFile(join(dir, path)) : undefined
         if (path && bytes) problems.push(...(bytes.length > lookLimits[kind] ? [`look.${kind}：图片最大 ${lookLimits[kind] / 1024} KB`] : !isLook(path, bytes) ? [`look.${kind}：${path} 不是有效的图片`] : []))
       }
+      if (manifest?.app && scope === 'project') problems.push('app：独立界面不属于项目，请把插件放到「' + this.own + '」')
       if (manifest && manifest.id !== id) problems.push('id：需与文件夹名称 ' + id + ' 一致')
       if (!manifest || problems.length) return { ...base, digest, manifest, state: 'invalid', problems, dev: this.state.enabled[key]?.dev }
       const permissions = requiredPermissions(manifest), allowed = this.state.enabled[key]
@@ -96,7 +101,7 @@ export class PluginStore {
       const moved = root !== this.root
       this.root = root
       const found = new Map<string, LoadedPlugin>()
-      const places: [PluginScope, string | undefined][] = [['builtin', this.builtin], ['user', join(this.userData, 'plugins')], ['project', root ? projectPlugins(root) : undefined]]
+      const places: [PluginScope, string | undefined][] = [['builtin', this.builtin], ['user', this.own], ['project', root ? projectPlugins(root) : undefined]]
       for (const [scope, place] of places) {
         if (!place) continue
         const names = await fs.readdir(place, { withFileTypes: true }).catch(() => [])
@@ -115,7 +120,9 @@ export class PluginStore {
     for (const watcher of this.watchers.splice(0)) watcher.close()
     for (const place of places) {
       try {
-        const watcher = watch(place, { recursive: true, persistent: false }, () => {
+        const watcher = watch(place, { recursive: true, persistent: false }, (_, file) => {
+          // Hidden folders hold the conversations about a plugin, not the plugin.
+          if (file?.split(/[/\\]/).some((s) => s.startsWith('.'))) return
           clearTimeout(this.timer)
           this.timer = setTimeout(() => void this.scan().catch(() => {}), 250)
         })
@@ -124,7 +131,7 @@ export class PluginStore {
       } catch { /* The folder does not exist yet. Creating a plugin scans again. */ }
     }
   }
-  private rewatch() { this.watch([join(this.userData, 'plugins'), ...(this.root ? [projectPlugins(this.root)] : [])]) }
+  private rewatch() { this.watch([this.own, ...(this.root ? [projectPlugins(this.root)] : [])]) }
 
   list(): PluginInfo[] { return [...this.plugins.values()].map(({ digest: _, ...info }) => info) }
   get(key: string) { return this.plugins.get(key) }
@@ -162,21 +169,26 @@ export class PluginStore {
     return this.scan()
   }
   /** Written on this computer, so edits do not ask again. It starts without any permission. */
-  async develop(id: string, files: Record<string, string>) {
-    if (!this.root) throw Error('请先打开项目')
+  async develop(id: string, files: Record<string, string>, scope: 'project' | 'user' = 'project') {
+    if (!this.root && scope === 'project') throw Error('请先打开项目')
     pluginId.parse(id)
-    const dir = join(projectPlugins(this.root), id)
+    const dir = join(scope === 'user' ? this.own : projectPlugins(this.root!), id)
     await fs.mkdir(dirname(dir), { recursive: true })
     await fs.mkdir(dir)
     for (const [path, text] of Object.entries(files)) {
       await fs.mkdir(dirname(join(dir, path)), { recursive: true })
       await fs.writeFile(join(dir, path), text, { flag: 'wx' })
     }
-    const key = this.key('project', id)
+    const key = this.key(scope, id)
     await this.queue(async () => { this.state.enabled[key] = { permissions: [], digest: '', dev: true }; await this.save() })
     this.rewatch()
     await this.scan()
     return this.plugins.get(key)!
+  }
+  /** Its folder is gone, so what was agreed to must not hold for a new one with the same name. */
+  async forget(key: string) {
+    await this.queue(async () => { delete this.state.enabled[key]; await this.save() })
+    return this.scan()
   }
   isPlain(path: string) { return this.state.plain.includes(path) }
   async setPlain(path: string, plain: boolean) {

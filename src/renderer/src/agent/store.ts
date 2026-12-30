@@ -24,6 +24,8 @@ interface AgentUi {
   /** Thinking level for new conversations, per CLI. */
   newEfforts: Partial<Record<AgentProvider, string>>
   activeId: string | null
+  /** The conversation of the project that comes back once the one beside a plugin is put away. */
+  back?: string | null
   projectRoot: string | null
   view: WorkspaceView
   sidebarWidth: number
@@ -85,7 +87,7 @@ function activateProject(path: string | null, initial = false) {
     delete drafts.new
     save('agent-drafts', drafts)
   }
-  useAgent.setState({ projectRoot: path, activeId, drafts, newApproval: 'ask', pendingDirectory: null, error: initial ? state.error : null })
+  useAgent.setState({ projectRoot: path, activeId, back: undefined, drafts, newApproval: 'ask', pendingDirectory: null, error: initial ? state.error : null })
 }
 
 const storedView = read<WorkspaceView | 'canvas'>('agent-view', 'split')
@@ -107,12 +109,12 @@ export const useAgent = create<AgentUi>((set, get) => ({
   setProvider: provider => { save('agent-provider', provider); set({ provider, newApproval: 'ask' }) },
   setDirectory: pendingDirectory => set({ pendingDirectory, newApproval: 'ask' }),
   select: activeId => {
-    const { sessions, projectRoot } = get()
+    const { sessions, projectRoot, activeId: now, back } = get()
     const chosen = sessions.find(s => s.id === activeId), own = chosen?.projectRoot === projectRoot
     // A phone also reads conversations of other projects. Going on with one means opening its project first.
-    if (activeId && !own && !(phone && chosen)) return
+    if (activeId && !own && !chosen?.plugin && !(phone && chosen)) return
     if (!activeId || own) save('agent-active:' + projectRoot, activeId ?? '')
-    set({ activeId, error: null, pendingDirectory: null, newApproval: 'ask' })
+    set({ activeId, back: chosen?.plugin ? back === undefined ? now : back : undefined, error: null, pendingDirectory: null, newApproval: 'ask' })
   },
   restoreDraft: (id, draft) => {
     const current = get().drafts[id]
@@ -240,6 +242,12 @@ export const useAgent = create<AgentUi>((set, get) => ({
     finally { set({ sending: false }) }
   },
 }))
+
+/** Puts away the conversation that writes a plugin. The one of the project is there again. */
+export function leaveWorkshop() {
+  const { back, select } = useAgent.getState()
+  if (back !== undefined) select(back)
+}
 
 /** Phones read a conversation when it is opened, instead of all of them at the start. */
 export const readConversation = (id: string) => (window.desktop.agent as { open?(id: string): Promise<void> }).open?.(id)

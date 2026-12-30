@@ -31,7 +31,8 @@ import type { DirectoryPosition } from './directoryWindow'
 import { isSeed } from '@core/seed'
 import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
 import { PluginCenter } from '../plugins/PluginCenter'
-import { pluginView, showPlain, usePlugins } from '../plugins/store'
+import { AppLayer } from '../plugins/AppLayer'
+import { leaveApp, pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
@@ -57,7 +58,7 @@ function Tabs({ root, onPick, onRoot, tools, onSearch, back }: { back?: () => vo
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
   // Put away, a conversation can still wait for an answer.
-  const state = useAgent(s => s.sessions.some(x => x.status === 'waiting') ? 'waiting' : s.sessions.some(x => agentBusy(x.status)) ? 'busy' : undefined)
+  const state = useAgent(s => s.sessions.some(x => !x.plugin && x.status === 'waiting') ? 'waiting' : s.sessions.some(x => !x.plugin && agentBusy(x.status)) ? 'busy' : undefined)
   const label = tr('展开 Agent 对话') + (state === 'waiting' ? ' · ' + tr('等待你确认操作') : state ? ' · ' + tr('正在处理任务') : '')
   return (
     <div className="wb-tab-row">
@@ -125,8 +126,10 @@ export function Workbench({
   const wideSide = usePreferences(s => s.settings.showSessionList)
   const recent = useMemo(() => desktop ? recentFolders() : [], [root?.path])
   const [previousPaths, rememberPaths] = useState(() => readProjectOrder(desktop))
+  // Conversations that write a plugin of the user are not part of any project. They show beside the plugin.
+  const talks = useMemo(() => agent.sessions.filter(s => !s.plugin), [agent.sessions])
   const paths = projectOrder(previousPaths, root?.path, desktop ? recent : cloud.recentProjects,
-    desktop ? agent.sessions : cloud.sessions)
+    desktop ? talks : cloud.sessions)
   // Root and sessions hydrate separately. Saving either partial list would
   // forget the positions of projects that have not arrived yet.
   const hydrated = !!root && (desktop ? agent.loaded : cloud.loaded)
@@ -147,11 +150,12 @@ export function Workbench({
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
   // Each of these pages takes the place of the conversation and the workspace.
   const plugins = usePlugins(s => s.center)
-  const skills = skillCenter || usage || plugins
-  const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }) }
+  const app = usePlugins(s => s.app), beside = usePlugins(s => !!s.app && s.beside) && agent.back !== undefined
+  const skills = skillCenter || usage || plugins || !!app && !beside, covered = skills || beside
+  const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }); leaveApp() }
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
   const openSearch = () => {
-    if (!dir || browsing || skills || settings) return
+    if (!dir || browsing || covered || settings) return
     if (view === 'conversation') setView('split')
     setSearchDir(searchDir ?? dir)
     if (searchDir) {
@@ -174,8 +178,10 @@ export function Workbench({
       useUi.getState().set({browser:'visible',preview:null,pathEditing:null})
     })
   },[setView])
-  useEffect(()=>{if(usage){showSkills(false);usePlugins.setState({center:false})}},[usage])
-  useEffect(()=>{hidePages()},[root?.path,desktop?agent.activeId:cloud.activeId])
+  useEffect(()=>{if(usage){showSkills(false);usePlugins.setState({center:false});leaveApp()}},[usage])
+  useEffect(()=>{if(app||plugins)showSkills(false)},[app,plugins])
+  // The conversation beside a plugin comes and goes without leaving its page.
+  useEffect(()=>{hidePages()},[root?.path,desktop?agent.back!==undefined?agent.back:agent.activeId:cloud.activeId])
   const hide = () => {
     if (compact) setNarrowSide(false)
     else if (wideSide) changePreferences({ showSessionList: false })
@@ -185,7 +191,7 @@ export function Workbench({
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='f' &&
           (event.shiftKey || (!preview && !(event.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable=true]'))) &&
-          !event.defaultPrevented && !event.isComposing && !document.querySelector('dialog[open]') && !browsing && !skills && dir) {
+          !event.defaultPrevented && !event.isComposing && !document.querySelector('dialog[open]') && !browsing && !covered && dir) {
         event.preventDefault()
         openSearch()
         return
@@ -195,7 +201,7 @@ export function Workbench({
         showSettings('general')
         return
       }
-      if(event.key==='Escape'&&skills){hidePages();return}
+      if(event.key==='Escape'&&skills&&!app){hidePages();return}
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
         event.preventDefault()
         search('')
@@ -203,7 +209,7 @@ export function Workbench({
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [skills, browsing, settings, dir, searchDir, view, preview])
+  }, [skills, covered, app, browsing, settings, dir, searchDir, view, preview])
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 850px)')
     const resize = () => setCompact(narrow.matches)
@@ -224,16 +230,16 @@ export function Workbench({
   useBack(mobile && !!skills, hidePages)
   useBack(mobile && !!searchDir, () => setSearchDir(null))
   const tabs = mobile && !chat && !file && !over && !skills && !searchDir
-  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation'
+  const visible = !covered && !browsing && mode === 'canvas' && !preview && view !== 'conversation'
   useEffect(() => {
     if (engine) engine.suspended = !visible
   }, [visible])
   return (
     <PaneLayout view={view} side={side} skills={skills}
       canReference={desktop || cloud.available}
-      className={(mobile ? 'phone-on-' + tab + ' ' : '') + (tabs ? 'with-tabs ' : '') + 'wb view-' + view + (skills?' skills-open':'') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
+      className={(mobile ? 'phone-on-' + tab + ' ' : '') + (tabs ? 'with-tabs ' : '') + 'wb view-' + view + (skills?' skills-open':'') + (beside ? ' app-beside' : '') + (mac ? ' mac' : '') + (!side ? ' collapsed' : '')}
     >
-      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: agent.sessions.map(sidebarSession) } : cloud} hide={hide} query={query} search={search} />}
+      {side && <Sidebar paths={paths} onRoot={onRoot} onSkills={openSkills} onSettings={(section) => showSettings(section ?? 'general')} onProject={() => { if (window.innerWidth <= 850) hide(); onPick() }} threads={desktop ? { ...agent, sessions: talks.map(sidebarSession) } : cloud} hide={hide} leave={covered ? hidePages : undefined} query={query} search={search} />}
       {desktop && <PluginHost />}
       {desktop && <UsageFeed />}
       {native && <LoginDialog />}
@@ -248,7 +254,7 @@ export function Workbench({
         {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} />}
         <div className="wb-content">
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
-          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
+          {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || covered || usageOpen || (compact && side)} />}
           {dir && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={native ? () => showSettings('media') : undefined} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
@@ -276,10 +282,11 @@ export function Workbench({
           )}
           {root && searchDir && !browsing && view !== 'conversation' && !skills &&
             <ProjectSearch key={root.path} root={root} dir={searchDir} close={()=>setSearchDir(null)} />}
-          {view !== 'conversation' && !mobile && <Toast onUndo={() => void undoLatest()} />}
+          {view !== 'conversation' && !mobile && !covered && <Toast onUndo={() => void undoLatest()} />}
         </div>
       </section>
-      {(view === 'conversation' || mobile) && <Toast onUndo={() => void undoLatest()} />}
+      {desktop && <AppLayer />}
+      {(view === 'conversation' || mobile || covered) && <Toast onUndo={() => void undoLatest()} />}
       {tabs && <PhoneTabs tab={tab} go={showTab} />}
       {desktop && <FileTask />}
       {/* Last on purpose. Areas that move the window are added up in document order, and a bar after these buttons would take their clicks. */}

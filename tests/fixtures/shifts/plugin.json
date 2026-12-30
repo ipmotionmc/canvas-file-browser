@@ -1,0 +1,11 @@
+{
+  "id": "shifts",
+  "name": "拍摄通告",
+  "version": "0.1.0",
+  "description": "记下每天几点集合、在哪里拍，临近时提醒",
+  "locales": { "en": { "name": "Call sheet", "description": "When and where the crew meets each day, with a reminder" }, "zh-TW": { "name": "拍攝通告" } },
+  "look": { "icon": "icon.svg", "color": "#b4582a" },
+  "api": 1,
+  "app": { "entry": "ui/index.html", "background": true },
+  "main": "main.mjs"
+}
