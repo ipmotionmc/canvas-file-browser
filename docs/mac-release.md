@@ -35,7 +35,7 @@ npm run mac:build
 
 ## 自动发布
 
-推送 `v*` 标签后，CI 依次构建并校验两个平台的安装包、签名 Mac 增量清单，然后由 `publish` 任务自动发布：`mac:publish`（含 `mac:sync-site` 和 `changelog:publish`）、`win:publish`（签名 `windows-release.json`），最后开 PR 记录官网的 release JSON 备用值并合并。每一步都会从 CDN 或官网回读校验，失败时后面的步骤不会执行，可以在本机用同样的命令补发。
+推送 `v*` 标签后，CI 依次构建并校验两个平台的安装包、签名 Mac 增量清单，然后由 `publish` 任务自动发布：`mac:publish`（含 `mac:sync-site` 和 `changelog:publish`）、`win:publish`（签名 `windows-release.json`），最后开 PR 记录官网的 release JSON 备用值并合并。上传是否成功以七牛返回的内容哈希为准。CI 在海外，不一定连得上国内 CDN：连不上时只在运行记录里给出警告，不中断发布；连得上而内容不对时才失败。失败后面的步骤不会执行，可以重跑失败的任务，或在本机用同样的命令补发。
 
 `publish` 运行在 `release` 环境，需要：
 
@@ -48,7 +48,7 @@ npm run mac:build
 
 在 `dist/releases/<version>` 中检查 DMG 和 EE 增量包。用独立的用户数据目录验证首次使用和已有项目恢复。通过后执行 `npm run mac:publish`。版本号必须递增。不要并行发布同一渠道。制包脚本拒绝覆盖已有版本目录，发布脚本会校验同名的远端产物。
 
-- 七牛使用本机 qshell 配置，前缀为 `bohu/beta/macos-arm64/`。先上传 DMG 和 EE ZIP 并从 CDN 回读校验，最后发布签名清单，刷新清单缓存。
+- 七牛使用本机 qshell 配置，前缀为 `bohu/beta/macos-arm64/`。先上传 DMG 和 EE ZIP，用七牛的内容哈希确认，再看一眼 CDN 上的副本，最后发布签名清单，刷新清单缓存。
 - EE 的 `ee-bin updater` 生成只含 app.asar 的增量包。该包更新应用代码和资源，不含 Electron。启动器、原生依赖或签名策略变化时，应递增 `src/main/updates/protocol.ts` 中的运行时兼容标识并发完整包。
 - 发布私钥为 `~/.config/bohu-release/update-private.pem`，仅限发布者读取。须在受控渠道加密备份。公钥为 `scripts/release/update-public.pem`。现有渠道不可重新初始化密钥。用户端不含上传凭据和签名私钥。
 - 正式安装包启动后约 5 秒检查一次，此后每 30 分钟检查。菜单和设置支持手动检查。开发启动器不参与自动更新。下载后校验签名和两层摘要，重启时从用户目录加载。若首次加载在界面就绪前中断，下次启动恢复上个可用版本。

@@ -135,7 +135,8 @@ jobs:
           retention-days: 14
 
   # Publishes what the jobs above built and signed: the Mac update and both installers to the CDN, the
-  # website's release files, and the changelog. Each script reads back what it uploaded before going on.
+  # website's release files, and the changelog. The storage confirms each upload by its hash; a CDN that cannot
+  # be reached from here is only a warning.
   publish:
     needs: [package, sign-update]
     if: startsWith(github.ref, 'refs/tags/v')
