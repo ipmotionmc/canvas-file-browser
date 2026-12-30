@@ -8,8 +8,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const site = new URL('../website/', import.meta.url)
+// Not the header and footer (Chrome.tsx) or the documentation: only the product's name in them is set in this font.
 export const SOURCES = [
-  'src/site/film.ts', 'src/site/Reel.tsx', 'src/site/Abilities.tsx', 'src/site/Chrome.tsx', 'src/Gallery.tsx', 'src/Cover.tsx',
+  'src/site/film.ts', 'src/site/Reel.tsx', 'src/site/Abilities.tsx', 'src/Gallery.tsx', 'src/Cover.tsx',
   'src/cases.ts', 'src/download.tsx', 'src/account-page.tsx', 'live-cases.json',
 ]
 export function characters() {

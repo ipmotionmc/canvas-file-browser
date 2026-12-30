@@ -8,15 +8,16 @@ npm run website:build
 npm run website:preview
 ```
 
-## 三个页面
+## 页面
 
 | 页面 | 入口 | 内容 |
 | --- | --- | --- |
 | 首页 | `src/main.tsx` → `App.tsx` → `Gallery.tsx` | 产品介绍、创作回放和播放器 |
 | 下载 | `src/download.tsx` | 安装包、首次使用、更新日志 |
 | 账户 | `src/account-page.tsx` | 登录、余额与礼物、客户端授权 |
+| 文档 | `docs/*.md` → `scripts/siteDocs.ts` | 使用说明，每页同时提供 Markdown 原文 |
 
-- 色彩、字体、按钮和页头页脚在 `src/site/site.css` 与 `src/site/Chrome.tsx`，三页共用。
+- 色彩、字体、按钮和页头页脚在 `src/site/site.css` 与 `src/site/Chrome.tsx`，各页共用。
 - 首页开头是一张画布（`Reel.tsx`、`Board.tsx`），滚动时镜头沿着《罗弗敦的渔夫》的真实文件从剧本走到成片。文字、表格和镜头取自这个项目公开的回放，集中在 `film.ts`。修改时请和回放核对。
 - `src/site/media/` 里的 `app-*.webp` 是客户端真实截图，用独立的用户目录打开还原出的同一个项目后截取。界面有较大变化时重拍。
 - 标题用朱雀仿宋（SIL OFL 1.1），只保留页面用到的字。改了标题后运行 `node scripts/build-website-font.mjs <ZhuqueFangsong-Regular.ttf>`，缺字时 `npm test` 会报错。
@@ -39,11 +40,23 @@ npm run site:page -- home --dry-run
 npx vite build --config vite.website.config.ts
 npm run site:page -- download
 npm run site:page -- account
+npm run site:page -- docs
 ```
 
 脚本每次复制一份线上版本，只替换这一页的 `index.html` 并补上它需要的资源，回放、封面、素材和版本文件都保留。退回时把 `current` 指回 `.previous-release` 里的版本。
 
 上线新的案例后，`website:showcase --share` 会写出 `dist/live-cases.json`，用它更新 `website/live-cases.json`。
+
+## 文档
+
+`website/docs/*.md` 是唯一的来源。构建时每个文件生成三份内容：网页 `docs/<名称>/`、Markdown 原文 `docs/<名称>.md`，以及汇总用的 `llms.txt` 和 `llms-full.txt`。网页正文写在 HTML 里，不运行脚本也能读到。
+
+- 开头的 `title`、`description`、`order` 必填，`order` 决定目录顺序。新增页面只需新增一个文件。
+- 页面之间写 `[标题](名称.md)`，构建时换成对应的地址，链接失效会报错。
+- `<!-- models -->`、`<!-- plugin-calls -->`、`<!-- plugin-permissions -->` 由代码填入，避免和客户端不一致。
+- 只写已经发布的功能。界面上的按钮和菜单名称要和客户端一致。
+
+发布 `docs` 时会整体替换线上的 `docs/`，删除的页面也会一起消失。首次上线先发布文档，再发布带导航链接的首页、下载页和账户页。
 
 ## 从项目到回放
 
