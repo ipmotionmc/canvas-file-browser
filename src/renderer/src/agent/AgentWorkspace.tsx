@@ -90,7 +90,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const textRef = useRef<HTMLTextAreaElement>(null), messagesRef = useRef<HTMLDivElement>(null)
   const picker = useComposerPicker({
     input: textRef, text: draft.text, scope: JSON.stringify([draftKey(state), cwd, state.view]),
-    local: { cwd: cwd ?? '', references: draft.references, skill: draft.skill?.title },
+    local: { cwd: cwd ?? '', references: draft.references, skill: draft.skill?.title, edit: state.draft },
     apply(query, { skill, file }) {
       if (file) {
         const result = mentionReferences([file], cwd!, query)
@@ -113,6 +113,14 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   }, [draft.text, state.view, state.sidebarWidth])
   useEffect(() => { following.current = true; scrolled.current = 0 }, [session?.id, state.view])
   useEffect(() => { if (following.current && messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight }, [session, state.view])
+  // Pictures get their height when they arrive, after the conversation was already at its end.
+  useEffect(() => {
+    const box = messagesRef.current
+    if (!box) return
+    const arrived = () => { if (following.current) box.scrollTop = box.scrollHeight }
+    box.addEventListener('load', arrived, true)
+    return () => box.removeEventListener('load', arrived, true)
+  }, [])
   // The keyboard of a phone takes half the height. Whoever was at the latest message stays there.
   useEffect(() => {
     const box = messagesRef.current

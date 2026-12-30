@@ -325,6 +325,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     return () => { ipc.removeListener('project:settle', handler) }
   },
   root: (): Promise<Entry | null> => ipc.invoke('fs:root'),
+  /** Makes the sample project unless it is there, and returns its folder. Client window only. */
+  sample: (locale: string): Promise<string> => ipc.invoke('sample:open', locale),
   pickRoot: (): Promise<Entry | null> => ipc.invoke('fs:pickRoot'),
   resolve: (input: string): Promise<Resolved> => ipc.invoke('fs:resolve', input),
   complete: (input: string): Promise<Completion> => ipc.invoke('fs:complete', input),

@@ -2,6 +2,9 @@ import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Smartphone, Paintbrush, Scan, Sparkles, X, Clapperboard, LifeBuoy } from 'lucide-react'
 import { type Preferences } from '@core/preferences'
+import type { Entry } from '@core/types'
+import { samplePath } from '../guide/store'
+import { openProjectPath, toast } from '../ui/ops'
 import { useAgent } from '../agent/store'
 import { desktop, native, host, phone } from '../sources/runtime'
 import { changePreferences, usePreferences } from './store'
@@ -33,10 +36,10 @@ const sections = [
 ] as const
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences]
 
-export function Settings({ close, start = 'general' }: { close: () => void; start?: (typeof sections)[number][0] }) {
+export function Settings({ close, start = 'general', guide, onRoot }: { close: () => void; start?: (typeof sections)[number][0]; guide: () => void; onRoot: (entry: Entry) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [section, choose] = useState<(typeof sections)[number][0]>(start)
-  const { settings, temporary } = usePreferences()
+  const { settings, temporary, locale } = usePreferences()
   const provider = useAgent((s) => s.provider)
   const t = useT()
   const mobile = useMobile()
@@ -47,6 +50,10 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
     el.showModal()
     return () => el.close()
   }, [])
+  async function openSample() {
+    try { if (await openProjectPath(await samplePath(locale), onRoot)) close() }
+    catch (error) { toast(t('示例项目没有打开：') + (error instanceof Error ? error.message : String(error)), { kind: 'bad' }) }
+  }
   function toggle(key: Flag, label: string) {
     return (
       <label className="pref-row" key={key}>
@@ -118,6 +125,13 @@ export function Settings({ close, start = 'general' }: { close: () => void; star
                 />
               </div>
               {toggle('reduceMotion', '减少动态效果')}
+              {native && <div className="pref-row pref-guide">
+                {t('新手引导')}
+                <span>
+                  <button onClick={() => void openSample()}>{t('打开示例项目')}</button>
+                  <button onClick={guide}>{t('再看一遍')}</button>
+                </span>
+              </div>}
             </>
           )}
           {section === 'canvas' && (

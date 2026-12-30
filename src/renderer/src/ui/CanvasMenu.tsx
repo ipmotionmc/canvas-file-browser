@@ -143,6 +143,7 @@ function CanvasMenu({ items, x, y, mac, desktop, close }: Options & { close: (id
 }
 
 let dismissPrevious: (() => void) | undefined
+export const closeCanvasMenu = () => dismissPrevious?.()
 
 /** Scoped to file actions. Other desktop menus keep their native host behavior. */
 export function showCanvasMenu(options: Options) {

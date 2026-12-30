@@ -7,6 +7,7 @@ import { browserLogin, loadBohu, showLogin, useBohu } from './store'
 import { freshGrants, markSeen, toAnnounce, useGiftsSeen } from './gifts'
 import { GiftCelebration } from './GiftCelebration'
 import type { BohuGrant } from '@core/bohuAccount'
+import { useGuide } from '../guide/store'
 import './account.css'
 
 /** The sidebar's account, in the footer row: who is signed in, or a way to sign in through the website. */
@@ -18,15 +19,16 @@ export function AccountEntry({ open }: { open: () => void }) {
   const fresh = status?.signedIn ? freshGrants(status.grants, seen) : []
   // A gift that just arrived is celebrated once, after startup settles; the dot stays until it is taken or its list opened.
   const [celebrate, setCelebrate] = useState<BohuGrant[] | null>(null)
-  const ids = fresh.map(g => g.id).join()
+  const ids = fresh.map(g => g.id).join(), guided = useGuide(s => s.at !== null)
   useEffect(() => {
-    if (!ids) return
+    // One thing at a time: a gift waits until the guide is over.
+    if (!ids || guided) return
     const timer = setTimeout(() => {
       const gifts = toAnnounce(fresh)
       if (gifts.length) setCelebrate(previous => [...(previous ?? []), ...gifts])
     }, 2500)
     return () => clearTimeout(timer)
-  }, [ids])
+  }, [ids, guided])
   const popup = celebrate && <GiftCelebration gifts={celebrate}
     close={() => { markSeen(celebrate); setCelebrate(null) }}
     review={() => { setCelebrate(null); open() }} />

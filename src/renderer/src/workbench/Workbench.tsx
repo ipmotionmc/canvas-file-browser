@@ -49,6 +49,8 @@ import { LoginDialog } from '../account/LoginDialog'
 import { Icon } from '../ui/Icon'
 import { agentBusy } from '@core/agent'
 import { UsagePage } from '../usage/UsagePage'
+import { Guide } from '../guide/Guide'
+import { guideIsPending, startGuide } from '../guide/store'
 import { showUsage, UsageFeed, useUsage } from '../usage/store'
 
 const chatShortcut = host.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
@@ -166,6 +168,12 @@ export function Workbench({
     }
   }
   useEffect(() => { setSearchDir(null) }, [root?.path, browsing])
+  // Once the project and its conversations are there. The first drawing of the canvas comes before.
+  useEffect(() => {
+    if (!native || !hydrated || !guideIsPending()) return
+    const timer = setTimeout(startGuide, 900)
+    return () => clearTimeout(timer)
+  }, [hydrated])
   const openSkills=()=>{hidePages();showSkills(true);if(window.innerWidth<=850)hide()}
   const pointerColor = usePreferences((s) => s.palette.ui.solid)
   useEffect(() => {
@@ -246,7 +254,8 @@ export function Workbench({
       {native && <LoginDialog />}
       {native && <PhoneRequests />}
       {phone && <PhoneConnection />}
-      {settings && <Settings start={settings} close={() => showSettings(false)} />}
+      {settings && <Settings start={settings} close={() => showSettings(false)} onRoot={onRoot} guide={() => { showSettings(false); hidePages(); startGuide() }} />}
+      {native && root && <Guide root={root} open={onPick} />}
       {plugins ? <PluginCenter /> : usage ? <UsagePage settings={(section) => showSettings(section ?? 'general')} /> : skillCenter&&<SkillCenter close={()=>showSkills(false)}/>}
       {mobile && pages.more && !skills && <PhoneMore paths={paths} onRoot={onRoot} openSkills={openSkills} openSettings={showSettings}
         openSearch={() => { showTab('canvas'); openSearch() }} />}

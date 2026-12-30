@@ -1,3 +1,4 @@
+import { cpSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -14,6 +15,16 @@ const builtinPlugins = () => {
   }
 }
 
+/** The pictures and clips of the sample project, which are copied into the user's folder as they are. */
+const sampleMedia = () => {
+  let out = ''
+  return {
+    name: 'sample-media',
+    configResolved(config: { root: string; build: { outDir: string } }) { out = resolve(config.root, config.build.outDir, '../sample') },
+    closeBundle() { cpSync(resolve(__dirname, 'src/sample'), out, { recursive: true }) },
+  }
+}
+
 const alias = { '@core': resolve(__dirname, 'src/core') }
 
 if (process.platform === 'darwin') process.env.ELECTRON_EXEC_PATH ??= macLauncher(__dirname)
@@ -23,7 +34,7 @@ const { BOHU_MEDIA_SERVICE_URL: url, BOHU_MEDIA_SERVICE_TOKEN: token } = process
 const mediaService = url && token ? { url, token } : null
 
 export default defineConfig({
-  main: { plugins: [builtinPlugins()], resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
+  main: { plugins: [builtinPlugins(), sampleMedia()], resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
   preload: {
     resolve: { alias },
     build: {
