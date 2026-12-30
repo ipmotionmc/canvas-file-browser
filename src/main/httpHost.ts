@@ -3,7 +3,9 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import type { Duplex } from 'node:stream'
 import type { Caller, Registry } from './host'
+import type { Device, Forward } from './plugins/gateway'
 
 // What the browser edition and phone access have in common: the client's handlers over HTTP and one event stream.
 // Who may call is decided by the server around it, before anything here runs.
@@ -76,6 +78,13 @@ export function guard(res: ServerResponse) {
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
 }
+/** Turns away a request for a WebSocket. */
+export const refuse = (socket: Duplex, status: string) => { socket.on('error', () => {}); socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`) }
+/** Which page asks for its plugin's program, and for what. Nothing in the address is resolved, so it cannot lead to another page. */
+export function serverPath(url: string | undefined, before: string) {
+  const [, token, path] = /^([a-f0-9]{48})\/server(\/.*)$/.exec(url?.startsWith(before) ? url.slice(before.length) : '') ?? []
+  return token ? { token, path } : null
+}
 async function reply(res: ServerResponse, response: Response) {
   res.writeHead(response.status)
   if (!response.body) return void res.end()
@@ -88,13 +97,16 @@ export interface ApiOptions {
   serve: Serve
   /** Whether this one-time address of a plugin page is in use. Asked before anything that was sent to it is read. */
   pluginOpen(token: string): boolean
+  /** Hands requests of plugin pages to the program of their plugin. */
+  forward?: Forward
+  device?: Device
   /** For readers on another device. On the same computer it would only cost time. */
   compress?: boolean
   /** Runs a handler for a tab. Throws or returns a refusal for what this server does not offer. */
   call?(channel: string, args: unknown[], caller: Tab, run: () => unknown): unknown
 }
 
-export function httpHost({ serve, pluginOpen, compress = false, call = (_channel, _args, _caller, run) => run() }: ApiOptions) {
+export function httpHost({ serve, pluginOpen, forward, device = 'computer', compress = false, call = (_channel, _args, _caller, run) => run() }: ApiOptions) {
   const handlers = new Map<string, Handler>(), tabs = new Map<string, Tab>()
   /** A tab belongs to whoever opened it. Nobody else can listen on it by naming it. */
   const tab = (id: unknown, owner: string) => {
@@ -112,6 +124,8 @@ export function httpHost({ serve, pluginOpen, compress = false, call = (_channel
     close: () => { for (const tab of [...tabs.values()]) tab.close() },
     /** A plugin's page. Its one-time address is what lets it read its own files. */
     async plugin(req: IncomingMessage, res: ServerResponse, url: URL, ancestors: string) {
+      const program = serverPath(req.url, '/plugin/')
+      if (program && forward) return forward.request(req, res, program.token, program.path, device)
       if (!['GET', 'HEAD', 'POST'].includes(req.method!)) return json(res, null, 405)
       if (!pluginOpen(url.pathname.split('/')[2])) return json(res, null, 404)
       const range = req.headers.range, closed = new AbortController()
@@ -123,6 +137,11 @@ export function httpHost({ serve, pluginOpen, compress = false, call = (_channel
       const inner = /^\/plugin\/[^/]+\/(site|web)\//.test(url.pathname)
       res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + (inner ? '' : '; frame-ancestors ' + ancestors))
       await reply(res, response)
+    },
+    /** The only thing here that takes a WebSocket is the program of a plugin. */
+    upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+      const program = serverPath(req.url, '/plugin/')
+      if (program && forward) void forward.upgrade(req, socket, head, program.token, program.path, device).catch(() => socket.destroy()); else refuse(socket, '404 Not Found')
     },
     /** Everything under /api/ that needs no other knowledge than who is asking. False when it is not one of these. */
     async api(req: IncomingMessage, res: ServerResponse, url: URL, owner: string) {

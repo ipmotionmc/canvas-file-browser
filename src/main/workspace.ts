@@ -59,7 +59,7 @@ export interface WorkspaceOptions {
   web?: WebTask
   webDone?(session: object): void
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
-  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
+  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; servers?: string; cloud?: CloudOptions }
 }
 
 /** Everything behind the interface that does not need a native window. */

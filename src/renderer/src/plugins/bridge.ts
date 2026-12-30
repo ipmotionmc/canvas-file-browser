@@ -12,6 +12,15 @@ export function pageAddress(page: PluginPage) {
   return page.base + 'ui/' + page.page.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(pageLook()) })
 }
 
+/** Hands something over to the user, who chooses where it goes. A page in a sandbox cannot do this itself. */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), link = document.createElement('a')
+  link.href = url
+  link.download = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim() || '未命名'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 export interface PageHandlers {
   ready?(): void
   error?(text: string): void

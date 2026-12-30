@@ -33,11 +33,11 @@ async function start() {
   const claim = await claimWorkspace(userData, { kind: 'browser', url })
   if ('holder' in claim) throw Error(claim.holder.kind === 'browser' ? '浏览器版已在运行，请使用原来终端里的链接' : '客户端正在运行，请先退出客户端')
   let workspace: Workspace
-  const local = localServer({ publicDir: join(__dirname, 'public'), platform: process.platform, serve: (...args) => workspace.serve(...args), pluginOpen: token => workspace.plugins.isOpen(token) })
+  const local = localServer({ publicDir: join(__dirname, 'public'), platform: process.platform, serve: (...args) => workspace.serve(...args), pluginOpen: token => workspace.plugins.isOpen(token), forward: { request: (...args) => workspace.plugins.forward.request(...args), upgrade: (...args) => workspace.plugins.forward.upgrade(...args) } })
   // Keys saved by the client are encrypted for it. Leave its unfinished jobs alone without them.
   const locked = await fs.access(join(userData, '.media-keys.enc')).then(() => true, () => false)
   workspace = new Workspace({
-    userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/', plugins: { pages: token => '/plugin/' + token + '/', origins: token => local.pageOrigin() + '/plugin/' + token + '/', builtin: join(__dirname, 'plugins') }, clipboard: memoryClipboard(),
+    userData, registry: local.registry, broadcast: local.broadcast, assets: '/api/asset/', plugins: { pages: token => '/plugin/' + token + '/', origins: token => local.pageOrigin() + '/plugin/' + token + '/', builtin: join(__dirname, 'plugins'), servers: join(__dirname, 'server-plugins') }, clipboard: memoryClipboard(),
     trash: async () => { throw Error('请在客户端中删除文件') },
     thumbnail: thumbnailCache(() => join(userData, 'thumbs'), async (path, file, size, type) =>
       type === 'image' && process.platform === 'darwin' && await sips(path, file, size) ? fs.readFile(file) : null),

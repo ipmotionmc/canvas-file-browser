@@ -7,6 +7,10 @@ export const pageLibrary = `(() => {
   const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
   const root = document.documentElement, params = new URLSearchParams(location.search)
   const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
+  const program = "", place = path => {
+    if (!program) throw Error('插件没有本机程序，或者它的权限已在「插件」里关闭')
+    return program + String(path ?? '').replace(/^\\/+/, '')
+  }
   let port, next = 0, finish, look
   const first = new Set(${JSON.stringify(firstTokens)}), sheet = document.createElement('style')
   const paint = value => {
@@ -28,7 +32,7 @@ export const pageLibrary = `(() => {
     // Trailing gaps would arrive as null, which has its own meaning for some calls.
     while (args.length && args[args.length - 1] === undefined) args.pop()
     waiting.set(++next, { resolve, reject })
-    try { post({ id: next, method, args: JSON.parse(JSON.stringify(args)) }) } catch (error) { waiting.delete(next); reject(error) }
+    try { post({ id: next, method, args: method === 'ui.download' ? args : JSON.parse(JSON.stringify(args)) }) } catch (error) { waiting.delete(next); reject(error) }
   })
   const report = text => post({ error: String(text).slice(0, 2000) })
   // A page that answers a missing picture itself has nothing to report.
@@ -63,6 +67,8 @@ export const pageLibrary = `(() => {
     url: (path = '') => base + path.split('/').map(encodeURIComponent).join('/'),
     site: (path, { online } = {}) => base.replace(/file\\/$/, online ? 'web/' : 'site/') + path.replace(/^project:/, '').split('/').map(encodeURIComponent).join('/'),
     thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
+    /** The native program of the plugin. */
+    server: { url: path => place(path), socket: path => place(path).replace(/^http/, 'ws') },
     /** Writes a Blob of any size piece by piece. */
     async save(path, blob, progress) {
       const id = crypto.randomUUID ? crypto.randomUUID() : '00000000-0000-4000-8000-' + String(Date.now()).slice(-12), step = 8 * 1024 * 1024
@@ -130,6 +136,7 @@ export const pageLibrary = `(() => {
       'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
       'ui.dirty': on => { unsaved = on }, 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
       'ui.export': path => { const link = document.createElement('a'); link.href = api.url(path); link.download = path.split('/').pop(); link.click() },
+      'ui.download': (blob, name) => { const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000) },
     }
     port = { postMessage: async message => {
       if (message.error) return void send({ error: message.error }).catch(() => {})
@@ -158,6 +165,8 @@ export const pageLibrary = `(() => {
   parent.postMessage({ bohu: 'hello' }, '*')
 })()
 `
+/** For one page. @param server where the program of its plugin is reached, so the page has it at once */
+export const libraryWith = (server: string) => pageLibrary.replace('const program = ""', () => 'const program = ' + JSON.stringify(server))
 
 /** Started for each plugin process. It leaves with the application, even when that one crashed. */
 export const runner = `import { pathToFileURL } from 'node:url'

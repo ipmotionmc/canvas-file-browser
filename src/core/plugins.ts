@@ -11,10 +11,11 @@ export const permissionLabels = {
   'project:read': '读取整个项目的文件',
   'project:write': '修改整个项目的文件',
   network: '访问网络',
+  /** Asked for by "main", or implied by "server". */
   process: '运行本机程序，不再受目录限制',
   /** Implied by "main". Node cannot withhold the network from a process. */
   backend: '在独立进程里运行程序，可访问网络',
-  /** Implied by "app.background". */
+  /** Implied by "app.background" and "server.keep". */
   background: '客户端打开期间一直在后台运行',
 } as const
 export type PluginPermission = keyof typeof permissionLabels
@@ -33,8 +34,13 @@ export const permissionPoints = {
   notify: { label: '发送系统通知', about: '每分钟最多三条，通知里写明是哪个插件。' },
 } as const satisfies Record<PluginPermission | 'files' | 'notify', { label: string; about: string }>
 export type PluginPoint = keyof typeof permissionPoints
-/** Nothing is left of these without the other one. */
-const rests: Partial<Record<PluginPoint, PluginPoint>> = { process: 'backend', background: 'backend', 'project:write': 'project:read' }
+/** Nothing is left of a point once all of these are off. */
+const rests = (m: PluginManifest, point: PluginPoint): PluginPoint[] => point === 'project:write' ? ['project:read'] : point === 'process' ? m.server ? [] : ['backend']
+  : point === 'background' ? [...(m.app?.background ? ['backend' as const] : []), ...(m.server?.keep ? ['process' as const] : [])] : []
+
+/** A program runs on one system and one kind of processor: process.platform and process.arch. */
+export const serverTargets = { 'darwin-arm64': 'macOS（Apple 芯片）', 'darwin-x64': 'macOS（Intel）', 'win32-x64': 'Windows', 'win32-arm64': 'Windows（ARM）', 'linux-x64': 'Linux', 'linux-arm64': 'Linux（ARM）' } as const
+export type ServerTarget = keyof typeof serverTargets
 
 const view = z.strictObject({
   id: pluginId,
@@ -90,6 +96,21 @@ export const pluginManifest = z.strictObject({
     /** Written for a computer only. Phones do not list it. */
     phone: z.literal(false).optional(),
   }).optional(),
+  /** Kinds of projects. A folder of such a kind opens in this page instead of the canvas. */
+  projects: z.strictObject({
+    id: pluginId, title: z.string().min(1).max(40), entry: inside.regex(/\.html$/, '界面入口需为 .html 文件'),
+    /** Names of the main file. A new one gets the ending of the first pattern like *.ext */
+    files: glob.array().min(1).max(20),
+    /** Offers "new". Without it only what is there already can be opened. */
+    create: z.string().min(1).max(20).optional(),
+  }).array().min(1).max(10).optional(),
+  /** A native program that pages reach under bohu.server. One process serves every page, project and device. */
+  server: z.strictObject({
+    /** A package may name programs it does not contain. */
+    run: z.strictObject({ 'darwin-arm64': inside.optional(), 'darwin-x64': inside.optional(), 'win32-x64': inside.optional(), 'win32-arm64': inside.optional(), 'linux-x64': inside.optional(), 'linux-arm64': inside.optional() } satisfies Record<ServerTarget, unknown>),
+    /** Starts with the client and stays. Otherwise it ends some minutes after its last page. */
+    keep: z.boolean().optional(),
+  }).optional(),
   /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
   presets: z.strictObject({ for: pluginId, file: inside.regex(/\.json$/, '预设需为 .json 文件') }).array().max(20).optional(),
   /** Optional logic, run in its own process. */
@@ -138,22 +159,24 @@ export interface PluginInfo {
   update?: { version: string; permissions: PluginPermission[] }
 }
 /** An opened page. The address works until the page is closed. */
-export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true }
-export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.app?.background ? ['background' as const] : [])])]
+export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true }
+/** What an enabled plugin can open as a project of its own. */
+export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; files: string[]; suffix?: string }
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
-export const opensOf = (m: PluginManifest) => [...new Set(m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]))]
+export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
 
 /** The points a plugin asks for. Files and messages need no line in its manifest, since they follow from what it is. */
 export function pointsOf(m?: PluginManifest): PluginPoint[] {
   if (!m) return []
-  const asked: PluginPoint[] = [...requiredPermissions(m), ...(m.views.length ? ['files' as const] : []), ...(m.app ? ['notify' as const] : [])]
+  const asked: PluginPoint[] = [...requiredPermissions(m), ...(m.views.length || m.projects ? ['files' as const] : []), ...(m.app ? ['notify' as const] : [])]
   return (Object.keys(permissionPoints) as PluginPoint[]).filter((p) => asked.includes(p))
 }
 /** The point that has to be on first, when that one is off. */
 export function heldBy({ manifest, denied }: Pick<PluginInfo, 'manifest' | 'denied'>, point: PluginPoint) {
-  const other = rests[point]
-  return other && denied.includes(other) && pointsOf(manifest).includes(other) ? other : undefined
+  const asked = pointsOf(manifest), others = manifest ? rests(manifest, point).filter((p) => asked.includes(p)) : []
+  return others.every((p) => denied.includes(p)) ? others[0] : undefined
 }
 /** Whether it asks for this and the user left it on. The only answer to "may it": nobody looks into the manifest for that. */
 export const may = (plugin: Pick<PluginInfo, 'manifest' | 'denied'>, point: PluginPoint) => pointsOf(plugin.manifest).includes(point) && !plugin.denied.includes(point) && !heldBy(plugin, point)
@@ -171,7 +194,7 @@ export function matchesName(pattern: string, name: string) {
   return test.test(name)
 }
 /** The extension a new item gets, or undefined when the view only recognizes existing ones. */
-export const createSuffix = (v: PluginView) => (v.folders ?? v.files)?.map((g) => /^\*(\.[^*?]+)$/.exec(g)?.[1]).find(Boolean)
+export const createSuffix = (v: Pick<PluginView, 'files' | 'folders'>) => (v.folders ?? v.files)?.map((g) => /^\*(\.[^*?]+)$/.exec(g)?.[1]).find(Boolean)
 
 export const platformNames = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' } as const
 /**
@@ -195,11 +218,21 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   const m = parsed.data, problems: string[] = []
   const need = (path: string, where: string) => { if (!exists(path)) problems.push(`${where}：找不到 ${path}`) }
   if (m.main) need(m.main, 'main')
-  if (!m.views.length && !m.presets?.length && !m.app) problems.push('views：至少需要一个视图或 app，或者提供 presets')
+  if (!m.views.length && !m.presets?.length && !m.app && !m.projects) problems.push('views：至少需要一个视图、app 或 projects，或者提供 presets')
   if (m.app) {
     need(m.app.entry, 'app')
     if (m.app.background && !m.main) problems.push('app.background：需要同时填写 main')
-    if (!m.views.length && m.permissions?.some((p) => p.startsWith('project:'))) problems.push('permissions：独立界面不属于任何项目，不能申请 project 权限')
+    if (!m.views.length && !m.projects && m.permissions?.some((p) => p.startsWith('project:'))) problems.push('permissions：独立界面不属于任何项目，不能申请 project 权限')
+  }
+  if (new Set(m.projects?.map((p) => p.id)).size !== (m.projects?.length ?? 0)) problems.push('projects：编号重复')
+  for (const p of m.projects ?? []) {
+    need(p.entry, 'projects.' + p.id)
+    if (p.create && !createSuffix(p)) problems.push('projects.' + p.id + '：create 需要形如 *.ext 的匹配规则')
+  }
+  if (m.server) {
+    const programs = Object.values(m.server.run)
+    if (!programs.length) problems.push('server.run：至少填写一个系统的程序，例如 "darwin-arm64": "bin/server"')
+    else if (!programs.some((path) => path && exists(path))) problems.push('server.run：找不到 ' + programs.join('、'))
   }
   for (const p of m.presets ?? []) need(p.file, 'presets')
   for (const kind of ['icon', 'cover'] as const) if (m.look?.[kind]) need(m.look[kind], 'look.' + kind)
@@ -259,6 +292,7 @@ export const pluginCalls = {
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
   'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },
+  'ui.download': { ui: true, app: true, args: z.tuple([z.instanceof(Blob), z.string().min(1).max(200)]), doc: 'ui.download(blob, name)。把页面里生成的内容交给用户保存，例如导出的表格。手机上同样可用。' },
   'notify.show': { app: true, only: true, args: z.tuple([z.string().min(1).max(100), z.string().max(300).optional()]), doc: 'notify.show(title, text?)。弹出系统通知，点击后打开这个插件。每分钟最多三条。界面关着时请用后台的 notify。' },
   'log.write': { app: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
 } satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true }>
@@ -485,6 +519,26 @@ bohu.css 里的规则优先级为零，自己写的样式总会生效。用户�
 - cover：插件页卡片上的配图，建议 900×400，最大 2 MB。用几个简单色块画出它做什么，深浅背景下都要看得清，不写小字。
 - color：图标和卡片底色。
 - SVG 里的脚本、外部图片和字体不会生效。
+` },
+  server: { about: '本机程序和项目：自带编译好的程序，或让一种文件夹成为项目', text: `# 本机程序和项目
+
+只在 main 做不到时使用，例如已有的 Go、Rust 服务。它不受目录限制，权限等同 process，用户要确认。
+
+"server": { "run": { "darwin-arm64": "bin/server", "win32-x64": "bin/server.exe" }, "keep": true }
+
+- 键是 process.platform 加 process.arch，可以只写部分系统。整个插件只有一个进程，所有页面、项目和设备共用。整个包不超过 100 MB。
+- 环境变量：BOHU_DATA 是自己的可写目录，BOHU_TOKEN 是密钥，BOHU_LOCALE 是语言。其他用户环境变量不会带入。
+- 只监听 127.0.0.1，端口用 0。30 秒内向标准输出写一行 BOHU_READY {"port":12345}，其他输出进入活动记录。
+- 每个请求都要核对 X-Bohu-Token，不符时返回 403，WebSocket 也一样。
+- 标准输入关闭就是要结束：保存数据，5 秒内退出。不要依赖信号。
+- X-Bohu-Project 和 X-Bohu-File 是页面所在的项目和主文件，经 encodeURIComponent。只让这个请求访问它们。X-Bohu-Device 是 computer 或 phone。
+- keep 为 true 时随客户端启动并一直运行，否则最后一个页面关闭 5 分钟后结束。意外退出后隔 2、10、30、60 秒重启。
+
+页面用 bohu.server.url(路径) 和 bohu.server.socket(路径) 取得地址，引入 bohu.js 后立刻可用，手机上也一样。支持任意方法、流式响应、Range、大文件上传、EventSource 和 WebSocket。程序没有运行时返回 503 和 { "error": 原因 }，提示后允许重试。
+
+"projects": [{ "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格" }]
+
+一个项目是一个文件夹，打开后由这个页面占满工作区。files 是主文件的名称，create 出现在新建菜单里，主文件可能还不存在。target 是 { name, folder: true }，files.* 的路径相对于项目文件夹。
 ` },
 } as const
 export type AppTopic = keyof typeof appTopics

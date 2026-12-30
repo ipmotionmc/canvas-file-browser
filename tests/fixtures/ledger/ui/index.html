@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<h1></h1><img alt="">
+<script src="bohu.js"></script>
+<script>
+  // Before anything else is ready.
+  window.address = bohu.server.url('who')
+  bohu.ready.then(({ target }) => { document.querySelector('h1').textContent = target.name })
+  document.querySelector('img').src = bohu.server.url('picture')
+</script>

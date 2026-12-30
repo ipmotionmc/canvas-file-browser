@@ -15,7 +15,7 @@ export interface CloudOptions {
   origin?: string
 }
 /** The copy that came with the application. It is what runs until something newer is here, and whenever that is unusable. */
-export interface ShippedPlugin { id: string; dir: string; version: string; permissions: PluginPermission[] }
+export interface ShippedPlugin { id: string; dir: string; version: string; permissions: PluginPermission[]; contents?: Contents }
 
 /**
  * Newer versions of our plugins, fetched in the background. It only decides which folder a plugin runs from;
@@ -49,7 +49,7 @@ export class PluginCloud {
       const releases = this.releases(plugin), newest = releases[0], extra = newest ? this.extra(plugin, newest) : []
       const release = releases.find((r) => !this.extra(plugin, r).length && this.ready.has(this.dir(plugin.id, r.version)))
       const dir = release ? this.dir(plugin.id, release.version) : plugin.dir
-      return { id: plugin.id, dir, contents: this.ready.get(dir), ...(extra.length && { update: { version: newest.version, permissions: extra } }) }
+      return { id: plugin.id, dir, contents: this.ready.get(dir) ?? (release ? undefined : plugin.contents), ...(extra.length && { update: { version: newest.version, permissions: extra } }) }
     })
   }
 
