@@ -843,7 +843,6 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "这个项目要用插件「{name}」打开，它现在没有启用。": ["This project opens with the plugin “{name}”, which is off.", "這個專案要用外掛「{name}」開啟，它現在沒有啟用。"],
   "这个项目要用插件「{name}」打开，这台电脑上还没有。": ["This project opens with the plugin “{name}”, which this computer does not have.", "這個專案要用外掛「{name}」開啟，這台電腦上還沒有。"],
   "查看插件": ["Show plugin", "檢視外掛"],
-  "可以安装": ["Available", "可以安裝"],
   "新版本还需要这些权限": ["The new version also needs these permissions", "新版本還需要這些權限"],
   "暂时连不上，请检查网络后再试": ["Cannot connect right now. Check the network and try again.", "暫時連不上，請檢查網路後再試"],
   "需要更新唐伯虎后才能安装": ["Update Bohu to install it", "需要更新唐伯虎後才能安裝"],

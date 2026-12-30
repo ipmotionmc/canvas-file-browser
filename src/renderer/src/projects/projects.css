@@ -15,3 +15,5 @@
 .offer-consent button svg { width:15px; height:15px; }
 .offer-consent p[role=alert] { margin:0; color:var(--night-warm,#a8481f); }
 .wb .wb-sidebar .open-project-more { width:14px; height:14px; margin-left:auto; color:var(--night-muted,#8a929c); }
+/* What adds to the canvas has nothing to add to here. */
+.wb-space:has(.project-page:not([hidden])) :is(.create-actions,.canvas-dock) { display:none !important; }

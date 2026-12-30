@@ -1098,7 +1098,8 @@ export class PluginService {
     handle('plugins:status', () => this.status())
     handle('plugins:activity', (_, key: string) => { this.known(key); return this.activity.list(key) })
     handle('plugins:clearActivity', (_, key: string) => { this.known(key); return this.activity.clear(key) })
-    handle('plugins:report', (caller, token: string, text: string) => { this.note(this.use(caller, token), 'error', String(text)) })
+    // A page that was just closed may still have something to say. Nobody has to hear it.
+    handle('plugins:report', (caller, token: string, text: string) => { const grant = this.grants.get(token); if (grant?.caller === caller) this.note(grant, 'error', String(text)) })
     handle('plugins:backend', async (_, key: string, on: boolean) => {
       const run = this.apps.get(key), server = this.servers.get(key)
       if (!run && !server) throw Error('插件未启用')

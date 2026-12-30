@@ -14,7 +14,7 @@ import { engine } from '../App'
 import { PluginIcon, tintOf, useLook } from './look'
 import { Activity } from './Activity'
 import { problem as message } from './AppLayer'
-import { OfferList } from './Offers'
+import { OfferCards } from './Offers'
 import { PermissionCenter, Permissions, scopeNames as scopes } from './Permissions'
 import { closeApp, enablePlugin, keepWriting, offerPlugin, openSource, pluginName, refreshPlugins, showApp, startWriting, usePlugins, type Wish } from './store'
 import '../workbench/skills.css'
@@ -108,9 +108,8 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
               <Kinds list={opens(plugin)} most={3} />
             </div>
           </li>
-        })}</ul>
+        })}{group !== '内置' && !query && <OfferCards />}</ul>
         {!shown.length && <p>{query ? tr('没有匹配的插件') : tr('还没有自己的插件，点击「让 Agent 写一个」开始。')}</p>}
-        {group !== '内置' && !query && <OfferList />}
       </>}
     </main>
   </section>

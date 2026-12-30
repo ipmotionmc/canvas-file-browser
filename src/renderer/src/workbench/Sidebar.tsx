@@ -201,9 +201,11 @@ export function Sidebar({
     } catch { toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }) }
   }
   const switching = useRef(false)
+  /** A plugin's project is its page. It keeps to one line, and its conversations unfold only when asked for. */
+  const special = (path: string) => !!kindOf(kinds, items.get(path)), isFolded = (path: string) => folded.has(path) !== special(path)
   const fold = (path: string, collapse: boolean) => setFolded(previous => {
     const next = new Set(previous)
-    if (collapse) next.add(path)
+    if (collapse !== special(path)) next.add(path)
     else next.delete(path)
     return next
   })
@@ -212,7 +214,7 @@ export function Sidebar({
     if (switching.current) return
     // On a phone, reading a conversation of another project leaves the computer where it is.
     const reading = phone && path !== root?.path && typeof id === 'string'
-    if (phone && path !== root?.path && id === undefined) return fold(path, !folded.has(path))
+    if (phone && path !== root?.path && id === undefined) return fold(path, !isFolded(path))
     const state = useUi.getState()
     if (path !== state.root?.path && !reading) {
       switching.current = true
@@ -223,7 +225,7 @@ export function Sidebar({
     }
     turn('in', () => {
       leave?.()
-      fold(path, false)
+      if (!special(path)) fold(path, false)
       if (id !== undefined) threads.select(id, path)
       search(null)
       // Looking at another project is no reason to bring back a conversation that was put away.
@@ -283,22 +285,22 @@ export function Sidebar({
       <nav className="wb-sessions" aria-label={tr('项目与会话')}>
         {groups.map(({ path, rows, name, parent }) => {
           const current = path === root?.path
-          const collapsed = !needle && folded.has(path)
+          const collapsed = !needle && isFolded(path)
           const Mark = current ? FolderOpen : Folder, kind = kindOf(kinds, items.get(path)), plugin = kind && plugins.find(p => p.key === kind.key)
           const busy = rows.some(row => row.status === 'running' || row.status === 'starting' || row.status === 'waiting')
           return <section key={path} className="thread-project" data-current={current} aria-label={path}>
             <div className="project-line" data-collapsed={collapsed} onContextMenu={desktop ? event => void projectMenu(event, path, !threads.sessions.some(s => s.projectRoot === path)) : undefined}>
               <button className="project-open" title={path} aria-current={current ? 'true' : undefined}
-                onClick={() => current && !needle ? leave ? leave() : fold(path, !collapsed) : void choose(undefined, path)}>
+                onClick={() => { if (!current || needle) return void choose(undefined, path); if (leave) leave(); else if (!kind) fold(path, !collapsed); if (kind) { useProjects.setState({ files: false }); useUi.getState().set({ preview: null }) } }}>
                 {plugin ? <span className="project-kind" style={tintOf(plugin)}><PluginIcon plugin={plugin} /></span> : <Mark />}<span>{name}{parent && <small>{parent}</small>}</span>
               </button>
-              {!needle && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
+              {!needle && !(kind && !rows.length) && <button className="project-fold" aria-label={(collapsed ? tr('展开') : tr('折叠')) + name}
                 aria-expanded={!collapsed} onClick={() => fold(path, !collapsed)}><ChevronRight /></button>}
-              {collapsed && <span className="project-count" aria-hidden>{busy && <i className="thread-dot" />}{rows.length}</span>}
+              {collapsed && !(kind && !rows.length) && <span className="project-count" aria-hidden>{busy && <i className="thread-dot" />}{rows.length}</span>}
               <button className="project-add" title={tr('新建会话') + ' · ' + name} aria-label={tr('新建会话') + ' · ' + name}
                 onClick={() => void choose(null, path)}><Plus /></button>
             </div>
-            {!collapsed && (rows.length > 0 || threads.loaded && !needle) && <div className="project-sessions">
+            {!collapsed && (rows.length > 0 || threads.loaded && !needle && !kind) && <div className="project-sessions">
               {rows.map(session => <SessionLine key={session.id} session={session}
                 active={(current || phone) && session.id === threads.activeId} choose={id => void choose(id, path)} />)}
               {!rows.length && <p>{tr('暂无会话')}</p>}
