@@ -35,7 +35,7 @@ npm run mac:build
 
 ## 自动发布
 
-推送 `v*` 标签后，CI 依次构建并校验两个平台的安装包、签名 Mac 增量清单，然后由 `publish` 任务自动发布：`mac:publish`（含 `mac:sync-site` 和 `changelog:publish`）、`win:publish`（签名 `windows-release.json`），最后开 PR 记录官网的 release JSON 备用值并合并。上传是否成功以七牛返回的内容哈希为准。CI 在海外，不一定连得上国内 CDN：连不上时只在运行记录里给出警告，不中断发布；连得上而内容不对时才失败。失败后面的步骤不会执行，可以重跑失败的任务，或在本机用同样的命令补发。
+推送 `v*` 标签后，CI 依次构建并校验两个平台的安装包、签名 Mac 增量清单，然后由 `publish` 任务自动发布：`mac:publish`（含 `mac:sync-site` 和 `changelog:publish`）、`win:publish`（签名 `windows-release.json`）。CI 不改仓库，也不开 PR：官网页面打开时读取线上的 release JSON，仓库里 `website/*-release.json` 只是读不到时的备用值，旧一些不影响下载。上传是否成功以七牛返回的内容哈希为准。CI 在海外，不一定连得上国内 CDN：连不上时只在运行记录里给出警告，不中断发布；连得上而内容不对时才失败。失败后面的步骤不会执行，可以重跑失败的任务，或在本机用同样的命令补发。
 
 `publish` 运行在 `release` 环境，需要：
 
