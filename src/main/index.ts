@@ -25,6 +25,7 @@ import type { UpdateStore } from './updates/store'
 import { installOnStart, registerUpdates } from './updates/service'
 import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
 import { systemBinary } from './media/ffmpeg'
+import { startDiagnostics } from './diagnostics/service'
 
 configureProfile()
 let release: UpdateStore | undefined
@@ -38,6 +39,7 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 let workspace: Workspace | undefined
+let diagnostics: ReturnType<typeof startDiagnostics> | undefined
 let browserTask: ReturnType<typeof attachBrowser> | undefined
 
 const callers = new WeakMap<Electron.WebContents, Caller>()
@@ -176,6 +178,7 @@ function createWindow() {
   workbench = win
   win.once('closed', () => { if (workbench === win) workbench = undefined })
   attachUpdates?.(win)
+  diagnostics?.window(win)
   attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => workspace?.root ?? null)
   win.once('closed', () => { if (browserTask === task) browserTask = undefined })
@@ -216,6 +219,7 @@ async function startWorkspace() {
     app.exit(0)
     return
   }
+  diagnostics = startDiagnostics(mainWindow)
   const config = await loadMediaConfig(userData)
   // The app's own key instead of the Keychain, which asks unsigned builds for the Mac password.
   const vault = new FileVault(userData, safeStorage)
@@ -235,7 +239,7 @@ async function startWorkspace() {
     plugins: { pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins') }, clipboard: fileClipboard,
     trash: path => shell.trashItem(path),
     openExternal: url => shell.openExternal(url),
-    media: observe => createMediaService(userData, observe, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
+    media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
     browser: async (...args) => {
       if (!browserTask) throw Error('请打开客户端工作区')
       return browserTask(...args)
@@ -253,6 +257,7 @@ async function startWorkspace() {
   registerHistoryIpc(host.history, root)
   await host.start()
   const { media, agents, capture } = host
+  agents.subscribe(session => diagnostics?.session(session))
   bohu.watch(() => media.refreshProvider())
   registry.handle('media:settings', (caller, patch?: unknown) => {
     if (patch === undefined) return { ...keys.status(), service: media.remote }

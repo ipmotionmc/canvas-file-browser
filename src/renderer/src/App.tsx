@@ -27,6 +27,7 @@ import { CodeView } from './ui/CodeView'
 import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast, readyToFollow } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
 import { connectAgentStore, useAgent } from './agent/store'
+import { watchSlow } from './diagnostics'
 import { connectCanvas } from './agentCanvas/connect'
 import { AgentCursors } from './agentCanvas/AgentCursors'
 
@@ -35,6 +36,7 @@ export let engine: CanvasEngine | null = null
 
 export function App() {
   useEffect(() => { if (native) window.desktop.updates.mounted() }, [])
+  useEffect(() => native ? watchSlow(report => void window.desktop.logs.slow(report).catch(() => {})) : undefined, [])
   const tr = useT()
   const memory = useRef<ReturnType<typeof connectProjectMemory> | null>(null)
   const [picking, setPicking] = useState(false)

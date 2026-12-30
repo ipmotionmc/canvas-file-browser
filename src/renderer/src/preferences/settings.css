@@ -25,6 +25,17 @@
 .pref-row input:checked {background:var(--ui-solid)}
 .pref-row input:checked::after {transform:translateX(13px)}
 .pref-shell p {color:var(--dim);font-size:13px;line-height:1.65}
+.pref-feedback h3 {color:var(--ink);font-size:14px;margin:0}
+.pref-feedback p {margin:6px 0 12px;overflow-wrap:anywhere}
+.pref-feedback p:empty {display:none}
+.pref-feedback p[role=alert] {color:var(--ui-warm)}
+.pref-feedback textarea {display:block;box-sizing:border-box;width:100%;resize:vertical;min-height:86px;padding:10px 12px;color:var(--ink);background:var(--soft);border:1px solid var(--edge);border-radius:10px;font:13px/1.6 var(--font-ui);outline:none}
+.pref-feedback textarea:focus {border-color:var(--accent-ink);box-shadow:0 0 0 3px var(--accent-wash)}
+.feedback-actions {display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}
+.pref-shell .feedback-actions button {padding:8px 13px;border:1px solid var(--edge);border-radius:8px;font-size:13px}
+.pref-shell .feedback-actions .feedback-save {background:var(--ui-solid);border-color:transparent;color:white}
+.pref-shell .feedback-save:disabled {opacity:.6;cursor:default}
+.pref-feedback .feedback-note {font-size:12px;padding-top:12px;border-top:1px solid var(--edge)}
 @media(max-width:620px){
   .pref-shell {grid-template:50px auto minmax(0,1fr) / 100%;height:min(540px,88dvh)}
   .pref-shell nav {flex-direction:row;overflow:auto;border:none;padding:6px}

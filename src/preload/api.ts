@@ -35,6 +35,14 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       return () => { ipc.removeListener('updates:show', handle) }
     },
   },
+  /** What happened on this computer, kept here until the person packs and sends it. Client window only. */
+  logs: {
+    slow: (report: import('@core/diagnostics').SlowReport): Promise<void> => ipc.invoke('logs:slow', report),
+    state: (): Promise<import('@core/diagnostics').LogState> => ipc.invoke('logs:state'),
+    open: (): Promise<string> => ipc.invoke('logs:open'),
+    /** Packs everything into one file in the downloads folder and returns its name. */
+    export: (words: string): Promise<string> => ipc.invoke('logs:export', words),
+  },
   mediaSettings: {
     read: (): Promise<import('@core/mediaSettings').MediaSettings> => ipc.invoke('media:settings'),
     save: (patch: import('@core/mediaSettings').MediaKeyPatch | null): Promise<import('@core/mediaSettings').MediaSettings> =>
