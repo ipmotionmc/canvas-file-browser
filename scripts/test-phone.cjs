@@ -47,9 +47,11 @@ writeFileSync(join(other, '说明.md'), '# 灯塔')
 writeFileSync(join(tmp, 'outside.txt'), 'private')
 let at = Date.now() - 1e6
 const message = (role, text) => ({ id: randomUUID(), role, text, at: at++ })
+const toolStep = (title, state = 'completed') => ({ ...message('tool', ''), title, state, endedAt: at + 78000 })
 const chat = (title, cwd, updatedAt, ...messages) => ({ id: randomUUID(), title, provider: 'codex', projectRoot: cwd, cwd, createdAt: 1, updatedAt, status: 'idle', activity: '', messages, requests: [], changes: [] })
 writeFileSync(join(profile, 'agent-sessions.json'), JSON.stringify({ version: 1, sessions: [
-  chat('海岛日记的分镜', root, 3000, message('user', '帮我把分镜排一下'), message('assistant', '已经排好，一共两个镜头，先拍海边。')),
+  chat('海岛日记的分镜', root, 3000, message('user', '帮我把分镜排一下'),
+    toolStep('mcp__storyboard_service__read_storyboard'), toolStep('mcp__storyboard_service__arrange_storyboard_shots', 'failed'), toolStep('mcp__storyboard_service__check_storyboard'), message('assistant', '已经排好，一共两个镜头，先拍海边。')),
   chat('灯塔短片的开头', other, 2000, message('user', '开头怎么拍'), message('assistant', '从灯塔亮起的那一刻开始。')),
 ] }))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
@@ -127,6 +129,11 @@ async function test(win) {
   await press("[...document.querySelectorAll('.wb-session')].find(b=>b.innerText.includes('海岛日记的分镜'))")
   await until(() => run("/先拍海边/.test(document.querySelector('.agent-messages')?.innerText)"), 'conversation')
   await shot('phone-3-chat'); await fits('conversation')
+  // A long row of steps is cut short. It does not widen the conversation, folded or open.
+  const narrow = async name => assert.ok(await run("(e=>e.scrollWidth<=e.clientWidth)(document.querySelector('.agent-messages'))"), name + ' does not scroll sideways')
+  await until(() => run("!!document.querySelector('.agent-messages .step-group')"), 'steps'); await narrow('conversation')
+  await run("document.querySelector('.agent-messages .step-group').click()"); await until(() => run("document.querySelectorAll('.tool-children .tool-detail').length===3"), 'open steps'); await narrow('open steps')
+  await run("document.querySelector('.agent-messages .step-group').click()")
   assert.ok(await run("!!document.querySelector('#agent-prompt')?.offsetParent"))
   assert.equal(await run("window.desktop.agent.snapshot().then(s=>s.sessions.filter(x=>x.messages.length).length)"), 1, 'only the opened conversation was read')
   // Another project's conversation can be read without touching the computer. Going on opens it there too.
