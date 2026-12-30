@@ -1,17 +1,10 @@
-/// <reference types="vite/client" />
 import { create } from 'zustand'
-import { readSkillDocument } from '@core/skillDocument'
-import { byOrder, officialSkill, type Skill, type SkillDraft, type SkillInfo } from '@core/skills'
+import type { Skill, SkillDraft, SkillInfo } from '@core/skills'
 import { translate } from '../preferences/translate'
 import { usePreferences } from '../preferences/store'
 import { desktop } from '../sources/runtime'
 import { confirmed } from '../ui/confirm'
 import { toast } from '../ui/ops'
-
-// The client reads its skills from folders, so these are for the web version, and until the first list is there.
-const files: Record<string, string> = import.meta.glob('../../../../skills/*/SKILL.md', { query: '?raw', import: 'default', eager: true })
-const bundled: SkillInfo[] = Object.entries(files)
-  .map(([path, text]) => ({ ...officialSkill(readSkillDocument(text, path.split('/').at(-2)!)), scope: 'builtin' as const, files: [] })).sort(byOrder)
 
 /** Where the web version keeps a person's skills, and where the client did before they were folders. */
 const personalSkillsKey = 'workbench.personal-skills.v1'
@@ -19,7 +12,7 @@ function personalSkills(): SkillInfo[] {
   try {
     const list: unknown = JSON.parse(localStorage.getItem(personalSkillsKey) ?? '[]')
     return Array.isArray(list)
-      ? list.filter((s) => s?.group === '我的' && !s.capture && [s.id, s.title, s.summary, s.instructions].every((v) => typeof v === 'string'))
+      ? list.filter((s) => [s?.id, s?.title, s?.summary, s?.instructions].every((v) => typeof v === 'string'))
           .map((s: Skill) => ({ ...s, scope: 'user', files: [] }))
       : []
   } catch {
@@ -27,7 +20,7 @@ function personalSkills(): SkillInfo[] {
   }
 }
 
-export const useSkills = create<{ list: SkillInfo[] }>(() => ({ list: desktop ? bundled : [...personalSkills(), ...bundled] }))
+export const useSkills = create<{ list: SkillInfo[] }>(() => ({ list: desktop ? [] : personalSkills() }))
 
 let moved: Promise<void> | undefined
 /** Skills of earlier versions become folders once. The old record stays under another name. */
@@ -41,7 +34,7 @@ const move = () => moved ??= (async () => {
 
 let asked = 0
 export async function loadSkills() {
-  if (!desktop) return useSkills.setState({ list: [...personalSkills(), ...bundled] })
+  if (!desktop) return useSkills.setState({ list: personalSkills() })
   const mine = ++asked
   await move()
   const list = await window.desktop.skills.list()
@@ -56,7 +49,7 @@ const keep = (list: SkillInfo[]) => {
 }
 export async function saveSkill(draft: SkillDraft) {
   if (desktop) await window.desktop.skills.save(draft)
-  else keep([{ ...draft, id: draft.id ?? crypto.randomUUID(), group: '我的', scope: 'user', files: [] }, ...personalSkills().filter((s) => s.id !== draft.id)])
+  else keep([{ ...draft, id: draft.id ?? crypto.randomUUID(), scope: 'user', files: [] }, ...personalSkills().filter((s) => s.id !== draft.id)])
   await loadSkills()
 }
 export async function removeSkill(id: string) {

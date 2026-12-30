@@ -31,7 +31,6 @@ export function readSkillDocument(text: string, id: string): Skill {
   const label = (metadata as Record<string, unknown> | null)?.['display-name']
   return {
     id,
-    group: '我的',
     slug: name,
     title: typeof label === 'string' && label.trim() && label.length <= 64 ? label.trim() : name,
     summary: description.trim(),

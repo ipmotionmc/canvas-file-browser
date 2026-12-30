@@ -161,8 +161,7 @@ export interface PluginInfo {
 /** A plugin that can be installed from here. It comes from a repository of its own. */
 export interface PluginOffer {
   id: string; name: string; about: string; color: string
-  /** What it brings to the form for a new project. */
-  project?: string
+  icon?: string
   installed: boolean
   version?: string; size?: number; permissions?: PluginPermission[]; opens?: string[]
   /** Why there is nothing to install: no list yet, a newer application is needed, or it does not run on this system. */

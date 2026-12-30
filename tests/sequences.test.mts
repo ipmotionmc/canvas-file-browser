@@ -11,7 +11,6 @@ import { MediaError } from '../src/main/media/files.ts'
 import { binary } from '../src/main/media/ffmpeg.ts'
 import type { GenerationProvider } from '../src/main/media/providers/contracts.ts'
 import { AgentService } from '../src/main/agents/service.ts'
-import { readSkillDocument } from '../src/core/skillDocument.ts'
 import { timeline } from '../src/renderer/src/agent/timeline.ts'
 
 const shot = (i: number) => ({
@@ -225,8 +224,7 @@ test(
       path,
     ])
     provider.download = async () => fs.readFile(path)
-    const raw = await fs.readFile(new URL('../skills/storyboard-production/SKILL.md', import.meta.url), 'utf8')
-    const { title, instructions } = readSkillDocument(raw, 'production')
+    const title = '分镜制作', instructions = '按表格的顺序制作镜头，用 media_sequence 提交。'
     const source = join(scope.cwd, '随手记录.csv')
     const brief = '色调,想法\n蓝,海边\n黄,黄昏'
     await fs.writeFile(source, brief)

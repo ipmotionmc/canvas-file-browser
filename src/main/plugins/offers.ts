@@ -14,7 +14,7 @@ import { contents } from './store'
  * A plugin that is made in a repository of its own and published from there. Its key can sign nothing but this one
  * plugin. It is installed when the user asks for it, and then runs like any other plugin of the user.
  */
-export interface Offered { id: string; name: string; about: string; color: string; /** What it brings to the form for a new project. */ project?: string; origin: string; publicKey: string }
+export interface Offered { id: string; name: string; about: string; color: string; /** An SVG. Its own icon comes with it, this one is for before. */ icon?: string; origin: string; publicKey: string }
 
 const version = z.string().max(20).regex(/^\d+\.\d+\.\d+$/), digest = z.string().regex(/^[a-f0-9]{64}$/)
 const release = z.object({
@@ -66,10 +66,10 @@ export class PluginOffers {
     return { permissions: to.permissions.filter((p) => !here?.permissions.includes(p)), opens: to.opens.filter((o) => !here?.opens.includes(o)) }
   }
   list(): PluginOffer[] {
-    return this.offered.map(({ id, name, about, color, project }) => {
+    return this.offered.map(({ id, name, about, color, icon }) => {
       const here = this.host.installed(id), to = this.best(id), next = this.next(id), more = next && this.extra(id, next), known = this.lists.get(id)
       return {
-        id, name, about, color, ...(project && { project }), installed: !!here, progress: this.working.get(id), problem: this.problems.get(id),
+        id, name, about, color, ...(icon && { icon }), installed: !!here, progress: this.working.get(id), problem: this.problems.get(id),
         ...(to ? { version: to.version, size: to.platforms[this.platform].size, permissions: to.permissions, opens: to.opens }
           : { unavailable: !known ? 'offline' as const : known.releases.some((r) => newer(r.app, this.app)) ? 'update' as const : 'platform' as const }),
         ...(more && (more.permissions.length || more.opens.length) && { asks: { version: next.version, ...more } }),

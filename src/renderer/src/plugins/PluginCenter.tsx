@@ -27,7 +27,7 @@ function opens(plugin: PluginInfo) {
   // Its own presets are part of it, not something it offers.
   const others = [...new Set(plugin.manifest?.presets?.filter((p) => p.for !== plugin.id).map((p) => p.for === 'table' ? 'CSV 表格' : p.for))]
   const offers = others.length ? ['为「' + others.join('、') + '」提供预设'] : []
-  return [...(plugin.manifest?.app ? ['独立界面'] : []), ...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers]
+  return [...(plugin.manifest?.app ? ['独立界面'] : []), ...plugin.manifest?.projects?.map((p) => p.title + ' 项目') ?? [], ...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers]
 }
 
 const nameOf = (plugin: PluginInfo) => pluginName(plugin, usePreferences.getState().locale)

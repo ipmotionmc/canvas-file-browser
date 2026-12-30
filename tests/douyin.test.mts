@@ -7,8 +7,7 @@ import { tmpdir } from 'node:os'
 import { EventEmitter } from 'node:events'
 import { runInNewContext } from 'node:vm'
 import { shareAddress, targetPage } from '../src/core/douyin.ts'
-import { existingCommentsPrompt, skillPrompt } from '../src/core/skills.ts'
-import { officialSkills as builtins } from './officialSkills.mts'
+import { existingCommentsPrompt } from '../src/core/skills.ts'
 import { parseCsv } from '../src/core/csvTable.ts'
 import { browserBridge } from '../src/main/douyin/agent.ts'
 import { collectRows } from '../src/main/douyin/collect.ts'
@@ -42,8 +41,6 @@ test('skills recognize pasted share text, exact websites and individual works', 
     'https://www.douyin.com/video/a/b',
   ])
     assert.equal(targetPage(address), null)
-  assert.equal(new Set(builtins.map((s) => s.id)).size, builtins.length)
-  assert.ok(skillPrompt(builtins.find((s) => s.capture === 'comments')!, url, 31).includes('31'))
 })
 
 test('isolated page script extracts visible comments and work links without executing page content', () => {
@@ -300,20 +297,8 @@ test('only an armed download from this work and tab can publish a video', async 
   await assert.rejects(fs.stat(destination))
 })
 
-test('research skill guides the agent through acquisition, evidence and file delivery', () => {
-  const prompt = skillPrompt(builtins.find((s) => s.id === 'research')!, profile, 42, 6)
-  for (const fragment of [
-    profile,
-    'research',
-    '6 部作品',
-    '42 条评论',
-    '证据编号',
-    '分镜.csv',
-    '选题.csv',
-    '评论洞察.md',
-  ])
-    assert.ok(prompt.includes(fragment))
-  assert.equal(skillPrompt(builtins.find((s) => s.id === 'plan')!, '', 1), existingCommentsPrompt)
+test('planning from comments asks for evidence and files, and collects nothing again', () => {
+  for (const fragment of ['不重复采集', '证据编号', '分镜.csv', '选题.csv', '评论洞察.md']) assert.ok(existingCommentsPrompt.includes(fragment))
 })
 
 test('research tool drives one visible tab serially and exports correctly attributed, anonymized comments', async (t) => {

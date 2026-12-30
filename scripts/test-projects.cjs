@@ -199,6 +199,6 @@ app.once('browser-window-created', (_event, win) => {
   win.webContents.once('did-finish-load', () => test(win).then(() => app.exit(0), fail))
 })
 server.listen(0, '127.0.0.1', () => {
-  process.env.BOHU_PLUGIN_OFFERS = JSON.stringify([{ id: 'flow', name: '流水账', about: '一个项目就是一本账', color: '#b0692b', project: '流水账', origin: `http://127.0.0.1:${server.address().port}/`, publicKey }])
+  process.env.BOHU_PLUGIN_OFFERS = JSON.stringify([{ id: 'flow', name: '流水账', about: '一个项目就是一本账', color: '#b0692b', origin: `http://127.0.0.1:${server.address().port}/`, publicKey }])
   require('../out/main/index.js')
 })

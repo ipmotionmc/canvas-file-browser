@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { create } from 'zustand'
-import { Download, LoaderCircle, TableProperties } from 'lucide-react'
+import { Download, LoaderCircle, Puzzle } from 'lucide-react'
 import { permissionPoints, type PluginOffer, type PluginPoint } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { native } from '../sources/runtime'
@@ -22,6 +22,7 @@ export function usePluginOffers() {
   return useOffers((s) => s.list)
 }
 const offerTint = (offer: PluginOffer) => ({ '--tint': offer.color }) as CSSProperties
+const Icon = ({ offer }: { offer: PluginOffer }) => offer.icon ? <img className="plugin-glyph" src={'data:image/svg+xml,' + encodeURIComponent(offer.icon)} alt="" draggable={false} /> : <Puzzle />
 const why = { offline: '暂时连不上，请检查网络后再试', update: '需要更新唐伯虎后才能安装', platform: '还不支持这台电脑的系统' } as const
 const size = (bytes = 0) => bytes < 1e6 ? Math.ceil(bytes / 1000) + ' KB' : (bytes / 1e6).toFixed(bytes < 10e6 ? 1 : 0) + ' MB'
 
@@ -52,9 +53,9 @@ function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () =
 export function OfferCards() {
   const tr = useT(), offers = usePluginOffers().filter((o) => !o.installed || o.asks), [open, show] = useState<string>()
   return offers.map((offer) => <li key={offer.id} className="plugin-card plugin-offer" style={offerTint(offer)}>
-    {open !== offer.id && <div className="plugin-art" aria-hidden><TableProperties /></div>}
+    {open !== offer.id && <div className="plugin-art" aria-hidden><Icon offer={offer} /></div>}
     <div className="plugin-card-body">
-      <div className="plugin-card-head"><span className="plugin-mark"><TableProperties /></span><strong>{tr(offer.name)}</strong><small>{offer.asks?.version}</small>
+      <div className="plugin-card-head"><span className="plugin-mark"><Icon offer={offer} /></span><strong>{tr(offer.name)}</strong><small>{offer.asks?.version}</small>
         {open !== offer.id && !offer.unavailable && <button type="button" onClick={() => show(offer.id)}>{tr(offer.asks ? '更新' : '安装')}</button>}</div>
       <p>{tr(offer.about)}</p>
       {(open === offer.id || offer.unavailable || offer.progress !== undefined) && <InstallOffer offer={offer} cancel={() => show(undefined)} done={() => show(undefined)} />}
