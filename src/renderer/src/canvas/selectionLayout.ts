@@ -42,9 +42,11 @@ export function groupBarPosition(frame: MediaRect | undefined, width: number, he
 /** Prefer a clear view of the asset. Reserve its caption when the tools flip
  * below it. A prompt opens under its card, as its editor does. */
 export function nodeToolsPosition(frame: MediaRect, width: number, height: number,
-  w: number, h: number, mode: 'actions' | 'summary' | 'detail', titles: MediaRect[],
+  w: number, h: number, mode: 'actions' | 'above' | 'summary' | 'detail', titles: MediaRect[],
   occupied?: (rect: MediaRect) => boolean) {
   const bar = groupBarPosition(frame, width, height, w, h, 0, titles, mode === 'summary' ? 0 : 22)
+  // With the prompt open below, the bar never leaves the other side.
+  if (mode === 'above') return { x: bar.x, y: bar.y < frame.y ? bar.y : Math.max(edge, Math.round(frame.y - gap - h)) }
   // The prompt sits under its card, where its editor opens.
   const under = Math.round(frame.y + frame.h + gap)
   if (mode === 'summary' && under >= edge && under + h <= height - dock) return { x: bar.x, y: under }

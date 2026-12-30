@@ -93,6 +93,7 @@
   white-space:nowrap; font:500 12px var(--font-ui); cursor:pointer;
 }
 .wb .seed-media-actions>button.asset-prompt { background:var(--night-green-wash,#ecf7f4); color:var(--night-green,#176653); }
+.wb .seed-media-actions>button[aria-pressed=true] { background:color-mix(in srgb,var(--night-green,#176653) 16%,var(--night-panel,#fff)); color:var(--night-green,#176653); }
 .wb .seed-media-actions>button:hover { background:var(--night-inset,#edf3f5); color:var(--night-green,#164e48); }
 .wb .seed-media-actions>button:focus-visible { outline:2px solid var(--night-strong-line,#66a5ea); outline-offset:-1px; }
 .wb .seed-media-actions>button svg { width:15px; height:15px; }
