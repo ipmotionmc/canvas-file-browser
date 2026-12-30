@@ -139,11 +139,12 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       const toolId = 'media-call-' + String(p.callId ?? message.id)
       const browserCall = tools.find(tool => tool.spec.name === p.tool)?.call
       if (!browserCall) sink.tool(toolId,String(p.tool),JSON.stringify(p.arguments),'running')
-      const answer: { success: boolean; text: string; image?: string; step?: string } = browserCall ? await browserCall(p.arguments)
+      const answer: { success: boolean; text: string; image?: string; images?: string[]; step?: string } = browserCall ? await browserCall(p.arguments)
         : media?.specs.some(spec => spec.name === p.tool) ? await media.call(String(p.tool),p.arguments) : {success:false,text:'此工具需要在客户端中使用'}
       if (!browserCall) sink.tool(toolId,String(p.tool),answer.text,answer.success?'completed':'failed')
-      done.push([answer.step ?? toolId, answer.text.length + (answer.image ? pictureSize : 0) + 1])
-      result = {contentItems:[{type:'inputText',text:answer.text}, ...(answer.image ? [{type:'inputImage',imageUrl:'data:image/jpeg;base64,'+answer.image}] : [])],success:answer.success}
+      const shown = [...(answer.image ? [answer.image] : []), ...(answer.images ?? [])]
+      done.push([answer.step ?? toolId, answer.text.length + shown.length * pictureSize + 1])
+      result = {contentItems:[{type:'inputText',text:answer.text}, ...shown.map(data => ({type:'inputImage',imageUrl:'data:image/jpeg;base64,'+data}))],success:answer.success}
     } else if (message.method === 'item/tool/requestUserInput') {
       const questions = (Array.isArray(p.questions) ? p.questions : []).map((q: any) => ({ id: String(q.id), question: String(q.question), secret: !!q.isSecret, options: Array.isArray(q.options) ? q.options.map((o: any) => String(o.label)) : undefined }))
       const answer = await sink.request({ kind: 'question', title: 'Codex 需要补充信息', detail: '', questions })

@@ -37,7 +37,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('close', (
   send({ id: m.id, result: { turn: { id: 'u1' } } })
   let said = '记好了，一共 3 笔。'
   if (/删/.test(text)) said = JSON.stringify(await call('ledger_remove', { lines: ['盒饭 40'] })).includes('没有同意') ? '好，留着。' : '删掉了。'
-  else { await call('ledger_list', {}); await call('ledger_add', { lines: ['车费 12', '场地 300'] }); fs.writeFileSync(m.params.cwd ? m.params.cwd + '/小结.md' : ${JSON.stringify(join(root, '小结.md'))}, '# 小结') }
+  else { await call('ledger_list', {}); await call('ledger_receipt', {}); await call('ledger_add', { lines: ['车费 12', '场地 300'] }); fs.writeFileSync(m.params.cwd ? m.params.cwd + '/小结.md' : ${JSON.stringify(join(root, '小结.md'))}, '# 小结') }
   send({ method: 'item/completed', params: { threadId, item: { type: 'agentMessage', id: 'done' + Date.now(), text: said } } })
   send({ method: 'turn/completed', params: { threadId, turn: { id: 'u1', status: 'completed' } } })
 })
@@ -71,6 +71,7 @@ async function test(win) {
   assert.ok(told.includes('ledger_add') && told.includes('一行一笔账') && !told.includes('canvas_look'), 'its tools and its guide, and no canvas')
   await until("document.querySelector('.project-change')", 'what changed')
   assert.equal(await run("document.querySelector('.project-change>div').innerText.trim()"), '加了 2 行')
+  await until("[...document.querySelectorAll('.agent-messages img')].filter(i=>i.naturalWidth>0).length===2", 'the pictures it showed')
   assert.ok(await run("[...document.querySelectorAll('.tool-detail,.agent-tools-summary,.agent-messages')].some(e=>/记账|查看账目/.test(e.innerText))"), 'steps in the words of the plugin')
   assert.deepEqual(await run("[...document.querySelectorAll('.result-files .result-label strong')].map(e=>e.innerText)"), ['小结.md'])
   assert.ok(await run("!document.querySelector('.result-files .result-action')"), 'no way to a canvas')

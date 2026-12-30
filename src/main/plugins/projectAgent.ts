@@ -8,7 +8,7 @@ import type { HostedTools } from '../agents/hostedTools'
 export interface ProjectScope {
   signal: AbortSignal
   /** A step in the conversation. */
-  step(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed'): void
+  step(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', images?: string[]): void
   ask(request: Omit<AgentRequest, 'id'>): Promise<{ approved: boolean }>
   /** Something is different now, and can be taken back. */
   changed(change: ProjectChange): void
@@ -25,6 +25,8 @@ const answer = z.object({
   value: z.unknown().optional(),
   note: z.string().max(200).optional(),
   change: z.object({ id: z.string().min(1).max(200), text: z.string().min(1).max(100), tab: z.string().min(1).max(200).optional() }).optional(),
+  /** JPEG, as Base64. The agent sees them, and so does the user. */
+  images: z.string().max(2_100_000).regex(/^\/9j\//, '需要 JPEG').array().max(8).optional(),
   confirm: z.object({ token: z.string().min(1).max(400), title: z.string().min(1).max(100), detail: z.string().max(4000).default(''), action: z.string().min(1).max(20).optional() }).optional(),
 })
 export type ProjectAnswer = z.infer<typeof answer>
@@ -45,7 +47,7 @@ export function projectTools(plugin: string, list: ProjectTool[], post: (name: s
     const schema = z.fromJSONSchema(input as Parameters<typeof z.fromJSONSchema>[0]) as z.ZodObject
     return [toolName(plugin, name), { description, schema, call: async (args: unknown) => {
       const id = 'project-' + randomUUID(), line = (note?: string) => note ? title + ' · ' + note : title
-      const end = (success: boolean, text: string, note?: string) => { step(id, line(note), text, success ? 'completed' : 'failed'); return { success, text } }
+      const end = (success: boolean, text: string, note?: string, images?: string[]) => { step(id, line(note), text, success ? 'completed' : 'failed', images); return { success, text, ...(images?.length && { images }) } }
       step(id, title, '', 'running')
       try {
         const given = schema.safeParse(args)
@@ -57,7 +59,7 @@ export function projectTools(plugin: string, list: ProjectTool[], post: (name: s
           if (!result.confirm) {
             if (result.change) changed(result.change)
             const text = JSON.stringify(result.value ?? null)
-            return end(true, text.length > LONGEST ? text.slice(0, LONGEST) + '\n……内容太长，后面的省略了，请缩小范围' : text, result.note)
+            return end(true, text.length > LONGEST ? text.slice(0, LONGEST) + '\n……内容太长，后面的省略了，请缩小范围' : text, result.note, result.images)
           }
           const { token, title: question, detail, action } = result.confirm
           if (!(await ask({ kind: 'approval', title: question, detail, action, autoEligible: true })).approved) return end(false, '用户没有同意，什么也没有改', '没有同意')

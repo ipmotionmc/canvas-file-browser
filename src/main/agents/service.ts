@@ -523,7 +523,7 @@ export class AgentService {
       } })
       const changes: ProjectChange[] = []
       const own = !building && project?.tools({ signal,
-        step: (id, title, text, state) => { sink.tool(id, title, text, state); if (session.status === 'running') sink.activity(state === 'running' ? '正在' + title : '正在处理结果') },
+        step: (id, title, text, state, images) => { sink.tool(id, title, text, state, undefined, images?.map(data => ({ data }))); if (session.status === 'running') sink.activity(state === 'running' ? '正在' + title : '正在处理结果') },
         ask: request => sink.request(request),
         changed: change => { changes.push(change); upsert('project-change', { role: 'tool', title: '修改', text: changes.map(c => c.text).join('、'), state: 'completed', projectChange: { plugin: project!.plugin, items: [...changes] } }) },
       })

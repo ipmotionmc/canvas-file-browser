@@ -4,9 +4,9 @@ const { app, nativeTheme, dialog, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
 const { execFileSync, execSync } = require('node:child_process')
 const { createServer } = require('node:http')
-const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync } = require('node:fs')
+const { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, renameSync, rmSync, cpSync } = require('node:fs')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { join, delimiter } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const from = process.env.BOHU_TABLES_PLUGIN, platform = process.platform + '-' + process.arch, archive = from && readdirSync(from).find((name) => name.endsWith('-' + platform + '.tgz'))
 if (!archive) { console.error('BOHU_TABLES_PLUGIN needs a folder with the archive for ' + platform); process.exit(1) }
@@ -32,6 +32,36 @@ app.setPath('userData', profile); app.setPath('sessionData', profile); app.setPa
 app.commandLine.appendSwitch('lang', 'zh-CN')
 nativeTheme.themeSource = 'light'
 process.env.HOME = process.env.USERPROFILE = home
+// A stand-in for Codex. It speaks the real protocol, and does in a turn what the test asks it to, one tool after the other.
+process.env.PATH = join(tmp, 'bin') + delimiter + process.env.PATH
+mkdirSync(join(tmp, 'bin'))
+writeFileSync(join(tmp, 'bin/codex'), `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('codex-cli 99.1.0'); process.exit(0) }
+const fs = require('node:fs'), base = ${JSON.stringify(tmp)}, send = data => console.log(JSON.stringify(data)), waiting = new Map(), put = (name, value) => { fs.writeFileSync(base + '/.' + name, value); fs.renameSync(base + '/.' + name, base + '/' + name) }
+let next = 100, threadId = 't' + process.pid, tools = false
+const call = (tool, args) => new Promise(ok => { const id = next++; waiting.set(id, ok); send({ id, method: 'item/tool/call', params: { threadId, turnId: 'u1', callId: 'c' + id, tool, arguments: args } }) })
+require('node:readline').createInterface({ input: process.stdin }).on('close', () => process.exit()).on('line', async line => {
+  const m = JSON.parse(line)
+  if (m.method === undefined) return waiting.get(m.id)?.(m.result)
+  if (m.id === undefined) return
+  if (m.method === 'thread/start' || m.method === 'thread/resume') { tools ||= !!m.params.dynamicTools?.length || m.method === 'thread/resume'; if (m.params.threadId) threadId = m.params.threadId; if (m.params.dynamicTools?.length) put('thread.json', JSON.stringify(m.params)); return send({ id: m.id, result: { thread: { id: threadId }, model: 'test' } }) }
+  if (m.method !== 'turn/start') return send({ id: m.id, result: { data: [] } })
+  send({ id: m.id, result: { turn: { id: 'u1' } } })
+  let said = '镜头表'
+  if (tools) {
+    put('prompt.txt', m.params.input[0].text)
+    for (;;) {
+      while (!fs.existsSync(base + '/ask')) await new Promise(r => setTimeout(r, 15))
+      const { tool, args, end } = JSON.parse(fs.readFileSync(base + '/ask'))
+      fs.rmSync(base + '/ask')
+      if (end) { said = end; break }
+      put('answer', JSON.stringify(await call(tool, args)))
+    }
+  }
+  send({ method: 'item/completed', params: { threadId, item: { type: 'agentMessage', id: 'done' + Date.now(), text: said } } })
+  send({ method: 'turn/completed', params: { threadId, turn: { id: 'u1', status: 'completed' } } })
+})
+`, { mode: 0o700 })
 
 let step = 'start', phone
 const said = []
@@ -74,10 +104,88 @@ async function test(win) {
   await wait(1500)
   await shot('t3-table')
   console.log('page:', JSON.stringify(await inside('document.body.innerText.slice(0,500)')))
-  await run("document.querySelector('.project-page .wb-open-chat').click()")
-  await wait(500); await shot('t4-split')
+  const bar = () => run("[...document.querySelectorAll('.wb-tab-row [role=tab],.wb-tab-row .project-home')].map(b=>(b.matches('[aria-selected=true],[aria-current]')?'*':'')+b.innerText.trim()).join(' ')")
+  assert.equal(await bar(), '全部表格 *表格 1')
+  if (!await run("document.querySelector('.wb').classList.contains('view-split')")) await click('.wb-open-chat')
+  await until(() => run("!!document.querySelector('.agent-choice')"), 'agent')
 
-  const mine = (await ask('bohu/open', {})).body.id, rows = async (id) => { const { status, body } = await ask('v1/ai/projects/' + id + '/tables'); if (status !== 200) return status; const table = (body.tables ?? body)[0]; return { table: table.id ?? table.nodeId, all: (await ask('v1/ai/projects/' + id + '/tables/' + (table.id ?? table.nodeId) + '/rows')).body } }
+  // A conversation that makes a table and fills it.
+  const tool = async (name, args) => {
+    rmSync(join(tmp, 'answer'), { force: true })
+    writeFileSync(join(tmp, '.ask'), JSON.stringify({ tool: 'xinghan_' + name, args })); renameSync(join(tmp, '.ask'), join(tmp, 'ask'))
+    return { result: async () => { for (let n = 0; n < 600 && !existsSync(join(tmp, 'answer')); n++) await wait(50); const { success, contentItems } = JSON.parse(readFileSync(join(tmp, 'answer'), 'utf8')), text = contentItems.map((c) => c.text).join(''); let value = text; try { value = JSON.parse(text) } catch { /* Words. */ } return { success, value } } }
+  }
+  const use = async (name, args) => { step = 'tool ' + name; const { success, value } = await (await tool(name, args)).result(); assert.ok(success, name + ': ' + JSON.stringify(value)); return value }
+  const say = async (text) => {
+    await until(() => run("!!document.querySelector('#agent-prompt')&&!document.querySelector('.agent-send.stop')"), 'composer')
+    rmSync(join(tmp, 'prompt.txt'), { force: true })
+    await run(`(e=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#agent-prompt'))`)
+    await until(() => run("(b=>!!b&&!b.disabled)(document.querySelector('.agent-send[type=submit]'))"), 'ready to send')
+    await run("document.querySelector('.agent-send[type=submit]').click()")
+    await until(() => existsSync(join(tmp, 'prompt.txt')), 'turn began')
+    return readFileSync(join(tmp, 'prompt.txt'), 'utf8')
+  }
+  const finish = async (text) => { writeFileSync(join(tmp, '.ask'), JSON.stringify({ end: text })); renameSync(join(tmp, '.ask'), join(tmp, 'ask')); await until(() => run("!document.querySelector('.agent-send.stop')&&document.querySelector('.agent-messages').innerText.includes(" + JSON.stringify(text) + ")"), 'turn is over') }
+  const table = '镜头表', shots = [['港口清晨', '港口', '2027-01-06', '已拍', '摄影一组'], ['灯塔远景', '灯塔外', '2027-01-06', '已拍', '航拍组'], ['旋梯跟拍', '灯塔内', '2027-01-07', '待拍', '摄影二组'], ['守塔人出门', '灯塔外', '2027-01-08', '待拍', '摄影一组'], ['礁石上的信', '灯塔外', '2027-01-08', '待拍', '摄影一组'], ['海风吹灯', '灯塔外', '2027-01-08', '待拍', '摄影二组'], ['海鸟空镜', '港口', '2027-01-09', '已取消', '航拍组'], ['值班室对话', '棚内', '2027-01-10', '待拍', '摄影二组'], ['抽屉特写', '棚内', '2027-01-10', '待拍', '摄影二组'], ['夜里点灯', '灯塔内', '2027-01-12', '待拍', '摄影一组'], ['礁石延时', '灯塔外', '2027-01-12', '已取消', '航拍组'], ['归航', '港口', '2027-01-12', '待拍', '航拍组']]
+  await say('建一张镜头表，把这一周的镜头排进去')
+  const thread = JSON.parse(readFileSync(join(tmp, 'thread.json'), 'utf8'))
+  assert.ok(thread.developerInstructions.includes('.shing') && thread.dynamicTools.some((t) => t.name === 'xinghan_update_rows') && !thread.dynamicTools.some((t) => /^canvas_/.test(t.name)), 'what the agent is told')
+  await use('list_tables', {})
+  await use('add_table', { name: table, fields: [{ name: '镜头', type: 'text' }, { name: '场地', type: 'single_select', options: ['港口', '灯塔外', '灯塔内', '棚内'] }, { name: '拍摄日期', type: 'date' }, { name: '状态', type: 'single_select', options: ['待拍', '待确认', '已拍', '已取消'] }, { name: '负责', type: 'single_select', options: ['摄影一组', '摄影二组', '航拍组'] }] })
+  await use('add_rows', { table, rows: shots.map(([镜头, 场地, 拍摄日期, 状态, 负责]) => ({ 镜头, 场地, 拍摄日期, 状态, 负责 })) })
+  await finish('镜头表建好了，排了 12 个镜头。')
+  await click('.project-change-tab, .project-home')
+  await wait(500)
+  if (!(await bar()).includes('*' + table)) { await click('.project-home'); await until(() => inside("document.body.innerText.includes('镜头表')"), 'all tables'); await wait(400); await shot('t4-home'); await inside("([...document.querySelectorAll('button,a,[role=button],[role=link]')].find(b=>b.innerText.trim().startsWith('镜头表'))?.click(),1)") }
+  await until(async () => (await bar()).includes('*' + table), 'its tab')
+  await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'its rows')
+  await wait(1500); await shot('t4-split')
+  console.log('width of the page:', await inside('innerWidth'))
+  const find = async (filter) => (await use('query_rows', { table, filter })).rows
+
+  // Moves three of them. The open table shows it at once.
+  const told = await say('8 号有雨，把那天的三条挪到 12 号，状态改成待确认')
+  assert.match(told, /镜头表/, 'the table in front of the user')
+  const wet = await find([{ field: '拍摄日期', op: '=', value: '2027-01-08' }])
+  assert.equal(wet.length, 3)
+  await use('update_rows', { table, ids: wet.map((r) => r.id), values: { 拍摄日期: '2027-01-12', 状态: '待确认' } })
+  await wait(500); await shot('t5-changed')
+  await finish('改好了。12 号现在排了 5 条：灯塔 4 条，港口 1 条，当天要转一次场。')
+  await shot('t5-done')
+  const undo = (text) => `[...document.querySelectorAll('.project-change')].at(-1).querySelector('button:last-of-type')`
+  await run(undo() + '.click()')
+  await until(() => run("!!document.querySelector('.project-change[data-undone]')"), 'undone')
+  await wait(600); await shot('t5-undone')
+  await run(undo() + '.click()')
+  await until(() => run("!document.querySelector('.project-change[data-undone]')"), 'and back')
+
+  // Asks before it deletes.
+  await say('把已取消的镜头删掉')
+  const off = await find([{ field: '状态', op: '=', value: '已取消' }])
+  const asked = await tool('delete_rows', { table, ids: off.map((r) => r.id) })
+  await until(() => run("!!document.querySelector('.agent-request')"), 'asked')
+  assert.match(await run("document.querySelector('.agent-request').innerText"), /海鸟空镜[\s\S]*礁石延时/)
+  await shot('t5-asks')
+  await click(named('.agent-request button', '删除 2 行'))
+  assert.ok((await asked.result()).success)
+  await finish('删掉了，镜头表还有 10 行。')
+  assert.equal((await run("document.querySelectorAll('.project-change').length")), 3)
+
+  // A file of its own beside the tables.
+  await say('写一份 1 月 12 日的通告单')
+  assert.equal((await find([{ field: '拍摄日期', op: '=', value: '2027-01-12' }])).length, 5)
+  writeFileSync(join(tmp, '拍摄排期/1月12日通告单.md'), '# 1 月 12 日通告单\n\n## 灯塔\n\n守塔人出门、礁石上的信、海风吹灯、夜里点灯\n\n## 港口\n\n归航，提前约船\n')
+  await finish('写好了，放在项目文件夹里。')
+  await click('.result-files .result-main')
+  await until(async () => /\*1月12日通告单/.test(await bar()), 'the file in a tab')
+  await shot('t5-file')
+  await click('.project-home')
+  await until(() => inside("document.body.innerText.includes('镜头表')"), 'all tables')
+  await wait(600); await shot('t5-home')
+  await click(named('.wb-file-tabs [role=tab]', table))
+  await wait(400)
+
+  const mine = (await ask('bohu/open', {})).body.id, rows = async (id) => { const { status, body } = await ask('v1/ai/projects/' + id + '/tables'); if (status !== 200) return status; const first = (body.tables ?? body)[0]; return { table: first.id ?? first.nodeId, all: (await ask('v1/ai/projects/' + id + '/tables/' + (first.id ?? first.nodeId) + '/rows')).body } }
   const before = await rows(mine), size = (r) => (r.all.rows ?? r.all.records ?? r.all).length
   const added = await ask('v1/ai/projects/' + mine + '/tables/' + before.table + '/rows', { data: {} })
   assert.ok(added.status < 300, JSON.stringify(added))
@@ -128,10 +236,10 @@ async function test(win) {
   assert.ok(!existsSync(join(home, 'xinghan')), 'nothing beside the profile and the projects')
   console.log('home:', readdirSync(home).join(' ') || '(empty)', '| project:', readdirSync(join(tmp, '拍摄排期')).join(' '))
   console.log('said:', JSON.stringify([...new Set(said)].slice(0, 12), null, 1))
-  console.log('PASS installed, created, two projects, dark, phone, reload')
+  console.log('PASS installed, created, tabs, conversation, change, undo, question, file, two projects, dark, phone, reload')
 }
 const fail = (error) => { console.error('FAIL at: ' + step, error, [...new Set(said)].slice(0, 12)); app.exit(1) }
-setTimeout(() => fail(Error('Test timed out')), 240000)
+setTimeout(() => fail(Error('Test timed out')), 360000)
 app.on('quit', () => {
   const left = programs()
   console.log('left after the end:', left.length)

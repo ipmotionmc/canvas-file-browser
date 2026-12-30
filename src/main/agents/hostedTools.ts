@@ -5,7 +5,7 @@ export interface HostedTools {
   instructions: string
   /** They are about something that a browser can show. */
   browser?: true
-  tools: Record<string, { description: string; schema: z.ZodObject; call(args: unknown): Promise<{ success: boolean; text: string; image?: string }> }>
+  tools: Record<string, { description: string; schema: z.ZodObject; call(args: unknown): Promise<{ success: boolean; text: string; image?: string; images?: string[] }> }>
 }
 /** Offer these through the channel both agents already use for the application's own tools. */
 export function hostedTools({ instructions, tools }: HostedTools): MediaToolBridge {

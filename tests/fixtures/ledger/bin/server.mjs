@@ -10,13 +10,14 @@ const { BOHU_TOKEN, BOHU_DATA, BOHU_LOCALE } = process.env, modeFile = new URL('
 const mode = existsSync(modeFile) ? readFileSync(modeFile, 'utf8') : ''
 if (mode === 'broken') { console.error('数据库打不开'); process.exit(4) }
 /** The other half of the contract: what a conversation asks for. Each change keeps the text before it. */
-const kept = new Map()
+const kept = new Map(), receipts = JSON.parse(readFileSync(new URL('../agent/receipts.json', import.meta.url), 'utf8'))
 async function agent(req, res, name, file) {
   let text = ''
   for await (const part of req) text += part
   const { input = {}, confirmed, id } = JSON.parse(text), now = existsSync(file) ? readFileSync(file, 'utf8') : '', lines = now.split('\n').filter(Boolean)
   const write = (next, what) => { const key = 'c' + (kept.size + 1); writeFileSync(file, next); kept.set(key, { before: now, after: next }); return { id: key, text: what } }
   if (name === 'list') return answer(res, { value: lines, note: lines.length + ' 行' })
+  if (name === 'receipt') return answer(res, { value: ['盒饭'], note: '2 张', images: receipts })
   if (name === 'add') return answer(res, { value: input.lines.length, change: write([...lines, ...input.lines].join('\n') + '\n', '加了 ' + input.lines.length + ' 行') })
   if (name === 'remove') {
     const found = lines.filter(l => input.lines.includes(l)), token = createHash('sha256').update(now + found.join()).digest('hex')

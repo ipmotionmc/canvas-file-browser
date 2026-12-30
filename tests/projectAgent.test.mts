@@ -54,7 +54,7 @@ test('only a conversation in a project of the plugin gets its tools, and only wh
   assert.deepEqual((await call('plugins:projectKinds')).map(({ tabs, examples, locales }: any) => [tabs, examples, locales]), [['全部账目', ['记一笔盒饭'], { en: { title: 'Ledger' } }]])
   const scope = { signal: new AbortController().signal, step: () => {}, ask: async () => ({ approved: true }), changed: () => {} }
   const agent = (await plugins.projectAgent(root))!, tools = agent.tools(scope)
-  assert.deepEqual(Object.keys(tools), ['ledger_list', 'ledger_add', 'ledger_remove'])
+  assert.deepEqual(Object.keys(tools), ['ledger_list', 'ledger_add', 'ledger_receipt', 'ledger_remove'])
   assert.match(agent.instructions, /「账本」[\s\S]*一行一笔账/)
   assert.deepEqual([file, file + '-wal', file + '-shm', file + '-x', join(root, '别的.ledger')].map(agent.own), [true, true, true, false, false])
   assert.equal((await tools.ledger_add.call({ lines: 3 })).success, false, 'what does not fit is not sent')
@@ -81,9 +81,10 @@ test('a turn changes a project with its tools, asks before it deletes, and all o
   const send = async (work: typeof turn, more = {}) => { turn = work; await service.send({ sessionId: id, text: '记账', references: [], ...more }); await until(() => ['completed', 'failed', 'waiting'].includes(session().status), 'turn') }
   const context = [{ id: 'view', text: '账本：全部' }, { id: 'rows', label: '已选 1 行', text: '盒饭 40' }]
   await send(async (tools) => {
-    assert.deepEqual(tools.tools!.map((x) => x.name), ['ledger_list', 'ledger_add', 'ledger_remove'], 'a canvas is not there')
+    assert.deepEqual(tools.tools!.map((x) => x.name), ['ledger_list', 'ledger_add', 'ledger_receipt', 'ledger_remove'], 'a canvas is not there')
     assert.equal((await tools.call('ledger_add', { lines: ['盒饭 40', '车费 12'] })).success, true)
     assert.equal((await tools.call('ledger_add', { lines: ['场地 300'] })).success, true)
+    assert.equal((await tools.call('ledger_receipt', {})).images!.length, 2, 'the agent sees them')
     await fs.writeFile(join(root, '通告单.md'), '# 一')
   }, { context })
   assert.equal(session().error, undefined)
@@ -92,7 +93,8 @@ test('a turn changes a project with its tools, asks before it deletes, and all o
   assert.deepEqual(session().messages[0].context, context)
   assert.deepEqual(session().changes.map((c) => c.name), ['通告单.md'], 'the file of the plugin is no result of its own')
   const steps = () => session().messages.filter((m) => m.role === 'tool'), last = () => session().messages.findLast((m) => m.projectChange)!
-  assert.deepEqual(steps().map((m) => [m.title, m.state]), [['记账', 'completed'], ['修改', 'completed'], ['记账', 'completed']])
+  assert.deepEqual(steps().map((m) => [m.title, m.state]), [['记账', 'completed'], ['修改', 'completed'], ['记账', 'completed'], ['查看小票 · 2 张', 'completed']])
+  assert.equal(steps().at(-1)!.images?.length, 2, 'and so does the user')
   assert.deepEqual(last().projectChange, { plugin: 'ledger', items: [{ id: 'c1', text: '加了 2 行' }, { id: 'c2', text: '加了 1 行' }] })
   // One button for the turn: back, and forth again.
   await service.undoProject(id, last().id, true)
