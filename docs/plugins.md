@@ -2,7 +2,7 @@
 
 插件可以有自己的界面，挂在侧边栏「插件」下面，也可以让特殊的文件或文件夹有自己的缩略图和查看、编辑方式。一个插件就是一个文件夹，包含 `plugin.json` 和一个 HTML 页面，不需要构建。
 
-写插件的完整接口说明在 [src/core/plugins.ts](../src/core/plugins.ts) 的 `pluginGuide`（打开文件）和 `appStart`、`appTopics`（独立界面）。它们由接口表生成，Agent 构建插件时读到的是同一份。面向用户的文档在官网的「写插件」页，源码是 [website/src/plugins-page.tsx](../website/src/plugins-page.tsx)。
+写插件的完整接口说明在 [src/core/plugins.ts](../src/core/plugins.ts) 的 `pluginGuide`（打开文件）和 `appStart`、`appTopics`（独立界面）。它们由接口表生成，Agent 构建插件时读到的是同一份。面向用户的文档在 [website/docs/plugin-apps.md](../website/docs/plugin-apps.md) 和 [write-plugin.md](../website/docs/write-plugin.md)。
 
 ## 能扩展什么
 

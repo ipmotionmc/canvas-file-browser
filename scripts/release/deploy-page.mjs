@@ -1,12 +1,13 @@
 // Deploys one page of the website build (such as the download page) without touching the rest of the live site.
 //   npx vite build --config vite.website.config.ts && npm run site:page -- download [--dry-run]
+//   npx vite build --config vite.website.config.ts && npm run site:page -- docs [--dry-run]
 //   npx vite build --config vite.website.config.ts --mode live && npm run site:page -- home [--dry-run]
 // The live site is built differently (its showcase replays are not in this build), so a whole-site upload
 // would replace them. Instead the current release is copied with hard links into releases/<time>/, only the
-// page's index.html is replaced (for `home`, the one at the root), the assets it needs are added (their names
+// page's index.html is replaced (for `home`, the one at the root; for `docs`, all of docs/ and llms*.txt), the assets it needs are added (their names
 // carry content hashes), and `current` is switched; `.previous-release` keeps the release to go back to.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +23,12 @@ const html = join(site, index)
 if (!existsSync(html)) throw Error('Build the website first: ' + html + ' is missing')
 
 // Every asset the page loads, followed through imports, stylesheets and images.
-const files = new Set([index])
-const pending = [...readFileSync(html, 'utf8').matchAll(/(?:src|href)="\.\.?\/(assets\/[^"]+)"/g)].map(m => m[1])
+const pages = page === 'docs'
+  ? [...readdirSync(join(site, 'docs'), { recursive: true }).filter(name => /\.(html|md)$/.test(name)).map(name => posix.join('docs', name.replaceAll('\\', '/'))), 'llms.txt', 'llms-full.txt']
+  : [index]
+const files = new Set(pages)
+const pending = pages.filter(name => name.endsWith('.html')).flatMap(name =>
+  [...readFileSync(join(site, name), 'utf8').matchAll(/(?:src|href)="(?:\.\.?\/)+(assets\/[^"]+)"/g)].map(m => m[1]))
 while (pending.length) {
   const file = pending.pop()
   if (files.has(file)) continue
@@ -36,7 +41,7 @@ while (pending.length) {
     if (existsSync(join(site, resolved))) pending.push(resolved)
   }
 }
-console.log('Deploying', page, 'with', files.size - 1, 'assets')
+console.log('Deploying', page, 'with', pages.length, 'pages and', files.size - pages.length, 'assets')
 if (process.argv.includes('--dry-run')) { for (const file of files) console.log(' ', file); process.exit(0) }
 
 const work = mkdtempSync(join(tmpdir(), 'bohu-site-'))
@@ -51,10 +56,12 @@ new=releases/$(date -u +%Y%m%dT%H%M%SZ); test ! -e "$new"
 incoming=$(mktemp -d $root/.incoming.XXXXXXXX); trap 'rm -rf "$incoming"' EXIT
 tar -xzf - -C "$incoming"
 cp -al "$old" "$new"
+${page === 'docs' ? '# A page that was removed goes too. The release before keeps its own.\nrm -rf "$new/docs"' : ''}
 cd "$incoming"
 find . -type f | while read -r f; do
   target="$root/$new/\${f#./}"
-  if [ "\${f#./}" = "${index}" ]; then rm -f "$target"; cp "$f" "$target"; chmod 644 "$target"
+  case "\${f#./}" in assets/*) asset=1;; *) asset=;; esac
+  if [ -z "$asset" ]; then mkdir -p "$(dirname "$target")"; rm -f "$target"; cp "$f" "$target"; chmod 644 "$target"
   elif [ -e "$target" ]; then cmp -s "$f" "$target" || { echo "Different file with the same name: $f" >&2; exit 1; }
   else mkdir -p "$(dirname "$target")"; cp "$f" "$target"; chmod 644 "$target"; fi
 done
@@ -66,10 +73,12 @@ echo "current -> $new (previous $old)"`
   execFileSync('/bin/bash', ['-c', 'source "$0"; SSH_OPTS+=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o LogLevel=ERROR); rssh "$1"', deploy, remote],
     { input: readFileSync(archive), stdio: ['pipe', 'inherit', 'inherit'] })
   // The public page now loads exactly these files.
-  const live = execFileSync('curl', ['-fsS', '--max-time', '30', address + '?t=' + Date.now()]).toString()
-  if (live !== readFileSync(html, 'utf8')) throw Error('The live page is not the one just built')
+  for (const file of pages) {
+    const live = execFileSync('curl', ['-fsS', '--max-time', '30', 'https://www.shinghan.com/canvas/' + file.replace(/(^|\/)index\.html$/, '$1') + '?t=' + Date.now()]).toString()
+    if (live !== readFileSync(join(site, file), 'utf8')) throw Error('The live copy of ' + file + ' is not the one just built')
+  }
   for (const file of files) {
-    if (file.endsWith('index.html')) continue
+    if (pages.includes(file)) continue
     execFileSync('curl', ['-fsS', '-o', '/dev/null', '--max-time', '30', 'https://www.shinghan.com/canvas/' + file])
   }
   console.log('Live:', address)

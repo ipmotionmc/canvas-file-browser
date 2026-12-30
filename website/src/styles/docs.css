@@ -1,0 +1,72 @@
+/* The documentation. Colours and type come from site/site.css. Headings are set in the text face: the heading font
+   only holds the characters of the other pages, and these change more often. */
+:root {
+  font: 16.5px/1.8 var(--sans);
+  color: var(--deep);
+  background: var(--sheet);
+  --ui-ink: var(--deep);
+  --ui-line: var(--rule);
+  --ui-accent: var(--malachite);
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+#header { position: sticky; top: 0; z-index: 20; min-height: var(--header); background: var(--mist); }
+:focus-visible { outline: 3px solid #29a58a; outline-offset: 3px; }
+
+.docs { display: grid; grid-template-columns: 220px minmax(0, 760px) 190px; justify-content: space-between; gap: 0 48px; max-width: 1360px; margin: 0 auto; padding: 0 var(--gutter); }
+.docs > nav { position: sticky; top: var(--header); align-self: start; max-height: calc(100vh - var(--header)); overflow: auto; padding: 44px 0; font-size: 15px; line-height: 1.5; }
+.docs ul { margin: 0; }
+.docs > nav ul { padding: 0; list-style: none; }
+.docs > nav a { display: block; padding: 7px 0; color: var(--text); text-decoration: none; }
+.docs > nav a:hover { color: var(--malachite); }
+.docs-pages summary { display: none; }
+.docs-pages a[aria-current] { color: var(--malachite); font-weight: 650; }
+.docs-sections strong { display: block; padding-bottom: 6px; font-size: 14px; }
+.docs-sections a { font-size: 14px; }
+
+.docs main { min-width: 0; padding: 44px 0 96px; }
+.docs h1 { margin: 0; font-size: 36px; line-height: 1.35; font-weight: 700; text-wrap: balance; }
+.docs h2 { margin: 52px 0 12px; font-size: 25px; line-height: 1.45; font-weight: 680; }
+.docs h3 { margin: 34px 0 8px; font-size: 19px; line-height: 1.5; font-weight: 660; }
+.docs h2, .docs h3 { scroll-margin-top: calc(var(--header) + 20px); }
+.docs p { margin: 0 0 16px; }
+.docs .lead { margin: 12px 0 14px; color: var(--text); font-size: 18px; }
+.docs article a { color: var(--malachite); text-underline-offset: 4px; overflow-wrap: anywhere; }
+.docs article ul, .docs article ol { margin: 0 0 18px; padding-left: 1.5em; }
+.docs article li { margin-bottom: 6px; }
+.docs article li::marker { color: var(--faint); }
+.docs blockquote { margin: 0 0 18px; padding: 12px 18px; background: var(--mist); border-radius: 6px; }
+.docs blockquote p:last-child { margin: 0; }
+
+.docs-raw { display: flex; gap: 20px; padding-bottom: 22px; border-bottom: 1px solid var(--rule); font-size: 14.5px; }
+.docs-raw button { padding: 0; border: 0; background: none; color: var(--malachite); font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+
+.docs code { padding: 2px 5px; border-radius: 4px; background: var(--mist); font: 0.87em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.docs pre { margin: 0 0 20px; padding: 16px 18px; overflow-x: auto; border-radius: 8px; background: var(--deep); color: #e4eeec; }
+.docs pre code { padding: 0; background: none; font-size: 14px; line-height: 1.7; overflow-wrap: normal; }
+.docs .table { margin: 0 0 22px; overflow-x: auto; }
+.docs table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.65; }
+.docs th, .docs td { padding: 10px 18px 10px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; min-width: 88px; }
+.docs th { color: var(--faint); font-size: 14px; font-weight: 600; white-space: nowrap; }
+
+.docs-near { display: flex; justify-content: space-between; gap: 24px; margin-top: 60px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.docs-near a { color: var(--deep); font-weight: 620; text-decoration: none; }
+.docs-near a:hover { color: var(--malachite); }
+.docs-near a:last-child { text-align: right; }
+.docs-near small { display: block; color: var(--faint); font-weight: 400; }
+
+@media (max-width: 1180px) {
+  .docs { grid-template-columns: 200px minmax(0, 760px); justify-content: start; }
+  .docs-sections { display: none; }
+}
+@media (max-width: 860px) {
+  :root { font-size: 16px; }
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .docs > .docs-pages { position: static; max-height: none; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .docs-pages summary { display: list-item; padding: 6px 0; font-weight: 620; cursor: pointer; }
+  .docs main { padding: 28px 0 64px; }
+  .docs h1 { font-size: 30px; }
+  .docs h2 { margin-top: 42px; font-size: 22px; }
+  .docs .lead { font-size: 17px; }
+}

@@ -1,0 +1,173 @@
+---
+title: 有独立界面的插件
+description: 做一个挂在侧边栏里的小工具：独立界面、后台进程、主题语言和皮肤、手机访问、活动记录，附可以运行的例子。
+order: 9
+---
+
+这类插件挂在侧边栏「插件」下面，点开占满右侧。它属于你，不属于任何项目，切换项目时继续运行，手机上也能打开。报价单、拍摄通告、番茄钟这样的小工具都适合。
+
+要让某类文件有自己的界面，见[打开文件的插件](write-plugin.md)。
+
+## 让 Agent 写
+
+1. 展开侧边栏的「插件」，点「写一个插件」，选择「独立界面」。也可以直接在对话里说「帮我写一个番茄钟插件」，会打开填好的表单。
+2. 确认名称、文件夹和要求，点「开始构建」。唐伯虎会建好插件的文件夹，并在里面开始一段单独的对话，插件界面就在旁边，每次保存都会更新。
+3. 需要联网或后台运行时，界面上会列出权限，点「启用」后生效。
+
+以后点「修改」接着说。一个插件可以有多段对话，在「开发对话」里切换或新建。这些对话不会出现在项目里，插件本身也不需要对话就能使用。
+
+## 自己写
+
+一个插件是一个文件夹，不需要构建，放在下面的位置：
+
+| 系统 | 位置 |
+| --- | --- |
+| macOS | `~/Library/Application Support/canvas-file-browser/plugins/<编号>` |
+| Windows | `%APPDATA%\canvas-file-browser\plugins\<编号>` |
+
+唐伯虎会立即发现它，在侧边栏标上「待确认」。点开看过权限，再点「启用」。同一位置的 `README.md` 是完整说明，其他 Agent 工具读它就能写。
+
+最小的插件只有两个文件，文件夹名称和 `id` 一致，这里是 `shot-list`。
+
+`plugin.json`：
+
+```json
+{
+  "id": "shot-list",
+  "name": "待拍清单",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "随手记下要补拍的镜头",
+  "app": { "entry": "ui/index.html" }
+}
+```
+
+`ui/index.html`：
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="bohu.css">
+<style>
+  main { max-width: 560px; margin: 0 auto; padding: 24px 20px; display: grid; gap: 14px; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; }
+</style>
+<main>
+  <form><input required aria-label="镜头"><button class="primary">加入</button></form>
+  <ul></ul>
+</main>
+<script src="bohu.js"></script>
+<script>
+  const list = document.querySelector('ul'), form = document.querySelector('form')
+  async function read() {
+    const found = (await bohu.files.list()).some(f => f.name === 'shots.json')
+    if (!found) return { shots: [], revision: null }
+    const { text, revision } = await bohu.files.read('shots.json')
+    return { shots: JSON.parse(text), revision }
+  }
+  async function draw() {
+    const { shots } = await read()
+    list.replaceChildren(...shots.map(name => Object.assign(document.createElement('li'), { textContent: name })))
+  }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    const { shots, revision } = await read()
+    await bohu.files.write('shots.json', JSON.stringify([...shots, form[0].value]), revision)
+    form.reset()
+    draw()
+  }
+  bohu.on('change', draw)
+  bohu.ready.then(draw)
+</script>
+```
+
+`bohu.js` 和 `bohu.css` 由唐伯虎提供，直接引用。
+
+## app 字段
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `entry` | 是 | HTML 页面的路径 |
+| `background` | 否 | `true` 表示后台随客户端启动并一直运行，需要同时写 `main` |
+| `phone` | 否 | `false` 表示不在手机上列出 |
+
+其他字段见[编写插件](write-plugin.md)。独立界面不能申请 `project:read` 和 `project:write`。
+
+## 什么时候运行
+
+| 部分 | 启动 | 结束 |
+| --- | --- | --- |
+| 界面 | 第一次点开 | 关闭，或同时保留的界面超过 5 个。有未保存修改的会留下 |
+| 后台，默认 | 页面第一次调用它 | 空闲 1 分钟后 |
+| 后台，`background` | 客户端启动时 | 客户端退出。意外退出会自动重启，多次失败后停下并说明原因 |
+
+修改文件后，后台重启，界面重新载入。有未保存的内容时只提示。不是在本机由 Agent 写的插件，内容变化后要重新确认。
+
+## 后台程序
+
+页面做不到的事交给后台，例如定时任务、没有跨域限制的网络请求。它是单独的 Node 进程，崩溃不影响唐伯虎。同一个插件的所有界面共用一个进程。
+
+```js
+import fs from 'node:fs/promises'
+
+export default {
+  // 可选。进程启动时执行一次。
+  async start({ files, emit, signal }) {
+    const timer = setInterval(() => emit('tick', Date.now()), 60_000)
+    signal.addEventListener('abort', () => clearInterval(timer))
+    console.log('后台已就绪')
+  },
+  // 页面里：await bohu.backend.call('count')
+  methods: {
+    async count(params, { files }) {
+      const names = await fs.readdir(files)
+      return names.length
+    },
+  },
+}
+```
+
+- `files` 是页面 `bohu.files` 使用的文件夹，`data` 是只有后台能看到的文件夹，其他位置不能读写。
+- `emit` 发出的事件，电脑和手机上打开的界面都会收到，用 `bohu.on(名称, fn)` 接收。没有界面打开时事件会丢失，要保留的内容请写进文件。
+
+## 主题、语言和皮肤
+
+外观由唐伯虎统一决定。切换主题、皮肤、语言或字号时，打开着的插件马上跟着变，不会重新载入。只用变量、不写死颜色，换了皮肤也会适用。
+
+<!-- plugin-look -->
+
+- 引入 `bohu.css` 后，按钮、输入框和表格与唐伯虎一致。它的规则优先级为零，你写的样式总会生效。主要按钮写 `class="primary"`，卡片写 `class="card"`。
+- `bohu.t({ "zh-CN": "保存", "zh-TW": "儲存", "en": "Save" })` 按当前语言返回一种文字。
+- `bohu.look` 是当前的 `{ theme, locale, skin, motion, tokens }`。变量会自动更新，用画布绘图或用了 `bohu.t` 时，在 `bohu.on('look', fn)` 里重画。
+- 插件的名称和说明写在 `locales` 里翻译，例如 `"locales": { "en": { "name": "Shot list" } }`。
+
+## 页面接口
+
+先等待 `await bohu.ready`，返回值里的 `device` 是 `"computer"` 或 `"phone"`。路径相对于插件自己的数据文件夹，第一次打开时是空的。
+
+<!-- plugin-app-calls -->
+
+另外还有 `bohu.url(path)`、`bohu.save(path, blob, 进度回调)`，以及 `change`（文件在别处修改）和 `storage`（设置在别处修改）两个事件。选择文件用 `<input type="file">`。
+
+## 在手机上用
+
+开启[手机访问](phone.md)后，在手机的「更多」里能看到已启用的插件。它们和电脑共用数据和后台。
+
+- 按 375 像素宽设计，底部留出 `env(safe-area-inset-bottom)`。
+- 写入时传入读取得到的 `revision`，两边同时修改时不会互相覆盖。
+- 启用、停用、编写和删除只能在电脑上操作。
+
+## 活动记录和排错
+
+插件右上角的「活动记录」列出打开、调用、写入、后台输出和报错，也会标出来自手机的操作。记录只保存在这台电脑上，插件改不了，每个插件最近 500 条。
+
+| 现象 | 怎么处理 |
+| --- | --- |
+| 侧边栏显示「有问题」 | 点开查看原因，通常是 `plugin.json` 多了字段，或引用的文件不存在 |
+| 显示「待确认」 | 插件是新的，或内容、权限变了。点开确认 |
+| 后台已停止 | 在活动记录里看报错，修正后从「更多」里启动后台 |
+| 想让 Agent 修 | 点「修改」并描述问题，它可以读取这份活动记录 |
+
+在「插件」里可以删除自己的插件。它会移到废纸篓，数据留在 `用户数据/plugin-data/<编号>`。
