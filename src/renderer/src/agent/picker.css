@@ -19,3 +19,9 @@
 .wb .picker-body strong { font-weight:500; font-size:13px; }
 .wb .picker-body small { color:var(--dim); font-size:11px; margin-top:2px; }
 .wb .desktop-dock .agent-reference .result-mark { width:20px; height:20px; border-radius:4px; }
+.wb .picker-heading button { display:flex; align-items:center; gap:3px; min-width:0; margin:-3px 0 -3px -5px; padding:3px 7px 3px 3px; border:0; border-radius:6px; background:none; color:var(--ink); font:inherit; cursor:pointer; }
+.wb .picker-heading button:hover { background:var(--soft); }
+.wb .picker-heading svg { width:14px; height:14px; flex:none; }
+.wb .picker-heading bdi { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb .picker-heading span { flex:none; }
+.wb .picker-into { width:15px; height:15px; flex:none; color:var(--dim); }

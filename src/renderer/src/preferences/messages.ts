@@ -337,6 +337,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "/ 技能 · @ 引用图片 · Shift + Enter 换行": ["/ Skills · @ Image · Shift + Enter for new line", "/ 技能 · @ 引用圖片 · Shift + Enter 換行"],
   "引用工作目录中的文件": ["Working directory", "引用工作目錄中的檔案"],
   "无法读取工作目录": ["Could not read this directory", "無法讀取工作目錄"],
+  "引用整个文件夹": ["Mention the whole folder", "引用整個資料夾"],
+  "返回上级": ["Up one folder", "返回上層"],
   "仅显示部分目录内容": ["Partial results", "僅顯示部分目錄內容"],
   "↑↓ 选择 · Esc 关闭": ["↑↓ Select · Esc Close", "↑↓ 選擇 · Esc 關閉"],
   "内容过长，请先精简草稿": ["Shorten your draft first", "內容過長，請先精簡草稿"],

@@ -18,6 +18,19 @@ export function replaceSuggestion(text: string, query: SuggestionQuery, insert: 
   return { text: head + text.slice(query.to), caret: head.length }
 }
 
+const byName = new Intl.Collator('zh-CN', { numeric: true }).compare
+/** What a folder holds: everything below it when `deep`, otherwise its own entries, folders first and by name. Paths are as the system writes them. */
+export function filesIn(files: AgentReference[], folder: string, deep = false) {
+  const slash = folder.startsWith('/') ? '/' : '\\', start = folder.endsWith(slash) ? folder : folder + slash
+  const found = files.filter((file) => file.path.startsWith(start) && (deep || !file.path.includes(slash, start.length)))
+  return deep ? found : found.sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir') || byName(a.name, b.name))
+}
+/** The folder above, down to the one the list started in, which is undefined. */
+export function folderAbove(folder: string, cwd: string) {
+  const above = folder.slice(0, folder.lastIndexOf(folder.startsWith('/') ? '/' : '\\'))
+  return above.length > cwd.length ? above : undefined
+}
+
 const normalize = (text: string) => text.normalize('NFC').toLowerCase()
 export function matchFiles(files: AgentReference[], cwd: string, search: string, limit = 30) {
   // Keep BFS order within each rank. No sorting or metadata reads on each keystroke.

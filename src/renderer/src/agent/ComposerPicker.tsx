@@ -9,22 +9,25 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react'
-import { Check, Folder, Sparkles } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Folder, Sparkles } from 'lucide-react'
 import type { AgentReference } from '@core/agent'
 import type { Skill } from '@core/skills'
 import { useT } from '../preferences/i18n'
 import { applicationSkills, personalSkills } from '../workbench/skillCatalog'
 import { FileMark } from './AgentFiles'
 import { relativeName } from './timeline'
-import { matchFiles, suggestionQuery, type SuggestionQuery } from './composerSuggestions'
+import { filesIn, folderAbove, matchFiles, replaceSuggestion, suggestionQuery, type SuggestionQuery } from './composerSuggestions'
 import './picker.css'
 
-type Choice = { skill: Skill; file?: never } | { file: AgentReference; skill?: never }
+/** whole: the opened folder itself, rather than a way into it. */
+type Choice = { skill: Skill; file?: never; whole?: never } | { file: AgentReference; whole?: boolean; skill?: never }
+type Listing = { files: AgentReference[]; partial?: boolean; failed?: boolean }
 type Options = {
   input: RefObject<HTMLTextAreaElement | null>
   scope: string
   text: string
-  local?: { cwd: string; references: AgentReference[]; skill?: string }
+  /** edit replaces the text while the list stays open. */
+  local?: { cwd: string; references: AgentReference[]; skill?: string; edit: (text: string) => void }
   apply: (query: SuggestionQuery, choice: Choice) => number | undefined
 }
 
@@ -32,10 +35,12 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   const tr = useT()
   const id = useId()
   const panel = useRef<HTMLDivElement>(null)
-  const [request, setRequest] = useState<{ scope: string; text: string; query: SuggestionQuery }>()
+  const [request, setRequest] = useState<{ scope: string; text: string; query: SuggestionQuery; folder?: AgentReference }>()
   const [index, select] = useState(0)
-  const [directory, setDirectory] = useState<{ files: AgentReference[]; partial?: boolean; failed?: boolean }>()
-  const query = request?.scope === scope && request.text === text ? request.query : undefined
+  const [directory, setDirectory] = useState<Listing>()
+  const [inside, setInside] = useState<Listing & { path: string }>()
+  const current = request?.scope === scope && request.text === text ? request : undefined
+  const query = current?.query, folder = current?.folder
   const cwd = query?.kind === 'file' ? local?.cwd : undefined
   const desktop = !!local
   const skills = useMemo(
@@ -65,8 +70,27 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
     }
   }, [cwd, scope])
 
+  // The first listing stops somewhere in a very large project, so a folder opened there is read on its own.
+  const unread = directory?.partial ? folder?.path : undefined
+  useEffect(() => {
+    if (!unread) return
+    let stale = false
+    window.desktop.agent.referenceFiles(unread).then(
+      (result) => { if (!stale) setInside({ ...result, path: unread }) },
+      () => { if (!stale) setInside({ files: [], failed: true, path: unread }) }
+    )
+    return () => { stale = true }
+  }, [unread])
+  const listing = unread ? (inside?.path === unread ? inside : undefined) : directory
+
   const choices = useMemo<Choice[]>(() => {
     if (!query) return []
+    if (cwd && folder) {
+      const files = listing?.files ?? []
+      return query.value
+        ? matchFiles(filesIn(files, folder.path, true), folder.path, query.value).map((file) => ({ file }))
+        : [{ file: folder, whole: true }, ...filesIn(files, folder.path).slice(0, 200).map((file) => ({ file }))]
+    }
     if (cwd) return matchFiles(directory?.files ?? [], cwd, query.value).map((file) => ({ file }))
     const needle = query.value.toLowerCase()
     const matches = skills.map((skill) => {
@@ -83,7 +107,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
       return { skill, rank }
     })
     return matches.filter((item) => item.rank >= 0).sort((a, b) => a.rank - b.rank)
-  }, [query, cwd, directory, skills, tr])
+  }, [query, cwd, folder, directory, listing, skills, tr])
 
   // The dock scrolls independently. A top-layer popover keeps the list above it
   // without resizing the conversation or moving focus away from the IME.
@@ -121,13 +145,33 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   function update(el: HTMLTextAreaElement) {
     const q = suggestionQuery(el.value, el.selectionStart, el.selectionEnd)
     if (!q || (q.kind === 'file' && !local?.cwd)) return close()
-    setRequest({ scope, query: q, text: el.value })
+    // Typing after the same @ searches in the folder that is open.
+    setRequest({ scope, query: q, text: el.value, folder: q.kind === 'file' && query?.from === q.from ? folder : undefined })
     select(0)
+  }
+  /** Shows what a folder holds, or the start again without one. What was typed to find it has done its job. */
+  function enter(next?: AgentReference) {
+    const el = input.current
+    if (!query || !local || !el) return
+    const { text: rest, caret } = replaceSuggestion(text, query, '@')
+    if (rest !== text) {
+      local.edit(rest)
+      requestAnimationFrame(() => {
+        if (document.activeElement === el) el.setSelectionRange(caret, caret)
+      })
+    }
+    setRequest({ scope, text: rest, folder: next, query: { kind: 'file', from: query.from, to: caret, value: '' } })
+    select(0)
+  }
+  function leave() {
+    const above = folder && cwd && folderAbove(folder.path, cwd)
+    enter(above ? { path: above, name: above.split(/[\\/]/).at(-1)!, kind: 'dir' } : undefined)
   }
   function pick(option: Choice) {
     const el = input.current
     if (!el || !query || el.value !== text || el.selectionStart !== query.to || el.selectionEnd !== query.to)
       return close()
+    if (option.file?.kind === 'dir' && !option.whole) return enter(option.file)
     const caret = apply(query, option)
     close()
     if (caret !== undefined)
@@ -138,6 +182,11 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!query || event.nativeEvent.isComposing) return false
     const key = event.key
+    if (key === 'Backspace' && folder && !query.value && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault()
+      leave()
+      return true
+    }
     if (
       event.shiftKey ||
       !['Escape', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab'].includes(key) ||
@@ -158,9 +207,9 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   const label = cwd ? tr('引用工作目录中的文件') : tr('选择技能')
   const empty = !cwd
     ? tr('没有匹配的技能')
-    : !directory
+    : !listing
       ? tr('读取中…')
-      : directory.failed
+      : listing.failed
         ? tr('无法读取工作目录')
         : tr('没有匹配的文件')
   const menu = query && (
@@ -171,13 +220,22 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
       onMouseDown={(event) => event.preventDefault()}
     >
       <div className="picker-heading">
-        <span>{label}</span>
-        <span>{cwd && directory?.partial ? tr('仅显示部分目录内容') : tr('↑↓ 选择 · Esc 关闭')}</span>
+        {folder ? (
+          <button type="button" title={tr('返回上级')} onClick={leave}>
+            <ChevronLeft />
+            <bdi>{relativeName(cwd!, folder.path)}</bdi>
+          </button>
+        ) : (
+          <span>{label}</span>
+        )}
+        <span>{cwd && listing?.partial ? tr('仅显示部分目录内容') : tr('↑↓ 选择 · Esc 关闭')}</span>
       </div>
       <div role="listbox" id={id} aria-label={label}>
-        {choices.map(({ file, skill }, i) => {
+        {choices.map(({ file, whole, skill }, i) => {
           const title = file ? file.name : skill.group === '我的' ? skill.title : tr(skill.title)
-          const detail = file
+          const detail = whole
+            ? tr('引用整个文件夹')
+            : file
             ? relativeName(cwd!, file.path)
             : skill.group === '我的'
               ? skill.summary
@@ -187,7 +245,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
             : local?.skill === skill.title
           return (
             <div
-              key={file?.path ?? skill?.id}
+              key={(whole ? '.' : '') + (file?.path ?? skill?.id)}
               id={id + i}
               role="option"
               aria-selected={index === i}
@@ -208,17 +266,18 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
               <span className="picker-body">
                 <strong>{title}</strong>
                 {detail !== title && (
-                  <small dir={file ? 'rtl' : 'auto'}>
+                  <small dir={file && !whole ? 'rtl' : 'auto'}>
                     <bdi>{detail}</bdi>
                   </small>
                 )}
               </span>
               {used && <Check />}
+              {file?.kind === 'dir' && !whole && <ChevronRight className="picker-into" />}
             </div>
           )
         })}
       </div>
-      {!choices.length && <div role="status">{empty}</div>}
+      {(!choices.length || (folder && (!listing || listing.failed))) && <div role="status">{empty}</div>}
     </div>
   )
   return {
