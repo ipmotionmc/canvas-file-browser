@@ -136,7 +136,7 @@ async function test(win) {
   await finish('镜头表建好了，排了 12 个镜头。')
   await click('.project-change-tab, .project-home')
   await wait(500)
-  if (!(await bar()).includes('*' + table)) { await click('.project-home'); await until(() => inside("document.body.innerText.includes('镜头表')"), 'all tables'); await wait(400); await shot('t4-home'); await inside("([...document.querySelectorAll('button,a,[role=button],[role=link]')].find(b=>b.innerText.trim().startsWith('镜头表'))?.click(),1)") }
+  if (!(await bar()).includes('*' + table)) { await click('.project-home'); await until(() => inside("document.body.innerText.includes('镜头表')"), 'all tables'); await wait(400); await shot('t4-home'); await inside("(document.querySelector('button[title=镜头表]').click(),1)") }
   await until(async () => (await bar()).includes('*' + table), 'its tab')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'its rows')
   await wait(1500); await shot('t4-split')
