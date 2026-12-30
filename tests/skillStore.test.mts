@@ -12,7 +12,7 @@ async function setup(t: TestContext) {
   const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'bohu-skills-'))), project = join(home, 'project'), other = join(home, 'other'), state = { root: project as string | null, changes: 0, trashed: [] as string[], trash: true }
   await fs.mkdir(project); await fs.mkdir(other)
   const open = async () => {
-    const store = new SkillStore({ userData: join(home, 'data'), builtin: join(import.meta.dirname, '../skills'), root: () => state.root, broadcast: () => { state.changes++ },
+    const store = new SkillStore({ userData: join(home, 'data'), root: () => state.root, broadcast: () => { state.changes++ },
       trash: async (path) => { if (!state.trash) throw Error('no trash'); state.trashed.push(path); await fs.rm(path, { recursive: true }) } })
     await store.start({ handle: () => {} })
     t.after(() => store.dispose())
@@ -23,25 +23,16 @@ async function setup(t: TestContext) {
 }
 const find = async (store: SkillStore, id: string) => (await store.list()).find((s) => s.id === id)
 
-test('ours are text only, in order, and each can do what the app says', async (t) => {
-  const { store } = await setup(t), list = await store.list()
-  assert.equal(list.length, 14)
-  assert.deepEqual(list.filter((s) => s.problem || s.files.length || s.ask), [])
-  assert.deepEqual([list[0].id, list[0].capture, list[0].group], ['research', 'research', '采集'])
-  assert.equal(list.find((s) => s.id === 'film-review')!.attach, true)
-  assert.equal(await store.files('film-review'), undefined, 'inside the application there is nothing to read')
-})
-
 test('a folder is enough: found at once, with its files, and wrong ones say why', async (t) => {
   const { store, home } = await setup(t), own = join(home, 'data/skills')
   await put(join(own, 'map-video'), { 'SKILL.md': doc('map-video', '沙盘'), 'scripts/run.py': 'print(1)', 'references/a.md': 'a' })
   await put(join(own, 'broken'), { 'SKILL.md': 'no header' }); await put(join(own, 'notes'), { 'a.txt': 'x' })
   const skill = (await find(store, 'user:map-video'))!
-  assert.deepEqual([skill.title, skill.group, skill.files, skill.ask], ['沙盘', '我的', ['references/a.md', 'scripts/run.py'], undefined])
+  assert.deepEqual([skill.title, skill.scope, skill.files, skill.ask], ['沙盘', 'user', ['references/a.md', 'scripts/run.py'], undefined])
   assert.match((await find(store, 'user:broken'))!.problem!, /文件头/); assert.equal(await find(store, 'user:notes'), undefined)
   assert.equal(await store.files(skill.id), join(own, 'map-video')); assert.equal(await store.files('user:gone'), undefined); assert.equal(await store.files(), undefined)
   // Never a way out of the folder.
-  for (const id of ['user:../../project', 'user:..', 'user:.hidden', 'film-review']) assert.throws(() => store.dir(id), /找不到/)
+  for (const id of ['user:../../project', 'user:..', 'user:.hidden', 'map-video']) assert.throws(() => store.dir(id), /找不到/)
   if (process.platform !== 'win32') {
     await fs.symlink(home, join(own, 'map-video/all'))
     assert.match((await find(store, 'user:map-video'))!.problem!, /不能包含链接/)
@@ -51,18 +42,20 @@ test('a folder is enough: found at once, with its files, and wrong ones say why'
 test("a project's skill is asked about, again when anything in it changes, and only then takes a name", async (t) => {
   const { store, project, other, state, open } = await setup(t), dir = join(project, '.bohu/skills/story')
   await put(dir, { 'SKILL.md': doc('story', '本项目分镜'), 'scripts/a.sh': 'echo 1' })
+  const mine = await store.save({ scope: 'user', title: 'story', summary: '', instructions: '我的' })
   let skill = (await find(store, 'project:story'))!
-  assert.deepEqual([skill.ask, skill.group], ['new', '项目'])
-  assert.ok(await find(store, 'story'), 'ours stays until this one may be used')
+  assert.deepEqual([skill.ask, skill.scope], ['new', 'project'])
+  assert.ok(await find(store, mine), 'one\'s own stays until this one may be used')
   await assert.rejects(store.files(skill.id), /有变化/); await assert.rejects(store.allow(skill.id, 'other'), /重新确认/); await assert.rejects(store.copy(skill.id), /先确认/)
   await store.allow(skill.id, skill.digest!)
-  assert.equal((await find(store, 'project:story'))!.ask, undefined); assert.equal(await find(store, 'story'), undefined)
+  assert.equal((await find(store, 'project:story'))!.ask, undefined); assert.equal(await find(store, mine), undefined)
   assert.equal(await store.files(skill.id), dir)
   assert.equal((await find(await open(), 'project:story'))!.ask, undefined, 'remembered')
   await fs.writeFile(join(dir, 'scripts/a.sh'), 'echo 2')
   skill = (await find(store, 'project:story'))!
   assert.equal(skill.ask, 'changed'); await assert.rejects(store.files(skill.id), /有变化/)
   await store.allow(skill.id, skill.digest!)
+  await store.remove(mine)
   assert.equal(await store.copy(skill.id), 'user:story'); assert.deepEqual((await find(store, 'user:story'))?.files, undefined, 'the one in the project goes first')
   // The same folder in another project is another matter.
   await fs.cp(join(project, '.bohu'), join(other, '.bohu'), { recursive: true }); state.root = other
@@ -99,9 +92,9 @@ test('writing, editing, importing and removing', async (t) => {
 })
 
 test('skills of earlier versions move into folders once', async (t) => {
-  const { store } = await setup(t), old = [{ id: 'a', group: '我的', title: '选题', summary: 's', instructions: 'i' }, { id: 'b', group: '我的', title: '选题', summary: 's', instructions: 'other', slug: 'topic' }, { title: '', summary: '', instructions: '' }]
+  const { store } = await setup(t), old = [{ id: 'a', title: '选题', summary: 's', instructions: 'i' }, { id: 'b', title: '选题', summary: 's', instructions: 'other', slug: 'topic' }, { title: '', summary: '', instructions: '' }]
   assert.deepEqual(await store.adopt(old), ['']); assert.deepEqual(await store.adopt(old), [''])
-  assert.deepEqual((await store.list()).filter((s) => s.scope === 'user').map((s) => [s.title, s.instructions]).sort(), [['选题', 'i'], ['选题', 'other']])
+  assert.deepEqual((await store.list()).map((s) => [s.title, s.instructions]).sort(), [['选题', 'i'], ['选题', 'other']])
 })
 
 test('an agent hears where the files are, and only the skill of this turn', () => {

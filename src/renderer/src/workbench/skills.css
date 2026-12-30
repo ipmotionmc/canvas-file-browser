@@ -27,8 +27,6 @@
 .skill-card strong{display:block;color:var(--night-text,#263142);font-size:16px;font-weight:600;margin:19px 0 4px}
 .skill-card small{font-size:11px;color:var(--night-muted,#7b8594)}
 .skill-icon {display:grid;place-items:center;border-radius:11px;width:39px;height:39px;background:var(--night-green-wash,#e7f4ee);color:var(--night-green,#278271)}
-.skill-icon.i-works,.skill-icon.i-story{color:var(--night-blue,#476eae);background:var(--night-blue-wash,#eaf1fc)}
-.skill-icon.i-download,.skill-icon.i-review{color:var(--night-blue,#8364b0);background:var(--night-inset,#f1edfc)}
 .wb .skill-icon svg{width:20px;height:20px}
 .skill-page :is(form,article){max-width:640px;margin:auto;display:grid;gap:16px}
 .skill-page :is(form,article) p{margin-top:0}
@@ -40,24 +38,11 @@
 .wb .capture-status span{flex:1;min-width:140px;overflow-wrap:anywhere}
 .wb .capture-status button{color:inherit;border:1px solid var(--night-line,#d4e3df);background:var(--night-panel,white);border-radius:7px;padding:5px 8px;font-size:12px}
 .wb .capture-status[data-error=true]{background:var(--night-warm-wash,#fdf3ec);color:var(--night-warm,#9f472a)}
-.skill-limits { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px }
-.skill-limits:empty { display:none }
-.skill-limits input { min-width:0 }
-.skill-icon.i-research { color:var(--night-blue,#3756a4);background:var(--night-blue-wash,#e9effe) }
-.research-steps { display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-radius:10px;background:var(--night-surface,#eef5f4);color:var(--night-green,#286659);font-size:13px }
-.research-steps svg { opacity:.6 }
 .skill-page article label.skill-table { display:flex;align-items:center;gap:9px;padding:11px 12px;background:var(--night-surface,#edf6f3);border-radius:9px;color:var(--night-green,#265d52) }
 .skill-table input { accent-color:#197665;flex:none }
 .skill-table span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .skill-library-actions { display:flex;gap:6px;align-items:center;flex-wrap:wrap }
 .skill-card p { display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden }
-.skill-icon.i-cut { background:var(--night-warm-wash,#fff0db); color:var(--night-warm,#945d24) }
-.cut-options { display:grid; gap:15px; margin-top:4px }
-.cut-ratios,.cut-mode { display:flex; gap:6px; flex-wrap:wrap }
-.cut-ratios button,.cut-mode button { border:1px solid var(--edge); background:var(--night-panel,white); border-radius:10px }
-.cut-ratios button[aria-pressed=true],.cut-mode button[aria-pressed=true] { border-color:var(--night-strong-line,#77b5a7); color:var(--night-green,#126653); background:var(--night-surface,#eff8f5) }
-.cut-mode button { display:grid; justify-content:start; text-align:left; padding:15px; flex:1 1 164px }
-.cut-mode button span { font-size:12px; color:var(--night-muted,#667587) }
 .skill-page details summary { color:var(--night-body,#536379); font-size:13px; cursor:pointer }
 .skill-page .skill-error { margin:0 0 18px;white-space:pre-line }
 .skill-page .skill-note { padding:10px 13px;border-radius:9px;background:var(--night-warm-wash,#fdf3ec);color:var(--night-warm,#8f4a2a) }
@@ -70,3 +55,8 @@
 /* Cards of one row are as tall as the tallest. What is in them starts at the top. */
 .skill-grid button.skill-card { display:grid;align-content:start;justify-content:stretch;justify-items:stretch;gap:0 }
 .skill-page .skill-place button.ui-select { border:1px solid var(--night-line,#dbe2e8) }
+.skill-empty { max-width:520px;margin:8vh auto 0;display:grid;justify-items:center;gap:14px;text-align:center }
+.skill-empty .skill-icon { width:52px;height:52px;border-radius:15px }
+.wb .skill-empty .skill-icon svg { width:25px;height:25px }
+.skill-page .skill-empty p { margin:0 }
+.skill-empty .skill-actions { justify-content:center;margin-top:12px }

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { editSkillDocument, maxSkillBytes, readSkillDocument, skillName, writeSkillDocument } from '@core/skillDocument'
-import { byOrder, officialSkill, type Skill, type SkillDraft, type SkillInfo, type SkillScope } from '@core/skills'
+import type { Skill, SkillDraft, SkillInfo, SkillScope } from '@core/skills'
 import type { Broadcast, Registry } from '../host'
 import { atomicFile } from '../projectStorage'
 
@@ -14,15 +14,13 @@ export const projectSkills = (root: string) => join(root, '.bohu', 'skills')
 
 interface Options {
   userData: string
-  /** The skills that come with the application. */
-  builtin?: string
   root(): string | null
   broadcast: Broadcast
   trash(path: string): Promise<void>
 }
 type Held = { path: string; size: number; stamp: string }
 
-/** Skills are folders with a SKILL.md: ours, one's own and those of the open project. */
+/** Skills are folders with a SKILL.md: one's own and those of the open project. */
 export class SkillStore {
   private state: z.infer<typeof saved> = { version: 1, allowed: {} }
   private digests = new Map<string, { stamp: string; digest: string }>()
@@ -49,7 +47,7 @@ export class SkillStore {
   /** One change at a time. */
   private queue<T>(work: () => Promise<T>) { const run = this.tail.then(work, work); this.tail = run.catch(() => {}); return run }
   private changed() { this.options.broadcast('skills:changed') }
-  private place(scope: Exclude<SkillScope, 'builtin'>) {
+  private place(scope: SkillScope) {
     if (scope === 'user') return this.own
     const root = this.options.root()
     if (!root) throw Error('请先打开项目')
@@ -87,34 +85,33 @@ export class SkillStore {
     return digest
   }
   private async read(scope: SkillScope, dir: string): Promise<SkillInfo | undefined> {
-    const name = basename(dir), id = scope === 'builtin' ? name : scope + ':' + name
-    const group = scope === 'project' ? '项目' as const : '我的' as const
+    const name = basename(dir), id = scope + ':' + name
     try {
       const files = await this.held(dir), main = files.find(f => f.path === 'SKILL.md')
       // Any other folder that happens to be here.
       if (!main) return
       if (main.size > maxSkillBytes) throw Error('SKILL.md 超过 160 KB，请把资料拆到同一文件夹的其他文件里')
       const skill = readSkillDocument(await fs.readFile(join(dir, 'SKILL.md'), 'utf8'), id)
-      const info: SkillInfo = { ...(scope === 'builtin' ? officialSkill(skill) : { ...skill, group }), scope, files: files.filter(f => f !== main).map(f => f.path) }
+      const info: SkillInfo = { ...skill, scope, files: files.filter(f => f !== main).map(f => f.path) }
       if (scope !== 'project') return info
       const digest = await this.digest(dir, files), agreed = this.state.allowed[this.key(dir)]
       return { ...info, digest, ...(agreed !== digest && { ask: agreed ? 'changed' : 'new' }) }
     } catch (error) {
-      return { id, scope, group, title: name, summary: '', instructions: '', files: [], problem: error instanceof Error ? error.message : String(error) }
+      return { id, scope, title: name, summary: '', instructions: '', files: [], problem: error instanceof Error ? error.message : String(error) }
     }
   }
-  private async folder(scope: SkillScope, dir?: string) {
-    const items = dir ? await fs.readdir(dir, { withFileTypes: true }).catch(() => []) : []
-    const found = await Promise.all(items.filter(i => i.isDirectory() && !i.name.startsWith('.')).map(i => this.read(scope, join(dir!, i.name))))
+  private async folder(scope: SkillScope, dir: string) {
+    const items = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    const found = await Promise.all(items.filter(i => i.isDirectory() && !i.name.startsWith('.')).map(i => this.read(scope, join(dir, i.name))))
     return found.filter(s => s !== undefined)
   }
   async list(): Promise<SkillInfo[]> {
     const root = this.options.root(), project = root ? projectSkills(root) : undefined
-    const [own, shared, ours] = await Promise.all([this.folder('user', this.own), this.folder('project', project), this.folder('builtin', this.options.builtin)])
+    const [own, shared] = await Promise.all([this.folder('user', this.own), project ? this.folder('project', project) : []])
     this.watch([this.own, ...(project ? [project] : [])])
     // Nothing takes the place of another skill before it can be used itself.
     const names = new Set<string>(), all: SkillInfo[] = []
-    for (const skill of [...shared, ...own, ...ours.sort(byOrder)]) {
+    for (const skill of [...shared, ...own]) {
       const name = skill.id.replace(/^(user|project):/, '')
       if (names.has(name)) continue
       if (!skill.problem && !skill.ask) names.add(name)
@@ -139,11 +136,11 @@ export class SkillStore {
     }
   }
 
-  /** Where a skill of a person or a project is. Never one of ours, which are inside the application. */
+  /** Where a skill is. */
   dir(id: string) {
     const [, scope, name] = /^(user|project):([^/\\]+)$/.exec(id) ?? []
     if (!scope || name.startsWith('.')) throw Error('找不到这个技能，请刷新')
-    return join(this.place(scope as 'user' | 'project'), name)
+    return join(this.place(scope as SkillScope), name)
   }
   /** The folder an agent may read for this turn. Nothing for a skill that is only text, or is gone since it was chosen. */
   async files(id?: string) {
