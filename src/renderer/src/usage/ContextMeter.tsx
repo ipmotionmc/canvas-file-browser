@@ -8,7 +8,7 @@ import type { Locale } from '@core/preferences'
 import { Popover } from '../ui/Popover'
 import { toast } from '../ui/ops'
 import { phone } from '../sources/runtime'
-import { agoText, useNow, useUsage } from './store'
+import { agoText, sourceNames, useNow, useUsage } from './store'
 import './usage.css'
 
 const names: Record<ContextPart, string> = { results: '工具结果', talk: '对话内容', rest: '对话与系统说明', tools: '系统工具', mcp: 'MCP 工具', prompt: '系统提示词', system: '系统与工具说明', skills: '技能', notes: 'MCP 使用说明', agents: '子 Agent', memory: '记忆文件' }
@@ -58,7 +58,7 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
     setAnswer(await load()); setSaving(false)
   }
   // A limit above what the model holds would change nothing.
-  const limits = contextLimits.filter((n) => n === answer.limit || answer.limit || n < use.window)
+  const limits = contextLimits[session.provider].filter((n) => n === answer.limit || answer.limit || n < use.window)
   const row = (id: string, name: string, n: number, out = false) => {
     const items = lists[id], cells = <><i aria-hidden /><span>{tr(name)}{!!items?.length && <small>{items.length}<ChevronRight aria-hidden /></small>}</span><em>{text(n)}</em><b>{out ? '—' : share(n)}</b></>
     return items?.length ? <details key={id} name="context-part" data-part={id}><summary>{cells}</summary>
@@ -72,8 +72,8 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
       {parts.length ? parts.map((p) => <i key={p.id} data-part={p.id} style={{ width: p.tokens / use.window * 100 + '%' }} />) : <i data-part="rest" style={{ width: full + '%' }} />}
       {buffer > 0 && <i data-part="buffer" style={{ width: buffer / use.window * 100 + '%' }} />}
     </div>
-    {session.provider === 'claude' && !phone ? <>
-      <label className="context-limit" title={tr('对所有 Claude Code 会话生效')}><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
+    {!phone ? <>
+      <label className="context-limit" title={tr('对所有 {cli} 会话生效').replace('{cli}', sourceNames[session.provider])}><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
         <option value="">{tr('自动')}</option>{limits.map((n) => <option key={n} value={n}>{text(n)}</option>)}</select><ChevronDown aria-hidden /></span></label>
       <p>{busy ? tr('修改后从下一条消息起生效。') : tr('调低更省额度，较早的内容会更早被总结。')}</p>
     </> : <p>{use.compactAt ? tr('到 {n}% 时自动压缩').replace('{n}', String(Math.round(use.compactAt / use.window * 100))) : tr('接近用满时自动压缩')}</p>}
@@ -81,6 +81,7 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
       <section>{parts.map((p) => row(p.id, names[p.id], p.tokens))}</section>
       <section>{buffer > 0 && row('buffer', '自动压缩预留', buffer)}{row('free', '剩余空间', free)}</section>
       {use.later && <section>{!!use.later.mcp && row('later', 'MCP 工具（按需加载）', use.later.mcp, true)}{!!use.later.system && row('later-system', '系统工具（按需加载）', use.later.system, true)}</section>}
+      {use.estimated && <p>{tr('总量是准确值，分类按会话记录估算。')}</p>}
     </div>
     <footer>
       <p><span>{busy ? tr('本轮结束后可以压缩') : compacted ? tr('{time}压缩过').replace('{time}', agoText(compacted, now, locale)) : tr('压缩后聊天记录仍保留')}</span>

@@ -3,8 +3,8 @@ import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
 import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
 import { claudeStep, stepActivity } from '@core/toolStep'
 import { addTokens, noTokens, pictureSize, shareTokens, type ContextItem, type ContextLists, type ContextUse, type ModelTokens } from '@core/usage'
-import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, relative, sep } from 'node:path'
+import { basename } from 'node:path'
+import { folderOf } from './codexRecord'
 import { cliEnvironment, executablePaths } from './discovery'
 import { scopedPath } from './files'
 import { WORKSPACE_INSTRUCTIONS } from './codex'
@@ -21,12 +21,6 @@ const count = (u: any) => ({ input: (Number(u?.input_tokens) || 0) + (Number(u?.
 const PARTS: Record<string, keyof NonNullable<ContextUse['parts']>> = { system_prompt: 'prompt', system_tools: 'tools', mcp_tools: 'mcp', mcp_instructions: 'notes', custom_agents: 'agents', skills: 'skills', memory_files: 'memory', messages: 'talk' }
 /** The CLI fetches the limit it works with after it started. Until then it tells the largest one the model has. */
 const settling = 10_000
-/** Where a file is, short enough to read: within the project, or from the home folder. */
-function folderOf(path: string, cwd: string) {
-  const inside = relative(cwd, path), home = relative(homedir(), path)
-  const short = !inside.startsWith('..') && !isAbsolute(inside) ? inside : !home.startsWith('..') && !isAbsolute(home) ? '~' + sep + home : path
-  return dirname(short) === '.' ? undefined : dirname(short)
-}
 function claudeLists(u: any, cwd: string): ContextLists {
   const list = (items: any[] | undefined, name: (item: any) => ContextItem) => (items ?? []).filter(i => i?.tokens > 0).map(name).sort((a, b) => b.tokens - a.tokens).slice(0, 300)
   const tool = (t: any): ContextItem => ({ name: String(t.name).replace(/^mcp__(.+?)__/, ''), ...(t.serverName && { from: /^canvas_/.test(t.serverName) ? '唐伯虎' : String(t.serverName).replace(/^claude_ai_/, '').replaceAll('_', ' ') }), tokens: t.tokens })

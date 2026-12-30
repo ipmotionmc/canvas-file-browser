@@ -142,6 +142,27 @@ test('service refuses cross-workspace references before invoking the CLI', async
   assert.equal(second.status, 'idle')
 })
 
+test('where a conversation compacts is chosen for each CLI, kept, and given to its runs', async t => {
+  const root = await fixture(t, () => service.dispose()), work = join(root, 'work'), limits: unknown[] = [], shown: unknown[] = []
+  await fs.mkdir(work)
+  const run = async (_path: string, session: AgentSession, _prompt: string, sink: AgentSink, _signal: AbortSignal, ...rest: unknown[]) => { sink.sessionId('native'); limits.push([session.provider, (rest.at(-1) as { limit?: number }).limit]) }
+  const open = () => new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {}, detect: async () => (['claude', 'codex'] as const).map(provider => ({ provider, available: true, executable: 'fake' })), runners: { codex: run, claude: run },
+    usage: { meter: () => ({}), held: () => undefined, context: (_id, use, settled) => { shown.push([use.window, settled]) } }, resting: async (_path, _session, limit) => ({ used: 1, window: limit ?? 258400 }), titles: { name: async () => '', rename: async () => {} } })
+  let service = open(); await service.initialize()
+  const codex = await service.create('codex', work), claude = await service.create('claude', work)
+  const say = async (session: AgentSession) => { await service.send({ sessionId: session.id, text: '好', references: [] }); await eventually(() => !agentBusy(session.status)) }
+  await say(codex)
+  await assert.rejects(service.setContextLimit(codex.id, 50), /无效/)
+  await service.setContextLimit(codex.id, 150000)
+  assert.deepEqual(shown, [[150000, true]], 'the figures follow at once')
+  await say(codex); await say(claude)
+  await service.setAutoApprove(true)
+  await service.dispose(); service = open(); await service.initialize()
+  assert.equal((await service.context(codex.id)).limit, 150000); assert.equal((await service.context(claude.id)).limit, undefined)
+  await service.setContextLimit(codex.id, null)
+  assert.deepEqual(await service.context(codex.id), {})
+  assert.deepEqual(limits, [['codex', undefined], ['codex', 150000], ['claude', undefined]])
+})
 test('a conversation is compacted on request, once at a time, and says so', async t => {
   const root = await fixture(t, () => service.dispose()), work = join(root, 'work'), kept = new Map<string, { used: number; window: number }>()
   await fs.mkdir(work)

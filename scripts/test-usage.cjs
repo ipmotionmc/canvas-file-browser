@@ -139,7 +139,7 @@ async function test(win) {
   const choose = value => run(`(e=>{e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.context-choice select'))`)
   await choose('200000')
   await until(async () => await text('.context-meter') === '25%' && /5 万 \/ 20 万/.test(await text('.context-card')), 'a lower limit')
-  assert.equal(JSON.parse(readFileSync(join(profile, 'agent-preferences.json'), 'utf8')).contextLimit, 200000)
+  assert.equal(JSON.parse(readFileSync(join(profile, 'agent-preferences.json'), 'utf8')).contextLimits.claude, 200000)
   await choose('')
   await until(async () => await text('.context-meter') === '5%', 'back to the CLI\'s own')
   await choose('200000')

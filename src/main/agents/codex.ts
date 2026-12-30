@@ -10,7 +10,8 @@ import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput } from './imageInput'
 import { StdioRpc } from './transport'
-import { pictureSize, shareTokens } from '@core/usage'
+import { pictureSize, shareTokens, type ContextUse } from '@core/usage'
+import { CodexRecord } from './codexRecord'
 import { codexLimits } from '../usage/accounts'
 import { MEDIA_INSTRUCTIONS, type MediaToolBridge } from '../media/contracts'
 import { CONVERSATION_INSTRUCTIONS } from './conversation'
@@ -45,7 +46,26 @@ export async function defaultCodexModel(rpc: Pick<StdioRpc, 'call'>): Promise<st
   throw new Error('Codex 未返回可用的默认模型，请检查 CLI 版本和登录账号。')
 }
 
-export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean }
+export interface CodexOptions { compatibility?: boolean; fork?: boolean; /** Summarizes the conversation instead of sending a message. */ compact?: boolean; /** Tokens to work within before it compacts by itself. */ limit?: number }
+
+function codexContext(record: CodexRecord, limit?: number, used = record.used, window = record.window): ContextUse | undefined {
+  if (!used || !window) return
+  return { used, window: Math.min(window, limit ?? window), ...(limit && { limit, compactAt: Math.min(window, limit) }), ...record.detail(used) }
+}
+/** How full a conversation at rest is. Codex only tells where its record is: no model, nothing written. */
+export async function restingCodex(executable: string, session: AgentSession, limit?: number) {
+  await bohu.prepare()
+  const rpc = new StdioRpc(executable, codexArgs(true), codexEnv(cliEnvironment(executable, await executablePaths())), session.cwd)
+  try {
+    await rpc.call('initialize', { clientInfo: { name: 'canvas_file_browser', title: PRODUCT_NAME, version: '0.1.0' }, capabilities: { experimentalApi: true } }, 15000)
+    rpc.send({ method: 'initialized', params: {} })
+    const path = (await rpc.call('thread/read', { threadId: session.providerSessionId, includeTurns: false }, 15000))?.thread?.path
+    if (typeof path !== 'string') return
+    const record = new CodexRecord(path, session.cwd)
+    await record.read()
+    return codexContext(record, limit)
+  } finally { rpc.close() }
+}
 
 // Fork only as a user-selected recovery action, before submitting any input.
 // A locked writer can simply be an idle desktop tab, or a still-running task.
@@ -61,12 +81,12 @@ export async function forkConversation(rpc: Pick<StdioRpc, 'call'>, threadId: st
   return result
 }
 
-export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false }: CodexOptions = {}): Promise<void> {
+export async function runCodex(executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references: AgentReference[] = [], media?: MediaToolBridge,browser?:AgentBrowser, retryWithDefault = false, env?: NodeJS.ProcessEnv, { compatibility = false, fork = false, compact = false, limit }: CodexOptions = {}): Promise<void> {
   if (signal.aborted) throw new Error('任务已停止')
   // Older profiles can resume a copy made using the local HTTP provider.
   // Registration alone does not select it for an existing thread.
   await bohu.prepare()
-  const args = codexArgs(compatibility || !!session.providerSessionId)
+  const args = codexArgs(compatibility || !!session.providerSessionId, limit)
   const rpc = new StdioRpc(executable, args, codexEnv(env ?? cliEnvironment(executable, await executablePaths())), session.cwd)
   let threadId = session.providerSessionId
   const tools = browserTools(browser)
@@ -86,6 +106,14 @@ export async function runCodex(executable: string, session: AgentSession, prompt
   let before: { input: number; cached: number; output: number } | undefined, earlier: typeof before
   // A call is reported once its tools are done, and what they gave back is in the next one.
   let held = 0, asked: [string, number][] = [], done: [string, number][] = []
+  // What fills the context comes from the record, a moment after the total.
+  let record: CodexRecord | undefined, telling: Promise<void> | undefined, again = false, full: [used: number, window: number] | undefined
+  const tell = (): Promise<void> => {
+    if (telling) { again = true; return telling }
+    return telling = (async () => {
+      do { again = false; if (!record || !full) return; await record.read(); const use = codexContext(record, limit, ...full); if (use && !signal.aborted) sink.context?.(use, true) } while (again)
+    })().catch(() => { /* The total is known without it. */ }).finally(() => { telling = undefined })
+  }
   let settled = false
   let finish!: () => void
   let fail!: (error: Error) => void
@@ -215,7 +243,8 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       if (compact && earlier) before ??= earlier
       before ??= { input: now.input - call.input, cached: now.cached - call.cached, output: now.output - call.output }
       sink.usage?.({ models: { [session.usedModel ?? session.model ?? 'codex']: { input: now.input - before.input, cached: now.cached - before.cached, output: now.output - before.output } },
-        ...(modelContextWindow && { context: { used, window: modelContextWindow } }) })
+        ...(modelContextWindow && { context: { used, window: Math.min(modelContextWindow, limit ?? modelContextWindow) } }) })
+      if (modelContextWindow) { full = [used, modelContextWindow]; void tell() }
     }
     if (message.method === 'account/rateLimits/updated') sink.account?.(codexLimits(p.rateLimits))
     if (message.method === 'error' && p.willRetry) sink.activity('连接中断，Codex 正在重试')
@@ -245,6 +274,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
         ? await forkConversation(rpc, threadId, params, signal)
         : await rpc.call('thread/resume', { ...params, threadId, excludeTurns: true })
     threadId = result.thread.id
+    if (typeof result.thread.path === 'string') record = new CodexRecord(result.thread.path, session.cwd)
     if (dynamicTools.length && !(wider && threadId === session.providerSessionId)) session.mediaToolsVersion = version
     sink.sessionId(threadId!)
     if (typeof result.model === 'string' && result.model) sink.model?.(result.model)
@@ -256,7 +286,8 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       // The turn that does it announces itself.
       await rpc.call('thread/compact/start', { threadId })
       if (signal.aborted) abort()
-      return await completion
+      await completion
+      return await Promise.race([tell(), new Promise<void>(done => setTimeout(done, 3000).unref())])
     }
     sink.activity('Codex 正在处理任务')
     const turn = await rpc.call('turn/start', { ...override, threadId, cwd: session.cwd, input: codexInput(prompt, references), approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [session.cwd], networkAccess: false } })
@@ -269,5 +300,6 @@ export async function runCodex(executable: string, session: AgentSession, prompt
     })
     if (signal.aborted) abort()
     await completion
+    await Promise.race([tell(), new Promise<void>(done => setTimeout(done, 3000).unref())])
   } finally { signal.removeEventListener('abort', abort); rpc.close() }
 }
