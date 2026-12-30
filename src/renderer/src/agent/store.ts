@@ -4,7 +4,8 @@ import { recentFolders, sessionProject } from '../workbench/sessionProjects'
 import { useUi } from '../ui/store'
 import { phone } from '../sources/runtime'
 import { create } from 'zustand'
-import { agentBusy, findModel, type AgentModel, type RetryStrategy, type ApprovalMode, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type WorkspaceView } from '@core/agent'
+import { latestUpdates } from './latestUpdates'
+import { agentBusy, findModel, type AgentModel, type RetryStrategy, type ApprovalMode, type AgentInstallation, type AgentProvider, type AgentReference, type AgentSendInput, type AgentSession, type AgentEvent, type WorkspaceView } from '@core/agent'
 
 const read = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Keep working if browser storage is full. */ } }
@@ -96,11 +97,11 @@ export const useAgent = create<AgentUi>((set, get) => ({
   sidebarWidth: Math.min(560, Math.max(320, Number(read('agent-width', 425)) || 380)),
   provider: storedProvider === 'claude' ? 'claude' : 'codex', pendingDirectory: null,
   drafts: read('agent-drafts', {}), sending: false, error: null,
-  upsert: session => set(state => {
+  upsert: session => { updates?.drop(session.id); set(state => {
     const previous = state.sessions.find(s => s.id === session.id)
     const projectRoot = session.projectRoot ?? previous?.projectRoot ?? sessionProject(session, recentFolders())
     return { sessions: [{ ...session, projectRoot }, ...state.sessions.filter(s => s.id !== session.id)].sort((a,b) => b.updatedAt - a.updatedAt) }
-  }),
+  }) },
   setView: view => { save('agent-view', view); set({ view }) },
   setWidth: width => { save('agent-width', width); set({ sidebarWidth: width }) },
   setProvider: provider => { save('agent-provider', provider); set({ provider, newApproval: 'ask' }) },
@@ -243,6 +244,7 @@ export const useAgent = create<AgentUi>((set, get) => ({
 /** Phones read a conversation when it is opened, instead of all of them at the start. */
 export const readConversation = (id: string) => (window.desktop.agent as { open?(id: string): Promise<void> }).open?.(id)
 
+let updates: ReturnType<typeof latestUpdates<AgentEvent>> | undefined
 export function connectAgentStore(onCompleted: (session: AgentSession) => void) {
   let alive = true, hydrating = true
   const stopProject = useUi.subscribe((next, prior) => {
@@ -251,7 +253,8 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
   activateProject(useUi.getState().root?.path ?? null)
   const buffered = new Map<string, AgentSession>()
   const bufferedModes: Record<string, ApprovalMode> = {}
-  const unsubscribe = window.desktop.agent.onEvent(event => {
+  const take = (event: AgentEvent) => {
+    if (!alive) return
     const mode = event.approvalMode ?? 'ask'
     if (hydrating) bufferedModes[event.session.id] = mode
     const modes = useAgent.getState().approvalModes
@@ -261,7 +264,13 @@ export function connectAgentStore(onCompleted: (session: AgentSession) => void) 
     const previous = useAgent.getState().sessions.find(session => session.id === event.session.id)
     useAgent.getState().upsert(event.session)
     if (previous && agentBusy(previous.status) && !agentBusy(event.session.status) && !previous.compacting) onCompleted(event.session)
+  }
+  updates = latestUpdates({
+    key: event => event.session.id, apply: take,
+    // Nothing may hide that a turn began or ended.
+    urgent: event => hydrating || useAgent.getState().sessions.find(session => session.id === event.session.id)?.status !== event.session.status,
   })
+  const unsubscribe = window.desktop.agent.onEvent(updates.push)
   void window.desktop.agent.snapshot().then(snapshot => {
     if (!alive) return
     const sessions = new Map(snapshot.sessions.map(session => [session.id, session]))

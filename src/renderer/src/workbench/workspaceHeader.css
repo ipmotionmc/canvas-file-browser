@@ -58,9 +58,11 @@
 .wb-tab-row .upload { flex:none; -webkit-app-region:no-drag; }
 .wb .wb-tab-row .origin-action { color:var(--night-green,#196957); }
 
-/* Use the same row for path entry or for dropping files on an ancestor. */
-.wb .wb-tab-row:has(.editing-path) > :not(#directory-bar),
-.wb-space:has(#stage.moving:not(.layout-moving)) .wb-tab-row:has(#directory-bar) > :not(#directory-bar) { display:none; }
+/* Use the same row for path entry or for dropping files on an ancestor.
+   In two steps: `:has() > :not()` alone makes the browser style the whole page again for every letter typed anywhere. */
+.wb .wb-tab-row:has(.editing-path),
+.wb-space:has(#stage.moving:not(.layout-moving)) .wb-tab-row:has(#directory-bar) { --row-is-path:1; }
+@container style(--row-is-path:1) { .wb .wb-space .wb-tab-row > :not(#directory-bar) { display:none; } }
 .wb-space:has(#stage.moving:not(.layout-moving)) :is(#directory-bar,.location-bar) { max-width:none; flex:1; }
 .wb-space:has(#stage.moving:not(.layout-moving)) #crumbs :is(.crumb-parent,.crumb-divider) { display:flex; color:var(--night-muted,#647183); }
 .wb-space:has(#stage.moving:not(.layout-moving)) #crumbs button.drop-hover { color:var(--night-green,#196957); background:var(--night-green-wash,#d9eee5); }

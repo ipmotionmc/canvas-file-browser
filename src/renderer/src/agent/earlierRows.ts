@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { TimelineRow } from './timeline'
 
-const PAGE = 40, SEEK = 20
+const PAGE = 40, SEEK = 20, MOST = 120
 
 /** Where a page that ends before `end` begins. It starts with a user's message when one is close, so no answer appears without its question. */
 export function pageStart(rows: readonly TimelineRow[], end: number) {
@@ -14,8 +14,15 @@ export function pageStart(rows: readonly TimelineRow[], end: number) {
   return from
 }
 
-/** Show the latest part of a conversation and add earlier pages as the person scrolls up, without moving what they are reading. */
-export function useEarlierRows(rows: readonly TimelineRow[], wanted = -1) {
+/** Where the shown part begins once more has arrived at its end. Without this a conversation that stays open keeps every row it
+ * ever showed, and each letter typed below it takes longer. */
+export function trimmedStart(rows: readonly TimelineRow[], start: number) {
+  return rows.length - start > MOST ? pageStart(rows, rows.length) : start
+}
+
+/** Show the latest part of a conversation and add earlier pages as the person scrolls up, without moving what they are reading.
+ * Someone at the latest message, which `following` tells, keeps only the latest part. */
+export function useEarlierRows(rows: readonly TimelineRow[], wanted = -1, following?: RefObject<boolean>) {
   const [from, setFrom] = useState(() => pageStart(rows, rows.length))
   const more = useRef<HTMLButtonElement>(null)
   const kept = useRef<{ box: HTMLElement; row: Element; top: number } | undefined>(undefined)
@@ -30,6 +37,8 @@ export function useEarlierRows(rows: readonly TimelineRow[], wanted = -1) {
     if (box && row) kept.current = { box, row, top: row.getBoundingClientRect().top }
     setFrom(next)
   }, [])
+  // Only as rows arrive, so a page the person asked for is never taken away at once.
+  useLayoutEffect(() => { if (following?.current && wanted < 0) setFrom(trimmedStart(rows, latest.current.start)) }, [rows.length])
   const earlier = useCallback(() => show(pageStart(latest.current.rows, latest.current.start)), [show])
   useLayoutEffect(() => {
     const place = kept.current

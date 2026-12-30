@@ -11,6 +11,7 @@ import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft, ChevronL
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
 import { useEarlierRows } from './earlierRows'
+import { same } from './same'
 import { runningStepShown, sessionTimeline, type TimelineRow } from './timeline'
 import { skillPrompt } from '@core/skills'
 import { useComposerPicker } from './ComposerPicker'
@@ -34,7 +35,7 @@ import { openProjectPath } from '../ui/ops'
 import { ProjectTasks } from '../workbench/ProjectTasks'
 import { goBack, isMobile, useMobile } from '../mobile/nav'
 import { showCanvas } from '../mobile/pages'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type RefObject } from 'react'
 import { agentBusy, mentioned, mentionParts, AGENT_LABELS, type AgentAnswer, type AgentReference, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
 import { Icon } from '../ui/Icon'
@@ -46,6 +47,8 @@ import { MediaJobCard } from './MediaJobCard'
 import { CodexInstall } from './CodexInstall'
 
 const basename = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? path
+/** The prompt grows with its text through `field-sizing`. Older phones do not know it. */
+const sizesItself = CSS.supports('field-sizing', 'content')
 const statusText: Record<AgentSession['status'], string> = { idle: '准备就绪', starting: '正在连接', running: '进行中', waiting: '等你确认', completed: '已完成', stopped: '已停止', failed: '未完成' }
 
 function AgentMark({ provider }: { provider: string }) { return <span className={'agent-mark ' + provider}>{provider === 'claude' ? '✳' : 'C'}</span> }
@@ -100,14 +103,15 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       return next.caret
     },
   })
-  const following = useRef(true)
+  const following = useRef(true), scrolled = useRef(0)
   const [detecting, setDetecting] = useState(false)
   const [stopping, setStopping] = useState(false)
   useEffect(() => {
-    const input = textRef.current
+    // Only where the stylesheet cannot do it. Measuring here lays out the whole page for every letter.
+    const input = sizesItself ? null : textRef.current
     if (input) { input.style.height = 'auto'; input.style.height = Math.min(140, Math.max(isMobile() ? 28 : 42, input.scrollHeight)) + 'px' }
   }, [draft.text, state.view, state.sidebarWidth])
-  useEffect(() => { following.current = true }, [session?.id, state.view])
+  useEffect(() => { following.current = true; scrolled.current = 0 }, [session?.id, state.view])
   useEffect(() => { if (following.current && messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight }, [session, state.view])
   // The keyboard of a phone takes half the height. Whoever was at the latest message stays there.
   useEffect(() => {
@@ -192,10 +196,15 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   return <>
     <section className="agent-panel" aria-label={tr('Agent 对话')} hidden={state.view === 'workspace'}>
       <header className="agent-panel-heading">{mobile && <button className="icon-btn phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button>}<div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2>{mobile && <small>{basename(session?.projectRoot ?? root?.path ?? '')}</small>}</div><div className="agent-heading-actions">{state.view === 'conversation' && <>{!foreign && <ProjectTasks/>}<button className="icon-btn" aria-label={tr(phone ? '画布' : '恢复三栏')} title={tr(phone ? '画布' : '恢复三栏')} onClick={() => mobile ? showCanvas() : state.setView('split')}>{mobile ? <Shapes /> : <PanelsTopLeft />}</button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}{!phone && <button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button>}</div></header>
-      <div className="agent-messages" ref={messagesRef} onScroll={event => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}>
+      <div className="agent-messages" ref={messagesRef} onScroll={event => {
+        const el = event.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 90
+        // A picture that arrives also moves the end away. Only going up means the person wants to stay there.
+        following.current = end || following.current && el.scrollTop >= scrolled.current
+        scrolled.current = el.scrollTop
+      }}>
         {session?.partial && <div className="agent-reading" role="status">{unread ? <>{unread}<button onClick={() => read(session.id)}>{tr('重试')}</button></> : <><span className="agent-spinner" />{tr('正在读取对话…')}</>}</div>}
         {!session?.messages.length && !session?.partial && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
-        {session && feed && <Conversation key={session.id} session={session} rows={feed.displayRows} linked={linked} />}
+        {session && feed && <Conversation key={session.id} session={session} rows={feed.displayRows} linked={linked} following={following} />}
         {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? (runningStepShown(session) ? tr('本轮进行中') : session.activity) : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
         {session?.error && !busy && <AgentFailure key={'failure:' + session.id} session={session} detecting={detecting} onRestore={() => {
@@ -321,19 +330,22 @@ function ForeignProject({ session }: { session: AgentSession }) {
 
 /** A long conversation holds thousands of elements. Draw it again only when the conversation itself
  * changes, not while the person types, picks files or moves the canvas. */
-const Conversation = memo(function Conversation({ session, rows, linked }: { session: AgentSession; rows: TimelineRow[]; linked?: SequenceSelection }) {
+const Conversation = memo(function Conversation({ session, rows, linked, following }: { session: AgentSession; rows: TimelineRow[]; linked?: SequenceSelection; following: RefObject<boolean> }) {
   const tr = useT()
-  const { start, more, earlier } = useEarlierRows(rows, linked ? rows.findIndex(row => row.id === linked.messageId) : -1)
-  return <>{start > 0 && <button ref={more} type="button" className="agent-earlier" onClick={earlier}>{tr('更早的消息')}</button>}{rows.slice(start).map(row => {
-    if (row.kind === 'tools') return <ToolSteps key={row.id} tools={row.tools} cwd={session.cwd} open={path => void previewAgentFile(path)} image={name => assetUrl('agent-image', session.id + '/' + name)} />
-    if (row.kind === 'workspace') return <WorkspaceStep key={row.id} sessionId={session.id} message={row.message}
-      cwd={session.cwd} assets={row.assets} active={linked?.messageId === row.id ? linked : undefined} />
-    if (row.kind === 'media') return <MediaJobCard key={row.id} jobs={row.jobs} cwd={session.cwd} />
-    return <Message key={row.id} message={row.message} files={row.files} provider={session.provider} cwd={session.cwd} />
-  })}</>
+  const { start, more, earlier } = useEarlierRows(rows, linked ? rows.findIndex(row => row.id === linked.messageId) : -1, following)
+  return <>{start > 0 && <button ref={more} type="button" className="agent-earlier" onClick={earlier}>{tr('更早的消息')}</button>}{rows.slice(start).map(row =>
+    <Row key={row.id} row={row} sessionId={session.id} provider={session.provider} cwd={session.cwd} active={linked?.messageId === row.id ? linked : undefined} />)}</>
 })
 
-const Message = memo(function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
+/** While an agent works the conversation arrives anew several times a second, mostly unchanged. Only rows that say something else are drawn. */
+const Row = memo(function Row({ row, sessionId, provider, cwd, active }: { row: TimelineRow; sessionId: string; provider: string; cwd: string; active?: SequenceSelection }) {
+  if (row.kind === 'tools') return <ToolSteps tools={row.tools} cwd={cwd} open={path => void previewAgentFile(path)} image={name => assetUrl('agent-image', sessionId + '/' + name)} />
+  if (row.kind === 'workspace') return <WorkspaceStep sessionId={sessionId} message={row.message} cwd={cwd} assets={row.assets} active={active} />
+  if (row.kind === 'media') return <MediaJobCard jobs={row.jobs} cwd={cwd} />
+  return <Message message={row.message} files={row.files} provider={provider} cwd={cwd} />
+}, same)
+
+function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
   const tr = useT()
   // Files the text mentions show as chips where they are mentioned; the row above keeps the others.
   const inline = message.role === 'user' ? mentioned(message.text, message.references ?? []) : new Set<string>()
@@ -357,7 +369,7 @@ const Message = memo(function Message({ message, provider, cwd, files }: { files
     </div>}
     {references}{content}
   </article>
-})
+}
 
 /** Text remains escaped by React; code fences get their own copyable block. */
 function MessageText({ text, cwd, files, references }: { text: string; cwd: string; files?: ReadonlyMap<string,string>; references?: AgentReference[] }) {
