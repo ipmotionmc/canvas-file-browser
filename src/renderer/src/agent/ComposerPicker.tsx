@@ -91,8 +91,10 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
     }
     if (cwd) return matchFiles(directory?.files ?? [], cwd, query.value).map((file) => ({ file }))
     const needle = query.value.toLowerCase()
-    const matches = skills.map((skill) => {
-      const names = [skill.title, skill.slug ?? ''].map((name) => name.toLowerCase())
+    // Those not installed come up when somebody looks for one, and while there is nothing else.
+    const known = skills.filter((skill) => skill.scope !== 'library')
+    const matches = (needle || !known.length ? skills : known).map((skill) => {
+      const names = [skill.title, skill.slug ?? '', ...(skill.scope === 'library' ? [tr(skill.title)] : [])].map((name) => name.toLowerCase())
       const rank = names.includes(needle)
         ? 0
         : names.some((name) => name.startsWith(needle))
@@ -230,12 +232,12 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
       </div>
       <div role="listbox" id={id} aria-label={label}>
         {choices.map(({ file, whole, skill }, i) => {
-          const title = file ? file.name : skill.title
+          const title = file ? file.name : skill.scope === 'library' ? tr(skill.title) : skill.title
           const detail = whole
             ? tr('引用整个文件夹')
             : file
             ? relativeName(cwd!, file.path)
-            : skill.summary
+            : skill.scope === 'library' ? tr(skill.summary) : skill.summary
           const used = file
             ? local?.references.some((item) => item.path === file.path)
             : local?.skill === skill.title
@@ -260,7 +262,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
                 <FileMark path={file.path} name={file.name} />
               )}
               <span className="picker-body">
-                <strong>{title}{skill?.scope === 'project' && <em>{tr('项目')}</em>}</strong>
+                <strong>{title}{skill && skill.scope !== 'user' && <em>{tr(skill.scope === 'project' ? '项目' : '安装并使用')}</em>}</strong>
                 {detail !== title && (
                   <small dir={file && !whole ? 'rtl' : 'auto'}>
                     <bdi>{detail}</bdi>

@@ -14,7 +14,7 @@ import { AgentFailure } from './AgentFailure'
 import { useEarlierRows } from './earlierRows'
 import { same } from './same'
 import { runningStepShown, sessionTimeline, type TimelineRow } from './timeline'
-import { agreed } from '../workbench/skillCatalog'
+import { readySkill } from '../workbench/skillCatalog'
 import { useComposerPicker } from './ComposerPicker'
 import { replaceSuggestion } from './composerSuggestions'
 import { PromptMentions } from './PromptMentions'
@@ -100,9 +100,9 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       }
       const next = replaceSuggestion(draft.text, query, '')
       state.draft(next.text)
-      const attach = () => state.setSkill({ title: skill.title, instructions: skill.instructions, id: skill.id })
-      if (!skill.ask) attach()
-      else void agreed(skill).then(yes => { if (yes) attach(); textRef.current?.focus() })
+      const attach = ({ id, title, instructions } = skill) => state.setSkill({ id, title, instructions })
+      if (!skill.ask && skill.scope !== 'library') attach()
+      else void readySkill(skill).then(ready => { if (ready) attach(ready); textRef.current?.focus() })
       return next.caret
     },
   })

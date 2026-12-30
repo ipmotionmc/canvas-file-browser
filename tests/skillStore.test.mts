@@ -9,10 +9,10 @@ import { userPrompt, validateInput } from '../src/main/agents/prompt.ts'
 const doc = (name: string, title = name, body = '正文') => `---\nname: ${name}\ndescription: 说明\nmetadata:\n  display-name: ${title}\n---\n\n${body}\n`
 const put = async (dir: string, files: Record<string, string>) => { for (const [path, text] of Object.entries(files)) { await fs.mkdir(join(dir, path, '..'), { recursive: true }); await fs.writeFile(join(dir, path), text) } }
 async function setup(t: TestContext) {
-  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'bohu-skills-'))), project = join(home, 'project'), other = join(home, 'other'), state = { root: project as string | null, changes: 0, trashed: [] as string[], trash: true }
+  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'bohu-skills-'))), project = join(home, 'project'), other = join(home, 'other'), state = { root: project as string | null, changes: 0, trashed: [] as string[], trash: true, library: undefined as string | undefined }
   await fs.mkdir(project); await fs.mkdir(other)
   const open = async () => {
-    const store = new SkillStore({ userData: join(home, 'data'), root: () => state.root, broadcast: () => { state.changes++ },
+    const store = new SkillStore({ userData: join(home, 'data'), library: state.library, root: () => state.root, broadcast: () => { state.changes++ },
       trash: async (path) => { if (!state.trash) throw Error('no trash'); state.trashed.push(path); await fs.rm(path, { recursive: true }) } })
     await store.start({ handle: () => {} })
     t.after(() => store.dispose())
@@ -103,4 +103,43 @@ test('an agent hears where the files are, and only the skill of this turn', () =
   assert.match(userPrompt(input, [], '/skills/map'), /仅本轮使用技能「沙盘」[^]*scripts\/run\.py[^]*"\/skills\/map"/)
   assert.doesNotMatch(userPrompt(input, []), /这个文件夹/); assert.doesNotMatch(userPrompt({ ...input, skill: undefined }, [], '/skills/map'), /这个文件夹/)
   assert.throws(() => validateInput({ ...input, skill: { ...input.skill!, id: 5 as never } }))
+})
+
+test('the library offers skills, and installing one makes it one\'s own', async (t) => {
+  const { state, open, home } = await setup(t), own = join(home, 'data/skills'), library = state.library = join(home, 'library')
+  await fs.cp(join(import.meta.dirname, '../skills'), library, { recursive: true })
+  let store = await open()
+  const offered = await store.list()
+  assert.ok(offered.length >= 10); assert.deepEqual(offered.filter((s) => s.scope !== 'library' || s.problem), [])
+  assert.equal(offered[0].id, 'library:storyboard-production'); assert.equal(await store.files(offered[0].id), undefined)
+  assert.throws(() => store.dir(offered[0].id), /找不到/)
+  await put(join(library, 'film-review'), { 'scripts/frames.py': 'print(1)' })
+  assert.equal(await store.install('library:film-review'), 'user:film-review')
+  assert.equal(await find(store, 'library:film-review'), undefined); assert.equal(await store.files('user:film-review'), join(own, 'film-review'), 'with everything beside it')
+  assert.equal((await find(store, 'user:film-review'))!.update, undefined); await assert.rejects(store.install('library:film-review'), /同名/)
+  for (const id of ['library:../x', 'library:.x', 'library:none', 'film-review', 'project:film-review']) await assert.rejects(store.install(id), /找不到/)
+
+  // The application brings another version of it.
+  await put(join(library, 'film-review'), { 'scripts/frames.py': 'print(2)' }); store = await open()
+  assert.equal((await find(store, 'user:film-review'))!.update, 'new'); await store.install('user:film-review')
+  assert.equal(await fs.readFile(join(own, 'film-review/scripts/frames.py'), 'utf8'), 'print(2)'); assert.equal((await find(store, 'user:film-review'))!.update, undefined)
+  // Changed here: said so, never replaced by itself, and what was here goes to the trash.
+  await store.save({ id: 'user:film-review', scope: 'user', title: '我的审阅', summary: '', instructions: '我的做法' })
+  assert.equal((await find(store, 'user:film-review'))!.update, undefined, 'nothing newer to take')
+  await put(join(library, 'film-review'), { 'scripts/frames.py': 'print(3)' })
+  assert.deepEqual([(await find(store, 'user:film-review'))!.update, (await find(store, 'user:film-review'))!.instructions], ['edited', '我的做法'])
+  state.trashed.length = 0; await store.install('user:film-review')
+  assert.deepEqual(state.trashed, [join(own, 'film-review')]); assert.notEqual((await find(store, 'user:film-review'))!.instructions, '我的做法')
+  await store.remove('user:film-review'); assert.ok(await find(store, 'library:film-review'), 'can be installed again')
+  // One of the same name that somebody wrote is left alone.
+  await put(join(own, 'story'), { 'SKILL.md': doc('story', '我写的') })
+  assert.equal((await find(store, 'user:story'))!.update, undefined); assert.equal(await find(store, 'library:story'), undefined); await assert.rejects(store.install('library:story'), /同名/)
+})
+
+test('skills of the library name tools that exist', async () => {
+  const { descriptions } = await import('../src/main/media/contracts.ts'), tools = new Set([...Object.keys(descriptions), 'douyin_workspace'])
+  for (const name of await fs.readdir(join(import.meta.dirname, '../skills'))) {
+    const text = await fs.readFile(join(import.meta.dirname, '../skills', name, 'SKILL.md'), 'utf8')
+    for (const [tool] of text.matchAll(/\b(?:media|douyin|canvas)_[a-z_]+/g)) assert.ok(tools.has(tool), name + ' names ' + tool)
+  }
 })

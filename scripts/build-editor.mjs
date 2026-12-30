@@ -52,12 +52,16 @@ function buildEditor(keep = false) {
 }
 
 /**
- * Copies the plugins that come with the application, with the editor inside.
+ * Copies the plugins and skills that come with the application, with the editor inside.
  * @param required false while developing: without a connection everything but the editor still works
  */
 export function copyPlugins(to, required = true) {
   rmSync(to, { recursive: true, force: true })
   cpSync(join(root, 'plugins'), to, { recursive: true })
+  // The skills that can be installed are folders of the same kind and stay beside them.
+  const skills = join(to, '../skills')
+  rmSync(skills, { recursive: true, force: true })
+  cpSync(join(root, 'skills'), skills, { recursive: true })
   try { buildEditor() } catch (error) {
     if (required) throw error
     return console.warn('剪辑器没有构建，其他功能不受影响：' + error.message)
