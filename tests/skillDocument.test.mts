@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { editSkillDocument, readSkillDocument, writeSkillDocument } from '../src/core/skillDocument.ts'
+import { skillGuide } from '../src/core/skills.ts'
 
 test('an application skill survives SKILL.md export and preview without acquiring executable abilities', () => {
   const skill = {
     id: '1234',
-    group: '我的' as const,
     title: '评论选题',
     summary: '反馈 #1: 归类',
     instructions: '## 要求\n\n引用原表行号。\n\n---\n结束',
@@ -20,7 +20,6 @@ test('only allow instruction and display fields, not embedded task attributes', 
     '---\nname: sample\ndescription: >-\n  read\n  comments\ncapture: download\nid: research\ngroup: 采集\n---\nReview.'
   assert.deepEqual(readSkillDocument(text, 'new'), {
     id: 'new',
-    group: '我的',
     title: 'sample',
     slug: 'sample',
     summary: 'read comments',
@@ -39,15 +38,9 @@ test('invalid documents fail before saving a skill', () => {
     assert.throws(() => readSkillDocument(text, 'new'))
 })
 
-test('creative workflows can be imported and round-tripped as ordinary skills', async () => {
-  const { readFile } = await import('node:fs/promises')
-  for (const name of ['creative-memory', 'film-review', 'revise-shot']) {
-    const source = await readFile(new URL('../skills/' + name + '/SKILL.md', import.meta.url), 'utf8')
-    const skill = readSkillDocument(source, name)
-    assert.equal(skill.slug, name)
-    assert.equal(skill.capture, undefined)
-    assert.deepEqual(readSkillDocument(writeSkillDocument(skill), name), skill)
-  }
+test('what an agent is told about skills is a format that is read', () => {
+  const example = /```\n(---[^]*?)\n```/.exec(skillGuide)![1].replace('<和文件夹相同的名称>', 'hook')
+  assert.equal(readSkillDocument(example, 'x').slug, 'hook')
 })
 
 test('editing keeps what the author wrote in the header', () => {

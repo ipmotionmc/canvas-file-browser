@@ -48,6 +48,7 @@ async function test(win) {
   const type = (selector, text) => run(`(e=>{e.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(selector)}))`)
   const key = name => run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${name}',bubbles:true,cancelable:true}));0`)
   const open = async () => { await press(button('技能中心', '.wb-sidebar'), 'skills'); await until("document.querySelector('.skill-grid')", 'the page') }
+  const open2 = () => press(button('技能中心', '.wb-sidebar'), 'skills')
   const last = () => JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1))
   const sent = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).length
   const send = async text => { const before = sent(); await type('#agent-prompt', text); await until("!document.querySelector('.agent-send[type=submit]').disabled", 'ready'); await run("document.querySelector('.agent-send[type=submit]').click()"); for (let n = 0; n < 200 && sent() === before; n++) await wait(40); assert.equal(sent(), before + 1); await until("!document.querySelector('.agent-send.stop')", 'answered') }
@@ -59,7 +60,7 @@ async function test(win) {
   await until(card('旧技能'), 'moved'); await until(card('本片风格'), 'the project\'s')
   assert.equal(await run("localStorage.getItem('workbench.personal-skills.v1')"), null); assert.ok(await run("localStorage.getItem('workbench.personal-skills.v1.moved')"))
   const [moved] = fs.readdirSync(own); assert.match(fs.readFileSync(join(own, moved, 'SKILL.md'), 'utf8'), /display-name: 旧技能[^]*先读后写/)
-  assert.equal(await run("document.querySelectorAll('.skill-card').length"), 16)
+  assert.equal(await run("document.querySelectorAll('.skill-card').length"), 2)
   await shot('center')
 
   // A folder that appears is there at once, and so is what changes in it. One that is wrong says why.
@@ -97,8 +98,14 @@ async function test(win) {
   await type('.skill-page form input', 'Shot list'); await type('.skill-page textarea', '列出镜头'); await shot('new'); await press(button('保存技能')); await until(card('Shot list'), 'made'); assert.ok(fs.existsSync(join(shared, 'shot-list/SKILL.md')))
   await press(card('Shot list')); assert.ok(!await run("!!document.querySelector('.skill-note')"), 'nothing to ask about one written here')
   await press(button('存为个人技能')); await until("document.querySelector('.skill-grid')", 'kept'); assert.ok(fs.existsSync(join(own, 'shot-list/SKILL.md')))
+  assert.ok(!await run("document.querySelector('.skill-page').innerText.includes('采集')"))
   await press(button('让 Agent 来写')); await until("document.querySelector('#agent-prompt').value==='帮我写一个技能：'", 'asks an agent'); assert.match(await run("document.querySelector('.agent-reference.agent-skill').innerText"), /写一个技能/)
-  nativeTheme.themeSource = 'dark'; await until("document.documentElement.dataset.theme==='dark'", 'dark'); await open(); await shot('dark')
+  await send('帮我写一个技能：检查开头'); assert.ok(last().said.includes('.bohu/skills/'), 'and says where and how')
+  // With none at all the page says what they are for.
+  for (const dir of [own, shared]) for (const name of fs.readdirSync(dir)) fs.rmSync(join(dir, name), { recursive: true })
+  await open2(); await until("document.querySelector('.skill-empty')", 'empty'); await shot('empty')
+  await run("document.querySelector('.skill-page [aria-label=关闭技能中心]').click()"); await type('#agent-prompt', '/'); await until("/还没有技能/.test(document.querySelector('.composer-picker')?.innerText)", 'none to choose'); await key('Escape'); await type('#agent-prompt', '')
+  nativeTheme.themeSource = 'dark'; await until("document.documentElement.dataset.theme==='dark'", 'dark'); await open2(); await until("document.querySelector('.skill-empty')", 'empty in the dark'); await shot('dark')
   console.log('PASS moved, found, changed, edited, imported, asked, refused, given to the agent, project and personal, removed')
 }
 const fail = error => { console.error('FAIL at', step, error); app.exit(1) }

@@ -61,8 +61,6 @@ export interface WorkspaceOptions {
   webDone?(session: object): void
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
   plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
-  /** The folder with the skills that come with the application. */
-  skills?: string
 }
 
 /** Everything behind the interface that does not need a native window. */
@@ -94,7 +92,7 @@ export class Workspace {
         rmdirEmpty: path => this.files!.removeEmptyFolder(path),
       },
     })
-    this.skills = new SkillStore({ userData: options.userData, builtin: options.skills, root: () => this.root, broadcast: options.broadcast, trash: options.trash })
+    this.skills = new SkillStore({ userData: options.userData, root: () => this.root, broadcast: options.broadcast, trash: options.trash })
     this.plugins = new PluginService({
       userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
       tools: async () => {

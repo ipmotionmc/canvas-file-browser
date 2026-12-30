@@ -1,4 +1,3 @@
-import { native } from '../sources/runtime'
 import {
   useEffect,
   useId,
@@ -11,7 +10,7 @@ import {
 } from 'react'
 import { Check, ChevronLeft, ChevronRight, Folder, Sparkles } from 'lucide-react'
 import type { AgentReference } from '@core/agent'
-import { ownSkill, type SkillInfo } from '@core/skills'
+import type { SkillInfo } from '@core/skills'
 import { useT } from '../preferences/i18n'
 import { loadSkills, useSkills } from '../workbench/skillCatalog'
 import { FileMark } from './AgentFiles'
@@ -42,13 +41,12 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
   const current = request?.scope === scope && request.text === text ? request : undefined
   const query = current?.query, folder = current?.folder
   const cwd = query?.kind === 'file' ? local?.cwd : undefined
-  const desktop = !!local
   const all = useSkills((s) => s.list), asking = query?.kind === 'skill'
   // Folders change without telling. What is there now shows at once, and what is new a moment later.
   useEffect(() => { if (asking) void loadSkills().catch(() => {}) }, [asking])
   const skills = useMemo(
-    () => asking ? all.filter((s) => !s.problem && (ownSkill(s) || ((desktop || !s.output) && (native || !s.capture)))) : [],
-    [asking, all, desktop]
+    () => asking ? all.filter((s) => !s.problem) : [],
+    [asking, all]
   )
 
   useEffect(() => {
@@ -94,14 +92,14 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
     if (cwd) return matchFiles(directory?.files ?? [], cwd, query.value).map((file) => ({ file }))
     const needle = query.value.toLowerCase()
     const matches = skills.map((skill) => {
-      const names = [skill.title, skill.slug ?? skill.id, tr(skill.title)].map((name) => name.toLowerCase())
+      const names = [skill.title, skill.slug ?? ''].map((name) => name.toLowerCase())
       const rank = names.includes(needle)
         ? 0
         : names.some((name) => name.startsWith(needle))
           ? 1
           : names.some((name) => name.includes(needle))
             ? 2
-            : tr(skill.summary).toLowerCase().includes(needle)
+            : skill.summary.toLowerCase().includes(needle)
               ? 3
               : -1
       return { skill, rank }
@@ -206,7 +204,7 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
 
   const label = cwd ? tr('引用工作目录中的文件') : tr('选择技能')
   const empty = !cwd
-    ? tr('没有匹配的技能')
+    ? tr(skills.length ? '没有匹配的技能' : '还没有技能，可以在技能中心新建或导入')
     : !listing
       ? tr('读取中…')
       : listing.failed
@@ -232,14 +230,12 @@ export function useComposerPicker({ input, scope, text, local, apply }: Options)
       </div>
       <div role="listbox" id={id} aria-label={label}>
         {choices.map(({ file, whole, skill }, i) => {
-          const title = file ? file.name : ownSkill(skill) ? skill.title : tr(skill.title)
+          const title = file ? file.name : skill.title
           const detail = whole
             ? tr('引用整个文件夹')
             : file
             ? relativeName(cwd!, file.path)
-            : ownSkill(skill)
-              ? skill.summary
-              : tr(skill.summary)
+            : skill.summary
           const used = file
             ? local?.references.some((item) => item.path === file.path)
             : local?.skill === skill.title
