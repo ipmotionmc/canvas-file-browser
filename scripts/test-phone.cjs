@@ -137,6 +137,7 @@ async function test(win) {
   await until(() => run("/亮起的那一刻/.test(document.querySelector('.agent-messages')?.innerText) && !!document.querySelector('.agent-foreign')"), 'conversation of another project')
   assert.equal((await desk('window.desktop.root()')).path, root)
   await shot('phone-4-foreign')
+  await until(() => run("!document.documentElement.dataset.turn"), 'the page has slid in')
   await press("document.querySelector('.agent-foreign button')")
   await until(() => run("!document.querySelector('.agent-foreign') && !!document.querySelector('#agent-prompt')?.offsetParent && /亮起的那一刻/.test(document.querySelector('.agent-messages')?.innerText)"), 'going on')
   await until(() => desk("document.querySelector('#crumbs .current, #directory-bar .current')?.innerText.includes('灯塔短片')"), 'the computer follows')
