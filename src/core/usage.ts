@@ -17,6 +17,8 @@ export interface ContextUse {
   tools?: { name: string; tokens: number }[]
   /** The limit somebody chose for it. */
   limit?: number
+  /** What the model itself holds. The window can be smaller, by a choice made here or by the CLI's own. */
+  full?: number
   /** Kept free to write the summary in. */
   buffer?: number
   /** Tools the CLI knows by name and reads up on when it needs them. Not in the context. */
@@ -35,7 +37,13 @@ export type ContextLists = Partial<Record<typeof contextLists[number], ContextIt
 /** What there is to see and set about one conversation's context. */
 export interface ContextAnswer { lists?: ContextLists; /** Tokens to work within, for every conversation with this CLI here. Without one the CLI decides. */ limit?: number }
 /** Limits a person can choose. Claude Code takes 100,000 to 1,000,000. */
-export const contextLimits: Record<AgentProvider, readonly number[]> = { claude: [200_000, 300_000, 500_000, 700_000], codex: [100_000, 150_000, 200_000] }
+export const contextLimits: Record<AgentProvider, readonly number[]> = { claude: [200_000, 300_000, 500_000, 700_000, 1_000_000], codex: [100_000, 150_000, 200_000, 300_000, 400_000, 500_000, 700_000] }
+/** Those the model has room for. More would change nothing. The CLI may work within less than the model holds, so its
+ * window alone says little: only Codex always tells the model's own. The one in use stays, chosen with another model. */
+export function limitChoices(provider: AgentProvider, use: Pick<ContextUse, 'window' | 'full'>, chosen?: number) {
+  const full = use.full ?? (provider === 'codex' ? use.window : Infinity)
+  return contextLimits[provider].filter((n) => n === chosen || n <= full)
+}
 type Measured = { role: string; title?: string; tokens?: number; compact?: { failed?: string } }
 /** What fills the context. A CLI guesses what each result takes from its text, often far too little. What the steps
  * really added was measured, so it counts wherever it is known, and is all there is for a CLI that tells only the total. */

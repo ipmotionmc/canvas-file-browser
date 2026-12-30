@@ -24,7 +24,7 @@ if (process.argv.includes('--version')) { console.log('2.1.352 (test)'); process
 let held = 0
 const held_file = ${JSON.stringify(join(tmp, 'held.json'))}, go = ${JSON.stringify(join(tmp, 'go'))}
 const hold = n => fs.writeFileSync(held_file, String(held = n))
-const size = +(/autoCompactWindow\\D+(\\d+)/.exec(process.argv.join(' ')) || [])[1] || 1000000
+const size = +(/autoCompactWindow\\D+(\\d+)/.exec(process.argv.join(' ')) || [])[1] || (fs.existsSync(${JSON.stringify(join(tmp, 'own'))}) ? 400000 : 1000000)
 const context = () => { const total = fs.existsSync(held_file) ? +fs.readFileSync(held_file, 'utf8') : 0; return { totalTokens: total, maxTokens: size, rawMaxTokens: size, percentage: total / size * 100, isAutoCompactEnabled: true, autoCompactThreshold: size - 33000,
   categories: [['system_prompt', 3000], ['system_tools', 13000], ['mcp_tools', 1000], ['mcp_instructions', 400], ['mcp_tools_deferred', 69000, 'deferred'], ['system_tools_deferred', 26900, 'deferred'], ['memory_files', 600], ['skills', 2000], ['messages', total - 20000], ['autocompact_buffer', 33000, 'buffer'], ['free_space', size - total - 33000, 'free']].map(([id, tokens, kind = 'used']) => ({ id, name: id, tokens, kind })),
   mcpTools: [{ name: 'mcp__canvas_media__canvas_look', serverName: 'canvas_media', tokens: 1000, isLoaded: true }, ...Array.from({ length: 117 }, (_, i) => ({ name: 'mcp__claude_ai_Docs__tool_' + i, serverName: 'claude_ai_Docs', tokens: 590, isLoaded: false }))],
@@ -69,7 +69,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
  send({ type: 'system', subtype: 'init', session_id, model })
  send({ type: 'assistant', session_id, parent_tool_use_id: null, message: { id: 'a' + Date.now(), model, usage, content: [{ type: 'text', text: 'reply' }] } })
  send({ type: 'result', session_id, subtype: 'success', is_error: false, result: 'reply', queued_turn_count: 0, usage,
-   modelUsage: { [model]: { inputTokens: (old + turn) / 2 - (old ? 2000 : 1000), cacheReadInputTokens: (old + turn) / 2, cacheCreationInputTokens: 0, outputTokens: old ? 2000 : 1000, contextWindow: size, costUSD: 1 } } })
+   modelUsage: { [model]: { inputTokens: (old + turn) / 2 - (old ? 2000 : 1000), cacheReadInputTokens: (old + turn) / 2, cacheCreationInputTokens: 0, outputTokens: old ? 2000 : 1000, contextWindow: 1000000, costUSD: 1 } } })
  }
 })
 `, { mode: 0o700 })
@@ -137,6 +137,17 @@ async function test(win) {
   await shot('context-dark'); nativeTheme.themeSource = 'light'
   // A lower limit holds for the next run of the CLI, and the figures follow at once.
   const choose = value => run(`(e=>{e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.context-choice select'))`)
+  const choices = () => run("[...document.querySelectorAll('.context-choice option')].map(o=>o.textContent).join(' ')")
+  assert.equal(await choices(), '自动 20 万 30 万 50 万 70 万 100 万')
+  // The CLI can work within less than the model holds, by itself. More can still be chosen.
+  writeFileSync(join(tmp, 'own'), '')
+  await choose('1000000')
+  await until(async () => /5 万 \/ 100 万/.test(await text('.context-card')) && !await run("document.querySelector('.context-choice select').disabled"), 'as much as the model holds')
+  assert.equal(JSON.parse(readFileSync(join(profile, 'agent-preferences.json'), 'utf8')).contextLimits.claude, 1000000)
+  await choose('')
+  await until(async () => /5 万 \/ 40 万/.test(await text('.context-card')) && !await run("document.querySelector('.context-choice select').disabled"), 'the limit of the CLI itself')
+  assert.equal(await choices(), '自动 20 万 30 万 50 万 70 万 100 万', 'and still more to choose')
+  await shot('context-own'); rmSync(join(tmp, 'own'))
   await choose('200000')
   await until(async () => await text('.context-meter') === '25%' && /5 万 \/ 20 万/.test(await text('.context-card')), 'a lower limit')
   assert.equal(JSON.parse(readFileSync(join(profile, 'agent-preferences.json'), 'utf8')).contextLimits.claude, 200000)
