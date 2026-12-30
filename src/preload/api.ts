@@ -86,6 +86,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       return ()=>{ipc.removeListener('browser:progress',update)}
     },
     action: (action: import('@core/browser').BrowserAction) => ipc.send('browser:action', action),
+    picture: (): Promise<string | null> => ipc.invoke('browser:picture'),
     onState: (listener: (state: import('@core/browser').BrowserState) => void) => {
       const update = (_event: unknown, state: import('@core/browser').BrowserState) => listener(state)
       ipc.on('browser:state', update)

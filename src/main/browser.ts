@@ -300,6 +300,12 @@ export function attachBrowser(win: BrowserWindow, root: () => string | null): Br
       throw Error('请选择有效的项目和技能')
     return invoke(req, root()!, new AbortController().signal)
   })
+  /** What the page looks like now, to stand in for it while a panel is open over it. */
+  shell.ipc.handle('browser:picture', async (event) => {
+    if (event.senderFrame !== shell.mainFrame || !view || !area) return null
+    const image = await view.webContents.capturePage()
+    return image.isEmpty() ? null : 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+  })
   shell.ipc.on('browser:action', (event, action: BrowserAction) => {
     if (event.senderFrame !== shell.mainFrame || !action) return
     switch (action.type) {

@@ -67,6 +67,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('close', (
  if (m.method === 'thread/resume') return send({ id: m.id, result: { thread: { id: 't1' }, model: 'test' } })
  if (m.method !== 'turn/start') return send({ id: m.id, result: { data: [] } })
  send({ id: m.id, result: { turn: { id: 'u1' } } })
+ const spent = { inputTokens: 40000, cachedInputTokens: 0, outputTokens: 500, totalTokens: 40500 }
  // Requests arrive as files, so the test decides each step from the last answer.
  for (let n = 1;; n++) {
   while (!fs.existsSync(base + '/ask-' + n)) await new Promise(r => setTimeout(r, 15))
@@ -75,6 +76,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('close', (
   fs.rmSync(base + '/ask-' + n)
   if (args.end) break
   const result = await call(args)
+  send({ method: 'thread/tokenUsage/updated', params: { threadId: 't1', turnId: 'u1', tokenUsage: { total: spent, last: spent, modelContextWindow: 200000 } } })
   fs.writeFileSync(base + '/tmp-' + n, JSON.stringify(result)); fs.renameSync(base + '/tmp-' + n, base + '/answer-' + n)
  }
  send({ method: 'item/completed', params: { threadId: 't1', item: { type: 'agentMessage', id: 'done' + Date.now(), text: '网页任务完成' } } })
@@ -140,6 +142,37 @@ async function test(win) {
   assert.match(picture.image, /^data:image\/jpeg;base64,/)
   assert.ok(picture.data.width > 300 && picture.data.width <= 1400)
   await shot('browser')
+
+  // Panels stay in front of the page: it steps aside, with a picture in its place, and goes on working.
+  const shown = () => win.contentView.children.some(v => v.getVisible())
+  const settled = async (want, label) => { for (let n = 0; n < 100; n++) { if (shown() === want) return; await wait(30) } throw Error(label) }
+  const over = sel => run(`(()=>{const a=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(),b=document.querySelector('.browser-viewport').getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top})()`)
+  assert.ok(shown())
+  for (const [button, panel] of [['.context-meter', '.context-card'], ['.agent-choice,.agent-model', '.agent-menu']]) {
+    step = panel
+    await until(`document.querySelector('${button}')`)
+    await run(`document.querySelector('${button}').click()`)
+    await until(`document.querySelector('${panel}')`)
+    // Wide enough to reach the page, as in a small window.
+    await run(`document.querySelector('${panel}').style.width='900px'`)
+    assert.ok(await over(panel))
+    await settled(false, 'The page still covers the panel')
+    await until("document.querySelector('.browser-still')?.naturalWidth>300", 'picture of the page')
+    await shot('under-' + panel.slice(1))
+    data = await act({ action: 'click', ref: ref(data, /button "开始"/) })
+    assert.ok(!shown())
+    await run("document.querySelector('.browser-viewport').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
+    await settled(true, 'The page did not come back')
+    await until("!document.querySelector('.browser-still')", 'picture gone')
+  }
+  // One that does not reach the page leaves it alone.
+  await run("document.querySelector('.context-meter').click()")
+  await until("document.querySelector('.context-card')")
+  await run("document.querySelector('.context-card').style.width='60px'")
+  await wait(500)
+  assert.ok(!await over('.context-card') && shown())
+  await run("document.querySelector('.context-meter').click()")
+  await settled(true, 'The page did not come back')
 
   // Fields
   const title = ref(data, /text input "标题"/)
