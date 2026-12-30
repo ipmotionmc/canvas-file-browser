@@ -10,12 +10,12 @@
   --night-blue:var(--ui-accent); --night-blue-wash:var(--ui-wash);
   --night-warm:var(--ui-warm); --night-warm-wash:var(--ui-warmWash);
 }
-:root[data-theme] :is(.wb,.cloud-login,.cloud-menu-layer,.canvas-menu-layer) {
+:root[data-theme] :is(.wb,.cloud-login,.canvas-menu-layer) {
   --edge:var(--ui-line); --ink:var(--ui-ink); --dim:var(--ui-muted);
   --soft:var(--ui-surface); --blue:var(--ui-accent);
   accent-color:var(--ui-accent);
 }
-:root[data-theme=dark] :is(.wb,.cloud-login,.cloud-menu-layer,.canvas-menu-layer) {
+:root[data-theme=dark] :is(.wb,.cloud-login,.canvas-menu-layer) {
   color-scheme:dark; --float:0 2px 8px #0002,0 9px 28px #0003;
 }
 [data-theme] .wb .wb-sidebar {background:var(--ui-sidebar)}

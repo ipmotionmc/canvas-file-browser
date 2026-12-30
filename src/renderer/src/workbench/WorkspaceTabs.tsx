@@ -1,5 +1,7 @@
 import { nodeTitle } from '@core/seed'
 import { useT } from '../preferences/i18n'
+import { confirmed } from '../ui/confirm'
+import { showPopup } from '../ui/CanvasMenu'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react'
 import { ChevronDown, Globe2, X } from 'lucide-react'
 import type { Entry, MenuItem } from '@core/types'
@@ -59,12 +61,14 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     else if (active?.path !== file.path) open([file], 0)
   }
 
-  function closeFiles(action: TabAction, file?: Entry) {
-    const state = useUi.getState()
-    if (state.root !== root) return
+  async function closeFiles(action: TabAction, file?: Entry) {
+    if (useUi.getState().root !== root) return
     const targets = tabTargets(tabs, file, action)
     const unsaved = targets.filter((t) => usePlugins.getState().dirty.has(t.path))
-    if (unsaved.length && !confirm(tr('插件中有未保存的修改，仍要关闭吗？') + '\n' + unsaved.map((t) => t.name).join('\n'))) return
+    if (unsaved.length && !(await confirmed({ title: tr('插件中有未保存的修改，仍要关闭吗？'), detail: unsaved.map((t) => t.name).join('\n'), action: tr('关闭') }))) return
+    // Read after the answer, which can take a while.
+    const state = useUi.getState()
+    if (state.root !== root) return
     const visible = state.preview?.files[state.preview.index]
     const update = closeFileTabs(state.tabs, targets, visible?.path, state.editingTab)
     if (update.tabs.length !== state.tabs.length) state.set(update)
@@ -99,11 +103,11 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
                 },
               ]
             : []),
-          { id: 'copy', label: tr('复制路径') },
+          { id: 'copy-path', label: tr('复制路径') },
         ]
       : [{ id: 'browser', label: tr('关闭浏览器') }, separator, closeItem('all')]
     try {
-      const choice = await host.popupMenu(
+      const choice = await showPopup(
         items,
         Math.round(event.clientX || left),
         Math.round(event.clientY || bottom)
@@ -113,7 +117,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
       if (file && !state.tabs.some((t) => t.id === file.id && t.path === file.path)) return
       if (choice === 'browser') set({ browser: 'closed' })
       else if (Object.hasOwn(tabActions, choice)) closeFiles(choice as TabAction, file)
-      else if (file && choice === 'copy') {
+      else if (file && choice === 'copy-path') {
         await host.copyText(file.path)
         toast(tr('已复制路径'), { kind: 'ok' })
       } else if (file && choice === 'reveal') await host.reveal(file.path)
@@ -131,10 +135,10 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
   async function showTabs(event: MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
     try {
-      const choice = await host.popupMenu(
+      const choice = await showPopup(
         [
           ...(browser !== 'closed' ? [{ id: 'browser', label: tr('浏览器') }] : []),
-          ...tabs.map((t, i) => ({ id: String(i), label: nodeTitle(t.name) + (active?.path === t.path ? '  ✓' : '') })),
+          ...tabs.map((t, i) => ({ id: 'tab:' + i, label: nodeTitle(t.name) + (active?.path === t.path ? '  ✓' : '') })),
           ...(tabs.length ? [separator, closeItem('all')] : []),
         ],
         Math.round(rect.left),
@@ -144,7 +148,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
       if (choice === null || state.root !== root) return
       if (choice === 'browser') return activate()
       if (choice === 'all') return closeFiles('all')
-      const match = state.tabs.find((t) => t.path === tabs[Number(choice)]?.path)
+      const match = state.tabs.find((t) => t.path === tabs[Number(choice.slice(4))]?.path)
       if (match) activate(match)
     } catch {
       toast(tr('无法打开标签列表，请重试'), { kind: 'bad' })

@@ -17,6 +17,7 @@ import { LocationTrail } from './LocationTrail'
 import { CornerUpLeft, LayoutGrid, List, Images, Scan, ChevronDown, Plus, Upload } from 'lucide-react'
 import { isMobile } from '../mobile/nav'
 import { desktop, native, host, phone } from '../sources/runtime'
+import { showPopup } from './CanvasMenu'
 
 const modes = [['canvas', '画布', Scan], ['grid', '网格', LayoutGrid], ['list', '列表', List], ['gallery', '图片墙', Images]] as const
 
@@ -97,7 +98,7 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
     if (!dir || operationLocked) return
     const rect = event.currentTarget.getBoundingClientRect(), active = engine, originalRoot = root
     try {
-      const id = await host.popupMenu([
+      const id = await showPopup([
         { id: 'destination', label: tr('添加到') + ' · ' + dir.name, enabled: false },
         { type: 'separator' },
         ...(phone ? [{ id: uploadItem.id, label: tr(uploadItem.label) }, { type: 'separator' as const }] : []),
@@ -105,8 +106,8 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
         { type: 'separator' },
         { id: 'folder', label: tr('文件夹'), accelerator: 'Shift+CmdOrCtrl+N' },
         ...(isMobile() ? [] : [{ type: 'separator' as const }]),
-        ...(isMobile() ? [{ id: 'new-file', label: tr('文件'), submenu: [...FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label) })), ...creators()] }]
-          : FILE_TEMPLATES.map(template => ({ id: template.id, label: tr(template.label),
+        ...(isMobile() ? [{ id: 'new-file', label: tr('文件'), submenu: [...FILE_TEMPLATES.map(template => ({ id: 'new:' + template.id, label: tr(template.label) })), ...creators()] }]
+          : FILE_TEMPLATES.map(template => ({ id: 'new:' + template.id, label: tr(template.label),
           ...(template.id === 'text' ? { accelerator: 'CmdOrCtrl+N' } : {}) }))),
         ...(!isMobile() && creators().length ? [{ type: 'separator' as const }, ...creators()] : []),
       ], Math.round(rect.left), Math.round(rect.bottom + 5))
@@ -117,7 +118,7 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
       else if (id === 'folder') await newFolder(dir)
       else if (id?.startsWith('plugin:')) await newPluginItem(dir, id)
       else {
-        const template = FILE_TEMPLATES.find(template => template.id === id)
+        const template = FILE_TEMPLATES.find(template => 'new:' + template.id === id)
         if (template) await newFile(dir, template.id)
       }
     } catch { toast(tr('无法打开添加菜单，请重试'), { kind: 'bad' }) }
@@ -128,7 +129,7 @@ export function TopBar({ onPick, onRoot, children }: { children: ReactNode; onPi
   const chooseView = async (event: MouseEvent<HTMLButtonElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     try {
-      const choice = await host.popupMenu([
+      const choice = await showPopup([
         ...modes.filter(([id]) => id !== 'canvas' || !isMobile()).map(([id, name]) => ({ id, label: tr(name) + (view === id ? '  ✓' : '') })),
         ...(view === 'canvas' ? [
           { type: 'separator' as const },

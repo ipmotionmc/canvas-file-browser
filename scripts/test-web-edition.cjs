@@ -72,7 +72,7 @@ app.whenReady().then(async () => {
   await enter('.pathbar input')
   await until("document.querySelector('.project-open')?.textContent==='project'")
   web.reload()
-  await until("document.querySelector('.agent-choice')?.innerText.includes('Claude') && document.querySelector('.agent-model')?.innerText.trim()==='Opus 9'")
+  await until("document.querySelector('.agent-run-model')?.innerText.trim()==='Opus 9'")
 
   for (const selector of ['.browser-add', '.wb.mac', '.recording-controls', '.agent-tools .lucide-paperclip']) assert.ok(!await run(`document.querySelector('${selector}')`), selector)
   await run("document.querySelector('.agent-choice').click()")
@@ -105,7 +105,7 @@ app.whenReady().then(async () => {
 
   // Plugins run here too. Their page has no origin, so it cannot use this session or read the workbench.
   writeFileSync(join(root, '对白.srt'), '1\n00:00:01,000 --> 00:00:02,000\n浏览器里的字幕\n')
-  const menu = async (label) => { await run("document.querySelector('.view-choice').click()"); const item = `[...document.querySelectorAll('.cloud-menu button')].find(b=>b.textContent.trim().startsWith('${label}'))`; await until(item); await run(item + '.click()') }
+  const menu = async (label) => { await run("document.querySelector('.view-choice').click()"); const item = `[...document.querySelectorAll('.canvas-menu button')].find(b=>b.textContent.trim().startsWith('${label}'))`; await until(item); await run(item + '.click()') }
   await menu(await run("document.documentElement.lang") === 'en' ? 'List' : '列表')
   const file = "document.querySelector('.directory-entry[title=\"对白.srt\"]')"
   await until(file)

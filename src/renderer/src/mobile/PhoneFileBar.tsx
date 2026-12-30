@@ -2,6 +2,7 @@ import { ChevronLeft, Ellipsis } from 'lucide-react'
 import type { Entry } from '@core/types'
 import { nodeTitle } from '@core/seed'
 import { useT } from '../preferences/i18n'
+import { showPopup } from '../ui/CanvasMenu'
 import { host } from '../sources/runtime'
 import { contextMenu } from '../ui/ops'
 import { useUi } from '../ui/store'
@@ -18,7 +19,7 @@ export function PhoneFileBar({ file, dir }: { file: Entry; dir: Entry }) {
     {media && <OriginButton key={file.path} entry={file} />}
     <button type="button" aria-label={tr('文件操作')} aria-haspopup="menu" onClick={async () => {
       if (!media) return void contextMenu({ x: 0, y: 0, target: file, dir, isRoot: false })
-      const id = await host.popupMenu([{ id: 'title', label: file.name, enabled: false }, { type: 'separator' }, { id: 'open', label: tr('下载到手机') }, { id: 'more', label: tr('更多操作') }], 0, 0)
+      const id = await showPopup([{ id: 'title', label: file.name, enabled: false }, { type: 'separator' }, { id: 'open', label: tr('下载到手机') }, { id: 'more', label: tr('更多操作') }], 0, 0)
       if (id === 'open') void host.open(file.path)
       if (id === 'more') void contextMenu({ x: 0, y: 0, target: file, dir, isRoot: false })
     }}><Ellipsis /></button>

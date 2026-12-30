@@ -1,6 +1,6 @@
 // npm run build && node_modules/.bin/electron scripts/test-plugins.cjs
 // Real windows, sandboxed pages, processes and FFmpeg: file and folder plugins, pictures, isolation, live reload.
-const { app, Menu } = require('electron')
+const { app } = require('electron')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const { cpSync, mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } = require('node:fs')
@@ -57,10 +57,7 @@ async function test(win) {
   }
   const within = (title) => async (code) => (await frame(title))?.executeJavaScript(code).catch(() => undefined)
   const inside = within('字幕'), at = within('剪辑')
-  // Native menus answer with the item named here.
-  let choice = ''
-  Menu.prototype.popup = function ({ callback }) { this.items.find((i) => i.label.replace(/ +✓$/, '') === choice)?.click(); callback?.() }
-  const view = async (name) => { choice = name; await run("document.querySelector('.view-choice').click()"); await wait(250) }
+  const view = async (name) => { await run("document.querySelector('.view-choice').click()"); const item = `[...document.querySelectorAll('.canvas-menu [role=menuitem]')].find(b=>b.textContent===${JSON.stringify(name)})`; await until(() => run('!!' + item), 'menu ' + name); await run(item + '.click()'); await wait(250) }
   const item = (name) => `document.querySelector('.directory button.directory-entry[title="${name}"]')`
   const open = async (name) => {
     if (!await run("!!document.querySelector('.directory')")) {

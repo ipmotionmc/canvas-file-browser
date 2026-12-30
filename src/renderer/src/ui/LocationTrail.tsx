@@ -1,5 +1,6 @@
 import { useT } from '../preferences/i18n'
 import { host, desktop } from '../sources/runtime'
+import { showPopup } from './CanvasMenu'
 import { Fragment, type MouseEvent } from 'react'
 import type { Crumb } from './store'
 import { useUi } from './store'
@@ -37,7 +38,7 @@ export function LocationTrail({ crumbs, path, rootPath, disabled, onEdit, onRefr
       ...crumbs.slice(0, -1).map(crumb => ({ name: crumb.name, path: crumb.path, id: crumb.id })),
     ].reverse()
     try {
-      const selected = await host.popupMenu([
+      const selected = await showPopup([
         { id: 'path-label', label: path, enabled: false },
         { type: 'separator' },
         ...historyItems,

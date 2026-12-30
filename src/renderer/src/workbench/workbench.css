@@ -1,5 +1,5 @@
 /* Workbench surfaces are scoped to the editor. The replay site keeps its theme. */
-.wb, .cloud-login, .cloud-menu-layer {
+.wb, .cloud-login {
   color-scheme:light; --edge:#e1e5ea; --ink:#20242a; --dim:#697384; --soft:#f5f6f8;
   --blue:#165bc9; --float:0 2px 9px #25395c10,0 7px 20px #25395c06;
   color:var(--ink); background:var(--night-panel,#fff); font:13px var(--font-ui);
@@ -7,13 +7,11 @@
 .wb { display:flex; position:relative; height:100%; width:100%; }
 .wb button, .wb input, .wb textarea, .wb select { -webkit-app-region:no-drag; }
 .wb :is(.lucide), .cloud-login svg { width:16px; height:16px; flex:none; stroke-width:1.65; }
-.wb :is(.wb-sidebar,.wb-reopen,.wb-tab-row,:where(#directory-bar),.canvas-dock,.wb-heading,.directory) button,
-.cloud-menu-layer button {
+.wb :is(.wb-sidebar,.wb-reopen,.wb-tab-row,:where(#directory-bar),.canvas-dock,.wb-heading,.directory) button {
   display:flex; align-items:center; justify-content:center; gap:9px; border:0; border-radius:7px;
   font:inherit; color:inherit; background:none; padding:7px; cursor:pointer; min-width:0;
 }
-.wb :is(.wb-sidebar,.wb-tab-row,:where(#directory-bar),.wb-reopen,.canvas-dock,.wb-heading,.directory) button:hover:not(:disabled),
-.cloud-menu-layer button:hover:not(:disabled) { background:var(--night-hover,#192d4e0b); color:var(--ink); }
+.wb :is(.wb-sidebar,.wb-tab-row,:where(#directory-bar),.wb-reopen,.canvas-dock,.wb-heading,.directory) button:hover:not(:disabled) { background:var(--night-hover,#192d4e0b); color:var(--ink); }
 .wb button:focus-visible { outline:2px solid #6694ed; outline-offset:-2px; }
 .wb :is(.wb-sidebar,.wb-tab-row,.directory) button span, .wb-heading strong, .trash-list span {
   min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
@@ -140,18 +138,12 @@
 .directory.list span { flex:1; text-align:left; }
 .directory.list small { width:85px; color:var(--dim); text-align:right; }
 .wb-placeholder { grid-column:1/-1; padding:20vh 0; text-align:center; color:var(--dim); }
-.cloud-login,.cloud-menu-layer { position:fixed; inset:0; display:grid; place-items:center; background:var(--soft); }
-.cloud-login form,.cloud-menu,.trash-list { border:1px solid var(--edge); border-radius:16px; background:var(--night-panel,white); padding:30px; box-shadow:var(--float); }
+.cloud-login { position:fixed; inset:0; display:grid; place-items:center; background:var(--soft); }
+.cloud-login form,.trash-list { border:1px solid var(--edge); border-radius:16px; background:var(--night-panel,white); padding:30px; box-shadow:var(--float); }
 .cloud-login h1 { font-size:20px; margin:14px 0 22px; }
 .cloud-login svg { width:30px; height:30px; }
 .cloud-login input,.cloud-login button { display:block; width:min(280px,70vw); box-sizing:border-box; margin-top:14px; font:14px var(--font-ui); padding:11px; border:1px solid var(--edge); border-radius:9px; }
 .cloud-login p { color:var(--night-warm,#bf3029); }
-.cloud-menu-layer { z-index:200; background:transparent; }
-.cloud-menu { position:absolute; padding:5px; min-width:180px; max-height:92vh; overflow:auto; border-radius:10px; }
-.cloud-menu button { width:100%; min-height:30px; padding:5px 10px; justify-content:flex-start; }
-.cloud-menu button:focus-visible { background:var(--hover); outline:none; }
-.cloud-menu-layer .cloud-menu { box-shadow:0 4px 12px #111c3012,0 12px 35px #111c3017; }
-.cloud-menu hr { border:0; border-top:1px solid var(--edge); }
 .trash-list { width:min(425px,80vw); padding:15px; max-height:80vh; overflow:auto; }
 .trash-list div { display:flex; align-items:center; justify-content:space-between; }
 @container (max-width:550px) {
@@ -323,8 +315,6 @@
 .update-notice footer button:hover:not(:disabled) { background:var(--soft); }
 .update-notice footer button.primary { border-color:var(--blue); background:var(--blue); color:white; }
 .update-notice footer button.primary:hover:not(:disabled) { background:color-mix(in srgb,var(--blue) 88%,black); }
-.cloud-menu { max-width:min(340px,90vw); }
-.cloud-menu button { overflow-wrap:anywhere; text-align:left; }
 .wb .wb-tab-row .recording-controls { flex:none; white-space:nowrap; }
 .wb .recording-controls button.is-recording { color:var(--night-warm,#b33c3c); background:var(--night-warm-wash,#fff1ef); border-radius:6px; padding:4px 7px; }
 
@@ -437,7 +427,7 @@
 /* Project roots and the conversations that belong to them: the project is a heading, its sessions hang off a guide line. */
 .thread-project { margin:0 0 12px; }
 .wb .project-line { display:flex; align-items:center; gap:2px; min-height:30px; padding-right:2px; border-radius:7px; color:var(--night-text,#2b343e); }
-.wb .project-line:hover { background:var(--night-inset,#edf0f3); }
+.wb .project-line:is(:hover,[data-menu]) { background:var(--night-inset,#edf0f3); }
 .wb .project-line button { padding:0; height:24px; font-size:13px; }
 .wb .project-line .project-open { flex:0 1 auto; height:auto; min-height:30px; padding:4px 2px 4px 10px; gap:7px; font-weight:600; text-align:left; }
 .wb .project-line .project-open:hover:not(:disabled) { background:transparent; }

@@ -1,6 +1,7 @@
 import { Blocks, ChevronRight, FolderOpen, Monitor, Paintbrush, Scan, Search } from 'lucide-react'
 import type { Entry } from '@core/types'
 import { useT } from '../preferences/i18n'
+import { showPopup } from '../ui/CanvasMenu'
 import { host } from '../sources/runtime'
 import { openProjectPath } from '../ui/ops'
 import { useUi } from '../ui/store'
@@ -14,7 +15,7 @@ export function PhoneMore({ paths, onRoot, openSkills, openSearch, openSettings 
 }) {
   const tr = useT(), root = useUi(s => s.root)
   const change = async () => {
-    const id = await host.popupMenu([
+    const id = await showPopup([
       { id: 'title', label: tr('切换项目，电脑也会一起切换'), enabled: false }, { type: 'separator' },
       ...paths.map((path, i) => ({ id: String(i), label: nameOf(path) + (path === root?.path ? '  ✓' : '') })),
     ], 0, 0)

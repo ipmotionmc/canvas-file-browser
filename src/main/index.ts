@@ -10,7 +10,6 @@ import { phoneAccess } from './phone/service'
 import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import { extname, join } from 'node:path'
-import type { MenuItem } from '@core/types'
 import type { Caller, Registry } from './host'
 import { Workspace } from './workspace'
 import { claimWorkspace } from './workspaceLock'
@@ -150,17 +149,6 @@ function registerNative(workspace: Workspace) {
   })
   ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
   registry.handle('clip:write', (_, text: string) => clipboard.writeText(String(text)))
-  // 原生右键菜单：点了哪项就返回它的 id，直接关掉返回 null
-  ipcMain.handle('menu:popup', (event, items: MenuItem[], x: number, y: number) => new Promise<string | null>(done => {
-    let settled = false
-    const finish = (v: string | null) => { if (!settled) { settled = true; done(v) } }
-    const template = (items: MenuItem[]): Electron.MenuItemConstructorOptions[] => items.map(it => 'type' in it
-      ? { type: 'separator' as const }
-      : { label: it.label, enabled: it.enabled !== false, accelerator: it.accelerator, registerAccelerator: false,
-          ...(it.submenu ? { submenu: template(it.submenu) } : { click: () => finish(it.id) }) })
-    // 菜单关闭的回调可能先于 click 触发，稍等再按"没选"处理
-    Menu.buildFromTemplate(template(items)).popup({ window: mainWindow(event), x: Math.round(x), y: Math.round(y), callback: () => setTimeout(() => finish(null), 80) })
-  }))
   registry.handle('fs:reveal', (_, path: string) => { if (workspace.inRoot(path)) shell.showItemInFolder(path) })
   registry.handle('fs:open', (_, path: string) => { if (workspace.inRoot(path)) return shell.openPath(path) })
 }

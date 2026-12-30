@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, ChevronsDownUp } from 'lucide-react'
+import { ChevronRight, ChevronsDownUp } from 'lucide-react'
 import { agentBusy, type AgentSession } from '@core/agent'
 import { contextDetail, contextParts, limitChoices, noTokens, tokenText, tokens, type ContextAnswer, type ContextItem, type ContextPart } from '@core/usage'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import type { Locale } from '@core/preferences'
 import { Popover } from '../ui/Popover'
+import { Select, inOpenSelect } from '../ui/Select'
 import { toast } from '../ui/ops'
 import { phone } from '../sources/runtime'
 import { agoText, sourceNames, useNow, useUsage } from './store'
@@ -20,7 +21,7 @@ export function ContextMeter({ session }: { session: AgentSession }) {
   useEffect(() => setOpen(false), [session.id])
   useEffect(() => {
     if (!open) return
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); button.current?.focus() } }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !inOpenSelect(e)) { e.preventDefault(); e.stopPropagation(); setOpen(false); button.current?.focus() } }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   }, [open, session.id])
@@ -52,9 +53,9 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
   const lists: Record<string, ContextItem[] | undefined> = { ...answer.lists, results: detail.tools.map((t) => ({ ...t, name: tr(t.name) })) }
   const said = (error: unknown) => toast((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' })
   const compact = async () => { try { await window.desktop.agent.compact(session.id) } catch (error) { said(error) } }
-  const limit = async (value: string) => {
-    setSaving(true); setAnswer((a) => ({ ...a, limit: +value || undefined }))
-    try { await window.desktop.agent.setContextLimit(session.id, +value || null) } catch (error) { said(error) }
+  const limit = async (value: number) => {
+    setSaving(true); setAnswer((a) => ({ ...a, limit: value || undefined }))
+    try { await window.desktop.agent.setContextLimit(session.id, value || null) } catch (error) { said(error) }
     setAnswer(await load()); setSaving(false)
   }
   const limits = limitChoices(session.provider, use, answer.limit)
@@ -72,8 +73,8 @@ function Details({ session, full, near, locale, close }: { session: AgentSession
       {buffer > 0 && <i data-part="buffer" style={{ width: buffer / use.window * 100 + '%' }} />}
     </div>
     {!phone ? <>
-      <label className="context-limit" title={tr('对所有 {cli} 会话生效').replace('{cli}', sourceNames[session.provider])}><span>{tr('自动压缩上限')}</span><span className="context-choice"><select value={answer.limit ?? ''} disabled={saving} onChange={(e) => void limit(e.target.value)}>
-        <option value="">{tr('自动')}</option>{limits.map((n) => <option key={n} value={n}>{text(n)}</option>)}</select><ChevronDown aria-hidden /></span></label>
+      <div className="context-limit"><span>{tr('自动压缩上限')}</span><Select className="context-choice" label={tr('自动压缩上限')} title={tr('对所有 {cli} 会话生效').replace('{cli}', sourceNames[session.provider])}
+        value={answer.limit ?? 0} disabled={saving} options={[{ value: 0, label: tr('自动') }, ...limits.map((n) => ({ value: n, label: text(n) }))]} onChange={(n) => void limit(n)} /></div>
       <p>{busy ? tr('修改后从下一条消息起生效。') : tr('调低更省额度，较早的内容会更早被总结。')}</p>
     </> : <p>{use.compactAt ? tr('到 {n}% 时自动压缩').replace('{n}', String(Math.round(use.compactAt / use.window * 100))) : tr('接近用满时自动压缩')}</p>}
     <div className="context-parts" tabIndex={-1}>
