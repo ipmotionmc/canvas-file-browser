@@ -370,10 +370,10 @@ const Row = memo(function Row({ row, sessionId, provider, cwd, active }: { row: 
   if (row.kind === 'workspace') return <WorkspaceStep sessionId={sessionId} message={row.message} cwd={cwd} assets={row.assets} active={active} />
   if (row.kind === 'change') return <ProjectChange sessionId={sessionId} message={row.message} />
   if (row.kind === 'media') return <MediaJobCard jobs={row.jobs} cwd={cwd} />
-  return <Message message={row.message} files={row.files} provider={provider} cwd={cwd} />
+  return <Message message={row.message} files={row.files} provider={provider} cwd={cwd} sessionId={sessionId} />
 }, same)
 
-function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string }) {
+function Message({ message, provider, cwd, files, sessionId }: { files?: ReadonlyMap<string,string>; message: AgentMessage; provider: string; cwd: string; sessionId: string }) {
   const tr = useT()
   // Files the text mentions show as chips where they are mentioned; the row above keeps the others.
   const inline = message.role === 'user' ? mentioned(message.text, message.references ?? []) : new Set<string>()
@@ -392,6 +392,10 @@ function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string
   const pictures = message.references?.flatMap(file => file.kind === 'file' ? workspaceImage(encodeURIComponent(file.path), cwd, file.name, assetUrl) ?? [] : []) ?? []
   const content = <MessageText files={files} text={message.text} cwd={cwd} references={inline.size ? message.references : undefined} />
   if (message.answered) return <AnsweredCard answered={message.answered} />
+  // A reply that ends with questions shows them as the question card; the answers go out as the next message.
+  if (message.role === 'assistant' && message.ask?.length)
+    return <QuestionPanel request={{ title: AGENT_LABELS[provider as 'codex' | 'claude'] + ' 的提问', detail: '', questions: message.ask }}
+      answer={(approved, answers) => window.desktop.agent.answerAsk(sessionId, message.id, approved ? answers : null)} />
   if (message.role === 'notice') return <CompactNotice text={message.text} compact={message.compact ?? {}} />
   if (message.role === 'user') return <UserMessage references={<>{references}<ImageGallery images={pictures} open={path => void previewAgentFile(path)} /></>}>{content}</UserMessage>
   return <article className={'agent-message ' + message.role}>
@@ -442,7 +446,8 @@ function RunningLine({ session, text }: { session: AgentSession; text?: string }
 }
 
 function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
-  if (request.kind === 'question' && request.questions?.length) return <QuestionPanel request={request} sessionId={sessionId} />
+  if (request.kind === 'question' && request.questions?.length)
+    return <QuestionPanel request={request} answer={(approved, answers) => window.desktop.agent.answer(sessionId, request.id, { approved, answers } satisfies AgentAnswer)} />
   return <AnswerCard request={request} sessionId={sessionId} />
 }
 function AnswerCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {

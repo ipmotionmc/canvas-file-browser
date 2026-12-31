@@ -6,7 +6,7 @@ import { PRODUCT_NAME } from '@core/brand'
 import { toolDetail } from './toolDetail'
 import { appToolStep, codexCommandStep, stepActivity, thoughtHeadline } from '@core/toolStep'
 import { toolImages } from './toolImages'
-import { agentOption, type AgentQuestion, type AgentReference, type AgentSession, type AgentSink } from '@core/agent'
+import { agentOption, asyncQuestions, type AgentQuestion, type AgentReference, type AgentSession, type AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput, type Shrink } from './imageInput'
 import { StdioRpc } from './transport'
@@ -201,7 +201,8 @@ export async function runCodex(executable: string, session: AgentSession, prompt
         else sink.activity('正在压缩会话，腾出上下文')
       }
       if (!ended && item.type === 'agentMessage') { thought = ''; sink.activity('Codex 正在回复') }
-      if (item.type === 'agentMessage' && ended) sink.message(String(item.id), String(item.text ?? ''))
+      // Codex may end a reply with questions for the user; they show as a question card, answered by the next message.
+      if (item.type === 'agentMessage' && ended) sink.message(String(item.id), String(item.text ?? ''), false, asyncQuestions(item.questions))
       if (item.type === 'commandExecution') {
         const command = String(item.command ?? '')
         const step = { ...codexCommandStep(command, item.commandActions, ended ? item.exitCode : undefined), ...(command && item.aggregatedOutput && { outputAt: command.length + 1 }) }

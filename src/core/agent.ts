@@ -63,6 +63,8 @@ export interface AgentMessage {
   context?: import('./plugins').ProjectContext[]
   /** What the tools of such a project changed in this turn. Each can be taken back by its plugin. */
   projectChange?: { plugin: string; items: ProjectChange[] }
+  /** Questions the agent asked in this reply, answered by the user's next message. Codex asks this way. */
+  ask?: AgentQuestion[]
   /** What was asked and what the user answered, kept in the conversation once the question card closes. */
   answered?: AnsweredQuestions
   /** A notice that the conversation was summarized, and how full it was before and after. */
@@ -75,6 +77,28 @@ export interface AnsweredQuestions {
   purpose?: 'generation'
   questions: { question: string; header?: string; answer: string[] }[]
 }
+const marked = /\s*[(（]\s*(recommended|推荐)\s*[)）]\s*/i
+/** Questions Codex asks at the end of a reply: a title and plain options, one of them maybe marked （推荐） with what it means after. */
+export function asyncQuestions(raw: unknown): AgentQuestion[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 10).flatMap((q, i) => {
+    if (!q || typeof q !== 'object' || typeof (q as { title?: unknown }).title !== 'string' || !(q as { title: string }).title.trim()) return []
+    const options = Array.isArray((q as { options?: unknown }).options) ? (q as { options: unknown[] }).options.flatMap(o => {
+      if (typeof o !== 'string' || !o.trim()) return []
+      const at = o.search(marked)
+      // "Nano Banana 2 擅长暖光…": a name in Latin letters, then what it means.
+      const named = at < 0 && o.match(/^([\x20-\x7E]*[A-Za-z0-9][\x20-\x7E]*?)\s+([\u3400-\u9fff].*)$/s)
+      if (named) return [{ ...agentOption(named[1])!, description: named[2].slice(0, 1000) }]
+      if (at < 0) return [agentOption(o)!]
+      const description = o.slice(at).replace(marked, '').trim()
+      return [{ ...agentOption(o.slice(0, at))!, recommended: true, ...(description && { description: description.slice(0, 1000) }) }]
+    }).slice(0, 12) : []
+    return [{ id: 'q' + i, question: (q as { title: string }).title.slice(0, 2000), other: true, ...(options.length && { options }) }]
+  })
+}
+/** The user's answers to such questions, written as the message that answers them. */
+export const askReply = (questions: AgentQuestion[], answers: Record<string, string[]>) =>
+  questions.map(q => `${q.header ?? q.question}：${(answers[q.id] ?? []).join('、')}`).join('\n')
 /** The record of a closed question card, or nothing when the request was no question. */
 export function answeredQuestions(request: Pick<AgentRequest, 'kind' | 'title' | 'questions' | 'purpose'>, answer: AgentAnswer): AnsweredQuestions | undefined {
   if (request.kind !== 'question' || !request.questions?.length) return
@@ -227,7 +251,7 @@ export interface AgentSink {
   model?(id: string): void
   /** The name the CLI gave the conversation. A name the user chose is kept. */
   title?(title: string): void
-  message(id: string, text: string, delta?: boolean): void
+  message(id: string, text: string, delta?: boolean, ask?: AgentQuestion[]): void
   tool(id: string, title: string, text: string, state: 'running' | 'completed' | 'failed', files?: ToolFiles, images?: ToolImage[], step?: ToolStep): void
   activity(text: string, kind?: AgentSession['activityKind']): void
   usage?(update: import('./usage').UsageUpdate): void

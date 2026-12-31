@@ -9,7 +9,7 @@ import { CANVAS_INSTRUCTIONS, canvasTool, type CanvasTools } from '../canvas/too
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { answeredQuestions, answeredText, agentBusy, effortValue, findModel, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, type ProjectChange, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
+import { answeredQuestions, answeredText, askReply, agentBusy, effortValue, findModel, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, type ProjectChange, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -367,6 +367,8 @@ export class AgentService {
     } else input = request
     input = validateInput(input)
     if (agentBusy(session.status) || this.active.has(session.id)) throw new Error('当前任务尚未结束')
+    // Questions the user answered by writing instead show as the agent's text again.
+    for (const m of session.messages) if (m.ask && !m.answered) delete m.ask
     const installation = this.installations.find(item => item.provider === session.provider && item.available)
     if (!installation?.executable) throw new Error(`未找到可用的 ${AGENT_LABELS[session.provider]}，请先安装并登录，然后重新检测`)
     // The chosen model was just rejected. Later turns must not return to it.
@@ -446,7 +448,7 @@ export class AgentService {
         },
         model: id => { if (session.usedModel !== id) { session.usedModel = id; this.publish(session) } },
         title: value => this.agentTitle(session, value),
-        message: (id, text, delta) => upsert(id, { role: 'assistant', text }, delta),
+        message: (id, text, delta, ask) => upsert(id, { role: 'assistant', text, ...(ask?.length && { ask }) }, delta),
         tool: (id, title, text, state, files, images, step) => {
           // The canvas reports its own steps, with what was done and the picture.
           if ((this.deps.media && redundantMediaTool(title, state)) || canvasTool(title) || (title && ownTools.has(title.replace(/^mcp__canvas_media__/, '')))) return
@@ -630,6 +632,19 @@ export class AgentService {
       session.error = String(error)
       this.publish(session, true)
     }
+  }
+  /** Answers the questions an agent ended its reply with: they are kept as answered, and the answers go out as the next message. */
+  async answerAsk(sessionId: string, messageId: string, answers: Record<string, string[]> | null) {
+    const session = this.get(sessionId)
+    const message = session.messages.find(m => m.id === messageId && m.role === 'assistant' && m.ask?.length && !m.answered)
+    if (!message?.ask) throw new Error('这组问题已经回答过了')
+    if (answers && message.ask.some(q => !Array.isArray(answers[q.id]) || !answers[q.id].length || answers[q.id].some(a => typeof a !== 'string' || !a.trim() || a.length > 10000)))
+      throw new Error('请回答每一个问题后再提交')
+    if (answers && (agentBusy(session.status) || this.active.has(session.id))) throw new Error('请等这一轮结束后再回答')
+    const questions = message.ask
+    message.answered = answeredQuestions({ kind: 'question', title: AGENT_LABELS[session.provider] + ' 的提问', questions }, { approved: !!answers, ...(answers && { answers }) })
+    this.publish(session, true)
+    if (answers) await this.send({ sessionId, text: askReply(questions, answers), references: [] })
   }
   answer(sessionId: string, requestId: string, answer: AgentAnswer) {
     const session = this.get(sessionId), run = this.active.get(sessionId), resolve = run?.answers.get(requestId)

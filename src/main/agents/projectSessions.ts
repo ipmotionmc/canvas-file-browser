@@ -34,6 +34,8 @@ const message = z.object({
   title: str.optional(),
   tokens: z.number().int().nonnegative().optional(),
   compact: z.object({ automatic: z.boolean().optional(), from: z.number().optional(), to: z.number().optional(), failed: str.optional() }).optional(),
+  ask: z.object({ id: str, question: str, header: str.optional(), other: z.boolean().optional(), multiple: z.boolean().optional(),
+    options: z.object({ label: str, description: str.optional(), recommended: z.boolean().optional() }).array().max(12).optional() }).array().max(10).optional(),
   answered: z.object({ title: str, skipped: z.boolean().optional(), purpose: z.literal('generation').optional(),
     questions: z.object({ question: str, header: str.optional(), answer: str.array().max(20) }).array().max(10) }).optional(),
   steering: z.boolean().optional(),
