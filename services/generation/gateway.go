@@ -26,6 +26,8 @@ var routes = map[string]route{
 	"volcengine": {"https://ark.cn-beijing.volces.com", "/api/v3/contents/generations/tasks", ""},
 	// PixVerse takes references as uploads of its own (pixverse.go). origins.pixverse names its China site.
 	"pixverse": {"https://app-api.pixverse.ai", "", ""},
+	// 阿里云百炼 turns recordings into text (transcript.go).
+	"aliyun": {"https://dashscope.aliyuncs.com", "", ""},
 }
 
 // Failure is the only error shape callers see. Kind tells the client what it may do:

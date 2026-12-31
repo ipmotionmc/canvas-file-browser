@@ -44,12 +44,13 @@ type Config struct {
 
 // Client is one caller. The daily limits bound the cost of a leaked token.
 type Client struct {
-	Name        string `yaml:"name"`
-	Token       string `yaml:"token"`
-	DailyImages int    `yaml:"dailyImages"`
-	DailyVideos int    `yaml:"dailyVideos"`
-	DailyAudio  int    `yaml:"dailyAudio"`
-	device      string // a signed-in user's device token, who pays with media credits
+	Name             string `yaml:"name"`
+	Token            string `yaml:"token"`
+	DailyImages      int    `yaml:"dailyImages"`
+	DailyVideos      int    `yaml:"dailyVideos"`
+	DailyAudio       int    `yaml:"dailyAudio"`
+	DailyTranscripts int    `yaml:"dailyTranscripts"`
+	device           string // a signed-in user's device token, who pays with media credits
 }
 
 type Storage struct {
@@ -97,7 +98,7 @@ func (c *Config) validate() error {
 		}
 	}
 	for _, id := range c.Hidden {
-		if !slices.ContainsFunc(models, func(m model) bool { return m.ID == id }) {
+		if _, known := priced(id); !known {
 			return fmt.Errorf("hidden 里的模型 %s 不存在", id)
 		}
 	}
@@ -129,8 +130,8 @@ func (c *Config) validate() error {
 		}
 	}
 	for id, sizes := range c.Prices {
-		i := slices.IndexFunc(models, func(m model) bool { return m.ID == id })
-		if i < 0 {
+		m, known := priced(id)
+		if !known {
 			return fmt.Errorf("prices 里的模型 %s 不存在", id)
 		}
 		for size, n := range sizes {
@@ -138,7 +139,10 @@ func (c *Config) validate() error {
 				return fmt.Errorf("prices.%s.%s 不能为负数", id, size)
 			}
 			// Audio used to be one price per request under "*". Read as a minute it would undercharge.
-			if models[i].Kind == "audio" && size != "text" && size != "video" {
+			if m.Kind == "transcript" && size != "text" {
+				return fmt.Errorf("prices.%s 按分钟计价，键只能是 text", id)
+			}
+			if m.Kind == "audio" && size != "text" && size != "video" {
 				return fmt.Errorf("prices.%s 按分钟计价，键只能是 text 或 video", id)
 			}
 		}
@@ -166,7 +170,7 @@ func (c *Config) validate() error {
 	}
 	for name := range c.Keys {
 		if _, ok := routes[name]; !ok {
-			return errors.New("keys 仅支持 ppio、novita 和 volcengine")
+			return errors.New("keys 仅支持 ppio、novita、volcengine、pixverse 和 aliyun")
 		}
 	}
 	s := c.Storage

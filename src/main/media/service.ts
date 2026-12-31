@@ -34,6 +34,7 @@ import {
   writeExclusive,
 } from './files'
 
+import { Transcripts } from './transcripts'
 import { fetchVideoResult } from './videoResult'
 import { SeedArchive, originSchema, digest, recipeFrom, readSeed, saveSeed, type Origin } from './seeds'
 import { encodeSeed, seedName, type Seed } from '@core/seed'
@@ -74,9 +75,13 @@ export class MediaService {
   private listeners = new Map<string, Set<(job: MediaJobView) => void>>()
   private writes = Promise.resolve()
   private closing = false
-  get hasActiveJobs() { return !!(this.tasks.size || this.admissions.size || this.rendering || this.sequences?.hasActivePlans) }
+  get hasActiveJobs() { return !!(this.tasks.size || this.admissions.size || this.rendering || this.transcripts.active || this.sequences?.hasActivePlans) }
   private rendering = false
   private shutdown = new AbortController()
+  private transcripts = new Transcripts({
+    provider: () => this.provider, signal: this.shutdown.signal,
+    changed: (cwd, path) => { try { this.onChange?.(cwd, path) } catch { /* Closing a window cannot interrupt the work. */ } },
+  })
   constructor(
     private directory: string,
     private provider: GenerationProvider,
@@ -393,6 +398,10 @@ export class MediaService {
       this.rendering = false
     }
   }
+  /** A manuscript and subtitles beside a recording or a video. */
+  async transcribe(root: string, path: string, speakers = false) {
+    return this.transcripts.finish(await this.checkRoot(root), path, speakers)
+  }
   bridge(scope: MediaScope, progress?: (job: MediaJobView) => void, context?: AssemblyContext): MediaToolBridge {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
     const make = (kind: MediaKind, input: ImageInput | VideoInput | AudioInput) => this.submit(scope, kind, this.named(kind, input))
@@ -422,6 +431,7 @@ export class MediaService {
       video: (input) => make('video', input),
       audio: (input) => make('audio', input),
       status: (id, waitSeconds) => this.status(scope, id, waitSeconds),
+      transcribe: async ({ path, speakers, waitSeconds }) => this.transcripts.ask(await this.checkRoot(scope.cwd), path, !!speakers, waitSeconds ?? 30),
     })
   }
   detach(sessionId: string) {
@@ -449,6 +459,7 @@ export class MediaService {
       local.push({id:item.id,kind:item.seed.kind,name:basename(item.outputPath),createdAt:item.at,state:'succeeded',
         phase:'已保存',resume:false,seedPath:item.seedPath,outputPath:item.outputPath})
     }
+    local.push(...this.transcripts.jobs(root))
     return local.sort((a,b)=>Number(jobActive(b))-Number(jobActive(a))||b.createdAt-a.createdAt).slice(0,taskLimit)
   }
   viewsForSession(sessionId: string, cwd: string) {

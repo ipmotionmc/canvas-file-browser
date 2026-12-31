@@ -70,7 +70,9 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     snapshot:(id:string,index:number):Promise<Uint8Array>=>ipc.invoke('seeds:snapshot',id,index),
     capabilities:():Promise<import('@core/referenceVideo').MediaCapabilities>=>ipc.invoke('seeds:capabilities'),
     submit:(path:string,seed:Seed,sessionId?:string|null):Promise<boolean>=>ipc.invoke('seeds:submit',path,seed,sessionId),
-    resume:(id:string):Promise<void>=>ipc.invoke('seeds:resume',id)
+    resume:(id:string):Promise<void>=>ipc.invoke('seeds:resume',id),
+    /** Saves a manuscript and subtitles beside a recording or a video, and answers with their paths once they are there. */
+    transcribe:(path:string,speakers:boolean):Promise<import('@core/transcript').TranscriptFiles>=>ipc.invoke('seeds:transcribe',path,speakers)
   },
   browser: {
     exportIpvise: (project: string, scope: import('@core/ipviseRoute').IpScope, originals: boolean): Promise<import('@core/ipviseRoute').IpExport | null> =>

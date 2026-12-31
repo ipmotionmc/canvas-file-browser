@@ -41,8 +41,11 @@ func (s *service) gateway(provider string) gateway {
 	if origin := s.config.Origins[provider]; origin != "" {
 		g.origin = origin
 	}
-	if provider == "pixverse" {
+	switch provider {
+	case "pixverse":
 		g.headers = pixverseHeaders
+	case "aliyun":
+		g.headers = aliyunHeaders
 	}
 	return g
 }
@@ -176,7 +179,7 @@ func (s *service) run(w http.ResponseWriter, r *http.Request, client *Client, ki
 	var held *charge
 	if bad == nil && client.device != "" {
 		b := request.(billed).bill()
-		held, bad = s.hold(r.Context(), client.device, b, map[string]string{"image": "生图", "video": "生视频", "audio": "生成音频"}[kind]+" · "+b.model.Label)
+		held, bad = s.hold(r.Context(), client.device, b, map[string]string{"image": "生图", "video": "生视频", "audio": "生成音频", "transcript": "语音转文字"}[kind]+" · "+b.model.Label)
 	}
 	return len(refs), stream(w, bad, func(progress func(string)) (any, *Failure) {
 		value, bad := generate(refs, progress)
@@ -184,9 +187,9 @@ func (s *service) run(w http.ResponseWriter, r *http.Request, client *Client, ki
 			if task, ok := value.(map[string]string); ok && bad == nil && kind == "video" {
 				// A video is charged when it is fetched and done.
 				s.ledger.put(task["id"], held)
-			} else if track, ok := value.(audioResult); ok && bad == nil {
-				// A track is charged for the minutes it runs.
-				s.end(held, true, track.used(held), "")
+			} else if work, ok := value.(metered); ok && bad == nil {
+				// A track is charged for the minutes it runs, a recording for the minutes spoken.
+				s.end(held, true, work.used(held), "")
 			} else {
 				s.finish(held, bad)
 			}
@@ -252,13 +255,18 @@ func (s *service) handler() http.Handler {
 		}
 		video := s.enabled("video")
 		caps := map[string]any{"image": s.enabled("image"), "video": video, "audio": s.enabled("audio"),
+			"transcript": s.config.provider(transcriber) != "",
 			"references": video && s.config.Storage.ready(), "models": s.offered(),
 			// The client may mark the references it mentions and leave naming them to each model (prompt.go).
 			"prompts": "template"}
 		if s.config.Accounts.on() {
-			// In media credits: per picture by size, per second of video by resolution, per minute of audio.
+			// In media credits: per picture by size, per second of video by resolution, per minute of audio or of speech to write down.
 			prices := map[string]map[string]int64{}
-			for _, id := range s.offered() {
+			ids := s.offered()
+			if s.config.provider(transcriber) != "" {
+				ids = append(ids, transcriber.ID)
+			}
+			for _, id := range ids {
 				if p := s.config.Prices[id]; len(p) > 0 {
 					prices[id] = p
 				}
@@ -287,6 +295,12 @@ func (s *service) handler() http.Handler {
 		var request audioRequest
 		return s.run(w, r, client, "audio", client.DailyAudio, &request, func(refs []reference, progress func(string)) (any, *Failure) {
 			return s.audio(r.Context(), request, refs, progress)
+		})
+	}))
+	mux.HandleFunc("POST /v1/transcripts", s.generate("transcript", func(w http.ResponseWriter, r *http.Request, client *Client) (int, *Failure) {
+		request := transcriptRequest{account: client.device != ""}
+		return s.run(w, r, client, "transcript", client.DailyTranscripts, &request, func(refs []reference, progress func(string)) (any, *Failure) {
+			return s.transcript(r.Context(), request, refs, progress)
 		})
 	}))
 	mux.HandleFunc("GET /v1/videos/{id}", func(w http.ResponseWriter, r *http.Request) {

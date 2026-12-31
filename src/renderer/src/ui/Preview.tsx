@@ -8,6 +8,8 @@ import { fmtSize } from '../canvas/engine'
 import { largeImageUrl } from '../canvas/media'
 import type { Shortcut } from './VideoPlayer'
 import { VideoReview } from './VideoReview'
+import { canTranscribe } from './fileMenu'
+import { transcriptMenu } from './ops'
 
 const FILE_KEYS: Shortcut[] = [['↑ / ↓', '上一个 / 下一个文件'], ['Esc', '关闭预览']]
 
@@ -73,6 +75,9 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
           <span className="pv-count">{index + 1} / {files.length}</span>
           {entry.fileType === 'image' && (
             <button type="button" onClick={() => setActual(a => !a)}>{actual ? tr('适应窗口') : tr('实际大小')}</button>
+          )}
+          {desktop && canTranscribe(entry) && (
+            <button type="button" aria-haspopup="menu" title={tr('把说的话转成文字稿和字幕')} onClick={event => void transcriptMenu(entry, event.currentTarget)}>{tr('转文字')}</button>
           )}
           <button type="button" onClick={() => host.open(entry.path)}>{native?tr('用默认应用打开'):tr('下载文件')}</button>
           {native && <button type="button" onClick={() => host.reveal(entry.path)}>{tr('在文件夹中显示')}</button>}

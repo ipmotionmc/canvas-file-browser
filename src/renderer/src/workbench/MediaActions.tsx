@@ -1,12 +1,13 @@
 import { useT } from '../preferences/i18n'
-import { Film, ImageIcon, Images, MessageSquarePlus, Play, TextQuote } from 'lucide-react'
+import { Captions, Film, ImageIcon, Images, MessageSquarePlus, Play, TextQuote } from 'lucide-react'
 import { canReference } from '@core/seedSelection'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { canPlay } from '../canvas/playback'
 import { desktop } from '../sources/runtime'
 import { ShotLinkButton } from '../table/ShotResults'
-import { dirOf } from '../ui/ops'
+import { canTranscribe } from '../ui/fileMenu'
+import { dirOf, transcriptMenu } from '../ui/ops'
 import { sendToConversation } from './agentReference'
 import { composeMedia } from './composeMedia'
 import { Price } from './MediaPrice'
@@ -49,6 +50,11 @@ export function MediaActions({ entry, view, onHistory }: { entry: Entry; /** Wha
         <button title="以此素材为参考生成视频" aria-label={entry.fileType === 'audio' ? '用于视频' : tr('生视频')}
           onClick={() => composeMedia('video', [entry])}>
           <Film /><span>{entry.fileType === 'audio' ? '用于视频' : tr('生视频')}</span>
+        </button>
+      )}
+      {desktop && canTranscribe(entry) && (
+        <button title={tr('把说的话转成文字稿和字幕')} aria-haspopup="menu" onClick={(event) => void transcriptMenu(entry, event.currentTarget)}>
+          <Captions /><span>{tr('转文字')}</span>
         </button>
       )}
       {(desktop || image) && (
