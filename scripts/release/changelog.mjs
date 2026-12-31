@@ -24,6 +24,6 @@ for (const name of files) {
 purge(files.map(name => changelogBase + name))
 for (const name of files) {
   // Without a connection the others would only wait as well.
-  if (!look(changelogBase + name + '?t=' + Date.now(), bytes => bytes.equals(readFileSync(join(dir, name))), { tries: 6 })) break
+  if (!look(changelogBase + name + '?t=' + Date.now(), bytes => bytes.equals(readFileSync(join(dir, name))), { tries: 18 })) break
 }
 console.log('Changelog on the CDN:', index.map(e => e.version + ' (' + e.date + ')').join(', '))

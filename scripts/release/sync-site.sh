@@ -3,26 +3,33 @@
 set -eo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/remote.sh"
 SSH_OPTS+=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o LogLevel=ERROR)
-platform=$1 version=$2 file=$3 checksum=$4
+platform=$1 version=$2 file=$3 checksum=$4 cdn=$5
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[a-f0-9]{64}$ ]]
 case "$platform" in
   mac) name=Bohu-mac-$version-arm64.dmg ;;
   windows) name=Bohu-win-$version-x64.exe ;;
   *) exit 1 ;;
 esac
-[[ $(basename "$file") == "$name" ]]
+[[ $(basename "$file") == "$name" && $cdn =~ ^https://[a-zA-Z0-9./-]+/"$name"$ ]]
 root=/srv/canvas-replay
-rssh "set -e; cd $root; mkdir -p packages
+# The server keeps a copy, for Windows clients that cannot reach the CDN. It fetches that from the CDN itself: the machine
+# that publishes is abroad, and sending it from there took minutes. Either way the copy is only kept with the right checksum.
+stage() {
+  rssh "set -e; cd $root; mkdir -p packages
 if ! test -f packages/$name; then
   tmp=\$(mktemp packages/.incoming.XXXXXXXX)
   trap 'rm -f \"\$tmp\"' EXIT
-  cat > \"\$tmp\"
+  $1
   echo \"$checksum  \$tmp\" | sha256sum -c -
   chmod 644 \"\$tmp\"
   ln \"\$tmp\" packages/$name
 fi
-echo '$checksum  packages/$name' | sha256sum -c -" < "$file"
-if [[ ${5:-} == --stage-only ]]; then exit 0; fi
+echo '$checksum  packages/$name' | sha256sum -c -"
+}
+if ! stage "curl -fsS --connect-timeout 15 --max-time 300 --retry 2 -o \"\$tmp\" '$cdn'" < /dev/null; then
+  echo "The server could not fetch $name from the CDN, sending it" >&2
+  stage "cat > \"\$tmp\"" < "$file"
+fi
 rssh "set -e; cd $root/current; test -f download/index.html
 mkdir -p files
 if ! test files/$name -ef $root/packages/$name; then ln $root/packages/$name files/$name; fi

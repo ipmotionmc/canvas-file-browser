@@ -34,8 +34,8 @@ if (m) {
 if (version === current.version && current.sha256 && current.sha256 !== hash) throw Error('Use a new version for a different binary')
 // The download page sends people to the CDN (through the site's /api/download redirect, which is counted).
 // The Mac installer is already there with its updates; the Windows one goes up beside it, once.
+const key = 'bohu/beta/windows-x64/' + winName, url = m ? origin + m.fullFile.fileName : 'https://oss.zqyd.setbug.com/' + key
 if (!m) {
-  const key = 'bohu/beta/windows-x64/' + winName, url = 'https://oss.zqyd.setbug.com/' + key
   store(key, binary, 'application/vnd.microsoft.portable-executable', { timeout: 1_800_000 })
   look(url, bytes => sha256(bytes) === hash, { seconds: 600, bytes: size })
 }
@@ -47,7 +47,7 @@ const date = releaseDate(repo, version)
 const fields = { version, size, sha256: hash, ...(date && { date }), ...(notes && { notes }) }
 const release = m ? fields : verifyWindowsRelease(signWindowsRelease(fields, releaseKey), readFileSync(publicFile, 'utf8'))
 const data = JSON.stringify(release) + '\n'
-execFileSync('/bin/bash', [fileURLToPath(new URL('./sync-site.sh', import.meta.url)), platform, version, binary, hash], { input: data })
+execFileSync('/bin/bash', [fileURLToPath(new URL('./sync-site.sh', import.meta.url)), platform, version, binary, hash, url], { input: data })
 look('https://www.shinghan.com/canvas/' + platform + '-release.json?t=' + Date.now(), bytes => bytes.toString() === data)
 writeFileSync(file, data)
 console.log('Website download updated', platform, version)
