@@ -50,7 +50,10 @@ function ImageViewer({ images, current, show, open, draw }: { images: GalleryIma
     const element = dialog.current!
     const focused = document.activeElement as HTMLElement | null
     element.showModal()
-    return () => { element.close(); focused?.focus({ preventScroll: true }) }
+    // It is dark in every theme, so the buttons of the window have to be light, see windowFrame.ts.
+    const symbols = (color?: string) => window.dispatchEvent(new CustomEvent('bohu:frame', { detail: color }))
+    symbols('#eef1f4')
+    return () => { symbols(); element.close(); focused?.focus({ preventScroll: true }) }
   }, [])
   useEffect(() => { strip.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [current])
   return <dialog ref={dialog} className="shot-viewer" aria-label={tr('图片预览')} onCancel={event => { event.preventDefault(); show(null) }}

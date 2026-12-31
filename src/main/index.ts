@@ -4,6 +4,7 @@ import appIcon from '../brand/app-icon.png?asset'
 import { PRODUCT_NAME } from '@core/brand'
 import { registerHistoryIpc } from './recording/historyIpc'
 import { attachBrowser } from './browser'
+import { attachWindowFrame, frameArguments, frameOptions } from './windowFrame'
 import { attachWindowResize } from './windowResize'
 import { PAGE } from './httpHost'
 import { phoneAccess } from './phone/service'
@@ -183,8 +184,9 @@ function createWindow() {
     backgroundColor: '#f5f6f8',
     title: PRODUCT_NAME,
     icon: appIcon,
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    ...frameOptions(),
     webPreferences: {
+      additionalArguments: frameArguments(),
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
       contextIsolation: true,
@@ -195,6 +197,7 @@ function createWindow() {
   win.once('closed', () => { if (workbench === win) workbench = undefined })
   attachUpdates?.(win)
   diagnostics?.window(win)
+  attachWindowFrame(win)
   attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => workspace?.root ?? null)
   win.once('closed', () => { if (browserTask === task) browserTask = undefined })

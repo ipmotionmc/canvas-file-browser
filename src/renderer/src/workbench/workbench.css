@@ -27,9 +27,13 @@
 .wb.collapsed.view-workspace .wb-tab-row { padding-left:56px; }
 .wb.mac.collapsed:not(.view-workspace) .wb-conversation :is(.agent-panel-heading,.wb-heading),
 .wb.mac.collapsed.view-workspace .wb-tab-row { padding-left:128px; }
+/* Two buttons there. */
+.wb.collapsed.view-conversation .wb-conversation :is(.agent-panel-heading,.wb-heading) { padding-left:88px; }
+.wb.mac.collapsed.view-conversation .wb-conversation :is(.agent-panel-heading,.wb-heading) { padding-left:156px; }
 .wb-label { display:flex; align-items:center; justify-content:space-between; margin:23px 0 6px; padding-left:10px; font-size:11.5px; color:var(--night-muted,#78818d); font-weight:500; }
 /* The first entry follows the window's buttons, without a gap in between. */
-.wb .wb-head { margin-bottom:2px; }
+.wb .wb-head { gap:2px; margin-bottom:-4px; }
+.wb .wb-head button { padding:7px; }
 .wb-sidebar small { font-size:11px; color:var(--night-muted,#858d99); margin-left:auto; white-space:nowrap; }
 .wb-sessions { flex:1; overflow:auto; scrollbar-width:thin; }
 .wb-sessions p { font-size:12px; color:var(--dim); padding:0 10px; }
