@@ -1,6 +1,6 @@
 # 作品分享服务
 
-把客户端里做好的网页、视频、图片发布成链接，别人用浏览器就能打开。Go + SQLite，对外地址是 `https://share.shinghan.com/<作品编号>/`。
+把客户端里做好的网页、视频、图片发布成链接，别人用浏览器就能打开。Go + SQLite，对外地址是 `https://share.shinghan.com/artifact/<作品编号>/`。最早的链接没有 `artifact/`，会自动跳转。
 
 ## 怎么工作
 

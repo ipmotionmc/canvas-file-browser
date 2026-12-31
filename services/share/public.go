@@ -49,6 +49,17 @@ func note(w http.ResponseWriter, status int, title, text string) {
 	render(w, status, "note", map[string]string{"Title": title, "Text": text})
 }
 
+// moved leads an old link, which had the work right after the host, to where the work is now.
+func (s *Server) moved(w http.ResponseWriter, r *http.Request) {
+	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if _, err := s.Store.Work(id); err != nil {
+		note(w, 404, "没有这个作品", "链接可能写错了，或者作者已经删除了它。")
+		return
+	}
+	_, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
+	http.Redirect(w, r, place(id)+rest, http.StatusMovedPermanently)
+}
+
 func (s *Server) visit(w http.ResponseWriter, r *http.Request) {
 	id, path := r.PathValue("id"), r.PathValue("path")
 	work, err := s.Store.Work(id)
@@ -72,7 +83,7 @@ func (s *Server) visit(w http.ResponseWriter, r *http.Request) {
 		}
 		// A page further down looks for its files next to itself.
 		if strings.Contains(work.Entry, "/") {
-			http.Redirect(w, r, "/"+id+"/"+(&url.URL{Path: work.Entry}).EscapedPath(), http.StatusFound)
+			http.Redirect(w, r, place(id)+(&url.URL{Path: work.Entry}).EscapedPath(), http.StatusFound)
 			return
 		}
 		path = work.Entry
@@ -81,7 +92,7 @@ func (s *Server) visit(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, sql.ErrNoRows) {
 		// A folder shows its index.html, as on any web server.
 		if blob, err = s.Store.File(id, strings.TrimSuffix(path, "/")+"/index.html"); err == nil && !strings.HasSuffix(path, "/") {
-			http.Redirect(w, r, (&url.URL{Path: "/" + id + "/" + path + "/"}).EscapedPath(), http.StatusFound)
+			http.Redirect(w, r, (&url.URL{Path: place(id) + path + "/"}).EscapedPath(), http.StatusFound)
 			return
 		}
 	}
@@ -222,7 +233,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, work *Work, blob *
 }
 
 // Counts changes to what is put into files on their way out, so that browsers ask for them again.
-const rewriting = 1
+const rewriting = 2
 
 // moves says whether addresses in a file are looked at. Larger ones are data more than code.
 func moves(b *Blob) bool {
@@ -232,12 +243,12 @@ func moves(b *Blob) bool {
 var rooted = regexp.MustCompile("[\"'`(=,]\\s*/([^\"'`()\\s<>?#,]+)")
 var home = regexp.MustCompile(`(?i)(\shref=["'])/(["'])`)
 
-// move turns "/assets/app.js" into "/<work>/assets/app.js". Pages are often built for the root of a site,
-// which here is one level up. Only what names a file of this work is touched.
+// move turns "/assets/app.js" into "/artifact/<work>/assets/app.js". Pages are often built for the root of
+// a site, which here is further up. Only what names a file of this work is touched.
 func (s *Server) move(work *Work, ext string, text []byte) ([]byte, error) {
 	found := rooted.FindAllSubmatchIndex(text, -1)
 	if isPage(ext) {
-		text = home.ReplaceAll(text, []byte("${1}/"+work.ID+"/${2}"))
+		text = home.ReplaceAll(text, []byte("${1}"+place(work.ID)+"${2}"))
 		found = rooted.FindAllSubmatchIndex(text, -1)
 	}
 	if len(found) == 0 {
@@ -270,7 +281,7 @@ func (s *Server) move(work *Work, ext string, text []byte) ([]byte, error) {
 			continue
 		}
 		out.Write(text[last:m[2]])
-		out.WriteString(work.ID + "/" + (&url.URL{Path: folder}).EscapedPath())
+		out.WriteString(strings.TrimPrefix(place(work.ID), "/") + (&url.URL{Path: folder}).EscapedPath())
 		last = m[2]
 	}
 	out.Write(text[last:])

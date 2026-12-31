@@ -321,7 +321,7 @@ func TestWhoMayPublish(t *testing.T) {
 		t.Fatal(res.Status, err)
 	}
 	var out bytes.Buffer
-	if err := admin(r.srv.Store, "https://s", []string{"reports"}, &out); err != nil || !strings.Contains(out.String(), "https://s/"+id) || strings.Contains(out.String(), "\x1b") {
+	if err := admin(r.srv.Store, "https://s", []string{"reports"}, &out); err != nil || !strings.Contains(out.String(), "https://s/artifact/"+id) || strings.Contains(out.String(), "\x1b") {
 		t.Fatal(out.String(), err)
 	}
 }
@@ -368,7 +368,7 @@ func TestPagesAndFolders(t *testing.T) {
 	work, _ := r.publish(anna, "", "网站/首页.html", map[string]string{"网站/首页.html": "<meta charset=gbk>x", "素材/index.html": "目录"})
 	link := work["url"].(string)
 	res, _ := get(t, link)
-	want := "/" + work["id"].(string) + "/" + url.PathEscape("网站") + "/" + url.PathEscape("首页.html")
+	want := "/artifact/" + work["id"].(string) + "/" + url.PathEscape("网站") + "/" + url.PathEscape("首页.html")
 	if res.StatusCode != 302 || res.Header.Get("Location") != want {
 		t.Fatal(res.Status, res.Header.Get("Location"))
 	}
@@ -402,26 +402,45 @@ func TestPagesMadeForTheRootOfASite(t *testing.T) {
 	work, _ := r.publish(anna, "", "index.html", files)
 	id, link := work["id"].(string), work["url"].(string)
 	_, page := get(t, link)
-	want := strings.NewReplacer("ID", id).Replace(`<link href=/ID/a.css><script src="/ID/js/a.js?v=1"></script><img srcset="/ID/%E5%9B%BE.png 1x, /ID/b.png 2x"><a href="/ID/">家</a><a href="/没有.html">x</a><img src="//cdn.test/b.png">`)
+	want := strings.NewReplacer("ID", "artifact/"+id).Replace(`<link href=/ID/a.css><script src="/ID/js/a.js?v=1"></script><img srcset="/ID/%E5%9B%BE.png 1x, /ID/b.png 2x"><a href="/ID/">家</a><a href="/没有.html">x</a><img src="//cdn.test/b.png">`)
 	if !strings.HasSuffix(page, want) {
 		t.Fatal(page)
 	}
-	if _, css := get(t, link+"a.css"); css != strings.ReplaceAll(files["a.css"], "/", "/"+id+"/") {
+	if _, css := get(t, link+"a.css"); css != strings.ReplaceAll(files["a.css"], "/", "/artifact/"+id+"/") {
 		t.Fatal(css)
 	}
-	if _, js := get(t, link+"js/a.js"); js != "import('/"+id+"/js/b.js'); const r = 4 /js/ 2; fetch(`/"+id+"/图.png`); route('/js')" {
+	if _, js := get(t, link+"js/a.js"); js != "import('/artifact/"+id+"/js/b.js'); const r = 4 /js/ 2; fetch(`/artifact/"+id+"/图.png`); route('/js')" {
 		t.Fatal(js)
 	}
 	// The same page means something else once a file it names is there.
 	res, _ := get(t, link)
 	files["没有.html"] = "有了"
 	r.publish(anna, id, "index.html", files)
-	if res, body := get(t, link, "If-None-Match", res.Header.Get("ETag")); res.StatusCode != 200 || !strings.Contains(body, `"/`+id+`/没有.html"`) {
+	if res, body := get(t, link, "If-None-Match", res.Header.Get("ETag")); res.StatusCode != 200 || !strings.Contains(body, `"/artifact/`+id+`/没有.html"`) {
 		t.Fatal(res.Status, body)
 	}
 	low, _ := r.publish(anna, "", "页/a.html", map[string]string{"页/a.html": `<img src="/x.png">`, "页/x.png": "1", "共用/y.png": "2"})
-	if _, body := get(t, low["url"].(string)+"页/a.html"); !strings.Contains(body, `src="/`+low["id"].(string)+`/%E9%A1%B5/x.png"`) {
+	if _, body := get(t, low["url"].(string)+"页/a.html"); !strings.Contains(body, `src="/artifact/`+low["id"].(string)+`/%E9%A1%B5/x.png"`) {
 		t.Fatal(body)
+	}
+}
+
+func TestOldLinks(t *testing.T) {
+	r := newRig(t)
+	work, _ := r.publish(anna, "", "index.html", map[string]string{"index.html": "x", "图/a b.png": "p"})
+	id := work["id"].(string)
+	if work["url"] != r.http.URL+"/artifact/"+id+"/" {
+		t.Fatal(work["url"])
+	}
+	for from, to := range map[string]string{"/" + id: "", "/" + id + "/": "", "/" + id + "/%E5%9B%BE/a%20b.png": "%E5%9B%BE/a%20b.png"} {
+		if res, _ := get(t, r.http.URL+from); res.StatusCode != 301 || res.Header.Get("Location") != "/artifact/"+id+"/"+to {
+			t.Fatal(from, res.Status, res.Header.Get("Location"))
+		}
+	}
+	for _, path := range []string{"/nothing", "/nothing/x", "/artifact", "/artifact/", "/artifact/nothing/"} {
+		if res, _ := get(t, r.http.URL+path); res.StatusCode != 404 {
+			t.Fatal(path, res.Status)
+		}
 	}
 }
 

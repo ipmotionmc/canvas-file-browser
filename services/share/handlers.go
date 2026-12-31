@@ -30,7 +30,10 @@ type Server struct {
 	limits     limiter
 }
 
-// Everything of the service itself is under /_/, a name no work can have.
+// place is where a work is opened, on this host.
+func place(id string) string { return "/artifact/" + id + "/" }
+
+// Works are under /artifact/, everything of the service itself under /_/.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_/healthz", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]bool{"ok": true}) })
@@ -49,10 +52,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://www.shinghan.com/canvas/", http.StatusFound)
 	})
-	mux.HandleFunc("GET /{id}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/"+r.PathValue("id")+"/", http.StatusFound)
+	mux.HandleFunc("GET /artifact/{id}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, place(r.PathValue("id")), http.StatusFound)
 	})
-	mux.HandleFunc("GET /{id}/{path...}", s.visit)
+	mux.HandleFunc("GET /artifact/{id}/{path...}", s.visit)
+	// Links from before works had an address of their own kind.
+	mux.HandleFunc("GET /{id}", s.moved)
+	mux.HandleFunc("GET /{id}/{path...}", s.moved)
 	return mux
 }
 
@@ -119,7 +125,7 @@ func size(n int64) string {
 }
 
 func (s *Server) shown(w *Work) *Work {
-	w.URL = s.Public + "/" + w.ID + "/"
+	w.URL = s.Public + place(w.ID)
 	return w
 }
 

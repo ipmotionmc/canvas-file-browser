@@ -82,7 +82,7 @@ func (s *Store) Latest(user, public string) ([]AdminWork, error) {
 		if err := s.db.QueryRow("SELECT name FROM users WHERE id = ?", w.UserID).Scan(&item.Name); err != nil {
 			return nil, err
 		}
-		w.URL = public + "/" + w.ID + "/"
+		w.URL = public + place(w.ID)
 		list = append(list, item)
 	}
 	return list, nil
@@ -181,7 +181,7 @@ func admin(s *Store, public string, args []string, out io.Writer) error {
 			return err
 		}
 		for _, r := range reports {
-			fmt.Fprintf(out, "%s  %s/%s/  %q  %q\n", date(r.CreatedAt), public, r.Work, r.Reason, r.Contact)
+			fmt.Fprintf(out, "%s  %s%s  %q  %q\n", date(r.CreatedAt), public, place(r.Work), r.Reason, r.Contact)
 		}
 	case (args[0] == "disable" || args[0] == "block" || args[0] == "limit") && len(args) == 3, (args[0] == "enable" || args[0] == "unblock") && len(args) == 2:
 		value := arg(2)
