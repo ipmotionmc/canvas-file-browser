@@ -1,11 +1,18 @@
 package main
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const adminHelp = `用法（在服务器上以服务的用户运行）：
@@ -20,97 +27,230 @@ const adminHelp = `用法（在服务器上以服务的用户运行）：
 
 func date(at int64) string { return time.UnixMilli(at).Format("2006-01-02 15:04") }
 
+type AdminUser struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Works   int    `json:"works"`
+	Used    int64  `json:"used"`
+	Limit   int64  `json:"limit"`
+	Blocked string `json:"blocked,omitempty"`
+}
+type AdminWork struct {
+	*Work
+	User string `json:"user"`
+	Name string `json:"name"`
+}
+type Report struct {
+	Work      string `json:"work"`
+	Reason    string `json:"reason"`
+	Contact   string `json:"contact"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// Users are all who ever published, the ones with the most first.
+func (s *Store) Users() ([]AdminUser, error) {
+	rows, err := s.db.Query(`SELECT u.id, u.name, u.blocked, COALESCE(u.limit_bytes, ?), COUNT(w.id), COALESCE(SUM(w.bytes), 0) AS used
+		FROM users u LEFT JOIN works w ON w.user_id = u.id GROUP BY u.id ORDER BY used DESC, u.id`, s.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []AdminUser{}
+	for rows.Next() {
+		var u AdminUser
+		if err := rows.Scan(&u.ID, &u.Name, &u.Blocked, &u.Limit, &u.Works, &u.Used); err != nil {
+			return nil, err
+		}
+		list = append(list, u)
+	}
+	return list, rows.Err()
+}
+
+// Latest are the works that changed last, of everybody or of one person, with their addresses.
+func (s *Store) Latest(user, public string) ([]AdminWork, error) {
+	where, values := "ORDER BY updated_at DESC LIMIT 200", []any{}
+	if user != "" {
+		where, values = "WHERE user_id = ? "+where, []any{user}
+	}
+	works, err := s.works(where, values...)
+	if err != nil {
+		return nil, err
+	}
+	list := []AdminWork{}
+	for _, w := range works {
+		item := AdminWork{Work: w, User: w.UserID}
+		if err := s.db.QueryRow("SELECT name FROM users WHERE id = ?", w.UserID).Scan(&item.Name); err != nil {
+			return nil, err
+		}
+		w.URL = public + "/" + w.ID + "/"
+		list = append(list, item)
+	}
+	return list, nil
+}
+
+func (s *Store) Reports() ([]Report, error) {
+	rows, err := s.db.Query("SELECT work_id, reason, contact, created_at FROM reports ORDER BY id DESC LIMIT 200")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Report{}
+	for rows.Next() {
+		var r Report
+		if err := rows.Scan(&r.Work, &r.Reason, &r.Contact, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, r)
+	}
+	return list, rows.Err()
+}
+
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// Change is everything an operator can do. value is a reason, or a number of megabytes ("" for the default).
+func (s *Store) Change(action, id, value string) error {
+	value = strings.TrimSpace(value)
+	var sql string
+	var given any = value
+	switch action {
+	case "disable", "block":
+		if value == "" || utf8.RuneCountInString(value) > 200 {
+			return refusal("请写明原因，最多 200 个字")
+		}
+		sql = map[string]string{"disable": "UPDATE works SET disabled = ? WHERE id = ?", "block": "UPDATE users SET blocked = ? WHERE id = ?"}[action]
+	case "enable":
+		sql, given = "UPDATE works SET disabled = ? WHERE id = ?", ""
+	case "unblock":
+		sql, given = "UPDATE users SET blocked = ? WHERE id = ?", ""
+	case "limit":
+		sql, given = "UPDATE users SET limit_bytes = ? WHERE id = ?", nil
+		if value != "" {
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || n < 0 || n > 10<<20 {
+				return refusal("容量填 MB 数，最多 10 TB")
+			}
+			given = n << 20
+		}
+	default:
+		return refusal("没有这个操作")
+	}
+	r, err := s.db.Exec(sql, given, id)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 0 {
+		return refusal("没有这个编号")
+	}
+	return nil
+}
+
 // admin is what an operator runs on the server. The running service sees the changes at once.
+// Names, titles and reports are printed in quotes: other people wrote them.
 func admin(s *Store, public string, args []string, out io.Writer) error {
-	change := func(done, sql string, values ...any) error {
-		r, err := s.db.Exec(sql, values...)
-		if err != nil {
-			return err
+	arg := func(i int) string {
+		if i < len(args) {
+			return args[i]
 		}
-		if n, err := r.RowsAffected(); err != nil || n == 0 {
-			return errors.New("没有这个编号")
-		}
-		fmt.Fprintln(out, done)
-		return nil
+		return ""
 	}
 	switch {
 	case args[0] == "list" && len(args) <= 2:
-		where, values := "ORDER BY updated_at DESC LIMIT 200", []any{}
-		if len(args) == 2 {
-			where, values = "WHERE user_id = ? "+where, []any{args[1]}
-		}
-		works, err := s.works(where, values...)
+		works, err := s.Latest(arg(1), public)
 		if err != nil {
 			return err
 		}
 		for _, w := range works {
-			var name, blocked string
-			s.db.QueryRow("SELECT name, blocked FROM users WHERE id = ?", w.UserID).Scan(&name, &blocked)
-			// Names and titles are quoted, like reports below: other people wrote them.
-			fmt.Fprintf(out, "%s/%s/  %s  %s  %q（%s）  %q", public, w.ID, date(w.UpdatedAt), size(w.Bytes), name, w.UserID, w.Title)
-			if reason := first(blocked, w.Disabled); reason != "" {
-				fmt.Fprintf(out, "  [已停用：%s]", reason)
-			}
-			fmt.Fprintln(out)
+			fmt.Fprintf(out, "%s  %s  %s  %q（%s）  %q%s\n", w.URL, date(w.UpdatedAt), size(w.Bytes), w.Name, w.User, w.Title, stopped(w.Disabled))
 		}
-		return nil
 	case args[0] == "users" && len(args) == 1:
-		rows, err := s.db.Query(`SELECT u.id, u.name, u.blocked, COALESCE(u.limit_bytes, ?), COUNT(w.id), COALESCE(SUM(w.bytes), 0) AS used
-			FROM users u LEFT JOIN works w ON w.user_id = u.id GROUP BY u.id ORDER BY used DESC`, s.Limit)
+		users, err := s.Users()
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		var all int64
-		for rows.Next() {
-			var id, name, blocked string
-			var limit, count, used int64
-			if err := rows.Scan(&id, &name, &blocked, &limit, &count, &used); err != nil {
-				return err
-			}
-			all += used
-			fmt.Fprintf(out, "%s  %q  %d 个作品  %s / %s", id, name, count, size(used), size(limit))
-			if blocked != "" {
-				fmt.Fprintf(out, "  [已停用：%s]", blocked)
-			}
-			fmt.Fprintln(out)
+		for _, u := range users {
+			all += u.Used
+			fmt.Fprintf(out, "%s  %q  %d 个作品  %s / %s%s\n", u.ID, u.Name, u.Works, size(u.Used), size(u.Limit), stopped(u.Blocked))
 		}
 		fmt.Fprintln(out, "合计", size(all))
-		return rows.Err()
 	case args[0] == "reports" && len(args) == 1:
-		rows, err := s.db.Query("SELECT work_id, reason, contact, created_at FROM reports ORDER BY id DESC LIMIT 200")
+		reports, err := s.Reports()
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var work, reason, contact string
-			var at int64
-			if err := rows.Scan(&work, &reason, &contact, &at); err != nil {
-				return err
-			}
-			// Quoted: a stranger wrote it, and it goes to an operator's terminal.
-			fmt.Fprintf(out, "%s  %s/%s/  %q  %q\n", date(at), public, work, reason, contact)
+		for _, r := range reports {
+			fmt.Fprintf(out, "%s  %s/%s/  %q  %q\n", date(r.CreatedAt), public, r.Work, r.Reason, r.Contact)
 		}
-		return rows.Err()
-	case args[0] == "disable" && len(args) == 3 && args[2] != "":
-		return change("已停用", "UPDATE works SET disabled = ? WHERE id = ?", args[2], args[1])
-	case args[0] == "enable" && len(args) == 2:
-		return change("已恢复", "UPDATE works SET disabled = '' WHERE id = ?", args[1])
-	case args[0] == "block" && len(args) == 3 && args[2] != "":
-		return change("已停用这个用户的全部作品", "UPDATE users SET blocked = ? WHERE id = ?", args[2], args[1])
-	case args[0] == "unblock" && len(args) == 2:
-		return change("已恢复", "UPDATE users SET blocked = '' WHERE id = ?", args[1])
-	case args[0] == "limit" && len(args) == 3:
-		if args[2] == "默认" {
-			return change("已改回默认容量", "UPDATE users SET limit_bytes = NULL WHERE id = ?", args[1])
+	case (args[0] == "disable" || args[0] == "block" || args[0] == "limit") && len(args) == 3, (args[0] == "enable" || args[0] == "unblock") && len(args) == 2:
+		value := arg(2)
+		if args[0] == "limit" && value == "默认" {
+			value = ""
 		}
-		n, err := strconv.ParseInt(args[2], 10, 64)
-		if err != nil || n < 0 {
-			return errors.New("容量填 MB 数，或者填 默认")
+		if err := s.Change(args[0], args[1], value); err != nil {
+			return err
 		}
-		return change("已设置", "UPDATE users SET limit_bytes = ? WHERE id = ?", n<<20, args[1])
+		fmt.Fprintln(out, "已完成")
+	default:
+		fmt.Fprintln(out, adminHelp)
+		return errors.New("命令不正确")
 	}
-	fmt.Fprintln(out, adminHelp)
-	return errors.New("命令不正确")
+	return nil
+}
+
+func stopped(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return "  [已停用：" + reason + "]"
+}
+
+// The website's admin page shows the same. Its backend asks here with a token only the two of them have.
+func (s *Server) operator(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		given, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(s.AdminToken))
+		if s.AdminToken == "" || subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
+			fail(w, 401, "unauthorized", "服务令牌无效")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) {
+	users, err := s.Store.Users()
+	works, reports := []AdminWork(nil), []Report(nil)
+	if err == nil {
+		works, err = s.Store.Latest("", s.Public)
+	}
+	if err == nil {
+		reports, err = s.Store.Reports()
+	}
+	if err != nil {
+		broken(w, "overview", err)
+		return
+	}
+	reply(w, 200, map[string]any{"users": users, "works": works, "reports": reports, "default_limit": s.Store.Limit})
+}
+
+func (s *Server) adminChange(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Action, ID, Value string }
+	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in) != nil {
+		fail(w, 400, "invalid_request", "请求格式不正确")
+		return
+	}
+	err := s.Store.Change(in.Action, in.ID, in.Value)
+	var no refusal
+	if errors.As(err, &no) {
+		fail(w, 422, "refused", no.Error())
+		return
+	}
+	if err != nil {
+		broken(w, "change", err)
+		return
+	}
+	log.Printf("ADMIN %s %s", in.Action, in.ID)
+	reply(w, 200, map[string]bool{"ok": true})
 }

@@ -208,3 +208,9 @@ func (s *Store) Admins() ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// Email of a user, "" when there is none with this id.
+func (s *Store) Email(userID string) (email string) {
+	s.db.QueryRow("SELECT email FROM users WHERE id = ?", userID).Scan(&email)
+	return
+}

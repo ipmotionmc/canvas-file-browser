@@ -326,6 +326,43 @@ func TestWhoMayPublish(t *testing.T) {
 	}
 }
 
+func TestAdminPage(t *testing.T) {
+	r := newRig(t)
+	work, _ := r.publish(anna, "", "", map[string]string{"a.txt": "xyz"})
+	id := work["id"].(string)
+	ask := func(token, method, path, body string) (int, map[string]any) {
+		req, _ := http.NewRequest(method, r.http.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out
+	}
+	if status, _ := ask("", "GET", "/_/admin/overview", ""); status != 401 {
+		t.Fatal("without a token the routes are off", status)
+	}
+	r.srv.AdminToken = strings.Repeat("t", 32)
+	if status, _ := ask(token(anna), "GET", "/_/admin/overview", ""); status != 401 {
+		t.Fatal(status)
+	}
+	if status, out := ask(r.srv.AdminToken, "POST", "/_/admin/change", `{"action":"limit","id":"u_anna","value":"5"}`); status != 200 {
+		t.Fatal(status, out)
+	}
+	if status, _ := ask(r.srv.AdminToken, "POST", "/_/admin/change", `{"action":"disable","id":"`+id+`","value":" "}`); status != 422 {
+		t.Fatal("a reason is needed", status)
+	}
+	ask(r.srv.AdminToken, "POST", "/_/admin/change", `{"action":"disable","id":"`+id+`","value":"侵权"}`)
+	_, out := ask(r.srv.AdminToken, "GET", "/_/admin/overview", "")
+	user, shown := out["users"].([]any)[0].(map[string]any), out["works"].([]any)[0].(map[string]any)
+	if user["used"] != 3.0 || user["limit"] != float64(5<<20) || user["works"] != 1.0 || shown["disabled"] != "侵权" || shown["name"] != "安娜" || shown["url"] != work["url"] {
+		t.Fatal(out)
+	}
+}
+
 func TestPagesAndFolders(t *testing.T) {
 	r := newRig(t)
 	work, _ := r.publish(anna, "", "网站/首页.html", map[string]string{"网站/首页.html": "<meta charset=gbk>x", "素材/index.html": "目录"})

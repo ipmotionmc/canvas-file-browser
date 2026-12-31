@@ -5,6 +5,7 @@ import { Account } from './account'
 import { ACCOUNT_PAGE, ApiError, call } from './account-api'
 import { Bars, DayBars } from './admin/charts'
 import { by, full, generations, percent, sum, time, word, type UsageStats } from './admin/stats'
+import { Works } from './admin/Works'
 import { SiteHeader } from './site/Chrome'
 import './site/site.css'
 import './styles/account.css'
@@ -13,22 +14,42 @@ import './styles/admin.css'
 const ranges = [7, 30, 90]
 
 function Page() {
+  const [part, setPart] = useState<'stats' | 'works'>(location.hash === '#works' ? 'works' : 'stats')
+  const choose = (next: typeof part) => { setPart(next); history.replaceState(null, '', next === 'works' ? '#works' : location.pathname) }
+  return <div className="ad-page">
+    <SiteHeader root="../"><Account /></SiteHeader>
+    <main>
+      <div className="ad-range ad-tabs" role="group" aria-label="后台">
+        <button aria-pressed={part === 'stats'} onClick={() => choose('stats')}>使用统计</button>
+        <button aria-pressed={part === 'works'} onClick={() => choose('works')}>作品分享</button>
+      </div>
+      {part === 'works' ? <Shared /> : <Usage />}
+    </main>
+  </div>
+}
+
+function Shared() {
+  const [error, setError] = useState<ApiError>()
+  return <>
+    <div className="ad-head"><div><h1>作品分享</h1><p>用户发布成链接的作品和占用的空间。下载流量在七牛控制台看。</p></div></div>
+    {error ? <Closed error={error} /> : <Works failed={setError} />}
+  </>
+}
+
+function Usage() {
   const [days, setDays] = useState(30), [stats, setStats] = useState<UsageStats>(), [error, setError] = useState<ApiError>()
   useEffect(() => {
     let current = true
     call<UsageStats>('/admin/stats?days=' + days).then(next => { if (current) { setStats(next); setError(undefined) } }, (reason: ApiError) => { if (current) setError(reason) })
     return () => { current = false }
   }, [days])
-  return <div className="ad-page">
-    <SiteHeader root="../"><Account /></SiteHeader>
-    <main>
+  return <>
       <div className="ad-head">
         <div><h1>使用统计</h1><p>客户端匿名上报的次数，不和用户账号关联。</p></div>
         {stats && <div className="ad-range" role="group" aria-label="时间范围">{ranges.map(n => <button key={n} aria-pressed={n === days} onClick={() => setDays(n)}>近 {n} 天</button>)}</div>}
       </div>
       {error ? <Closed error={error} /> : stats ? <Stats stats={stats} /> : <p className="ad-empty" aria-busy="true">正在读取…</p>}
-    </main>
-  </div>
+  </>
 }
 
 function Closed({ error }: { error: ApiError }) {

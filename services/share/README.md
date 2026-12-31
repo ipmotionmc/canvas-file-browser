@@ -15,7 +15,7 @@
 | `POST /_/v1/uploads/{id}/finish`、`DELETE /_/v1/uploads/{id}` | 完成、放弃。没完成的 3 小时后自动清掉 |
 | `DELETE /_/v1/works/{id}` | 删除作品，释放容量 |
 
-令牌属于谁，由官网后端的 `/device/me` 回答，记住 3 分钟。官网后端和额度中心都不用改。
+令牌属于谁，由官网后端的 `/device/me` 回答，记住 3 分钟。
 
 ## 隔离
 
@@ -31,7 +31,9 @@
 
 ## 管理
 
-在服务器上运行，对运行中的服务立即生效：
+平时用官网后台 `https://www.shinghan.com/canvas/admin/` 的「作品分享」：看每人用量、作品和举报，停用作品或用户，调整容量。官网后端用 `ADMIN_TOKEN` 访问 `/_/admin/`，nginx 对外拦掉这个路径。
+
+也可以在服务器上运行命令，立即生效：
 
 ```sh
 bohu-share users                    # 每个用户的作品数、已用容量
@@ -55,6 +57,7 @@ bohu-share limit <用户编号> 5120     # 单独设置容量（MB），填「�
 | `PUBLIC_URL` | `http://127.0.0.1:8791` | 对外地址 |
 | `SITE_URL` | `http://127.0.0.1:8781/canvas/api` | 官网后端 |
 | `LIMIT_MB`、`FILE_MB` | `1024`、`500` | 每人容量、单文件上限 |
+| `ADMIN_TOKEN` | 空 | 官网后端的令牌，至少 32 个字符，两边相同；不填就没有后台接口 |
 | `QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY`、`QINIU_BUCKET`、`QINIU_DOWNLOAD_URL` | 空 | 一起填或都不填。空间设为私有，下载地址是绑定在空间上的 CDN 域名 |
 | `QINIU_UP_URL`、`QINIU_RS_URL` | 华东 | 空间所在地区的上传和管理地址 |
 
@@ -70,8 +73,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o sha
 2. 建用户 `bohu-share` 和目录 `/opt/bohu-share`、`/etc/bohu-share`、`/var/lib/bohu-share`（属于 bohu-share，0700）。
 3. `/etc/bohu-share/share.env` 写入 `DATA_DIR=/var/lib/bohu-share` 和 `PUBLIC_URL=https://share.shinghan.com`，权限 `root:bohu-share 640`。
 4. 有七牛权限的人自己运行 `bash services/share/deploy/set-keys.sh <空间名> <文件域名>` 写入密钥。
-5. 安装 [deploy/bohu-share.service](deploy/bohu-share.service) 并启动，访问 `/_/healthz` 检查。
-6. 放一个 `/usr/local/bin/bohu-share`，带上配置并切换用户运行管理命令：
+5. 在服务器上生成后台令牌，写进 `share.env` 的 `ADMIN_TOKEN`，同时存成官网后端能读的文件，用 `SHARE_ADMIN_TOKEN_FILE` 指给 `bohu-site`。
+6. 安装 [deploy/bohu-share.service](deploy/bohu-share.service) 并启动，访问 `/_/healthz` 检查。
+7. 放一个 `/usr/local/bin/bohu-share`，带上配置并切换用户运行管理命令：
 
 ```sh
 #!/bin/sh

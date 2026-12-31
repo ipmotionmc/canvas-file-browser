@@ -25,7 +25,9 @@ type Server struct {
 	Public    string // where this service is reached, e.g. https://share.shinghan.com
 	FileLimit int64
 	Accounts  *Accounts
-	limits    limiter
+	// AdminToken is the website backend's, for its admin page. Empty turns those routes off.
+	AdminToken string
+	limits     limiter
 }
 
 // Everything of the service itself is under /_/, a name no work can have.
@@ -38,6 +40,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /_/v1/uploads/{id}/files/{sha}", s.signedIn(s.receive))
 	mux.HandleFunc("POST /_/v1/uploads/{id}/finish", s.signedIn(s.finishUpload))
 	mux.HandleFunc("DELETE /_/v1/uploads/{id}", s.signedIn(s.cancelUpload))
+	mux.HandleFunc("GET /_/admin/overview", s.operator(s.adminOverview))
+	mux.HandleFunc("POST /_/admin/change", s.operator(s.adminChange))
 	mux.HandleFunc("GET /_/page.js", s.pageScript)
 	mux.HandleFunc("GET /_/report", s.reportForm)
 	mux.HandleFunc("POST /_/report", s.report)

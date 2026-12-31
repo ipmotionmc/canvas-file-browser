@@ -29,6 +29,8 @@ const (
 )
 
 type Server struct {
+	// Share is the service that keeps published works. nil without one.
+	Share        *Share
 	Store        *Store
 	Quota        *Quota
 	Prefix       string // the path the site's API is served under, e.g. /canvas/api
@@ -53,6 +55,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+p+"/me", s.me)
 	mux.HandleFunc("POST "+p+"/me/gifts/read", s.readGifts)
 	mux.HandleFunc("GET "+p+"/admin/stats", s.admin(s.adminStats))
+	mux.HandleFunc("GET "+p+"/admin/works", s.admin(s.adminWorks))
+	mux.HandleFunc("POST "+p+"/admin/works", s.admin(s.adminChangeWorks))
 	// The desktop client signs in with a bearer token per device instead of a cookie.
 	mux.HandleFunc("POST "+p+"/device/login", s.deviceLogin)
 	mux.HandleFunc("GET "+p+"/device/me", s.deviceMe)

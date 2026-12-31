@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"database/sql"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +67,59 @@ func TestOnlyAdminsSeeTheStatistics(t *testing.T) {
 	command(dir, []string{"admin", "remove", "lin@example.com"})
 	if code := ask(signedIn); code != 403 {
 		t.Fatal("no longer an admin:", code)
+	}
+}
+
+func TestAdminsLookAfterPublishedWorks(t *testing.T) {
+	var got string
+	share := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer both-know" {
+			t.Error("the token of the two services")
+		}
+		if r.Method == "POST" {
+			body, _ := io.ReadAll(r.Body)
+			got = string(body)
+			w.WriteHeader(422)
+			io.WriteString(w, `{"error":{"code":"refused","message":"请写明原因"}}`)
+			return
+		}
+		io.WriteString(w, `{"users":[{"id":"u_x","name":"林"},{"id":"gone","name":"无"}],"works":[]}`)
+	}))
+	defer share.Close()
+	dir := t.TempDir()
+	store, err := openStore(filepath.Join(dir, "site.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _ := store.CreateUser("lin@example.com", "林", "x")
+	store.db.Exec("UPDATE users SET id = 'u_x' WHERE id = ?", user.ID)
+	token, _ := store.NewSession("u_x", time.Hour)
+	srv := &Server{Store: store, Prefix: "/canvas/api"}
+	ask := func(method, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/canvas/api/admin/works", strings.NewReader(body))
+		r.Header.Set("X-Requested-With", "bohu-site")
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: token})
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		return w
+	}
+	if w := ask("GET", ""); w.Code != 403 {
+		t.Fatal("not an admin:", w.Code)
+	}
+	command(dir, []string{"admin", "add", "lin@example.com"})
+	if w := ask("GET", ""); w.Code != 503 {
+		t.Fatal("no service:", w.Code)
+	}
+	srv.Share = &Share{Base: share.URL, Token: "both-know", Client: http.DefaultClient}
+	if w := ask("GET", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"email":"lin@example.com"`) || !strings.Contains(w.Body.String(), `"email":""`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := ask("POST", `{"action":"block","id":"u_x"}`); w.Code != 422 || !strings.Contains(w.Body.String(), "请写明原因") || got != `{"action":"block","id":"u_x","value":""}` {
+		t.Fatal(w.Code, w.Body, got)
+	}
+	share.Close()
+	if w := ask("GET", ""); w.Code != 502 {
+		t.Fatal("the service is away:", w.Code)
 	}
 }
 

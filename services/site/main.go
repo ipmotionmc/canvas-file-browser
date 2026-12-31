@@ -58,6 +58,14 @@ func main() {
 	if service != "" && len(service) < 32 {
 		log.Fatal("MEDIA_SERVICE_TOKEN must be at least 32 characters")
 	}
+	var share *Share
+	if file := os.Getenv("SHARE_ADMIN_TOKEN_FILE"); file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			log.Fatalf("SHARE_ADMIN_TOKEN_FILE: %v", err)
+		}
+		share = &Share{Base: strings.TrimRight(env("SHARE_URL", "http://127.0.0.1:8791"), "/"), Token: strings.TrimSpace(string(raw)), Client: &http.Client{Timeout: 15 * time.Second}}
+	}
 	store, err := openStore(filepath.Join(dataDir, "site.sqlite"))
 	if err != nil {
 		log.Fatal(err)
@@ -70,6 +78,7 @@ func main() {
 	srv := &Server{
 		Store:        store,
 		Stats:        counts,
+		Share:        share,
 		Quota:        &Quota{Base: strings.TrimRight(env("QC_URL", "http://127.0.0.1:28787"), "/"), Secret: secret, Client: &http.Client{}},
 		Prefix:       strings.TrimRight(env("PREFIX", "/canvas/api"), "/"),
 		CookiePath:   env("COOKIE_PATH", "/canvas/"),

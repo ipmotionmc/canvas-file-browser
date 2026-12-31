@@ -59,8 +59,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	token := os.Getenv("ADMIN_TOKEN")
+	if token != "" && len(token) < 32 {
+		log.Fatal("ADMIN_TOKEN must be at least 32 characters")
+	}
 	srv := &Server{
-		Store: store, Files: files, Public: public,
+		AdminToken: token,
+		Store:      store, Files: files, Public: public,
 		FileLimit: megabytes("FILE_MB", 500),
 		Accounts:  &Accounts{Base: strings.TrimRight(env("SITE_URL", "http://127.0.0.1:8781/canvas/api"), "/")},
 	}
