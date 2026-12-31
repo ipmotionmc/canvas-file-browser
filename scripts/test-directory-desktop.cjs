@@ -14,6 +14,7 @@ mkdirSync(shots, { recursive: true })
 app.setPath('userData', profile)
 app.dock?.hide()
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
+require('./own-plugins.cjs').install(tmp, profile, ['table'])
 writeFileSync(join(root, '创意手记.md'), '在雪山脚下等待最后一缕阳光。')
 writeFileSync(join(shots, '场景设计.csv'), '场景,画面\n04,雪山倒映在湖面上\n')
 async function test(win) {

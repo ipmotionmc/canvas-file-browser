@@ -22,6 +22,7 @@ ffmpeg('-f', 'lavfi', '-i', 'color=c=orange:s=640x360', '-frames:v', '1', join(r
 writeFileSync(join(root, '旧片.cut', 'timeline.json'), JSON.stringify({ version: 1, width: 1280, height: 720, fps: 25, clips: [
   { id: 'a', src: 'project:素材/镜头 2.mp4', type: 'video', in: 1, out: 3 }, { id: 'b', src: 'project:素材/海报.png', type: 'image', in: 0, out: 2 }, { id: 'c', src: 'project:素材/没有了.mp4', type: 'video', in: 0, out: 2 }] }))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
+require('./own-plugins.cjs').install(tmp, profile, ['cut'])
 
 let step = ''
 // The view menu, and the list in it.

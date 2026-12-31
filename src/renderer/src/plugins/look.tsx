@@ -4,8 +4,8 @@ import type { LookKind, PluginInfo } from '@core/plugins'
 import { usePlugins } from './store'
 import './look.css'
 
-/** What comes with the application is drawn with the application's own icons. */
-const shipped: Record<string, { icon: typeof Puzzle; tint: string }> = {
+/** Our plugins are drawn with the application's own icons. Only for ones that are surely ours: anybody can take a name. */
+export const shipped: Record<string, { icon: typeof Puzzle; tint: string }> = {
   cut: { icon: Scissors, tint: '#d07a2c' }, table: { icon: Table2, tint: '#1f8f76' }, subtitles: { icon: Captions, tint: '#7d77e4' }, webpage: { icon: Globe, tint: '#3f86c9' },
 }
 export const tintOf = (plugin?: PluginInfo) => ({ '--tint': plugin?.manifest?.look?.color ?? (plugin?.scope === 'builtin' && shipped[plugin.id]?.tint || 'var(--ui-accent)') }) as CSSProperties

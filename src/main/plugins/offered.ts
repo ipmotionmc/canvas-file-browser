@@ -1,4 +1,13 @@
+import type { OwnPlugin } from './cloud'
 import type { Offered } from './offers'
+
+/** Ours, from the repository of the application. The list and the archives are on the CDN, see catalog.ts. */
+export const own: OwnPlugin[] = [
+  { id: 'cut', name: '剪辑台', about: '多轨剪辑：转场、字幕、关键帧、调色和混音，导出 MP4。素材留在原处，也可以在对话里让 Agent 来剪。基于开源软件 FreeCut。', color: '#d07a2c', had: ['project:read'] },
+  { id: 'table', name: 'CSV 表格', about: '查看和编辑 CSV、TSV。自动识别字段类型，可从分镜行生成图片和视频。', color: '#1f8f76', had: ['project:read', 'project:write'] },
+  { id: 'subtitles', name: '字幕', about: '查看和修改 SRT 字幕，检查时间重叠和语速。', color: '#7d77e4', had: [], drawn: true },
+  { id: 'webpage', name: '网页', about: '直接显示 HTML 的样子，可切换电脑、平板和手机宽度。默认不联网，需要时可以允许。', color: '#3f86c9', had: ['project:read', 'network'] },
+]
 
 /** Plugins from repositories of their own that can be installed from here. One without a key is not offered yet. */
 export const offered: Offered[] = [{

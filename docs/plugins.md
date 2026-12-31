@@ -17,7 +17,7 @@
 | 后台逻辑 | `main` | 调用 FFmpeg 导出 |
 | 自带的本机程序 | `server` | 星汉多维表格的服务，见下文 |
 | 让一种文件夹成为项目，由插件的界面打开 | `projects` | 星汉多维表格，见[插件提供的项目](plugin-projects.md) |
-| 让对话操作打开的内容 | `views[].agent` | 剪辑台：按要求剪片。目前只对内置插件开放 |
+| 让对话操作打开的内容 | `views[].agent` | 剪辑台：按要求剪片。目前只对官方插件开放 |
 
 剪辑工程这样的文件夹在画布、网格和列表里显示为一项，双击在标签页中打开。需要看里面的文件时，点「作为普通文件夹浏览」，之后可从右键菜单切回来。
 
@@ -74,7 +74,7 @@
 - `plugin_check` 用空文件夹另外启动一份，不碰正在使用的那个。
 - 只认 `run` 里写明的文件，复制时只给它们加上可执行权限。整个包仍然不能超过 100 MB，多个系统的程序较大时请分开打包。
 
-带程序的插件不随客户端打包，由用户安装，见[插件提供的项目](plugin-projects.md)。
+带程序的插件由用户安装，见[插件提供的项目](plugin-projects.md)。
 
 ## 主题、语言和皮肤
 
@@ -154,20 +154,20 @@
 
 | 位置 | 用途 | 启用方式 |
 | --- | --- | --- |
-| 仓库的 [plugins/](../plugins) | 内置插件，随客户端和浏览器版一起打包 | 默认启用，可停用 |
-| `用户数据/plugin-runtime/cloud/<编号>/<版本>` | 内置插件单独发布的新版本，自动下载到本地，见[发布和更新](plugin-releases.md) | 沿用原来的启用状态 |
+| 仓库的 [plugins/](../plugins) | 官方插件的源码。不在安装包里，浏览器版构建时带上 | |
+| `用户数据/plugin-runtime/cloud/<编号>/<版本>` | 已安装的官方插件，自动更新，见[发布和更新](plugin-releases.md) | 在「插件」中看过权限后安装 |
 | `用户数据/plugins/<编号>` | 已安装的插件，所有项目可用 | 在「插件」中确认 |
 | 任意源码目录 | 正在写的独立界面插件，以开发版运行 | 新建时自动启用，已有的在侧边栏确认 |
 | `项目/.bohu/plugins/<编号>` | 随项目共享，Agent 构建的插件也在这里 | 在「插件」中确认 |
-| `用户数据/plugin-data/<来源和编号>` | 插件自己的设置和可写目录。内置的是 `<编号>`，已安装的是 `user.<编号>`，以前就启用的沿用原来的 | |
+| `用户数据/plugin-data/<来源和编号>` | 插件自己的设置和可写目录。官方的是 `<编号>`，卸载后保留，已安装的是 `user.<编号>`，以前就启用的沿用原来的 | |
 | `用户数据/plugin-runtime/copies/<散列>` | 正在运行的副本，每次启动时清空 | |
 | `文件所在文件夹/.canvas/plugins/<编号>` | 插件用 `settings` 接口为某个文件保存的设置，随文件夹一起带走 | |
 
-编号相同时，项目优先于个人，个人优先于内置。新增内置插件只需把文件夹放进仓库的 `plugins/`，构建时自动带上，测试会检查清单是否完整。Agent 写好的插件也可以这样变成内置。
+编号相同时，项目优先于个人，个人优先于官方。新增官方插件：把文件夹放进仓库的 `plugins/`，在 [src/main/plugins/offered.ts](../src/main/plugins/offered.ts) 里加上名称和说明，再[发布](plugin-releases.md)。测试会检查两处是否一致。开发官方插件时用 `BOHU_LOCAL_PLUGINS=1 npm run dev` 直接运行仓库里的。
 
-CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运行，生图、生视频、引用到对话通过 `ui.compose`、`ui.reference` 等接口交给应用。停用后 CSV 以文本显示，也可以用自己的插件接管 `*.csv`。云端工作区还没有插件系统，仍用应用自带的表格。
+CSV 表格是官方插件 `table`，和其他插件一样在沙箱页面里运行，生图、生视频、引用到对话通过 `ui.compose`、`ui.reference` 等接口交给应用。没有安装或停用后 CSV 以文本显示，也可以用自己的插件接管 `*.csv`。云端工作区还没有插件系统，仍用应用自带的表格。
 
-插件和应用要用同一份代码时，在 `src/plugins/<编号>.ts` 里导出，运行 `npm run plugins:build` 打成插件里的一个脚本并一起提交，测试会检查它是不是最新的。内置插件可以在视图上写 `"bare": true`，不显示应用的标题栏，由页面自己提供工具栏。需要后台线程编解码或 WebGPU 的内置插件可以写 `"origin": true`，见下面的「隔离」。
+插件和应用要用同一份代码时，在 `src/plugins/<编号>.ts` 里导出，运行 `npm run plugins:build` 打成插件里的一个脚本并一起提交，测试会检查它是不是最新的。官方插件可以在视图上写 `"bare": true`，不显示应用的标题栏，由页面自己提供工具栏。需要后台线程编解码或 WebGPU 的官方插件可以写 `"origin": true`，见下面的「隔离」。
 
 ## 让 Agent 写插件
 
@@ -192,7 +192,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | `background` | 写了 `app.background` 或 `server.keep` | 后台和本机程序只在页面用到时运行 |
 | `notify` | 写了 `app` | 通知不显示，活动记录里会写明 |
 
-- 「插件」页的「权限」按权限点列出用到它的插件，每个都能单独关掉，内置插件也一样。详情里有同样的开关。只能在电脑上操作。
+- 「插件」页的「权限」按权限点列出用到它的插件，每个都能单独关掉，官方插件也一样。详情里有同样的开关。只能在电脑上操作。
 - 关掉的项记在 `plugins-more.json` 的 `grants[键].denied`，插件更新后仍然有效。
 - `PluginStore.running()` 交出的插件已经去掉关闭的部分，之后的代码不用再判断。其他地方用 `may(plugin, point)`，不要自己读清单。
 - 关掉后，失去权限的页面和进程立即结束，再用剩下的权限打开。有未保存的修改时先询问。`background` 和 `notify` 不影响打开着的页面。
@@ -204,7 +204,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 
 **页面。** 每个打开的页面是没有来源的沙箱 iframe，读不到工作台、登录状态和本地存储，也不能联网或跳转到其他网址。它只能通过一次性地址和消息接口，访问用它打开的那个文件或文件夹。写入时可带上读取时的版本，避免覆盖别处的修改。客户端里每个页面有独立进程，死循环不会影响应用和其他插件。浏览器版的插件页面可能共用一个进程，但仍与工作台隔开。
 
-**独立来源。** 后台线程里的编解码和 WebGPU 只对有来源的页面开放。写了 `origin` 的内置插件会得到一个只用一次的来源，和应用不同：客户端里是这个页面自己的地址，关闭后清除它存下的数据；浏览器版里是另一个本机端口。它仍然只能用上面的消息接口，不能联网，也碰不到工作台。项目和个人插件写了也不生效。
+**独立来源。** 后台线程里的编解码和 WebGPU 只对有来源的页面开放。写了 `origin` 的官方插件会得到一个只用一次的来源，和应用不同：客户端里是这个页面自己的地址，关闭后清除它存下的数据；浏览器版里是另一个本机端口。它仍然只能用上面的消息接口，不能联网，也碰不到工作台。项目和个人插件写了也不生效，编号与官方插件相同也一样，见[发布和更新](plugin-releases.md)。
 
 **后台。** 有 `main` 的插件在第一次调用时启动 Node 进程，每个打开的文件或文件夹一个。关闭标签、切换项目或空闲 1 分钟后结束，它启动的程序一并结束。1 分钟内崩溃 3 次会暂停启动。进程由 Node 权限模型限制，只能读写打开的内容、自己的数据目录和获准的项目目录，环境变量中不含密钥。
 
@@ -227,7 +227,7 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | [src/core/plugins.ts](../src/core/plugins.ts) | 清单格式、匹配规则、检查和接口表 |
 | [src/main/plugins/store.ts](../src/main/plugins/store.ts) | 查找插件，记录用户同意的内容 |
 | [src/main/plugins/copies.ts](../src/main/plugins/copies.ts) | 核对并保存正在运行的副本 |
-| [src/main/plugins/cloud.ts](../src/main/plugins/cloud.ts) | 下载内置插件的新版本，决定从哪个文件夹运行 |
+| [src/main/plugins/cloud.ts](../src/main/plugins/cloud.ts) | 安装和更新官方插件，决定从哪个文件夹运行 |
 | [src/main/plugins/service.ts](../src/main/plugins/service.ts) | 打开页面、提供文件、缩略图和构建工具 |
 | [src/main/plugins/files.ts](../src/main/plugins/files.ts) | 页面访问磁盘的唯一入口 |
 | [src/main/plugins/process.ts](../src/main/plugins/process.ts) | 后台进程的启动、限制和回收 |
@@ -239,11 +239,11 @@ CSV 表格是内置插件 `table`，和其他插件一样在沙箱页面里运�
 | [src/core/pluginLook.ts](../src/core/pluginLook.ts) | 外观数据、变量和 `bohu.css` |
 | [src/renderer/src/plugins](../src/renderer/src/plugins) | 标签页、消息通道、缩略图和管理界面 |
 
-验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`tests/pluginRights.test.mts`、`tests/pluginServer.test.mts`、`scripts/test-plugin-server.cjs`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugin-cloud.cjs`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
+验证：`tests/plugins.test.mts`、`tests/pluginApps.test.mts`、`tests/pluginRights.test.mts`、`tests/pluginServer.test.mts`、`scripts/test-plugin-server.cjs`、`scripts/test-plugin-apps.cjs`、`tests/tablePlugin.test.mts`、`tests/pluginCloud.test.mts`、`scripts/test-plugin-cloud.cjs`、`scripts/test-plugin-download.cjs`、`scripts/test-plugins.cjs`、`scripts/test-cut.cjs`、`scripts/test-table.cjs`、`scripts/test-plugin-build.cjs`。设置 `BOHU_PAYLOAD` 可以对打包后的程序运行同样的测试。
 
 ## 目前没有
 
-- 插件市场。除了[星汉多维表格](plugin-projects.md)，项目和个人插件没有在线安装和更新，安装就是复制文件夹。
+- 插件市场。除了官方插件和[星汉多维表格](plugin-projects.md)，项目和个人插件没有在线安装和更新，安装就是复制文件夹。
 - 项目和个人插件给对话增加能力，或改动画布本身。
 - 独立界面读取项目里的文件。需要时由用户在界面里选择文件。
 - 云端工作台和官网回放中的插件。

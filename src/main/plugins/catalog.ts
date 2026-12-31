@@ -26,6 +26,8 @@ const release = z.object({
   /** Of the unpacked files, checked at every start. */
   content: digest,
   permissions: z.string().max(40).array().max(20),
+  /** File names it opens. The user sees them before it is installed. */
+  opens: z.string().max(200).array().max(100),
 })
 const catalog = z.object({
   kind: z.literal('bohu-plugins'),
@@ -53,6 +55,12 @@ export function verifyCatalog(value: unknown, publicKey: string): PluginCatalog 
 /** The name follows from the entry, so the list cannot point anywhere else. */
 export const archiveName = (id: string, version: string) => `${id}/${version}.tgz`
 export type UsableRelease = Omit<PluginRelease, 'permissions'> & { permissions: PluginPermission[] }
-/** Versions this application can run that are newer than the copy it came with, newest first. */
-export const usable = (list: PluginRelease[], app: string, shipped: string) =>
-  list.filter((r): r is UsableRelease => !newer(r.app, app) && newer(r.version, shipped) && r.permissions.every((p) => Object.hasOwn(permissionLabels, p)))
+/** Versions this application can run, newest first. */
+export const usable = (list: PluginRelease[], app: string) =>
+  list.filter((r): r is UsableRelease => !newer(r.app, app) && r.permissions.every((p) => Object.hasOwn(permissionLabels, p)))
+
+/** What the user was shown before a plugin is installed. Anything else is not. */
+export interface Shown { version: string; permissions: string[]; opens: string[] }
+export function expect(to: Shown, seen: Shown) {
+  if (seen?.version !== to.version || !to.permissions.every((p) => seen.permissions?.includes(p)) || !to.opens.every((o) => seen.opens?.includes(o))) throw Error('插件刚刚有了新版本，请重新确认权限')
+}

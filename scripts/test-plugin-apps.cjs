@@ -11,6 +11,7 @@ const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-apps-')))
 const profile = join(tmp, 'profile'), root = join(tmp, '海岛日记'), own = join(profile, 'plugins'), data = join(profile, 'plugin-data/user.shifts/files')
 mkdirSync(own, { recursive: true }); mkdirSync(root); mkdirSync(join(tmp, '灯塔短片'))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root: join(tmp, '灯塔短片') }))
+require('./own-plugins.cjs').install(tmp, profile)
 app.setPath('userData', profile); app.setPath('sessionData', profile); app.dock?.hide()
 app.commandLine.appendSwitch('lang', 'zh-CN')
 // The pictures of the website come from here.

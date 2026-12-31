@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { lintManifest, requiredPermissions } from '../../src/core/plugins.ts'
+import { lintManifest, opensOf, requiredPermissions } from '../../src/core/plugins.ts'
 import { validVersion } from '../../src/core/macRelease.ts'
 import { archiveName, catalogName, MAX_ARCHIVE, pluginOrigin, verifyCatalog } from '../../src/main/plugins/catalog.ts'
 import { contents } from '../../src/main/plugins/store.ts'
@@ -43,7 +43,7 @@ try {
     if (bytes.length > MAX_ARCHIVE) throw Error('The archive is larger than clients accept')
     archive = join(work, 'plugin.tgz')
     writeFileSync(archive, bytes)
-    release = { version: manifest.version, app, size: bytes.length, sha256: sha256(bytes), content: digest, permissions: requiredPermissions(manifest) }
+    release = { version: manifest.version, app, size: bytes.length, sha256: sha256(bytes), content: digest, permissions: requiredPermissions(manifest), opens: opensOf(manifest) }
     console.log(id, release.version, 'for application', app, 'and later,', files.size, 'files,', (bytes.length / 1e6).toFixed(2), 'MB')
   }
   if (values['dry-run']) { console.log('Not published'); process.exitCode = 0 }
@@ -65,7 +65,7 @@ try {
       store(listKey, file, 'application/json; charset=utf-8', { overwrite: true })
       purge([listUrl])
       look(listUrl + '?t=' + Date.now(), bytes => bytes.toString() === signed, { tries: 10, pause: 3 })
-      console.log('List', next.serial, 'published:', id, next.plugins[id].map(r => r.version).join(', ') || 'only the copy in the application')
+      console.log('List', next.serial, 'published:', id, next.plugins[id].map(r => r.version).join(', ') || 'no version left, clients cannot install it')
     }
   }
 } finally { rmSync(work, { recursive: true, force: true }) }

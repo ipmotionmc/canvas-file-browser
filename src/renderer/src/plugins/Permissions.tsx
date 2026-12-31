@@ -11,7 +11,7 @@ import './apps.css'
 
 const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
 const everyPoint = Object.keys(permissionPoints) as PluginPoint[]
-export const scopeNames = { builtin: '内置', user: '个人', project: '当前项目', dev: '开发版' } as const
+export const scopeNames = { builtin: '官方', user: '个人', project: '当前项目', dev: '开发版' } as const
 
 /** One thing one plugin may do. It takes effect at once. */
 function PermitSwitch({ plugin, point, label, fail }: { plugin: PluginInfo; point: PluginPoint; label: string; fail: (text: string) => void }) {

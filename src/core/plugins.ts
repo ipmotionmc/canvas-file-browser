@@ -1,3 +1,4 @@
+import type { Download } from './updates'
 import { z } from 'zod'
 import { lookTokens } from './pluginLook'
 import type { Locale } from './preferences'
@@ -186,16 +187,25 @@ export interface PluginInfo {
   /** A newer version from the cloud that waits for an answer, because it wants these permissions in addition. */
   update?: { version: string; permissions: PluginPermission[] }
 }
-/** A plugin that can be installed from here. It comes from a repository of its own. */
+/**
+ * waiting: nothing arrived yet. still: connected, and nothing comes any more. retrying: the connection was lost and is made
+ * again. unpacking: all of it is here, and its files are checked and put in place.
+ */
+export interface PluginProgress extends Download { state: 'waiting' | 'downloading' | 'still' | 'retrying' | 'unpacking' }
+/** A plugin that can be installed from here. */
 export interface PluginOffer {
   id: string; name: string; about: string; color: string
+  /** One of ours, published with our key. The others come from repositories of their own. */
+  official?: true
+  /** The user has it, and it is still to be fetched. */
+  pending?: true
   icon?: string
   installed: boolean
   version?: string; size?: number; permissions?: PluginPermission[]; opens?: string[]
   /** Why there is nothing to install: no list yet, a newer application is needed, or it does not run on this system. */
   unavailable?: 'offline' | 'update' | 'platform'
-  /** Percent of the download. */
-  progress?: number
+  /** On its way here. */
+  progress?: PluginProgress
   problem?: string
   /** A newer version that wants more than the user agreed to. */
   asks?: { version: string; permissions: PluginPermission[]; opens: string[] }

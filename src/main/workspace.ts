@@ -64,7 +64,7 @@ export interface WorkspaceOptions {
   webDone?(session: object): void
   /** Where a new project goes unless the user chooses another place. */
   documents?: string
-  /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
+  /** Address of an opened plugin page, and where our plugins come from: a folder with them, or the list they are installed from. */
   plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
   /** The folder with the skills that can be installed. */
   skillLibrary?: string

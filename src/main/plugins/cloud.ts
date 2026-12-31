@@ -1,25 +1,45 @@
 import { createReadStream, promises as fs } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
-import { lintManifest, requiredPermissions, type PluginPermission } from '@core/plugins'
+import { dirname, join } from 'node:path'
+import { lintManifest, opensOf, requiredPermissions, type PluginOffer, type PluginPermission } from '@core/plugins'
+import { newer } from '@core/macRelease'
 import { atomicFile } from '../projectStorage'
-import { download } from '../runtime/download'
 import { extractTgz } from '../runtime/tar'
-import { archiveName, catalogName, pluginOrigin, usable, verifyCatalog, type PluginCatalog, type UsableRelease } from './catalog'
+import { Arrivals } from './arrivals'
+import { archiveName, catalogName, expect, pluginOrigin, usable, verifyCatalog, type PluginCatalog, type Shown, type UsableRelease } from './catalog'
 import { contents, type Contents, type OfficialPlugin } from './store'
 
+/** One of our plugins, with what is shown of it before it is here. */
+export interface OwnPlugin {
+  id: string; name: string; about: string; color: string
+  /** What it was allowed to do when it still came with the application. Whoever had it is not asked about that again. */
+  had: PluginPermission[]
+  /** It keeps nothing of its own, so pictures drawn by plugins are the only trace of having used it. */
+  drawn?: true
+}
 export interface CloudOptions {
   /** The version of the application, which decides what it can run. */
   app: string
   publicKey: string
   origin?: string
+  plugins?: OwnPlugin[]
 }
-/** The copy that came with the application. It is what runs until something newer is here, and whenever that is unusable. */
-export interface ShippedPlugin { id: string; dir: string; version: string; permissions: PluginPermission[] }
+/** What the user has of ours, and what they agreed to. */
+export interface CloudHost {
+  /** Installed, also while its files are still on the way. */
+  has(id: string): boolean
+  agreed(id: string): string[]
+  take(id: string, permissions: PluginPermission[]): Promise<void>
+  /** Something else may be the best version now. */
+  changed(): void
+  /** For lists that show what can be installed. */
+  told(): void
+}
 
 /**
- * Newer versions of our plugins, fetched in the background. It only decides which folder a plugin runs from;
- * how a plugin is opened, isolated and served does not know about it.
+ * Our plugins, installed on request and kept up to date in the background. It only decides which folder a plugin runs
+ * from. That folder holds exactly the files a list signed by us names, which is what the rights of our own plugins rest
+ * on: neither a name nor anything a plugin says about itself leads here.
  */
 export class PluginCloud {
   private catalog?: PluginCatalog
@@ -27,41 +47,55 @@ export class PluginCloud {
   private ready = new Map<string, Contents>()
   /** Archives that arrived whole but cannot be used here. Trying again would only download them again. */
   private useless = new Set<string>()
+  private loads = new Map<string, Promise<void>>()
+  private arrivals = new Arrivals(() => this.host.told())
+  private problems = new Map<string, string>()
   private stop = new AbortController()
   private timer?: NodeJS.Timeout
   private running?: Promise<void>
-  /** @param changed something else may be the best version now */
-  constructor(private folder: string, private options: CloudOptions, private shipped: ShippedPlugin[], private agreed: (id: string) => string[], private changed: () => void) {}
+  constructor(private folder: string, private options: CloudOptions, private own: OwnPlugin[], private host: CloudHost) {}
 
   private dir = (id: string, version: string) => join(this.folder, id, version)
+  private mine = () => this.own.filter(({ id }) => this.host.has(id))
   /** Permissions the user has not seen yet. */
-  private extra(plugin: ShippedPlugin, release: UsableRelease) {
-    const agreed = this.agreed(plugin.id)
-    return release.permissions.filter((p) => !plugin.permissions.includes(p) && !agreed.includes(p))
+  private extra(id: string, release: UsableRelease) {
+    const agreed = this.host.agreed(id)
+    return release.permissions.filter((p) => !agreed.includes(p))
   }
-  private releases = (plugin: ShippedPlugin) => usable(this.catalog?.plugins[plugin.id] ?? [], this.options.app, plugin.version)
+  private releases = (id: string) => usable(this.catalog?.plugins[id] ?? [], this.options.app)
   /** The version to have: the newest one that needs no permission the user has not seen. */
-  private wanted = (plugin: ShippedPlugin) => this.releases(plugin).find((r) => !this.extra(plugin, r).length)
+  private wanted = (id: string) => this.releases(id).find((r) => !this.extra(id, r).length)
+  private current = (id: string) => this.releases(id).find((r) => !this.extra(id, r).length && this.ready.has(this.dir(id, r.version)))
 
-  /** Where every plugin runs from right now. Looks at nothing on disk. */
+  /** Where every installed plugin runs from right now. Looks at nothing on disk. */
   choose(): OfficialPlugin[] {
-    return this.shipped.map((plugin) => {
-      const releases = this.releases(plugin), newest = releases[0], extra = newest ? this.extra(plugin, newest) : []
-      const release = releases.find((r) => !this.extra(plugin, r).length && this.ready.has(this.dir(plugin.id, r.version)))
-      const dir = release ? this.dir(plugin.id, release.version) : plugin.dir
-      return { id: plugin.id, dir, contents: this.ready.get(dir), ...(extra.length && { update: { version: newest.version, permissions: extra } }) }
+    return this.mine().flatMap(({ id }) => {
+      const release = this.current(id), newest = this.releases(id)[0], extra = newest ? this.extra(id, newest) : []
+      if (!release) return []
+      const dir = this.dir(id, release.version)
+      return [{ id, dir, contents: this.ready.get(dir), ...(extra.length && { update: { version: newest.version, permissions: extra } }) }]
+    })
+  }
+  list(): PluginOffer[] {
+    return this.own.map(({ id, name, about, color }) => {
+      const to = this.releases(id)[0], installed = this.host.has(id) && !!this.current(id)
+      return {
+        id, name, about, color, official: true, installed, ...(this.host.has(id) && !installed && { pending: true as const }), progress: this.arrivals.get(id), problem: this.problems.get(id),
+        ...(to ? { version: to.version, size: to.size, permissions: to.permissions, opens: to.opens }
+          : { unavailable: this.catalog?.plugins[id]?.some((r) => newer(r.app, this.options.app)) ? 'update' as const : 'offline' as const }),
+      }
     })
   }
 
   /** Reads what earlier runs left here. Files that are not exactly the published ones are not used. */
   async start() {
-    try { this.catalog = verifyCatalog(JSON.parse(await fs.readFile(join(this.folder, catalogName), 'utf8')), this.options.publicKey) } catch { /* Nothing yet, or not ours: the copies in the application are used. */ }
-    await Promise.all(this.shipped.map(async (plugin) => {
-      const versions = new Set(await fs.readdir(join(this.folder, plugin.id)).catch(() => [] as string[]))
+    try { this.catalog = verifyCatalog(JSON.parse(await fs.readFile(join(this.folder, catalogName), 'utf8')), this.options.publicKey) } catch { /* Nothing yet, or not ours. */ }
+    await Promise.all(this.mine().map(async ({ id }) => {
+      const versions = new Set(await fs.readdir(join(this.folder, id)).catch(() => [] as string[]))
       // The first good one is enough. Older ones are only looked at when it is not.
-      for (const release of this.releases(plugin)) {
-        if (!versions.has(release.version) || this.extra(plugin, release).length) continue
-        const dir = this.dir(plugin.id, release.version), found = await contents(dir).catch(() => null)
+      for (const release of this.releases(id)) {
+        if (!versions.has(release.version) || this.extra(id, release).length) continue
+        const dir = this.dir(id, release.version), found = await contents(dir).catch(() => null)
         if (found?.digest !== release.content) continue
         this.ready.set(dir, found)
         break
@@ -75,14 +109,15 @@ export class PluginCloud {
       if (id === catalogName) continue
       const versions = await fs.readdir(join(this.folder, id)).catch(() => [] as string[])
       for (const version of versions) if (!used.has(this.dir(id, version))) await fs.rm(this.dir(id, version), { recursive: true, force: true }).catch(() => {})
-      if (!this.shipped.some((p) => p.id === id)) await fs.rm(join(this.folder, id), { recursive: true, force: true }).catch(() => {})
+      if (!this.host.has(id)) await fs.rm(join(this.folder, id), { recursive: true, force: true }).catch(() => {})
     }
   }
 
-  /** At start, after the application settles, and then every few hours. */
-  schedule(every = 6 * 3600_000, first = 30_000) {
-    this.timer = setTimeout(() => { void this.refresh().finally(() => { if (!this.stop.signal.aborted) this.schedule(every, every) }) }, first)
-    this.timer.unref()
+  /** After the application settles, and then every few hours. What the user has and is not here is not kept waiting. */
+  schedule(every = 6 * 3600_000, first = 30_000, again = 5 * 60_000) {
+    const missing = () => this.mine().some(({ id }) => !this.current(id))
+    const next = (wait: number) => { this.timer = setTimeout(() => { void this.refresh().finally(() => { if (!this.stop.signal.aborted) next(missing() ? again : every) }) }, wait).unref() }
+    next(missing() ? 0 : first)
   }
   dispose() { clearTimeout(this.timer); this.stop.abort() }
 
@@ -90,17 +125,32 @@ export class PluginCloud {
   refresh() {
     return this.running ??= (async () => {
       await this.read()
-      for (const plugin of this.shipped) {
-        const release = this.wanted(plugin)
-        if (release) await this.install(plugin.id, release).catch((error) => { if (!this.stop.signal.aborted) console.warn('[plugins]', plugin.id, release.version, error instanceof Error ? error.message : error) })
-      }
+      this.host.told()
+      for (const { id } of this.mine()) await this.update(id).catch((error) => { if (!this.stop.signal.aborted) console.warn('[plugins]', id, error instanceof Error ? error.message : error) })
     })().finally(() => { this.running = undefined })
   }
-  /** Right after the user agreed to what a version asks for. */
+  /** The best version the user agreed to, also right after they agreed to more. */
   async update(id: string) {
-    await this.running
-    const plugin = this.shipped.find((p) => p.id === id), release = plugin && this.wanted(plugin)
-    if (release) await this.install(id, release)
+    const release = this.wanted(id)
+    if (release) await this.fetch(id, release)
+  }
+  /** @param seen what the user was shown. Something else is not installed. */
+  async install(id: string, seen: Shown) {
+    if (!this.catalog) await this.refresh()
+    const to = this.releases(id)[0]
+    if (!to) throw Error('暂时无法安装，请检查网络后重试')
+    expect(to, seen)
+    await this.fetch(id, to)
+    await this.host.take(id, to.permissions)
+    this.host.changed()
+    this.host.told()
+  }
+  /** Only the files. What it has stored lies elsewhere and is not touched. */
+  async remove(id: string) {
+    for (const dir of [...this.ready.keys()]) if (dirname(dir) === join(this.folder, id)) this.ready.delete(dir)
+    // Whatever cannot go now goes at the next start.
+    await fs.rm(join(this.folder, id), { recursive: true, force: true }).catch(() => {})
+    this.host.told()
   }
 
   private async read() {
@@ -119,23 +169,36 @@ export class PluginCloud {
       await fs.mkdir(this.folder, { recursive: true })
       await atomicFile(join(this.folder, catalogName), text)
       // A version may have been taken back.
-      this.changed()
+      this.host.changed()
     } catch (error) { if (!this.stop.signal.aborted) console.warn('[plugins] list', error instanceof Error ? error.message : error) }
   }
-  private async install(id: string, release: UsableRelease) {
+  /** Once, however many ask for it. */
+  private async fetch(id: string, release: UsableRelease) {
     const dir = this.dir(id, release.version)
-    if (this.ready.has(dir) || this.useless.has(release.sha256)) return
+    if (this.ready.has(dir)) return
+    if (this.useless.has(release.sha256)) throw Error('下载的插件与清单不符')
+    let load = this.loads.get(dir)
+    if (!load) {
+      this.problems.delete(id)
+      this.arrivals.expect(id, release.size)
+      load = this.bring(id, release, dir).catch((error) => { if (!this.stop.signal.aborted) this.problems.set(id, error instanceof Error ? error.message : String(error)); throw error })
+        .finally(() => { this.loads.delete(dir); this.arrivals.over(id) })
+      this.loads.set(dir, load)
+    }
+    await load
+  }
+  private async bring(id: string, release: UsableRelease, dir: string) {
     const name = randomUUID(), archive = join(this.folder, id, '.download-' + name), unpacked = join(this.folder, id, '.unpack-' + name)
     try {
       await fs.mkdir(unpacked, { recursive: true })
-      await download(this.options.origin ?? pluginOrigin, { file: archiveName(id, release.version), size: release.size, sha256: release.sha256 }, archive, this.stop.signal, () => {})
+      await this.arrivals.fetch(id, this.options.origin ?? pluginOrigin, { file: archiveName(id, release.version), size: release.size, sha256: release.sha256 }, archive, this.stop.signal)
       let found: Contents
       try { found = await this.inspect(id, release, archive, unpacked) } catch (error) { this.useless.add(release.sha256); throw error }
       this.stop.signal.throwIfAborted()
       await fs.rm(dir, { recursive: true, force: true })
       await fs.rename(unpacked, dir)
       this.ready.set(dir, found)
-      this.changed()
+      this.host.changed()
     } finally {
       await fs.rm(archive, { force: true }).catch(() => {})
       await fs.rm(unpacked, { recursive: true, force: true }).catch(() => {})
@@ -144,10 +207,11 @@ export class PluginCloud {
   private async inspect(id: string, release: UsableRelease, archive: string, unpacked: string) {
     await extractTgz(createReadStream(archive), unpacked, id + '/', () => false)
     const found = await contents(unpacked)
-    if (found.digest !== release.content) throw Error('Files do not match the list')
+    if (found.digest !== release.content) throw Error('下载的插件与清单不符')
     const { manifest, problems } = lintManifest(JSON.parse(await fs.readFile(join(unpacked, 'plugin.json'), 'utf8')), (path) => found.files.has(path))
-    if (!manifest || problems.length) throw Error(problems.join('; '))
-    if (manifest.id !== id || manifest.version !== release.version || requiredPermissions(manifest).some((p) => !release.permissions.includes(p))) throw Error('Manifest does not match the list')
+    if (!manifest || problems.length) throw Error(problems.join('；'))
+    // What the user was shown comes from the list, so it must be all that the plugin asks for.
+    if (manifest.id !== id || manifest.version !== release.version || requiredPermissions(manifest).some((p) => !release.permissions.includes(p)) || opensOf(manifest).some((o) => !release.opens.includes(o))) throw Error('下载的插件与清单不符')
     return found
   }
 }
