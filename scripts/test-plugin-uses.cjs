@@ -1,13 +1,23 @@
 // npm run build && node_modules/.bin/electron scripts/test-plugin-uses.cjs
 // A plugin that keeps its data with another one, in the client: what is missing, where the data goes, and then a colleague
-// in a browser of their own who gets this plugin and nothing else. BOHU_TEST_SHOT=<folder> keeps pictures, BOHU_TEST_THEME=dark.
+// in a browser of their own who gets this plugin and nothing else, also after the client was started again. BOHU_TEST_SHOT=<folder> keeps pictures, BOHU_TEST_THEME=dark.
 const { app, dialog, nativeTheme, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
 const { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } = require('node:fs')
+const { spawnSync } = require('node:child_process')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-uses-'))), profile = join(tmp, 'profile'), root = join(tmp, '项目'), plugins = join(profile, 'plugins'), fixture = join(__dirname, '../tests/fixtures/ledger')
+// The client runs twice with the same profile, each time in a process of its own.
+if (!process.env.BOHU_TEST_RUN) {
+  app.dock?.hide()
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-uses-'))), run = (n) => spawnSync(process.execPath, [__filename], { stdio: 'inherit', env: { ...process.env, BOHU_TEST_RUN: n, BOHU_TEST_DIR: dir } }).status
+  const code = run('1') || run('2')
+  rmSync(dir, { recursive: true, force: true })
+  process.exit(code ?? 1)
+}
+const again = process.env.BOHU_TEST_RUN === '2', tmp = process.env.BOHU_TEST_DIR, profile = join(tmp, 'profile'), root = join(tmp, '项目'), plugins = join(profile, 'plugins'), fixture = join(__dirname, '../tests/fixtures/ledger')
+if (!again) {
 for (const dir of [root, join(plugins, 'crm')]) mkdirSync(dir, { recursive: true })
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
 writeFileSync(join(plugins, 'crm/plugin.json'), JSON.stringify({ id: 'crm', name: '门店记账', version: '0.1.0', api: 1, description: '几个人一起记账', app: { entry: 'index.html' }, uses: ['ledger'], look: { color: '#b0692b' } }))
@@ -24,6 +34,7 @@ const start = async options => {
 }
 $('again').onclick = () => start(); document.forms[0].onsubmit = async e => { e.preventDefault(); const f = e.target.line; await ask('add', { lines: [(bohu.me.name || '主人') + '：' + f.value] }); f.value = ''; await draw() }
 start()</script>`)
+}
 app.setPath('userData', profile); app.setPath('sessionData', profile); app.dock?.hide()
 app.commandLine.appendSwitch('lang', 'zh-CN')
 nativeTheme.themeSource = process.env.BOHU_TEST_THEME || 'light'
@@ -39,7 +50,10 @@ async function test(win) {
   const enable = async (key) => run(`window.desktop.plugins.list().then(l=>{const p=l.find(p=>p.key===${JSON.stringify(key)});return window.desktop.plugins.enable(p.key,true,p.permissions,{opens:p.opens})}).then(()=>1)`)
   await until(() => run("!!document.querySelector('.plugin-line')"), 'client')
   await run("document.querySelector('.guide-close,.guide button[aria-label=关闭]')?.click()")
+  if (again) return second()
 
+  await first()
+  async function first() {
   // Not there: it says so, and leads to where it can be installed.
   await enable('user:crm')
   await run("document.querySelector('.plugin-fold[aria-expanded=false]')?.click()")
@@ -93,7 +107,7 @@ async function test(win) {
   assert.ok(!status.on && !status.link, 'the phone access of the user stays off')
   await click('.share-dialog button', '完成')
 
-  guest = new BrowserWindow({ show: false, width: 1100, height: 760, webPreferences: { partition: 'colleague', backgroundThrottling: false } })
+  guest = new BrowserWindow({ show: false, width: 1100, height: 760, webPreferences: { partition: 'persist:colleague', backgroundThrottling: false } })
   const there = guest.webContents, ask = (code) => there.executeJavaScript(code), said = []
   there.on('console-message', (e) => { if (e.level === 'error') said.push(e.message.slice(0, 200)) })
   await guest.loadURL(link)
@@ -131,23 +145,53 @@ async function test(win) {
   await until(() => fetch(new URL('/', link)).then(() => false, () => true), 'nothing listens any more')
   assert.deepEqual(await lines(), await lines(), 'the user goes on')
   // Shared again, the page that was left open comes back by itself, without being asked who it is.
-  await click('.plugin-app header button', '分享给同事')
   await click('.share-dialog button', '开始分享')
   await until(() => page("document.getElementById('where')?.textContent==='数据在 一店账本'", there), 'back by itself')
+  // What colleagues call the user. Left empty it is the account of the computer.
+  const own = (text) => run(`(i=>{i.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}));i.blur()})(document.querySelector('.share-name input'))`)
+  await own('  陈姐 '); await until(() => run("window.desktop.phone.status().then(s=>s.owner==='陈姐'&&document.querySelector('.share-name input').value==='陈姐')"), 'the name of the user'); await shot('own-name')
+  await click('.share-dialog button', '完成')
+  await until(() => run("!!document.querySelector('.plugin-items [aria-label=正在分享给同事]')"), 'the mark in the sidebar'); await shot('mark')
+  writeFileSync(join(tmp, 'link'), (await run('window.desktop.phone.status()')).shares[0].link)
+  await there.session.cookies.flushStore()
+  console.log('PASS missing, off, where, new project, permission, share, name, number, same data, nothing else, back, stopped, again')
+  }
+
+  /** The client was closed and started again. Nobody opened anything in it yet. */
+  async function second() {
+  const link = readFileSync(join(tmp, 'link'), 'utf8')
+  await until(() => run("!!document.querySelector('.plugin-items [aria-label=正在分享给同事]')"), 'shared again by itself')
+  const status = await run('window.desktop.phone.status()')
+  assert.deepEqual([status.on, status.link, status.owner, status.shares.map((s) => s.link)], [false, undefined, '陈姐', [link]], 'the same link, and phones stay out')
+  guest = new BrowserWindow({ show: false, width: 1100, height: 760, webPreferences: { partition: 'persist:colleague', backgroundThrottling: false } })
+  const there = guest.webContents, ask = (code) => there.executeJavaScript(code)
+  await guest.loadURL(new URL('/', link).href)
+  await until(() => page("document.getElementById('where')?.textContent==='数据在 一店账本'", there), 'in without being asked')
+  await click('.plugin-items button', '门店记账')
+  await until(() => page("document.getElementById('where')?.textContent==='数据在 一店账本'"), 'the user as well')
+  await page("(f=>{f.line.value='水电 210';f.requestSubmit()})(document.forms[0])")
+  await until(async () => (await page("document.getElementById('list').innerText", there)).includes('陈姐：水电 210'), 'the colleague sees the name')
+  await click('.plugin-app header button', '分享给同事')
   // Only this one is sent away.
   await click('.share-people button', '移除')
   await click('.confirm-dialog button', '移除')
   await until(() => ask("/分享已停止/.test(document.body.innerText)"), 'removed')
   await until(() => ask("fetch('/api/session').then(r=>r.status===401)"), 'the pass is void')
-  console.log('PASS missing, off, where, new project, permission, share, name, number, same data, nothing else, back, stopped, again, removed')
+  // Switched off, nothing listens. Switched on, it is shared as before.
+  await click('.share-dialog button', '完成')
+  await run("window.desktop.plugins.enable('user:crm',false,[],{}).then(()=>1)")
+  await until(() => fetch(new URL('/', link)).then(() => false, () => true), 'nothing listens while it is off')
+  await enable('user:crm')
+  await until(() => fetch(new URL('/', link)).then(() => true, () => false), 'and it is back')
+  console.log('PASS after a restart: shared, same link, name, colleague, removed, off, on')
+  }
 }
 const fail = async (error) => { console.error('FAIL at: ' + step, error); if (process.env.BOHU_TEST_SHOT) for (const [n, w] of [['client', BrowserWindow.getAllWindows()[0]], ['guest', guest]]) if (w && !w.isDestroyed()) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'uses-failed-' + n + '.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
 setTimeout(() => void fail(Error('Test timed out')), 180_000)
-app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
 app.on('window-all-closed', () => {})
 app.once('browser-window-created', (_event, win) => {
   win.hide(); win.setSize(1360, 880)
   win.webContents.setBackgroundThrottling(false)
-  win.webContents.once('did-finish-load', () => test(win).then(() => app.exit(0), fail))
+  win.webContents.once('did-finish-load', () => test(win).then(() => { guest.destroy(); app.quit() }, fail))
 })
 require('../out/main/index.js')

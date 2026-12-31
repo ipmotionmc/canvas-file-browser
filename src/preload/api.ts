@@ -364,6 +364,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     remove: (id: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:remove', id),
     /** Lets colleagues ask for this one plugin, or ends it for all of them. */
     share: (plugin: string, on: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:share', plugin, on),
+    /** The name of the user, as colleagues see it. */
+    call: (name: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:call', name),
     admit: (id: string, allow: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:admit', id, allow),
     dismiss: (id: string, plugin?: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:dismiss', id, plugin),
     listen: (fn: (status: import('@core/phone').PhoneStatus) => void) => {

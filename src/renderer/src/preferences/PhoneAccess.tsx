@@ -59,7 +59,8 @@ export function PhoneAccess() {
 export function PhoneRequests() {
   const t = useT(), api = window.desktop.phone, request = usePhone(s => s.status?.requests[0])
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => api.listen(keep), [api])
+  // What was shared before is there again before the window is.
+  useEffect(() => { void api.status().then(keep); return api.listen(keep) }, [api])
   useEffect(() => { if (request) dialog.current?.showModal() }, [request?.id])
   if (!request) return null
   const answer = (allow: boolean) => void api.answer(request.id, allow).then(keep)

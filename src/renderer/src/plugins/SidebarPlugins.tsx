@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ChevronRight, Plus, Puzzle, TriangleAlert } from 'lucide-react'
+import { ChevronRight, Plus, Puzzle, TriangleAlert, UsersRound } from 'lucide-react'
 import { agentBusy } from '@core/agent'
 import type { PluginInfo } from '@core/plugins'
 import { useAgent } from '../agent/store'
 import { useT } from '../preferences/i18n'
+import { usePhone } from '../preferences/PhoneAccess'
 import { usePreferences } from '../preferences/store'
 import { phone } from '../sources/runtime'
 import { PluginIcon, tintOf } from './look'
@@ -19,7 +20,7 @@ export const phoneApps = (list: PluginInfo[]) => appPlugins(list).filter((p) => 
 /** Opens the list of all plugins, and unfolds to the pages that plugins put here. */
 export function SidebarPlugins({ opened }: { /** A drawer goes away once something was chosen. */ opened: () => void }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), { list, app, center, status, apps } = usePlugins()
-  const sessions = useAgent((s) => s.sessions), [choice, choose] = useState(remembered)
+  const shares = usePhone((s) => s.status?.shares), sessions = useAgent((s) => s.sessions), [choice, choose] = useState(remembered)
   const items = phone ? phoneApps(list) : appPlugins(list), open = choice === null ? items.length > 0 : choice === 'yes'
   const fold = () => { const next = open ? 'no' : 'yes'; choose(next); try { localStorage.setItem(place, next) } catch { /* For this time only. */ } }
   if (phone && !items.length) return null
@@ -32,10 +33,10 @@ export function SidebarPlugins({ opened }: { /** A drawer goes away once somethi
       {items.map((plugin) => {
         const now = status[plugin.key], name = pluginName(plugin, locale), writing = plugin.scope === 'dev' && sessions.find((s) => s.projectRoot === plugin.source && agentBusy(s.status))
         const note = plugin.state === 'invalid' ? '有问题' : plugin.state !== 'on' ? '待确认' : writing ? writing.status === 'waiting' ? '等你确认' : '编写中' : plugin.scope === 'dev' ? '开发版' : ''
-        const alive = now?.backend === 'running' || apps.includes(plugin.key), down = now?.backend === 'failed'
+        const alive = now?.backend === 'running' || apps.includes(plugin.key), down = now?.backend === 'failed', shared = plugin.state === 'on' && shares?.some((s) => s.plugin === plugin.key)
         return <button type="button" key={plugin.key} style={tintOf(plugin)} data-off={plugin.state !== 'on' || undefined} aria-current={app === plugin.key || undefined}
-          title={[name, down && tr('后台已停止')].filter(Boolean).join('\n')} onClick={() => { showApp(plugin.key); opened() }}>
-          <PluginIcon plugin={plugin} /><span>{name}</span>{note ? <small>{tr(note)}</small> : down ? <TriangleAlert className="plugin-warn" aria-label={tr('后台已停止')} /> : alive && <i aria-label={tr('正在运行')} role="img" />}
+          title={[name, down && tr('后台已停止'), shared && tr('正在分享给同事')].filter(Boolean).join('\n')} onClick={() => { showApp(plugin.key); opened() }}>
+          <PluginIcon plugin={plugin} /><span>{name}</span>{note ? <small>{tr(note)}</small> : down ? <TriangleAlert className="plugin-warn" aria-label={tr('后台已停止')} /> : shared ? <UsersRound className="plugin-shared" aria-label={tr('正在分享给同事')} role="img" /> : alive && <i aria-label={tr('正在运行')} role="img" />}
         </button>
       })}
       {!phone && <button type="button" className="plugin-new" onClick={() => { offerPlugin(); opened() }}><Plus /><span>{tr('写一个插件')}</span></button>}

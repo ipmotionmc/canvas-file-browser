@@ -8,6 +8,8 @@ import { guestChannels, phoneChannels } from '../src/core/phone.ts'
 import { lintManifest, pointsOf, type PluginInfo, type PluginPage } from '../src/core/plugins.ts'
 import type { Caller } from '../src/main/host.ts'
 import { phoneDevices } from '../src/main/phone/devices.ts'
+import { phoneAccess } from '../src/main/phone/service.ts'
+import type { PhoneStatus } from '../src/core/phone.ts'
 import { guestName, phoneGuests } from '../src/main/phone/guests.ts'
 import { phoneServer } from '../src/main/phone/server.ts'
 import { PluginService } from '../src/main/plugins/service.ts'
@@ -198,9 +200,10 @@ test('people stay who they are, and passes of the two kinds never mix', async t 
   const second = enter(guests, 'user:b', '小王', one.id), two = guests.find(second)!
   assert.deepEqual([two.id, two.plugins], [one.id, ['user:a', 'user:b']]); assert.equal(guests.find(first), undefined)
   assert.equal(phoneDevices(dir).find(second), undefined)
-  // After a restart they are known, but nothing is shared until somebody does it again.
+  // After a restart everything is as it was: who they are, what is shared, and the links.
+  guests.unshare('user:a'); guests.call('  陈姐\n'); const links = guests.shares()
   const later = phoneGuests(dir, () => now)
-  assert.deepEqual(later.find(second)!.plugins, []); later.share('user:b'); assert.deepEqual(later.find(second)!.plugins, ['user:b'])
+  assert.deepEqual([later.shares(), later.owner, later.find(second)!.plugins], [links, '陈姐', ['user:b']])
   later.remove(two.id, 'user:b'); assert.deepEqual(later.list(() => false)[0].plugins, ['user:a'])
   assert.ok(!(await fs.readFile(join(dir, 'guests.json'), 'utf8')).includes(second), 'only the hash is kept')
   now += 91 * 864e5; assert.equal(later.find(second), undefined)
@@ -208,4 +211,34 @@ test('people stay who they are, and passes of the two kinds never mix', async t 
   // One address cannot fill the list of requests.
   const busy = phoneGuests(dir); busy.share('p'); const code = busy.shares()[0].code
   assert.equal([1, 2, 3, 4, 5].filter(() => busy.ask(code, 'x', '10.0.0.1')).length, 3)
+})
+test('what is shared is there again after a restart, only while the plugin runs, and never for phones', async t => {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'share-')); t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  let running = ['user:a']
+  const client = () => {
+    const calls = new Map<string, (...args: any[]) => any>()
+    const access = phoneAccess({
+      directory: dir, notify: () => {}, owner: () => 'zzq', addresses: () => ['127.0.0.1'], bind: '127.0.0.1', platform: 'darwin', shared: (keys) => running.filter((k) => keys.includes(k)).map((key) => ({ key, name: key })),
+      serve: async () => new Response('x'), pluginOpen: () => false, page: async () => ({ type: 'text/html', body: Buffer.from('') }), root: () => null, inside: async () => false,
+      forward: { request: () => { throw Error() }, upgrade: () => { throw Error() } },
+    } as unknown as Parameters<typeof phoneAccess>[0])
+    access.register({ handle: (channel, handler) => { calls.set(channel, handler) } })
+    t.after(() => access.stop())
+    return { access, call: (channel: string, ...args: unknown[]): Promise<PhoneStatus> => calls.get('phone:' + channel)!({}, ...args) }
+  }
+  const open = (link: string) => fetch(new URL('/', link)).then(() => true, () => false), link = (s: PhoneStatus) => s.shares[0]?.link
+  const one = client(); await one.access.resume(); assert.deepEqual((await one.call('status')).shares, [])
+  assert.equal((await one.call('status')).owner, 'zzq'); assert.equal((await one.call('call', '陈姐')).owner, '陈姐')
+  const first = link(await one.call('share', 'user:a', true))!
+  assert.ok(await open(first)); await one.access.stop(); assert.ok(!await open(first))
+
+  const two = client(); assert.deepEqual((await two.call('status')).shares, [], 'not before the plugins are known')
+  await two.access.resume()
+  const now = await two.call('status'); assert.deepEqual([link(now), now.on, now.link, now.owner], [first, false, undefined, '陈姐'])
+  // Switched off it is no reason to listen. Removed, it is forgotten.
+  const settled = async (on: boolean) => { for (let n = 0; n < 100 && await open(first) !== on; n++) await new Promise((r) => setTimeout(r, 10)); assert.equal(await open(first), on) }
+  running = []; two.access.broadcast('plugins:changed'); await settled(false)
+  running = ['user:a']; two.access.broadcast('plugins:changed'); await settled(true)
+  two.access.gone('user:a'); await settled(false); await two.access.stop()
+  const three = client(); await three.access.resume(); assert.ok(!await open(first))
 })

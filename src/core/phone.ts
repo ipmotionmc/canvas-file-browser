@@ -17,6 +17,8 @@ export interface GuestRequest { id: string; name: string; plugin: string; number
 export interface PhoneStatus {
   /** For the user's own phones. */
   on: boolean
+  /** What colleagues know the user as. */
+  owner: string
   /** Plugins that are shared right now, and the link for each while there is a network. */
   shares: { plugin: string; link?: string }[]
   guests: PhoneGuest[]
