@@ -30,10 +30,12 @@ async function setup(t: TestContext) {
   }
   let here: ReturnType<OfferHost['installed']>, open = false
   const placed: string[] = [], host: OfferHost = { installed: () => here, busy: () => open, changed: () => {}, place: async (_, dir, r) => { const version = await fs.readFile(join(dir, 'index.html'), 'utf8'); placed.push(version); here = { version, ours: true, permissions: r.permissions, opens: r.opens } } }
-  const offers = new PluginOffers(join(base, 'offers'), [{ id: 'grid', name: '表', about: '', color: '#000000', origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, publicKey }], '0.2.0', host, 'test-x64')
+  const args: ConstructorParameters<typeof PluginOffers> = [join(base, 'offers'), [{ id: 'grid', name: '表', about: '', color: '#000000', origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, publicKey }], '0.2.0', host, 'test-x64'], offers = new PluginOffers(...args)
   await offers.start()
   t.after(() => offers.dispose())
-  return { base, offers, add, publish, placed, served, asked, publicKey, pair, set: (v: typeof here) => { here = v }, busy: (v: boolean) => { open = v }, take: (version: string) => { releases = releases.filter((r) => r.version !== version) }, here: () => here }
+  /** The client is started again. */
+  const next = async () => { const again = new PluginOffers(...args); await again.start(); t.after(() => again.dispose()); return again }
+  return { base, offers, next, add, publish, placed, served, asked, publicKey, pair, set: (v: typeof here) => { here = v }, busy: (v: boolean) => { open = v }, take: (version: string) => { releases = releases.filter((r) => r.version !== version) }, here: () => here }
 }
 
 test('nothing is fetched before the user agreed to what the list says', async t => {
@@ -65,6 +67,26 @@ test('it stays up to date by itself, but not under an open page and not with mor
   // Taken back: the one before returns.
   take('1.2.0'); publish(); await offers.refresh()
   assert.equal(placed.at(-1), '1.1.0')
+})
+
+test('what came while a page was open is kept, and is there when it closes or at the next start', async t => {
+  const { base, offers, add, publish, placed, asked, busy, next } = await setup(t), fetched = () => asked.filter((name) => name.endsWith('.tgz')).length, left = async () => (await fs.readdir(join(base, 'offers'))).sort()
+  await add('1.0.0'); publish(); await offers.refresh()
+  await offers.install('grid', { version: '1.0.0', permissions: [], opens: [] })
+  busy(true); await add('1.1.0'); publish(); await offers.refresh(); await offers.settle(); await offers.refresh()
+  assert.deepEqual([placed, fetched(), await left()], [['1.0.0'], 2, ['grid.json', 'ready-grid']], 'fetched once')
+  busy(false); await offers.settle()
+  assert.deepEqual([placed, fetched(), await left()], [['1.0.0', '1.1.0'], 2, ['grid.json']], 'without fetching it again')
+  // The page is never closed, only the client.
+  busy(true); await add('1.2.0'); publish(); await offers.refresh(); offers.dispose()
+  busy(false); const later = await next()
+  assert.deepEqual([placed.at(-1), fetched(), await left()], ['1.2.0', 3, ['grid.json']])
+  // Changed on the disk meanwhile, it is not used.
+  busy(true); await add('1.3.0'); publish(); await later.refresh(); later.dispose()
+  await fs.writeFile(join(base, 'offers/ready-grid/index.html'), 'something else')
+  busy(false); const last = await next()
+  assert.deepEqual([placed.at(-1), await left()], ['1.2.0', ['grid.json']])
+  await last.refresh(); assert.equal(placed.at(-1), '1.3.0')
 })
 
 test('one the user put there is left alone', async t => {

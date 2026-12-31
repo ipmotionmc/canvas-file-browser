@@ -254,7 +254,8 @@ export class PluginService {
       const key = (id: string) => 'user:' + id
       this.offers = new PluginOffers(join(runtime, 'offers'), this.options.offers, this.options.version ?? '0.0.0', {
         installed: (id) => { const p = this.store.get(key(id)); return p && { version: p.manifest?.version, ours: p.from === 'offer:' + id, permissions: p.permissions, opens: p.opens } },
-        busy: (id) => [...this.grants.values()].some((g) => g.plugin.key === key(id)),
+        // Pages of other plugins that use it count as well.
+        busy: (id) => [...this.grants.values()].some((g) => g.plugin.key === key(id) || [...g.uses.values()].some((u) => u.key === key(id))),
         place: async (id, dir, release) => {
           await this.store.put(id, 'offer:' + id, dir, release)
           this.activity.note(key(id), 'allow', '已安装 ' + JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')).version)
@@ -523,7 +524,7 @@ export class PluginService {
     for (const { key } of grant.uses.values()) this.servers.get(key)?.left()
     if (run || this.reaches(grant) || grant.uses.size) this.options.broadcast('plugins:status', this.status())
     if (this.originOf(grant.plugin, grant.view)) this.options.forget?.(token)
-    if (grant.plugin.scope === 'builtin') this.settle(); else if (grant.plugin.from?.startsWith('offer:')) void this.offers?.settle()
+    if (grant.plugin.scope === 'builtin') this.settle(); else if (grant.plugin.from?.startsWith('offer:') || grant.uses.size) void this.offers?.settle()
   }
   private use(caller: Caller, token: string) {
     const grant = this.grants.get(token)
