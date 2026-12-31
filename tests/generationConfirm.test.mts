@@ -62,7 +62,9 @@ test('a request is asked about once, and not again after "this turn"', async () 
   await c.single('t', 'image', { ...picture, requestId: 'p3' }, false)
   await c.single('t', 'image', { ...picture, requestId: 'p4' }, false)
   await c.single('t', 'audio', { requestId: 'a1', prompt: '雨声', outputPath: 'rain.mp3' }, false)
-  assert.equal(asked.length, 3)
+  assert.equal(asked.length, 3, 'audio after "this turn" is not asked either')
+  await c.single('u', 'audio', { requestId: 'a2', prompt: '雨声', outputPath: 'rain.mp3' }, false)
+  assert.equal(asked.length, 4, 'audio costs credits too, so it is asked about')
   assert.deepEqual(await new Confirmations().single('t', 'image', picture, false), picture, 'nobody to ask: as it was')
 })
 
@@ -95,4 +97,21 @@ test('the agent generates once the user says yes, and nothing when they say no',
   assert.equal(refused.success, false)
   assert.equal(JSON.parse(refused.text).error, '用户取消了这次生成，未提交，未扣费。')
   assert.equal(made.length, 1)
+})
+
+test('the question tells the balance before and after, and says so when it is not enough', () => {
+  const picture = describe('image', { requestId: 'b', prompt: '一匹马', outputPath: 'horse.png', model: 'gpt-image-2', imageSize: '2K', quality: 'high' })
+  assert.equal(confirmQuestion([picture], prices, 1200).question.question, '将扣 380 积分，余额 1,200 → 820 积分。确认生成吗？')
+  const short = confirmQuestion([picture], prices, 100).question
+  assert.equal(short.question, '将扣 380 积分，余额只有 100 积分，不够这次生成。')
+  assert.deepEqual(short.options!.map(o => [o.label, !!o.recommended]), [[CONFIRM, false], [CONFIRM_TURN, false], [CANCEL, true]])
+  assert.equal(confirmQuestion([picture], prices).question.question, '将扣 380 积分，确认生成吗？', 'unknown balance: not told')
+  assert.equal(confirmQuestion([picture], undefined, 1200).question.question, '确认生成吗？', 'no prices: the balance does not matter')
+})
+
+test('a track is asked about with its rate per minute and the most it can cost', () => {
+  const track = describe('audio', { requestId: 'a', prompt: '轻柔的钢琴配乐，一分钟', outputPath: 'music.mp3' })
+  const q = confirmQuestion([track], { 'seed-audio-1.5': { text: 150, video: 900 } }, 2000).question
+  assert.equal(q.question, '按实际时长扣积分，当前余额 2,000 积分，确认生成吗？')
+  assert.equal(q.options![0].description, '音频 1 段 · Seed Audio 1.5（150 积分/分钟，按实际时长，最长 6 分钟，最多 900 积分）')
 })
