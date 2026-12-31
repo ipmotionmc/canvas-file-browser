@@ -34,6 +34,7 @@ writeFileSync(join(film, '场次.csv'), '场次,角色,天数\n第一场,资料/
 writeFileSync(join(film, '坏.csv'), 'a,b\n"没有结束,1\n')
 writeFileSync(join(film, '旧.csv'), Buffer.concat([Buffer.from([0xc3, 0xfb, 0xb3, 0xc6]), Buffer.from(',n\n'), Buffer.from([0xd6, 0xd0, 0xce, 0xc4]), Buffer.from(',1\n')]))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root: film }))
+require('./own-plugins.cjs').install(tmp, profile, ['table'])
 
 let step = ''
 const mac = process.platform === 'darwin', command = mac ? 'meta' : 'control'

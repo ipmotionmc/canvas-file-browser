@@ -29,7 +29,9 @@ import { PluginServer, PluginServers } from './server'
 import { libraryWith, runner } from './page'
 import { GUIDE, projectTools, readAnswer, toolName, type ProjectAgent } from './projectAgent'
 import { PluginProcess, type ProcessOptions } from './process'
-import { PluginCloud, type CloudOptions, type ShippedPlugin } from './cloud'
+import type { Shown } from './catalog'
+import { PluginCloud, type CloudOptions } from './cloud'
+import { own } from './offered'
 import { PluginOffers, type Offered } from './offers'
 import { PluginStore, devFolder, devKey, type ActivePlugin, type OfficialPlugin } from './store'
 
@@ -49,7 +51,7 @@ interface Grant { plugin: ActivePlugin; /** The copy it was opened from. */ code
 
 export interface PluginOptions {
   userData: string
-  /** Plugins shipped with the application. They are copied out, since a process cannot start inside an archive. */
+  /** A folder with our plugins as they are in the repository, for the browser edition and for working on them. They are then not installed. */
   builtin?: string
   /** Whether the user has projects that this plugin shows. Its program then starts with the client. */
   usesProject?(plugin: string): boolean
@@ -57,7 +59,7 @@ export interface PluginOptions {
   offers?: Offered[]
   /** Of the application. Plugins can ask for a newer one. */
   version?: string
-  /** Lets newer versions of them come from the cloud. Without it only the copies in the application are used. */
+  /** Where our plugins are installed from. */
   cloud?: CloudOptions
   /** Address of one opened page, ending with a slash. A host of its own gives the page a process of its own. */
   pages(token: string): string
@@ -174,8 +176,10 @@ export class PluginService {
     await atomicFile(this.runnerFile, runner)
     this.copies = new PluginCopies(join(runtime, 'copies'))
     await this.copies.start()
-    const shipped = builtin ? await this.unpack(builtin, join(runtime, 'builtin')).then((dir) => this.shipped(dir)).catch((error) => { console.warn('Built-in plugins unavailable', error); return [] }) : []
-    this.official = shipped
+    // Earlier versions of the application brought our plugins and left a copy here.
+    void fs.rm(join(runtime, 'builtin'), { recursive: true, force: true }).catch(() => {})
+    const ours = this.options.cloud?.plugins ?? own
+    if (builtin) this.official = await this.folders(builtin).catch((error) => { console.warn('Our plugins are not available', error); return [] })
     this.store = new PluginStore(userData, () => this.official, (keys) => {
       // A page keeps the files it was opened with only in memory. Reopen it with the new version.
       for (const grant of this.grants.values()) if (keys.includes(grant.plugin.key)) void grant.process?.stop()
@@ -186,15 +190,17 @@ export class PluginService {
       this.later('copies', 10_000, () => this.copies.tidy(new Set([...this.store.running().map((p) => p.digest), ...[...this.grants.values()].map((g) => g.plugin.digest)])))
       this.options.broadcast('plugins:changed', keys)
       for (const key of keys) this.examine(key)
-    }, this.options.version)
+    }, this.options.version, [...new Set([...ours, ...this.official].map((p) => p.id))])
     await this.store.start()
     // Any agent that works in this folder finds out how it is done, not only the ones started here.
     await atomicFile(join(this.store.own, 'README.md'), appManual + '\n## 放在哪\n\n这里是安装目录，每个插件一个文件夹，名称与编号相同。客户端会立即发现，用户在「插件」里确认后运行。\n\n开发时不要直接改这里：在自己的源码目录里写，plugin.json 和页面放在它的 plugin/ 里（或由构建生成到 dist/）。用唐伯虎打开源码目录，在侧边栏启用开发版，满意后点「安装」。\n').catch(() => {})
-    if (this.options.cloud) {
-      this.cloud = new PluginCloud(join(runtime, 'cloud'), this.options.cloud, shipped, (id) => this.store.agreed(id), () => this.settle())
+    const told = () => this.options.broadcast('plugins:offersChanged')
+    if (this.options.cloud && !builtin) {
+      await this.store.adoptOwn(ours)
+      this.cloud = new PluginCloud(join(runtime, 'cloud'), this.options.cloud, ours, { has: (id) => this.store.hasOwn(id), agreed: (id) => this.store.agreed(id), take: (id, permissions) => this.store.takeOwn(id, permissions), changed: () => this.settle(), told })
       await this.cloud.start()
       this.official = this.cloud.choose()
-      void this.cloud.tidy()
+      await this.cloud.tidy()
       this.cloud.schedule()
     }
     this.register(registry)
@@ -202,16 +208,16 @@ export class PluginService {
     this.started = true
     this.servers.start()
     if (this.options.offers?.length) {
-      const own = (id: string) => 'user:' + id
+      const key = (id: string) => 'user:' + id
       this.offers = new PluginOffers(join(runtime, 'offers'), this.options.offers, this.options.version ?? '0.0.0', {
-        installed: (id) => { const p = this.store.get(own(id)); return p && { version: p.manifest?.version, ours: p.from === 'offer:' + id, permissions: p.permissions, opens: p.opens } },
-        busy: (id) => [...this.grants.values()].some((g) => g.plugin.key === own(id)),
+        installed: (id) => { const p = this.store.get(key(id)); return p && { version: p.manifest?.version, ours: p.from === 'offer:' + id, permissions: p.permissions, opens: p.opens } },
+        busy: (id) => [...this.grants.values()].some((g) => g.plugin.key === key(id)),
         place: async (id, dir, release) => {
           await this.store.put(id, 'offer:' + id, dir, release)
-          this.activity.note(own(id), 'allow', '已安装 ' + JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')).version)
+          this.activity.note(key(id), 'allow', '已安装 ' + JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')).version)
           await this.store.scan()
         },
-        changed: () => this.options.broadcast('plugins:offersChanged'),
+        changed: told,
       })
       await this.offers.start()
       this.offers.schedule()
@@ -237,37 +243,22 @@ export class PluginService {
       grant.app.run?.pages.add(token)
     }
   }
-  /** What came with the application. One without a valid manifest is still listed, with its problems. */
-  private async shipped(dir: string): Promise<ShippedPlugin[]> {
-    const items = (await fs.readdir(dir, { withFileTypes: true })).filter((item) => item.isDirectory() && !item.name.startsWith('.'))
-    return Promise.all(items.map(async ({ name }) => {
-      const manifest = await fs.readFile(join(dir, name, 'plugin.json'), 'utf8').then((text) => lintManifest(JSON.parse(text), () => true).manifest).catch(() => undefined)
-      return { id: name, dir: join(dir, name), version: manifest?.version ?? '0.0.0', permissions: manifest ? requiredPermissions(manifest) : [] }
-    }))
+  /** One without a valid manifest is still listed, with its problems. */
+  private async folders(dir: string): Promise<OfficialPlugin[]> {
+    const from = await fs.realpath(dir), items = await fs.readdir(from, { withFileTypes: true })
+    return items.filter((item) => item.isDirectory() && !item.name.startsWith('.')).map(({ name }) => ({ id: name, dir: join(from, name) }))
   }
   /** Moves to the best versions here. A plugin with an open page waits until the page is closed, so nobody's work is reloaded. */
   private settle() {
     if (!this.cloud) return
     const open = new Set([...this.grants.values()].map((g) => g.plugin.key)), before = new Map(this.official.map((p) => [p.id, p]))
-    const next = this.cloud.choose().map((p) => open.has('builtin:' + p.id) ? { ...before.get(p.id)!, update: p.update } : p)
-    if (next.every((p) => before.get(p.id)?.dir === p.dir && before.get(p.id)?.update?.version === p.update?.version)) return
+    const next = this.cloud.choose().map((p) => before.has(p.id) && open.has('builtin:' + p.id) ? { ...before.get(p.id)!, update: p.update } : p)
+    // Its version was taken back and there is no other one. The page that is open keeps it.
+    for (const p of this.official) if (open.has('builtin:' + p.id) && this.store.hasOwn(p.id) && !next.some((n) => n.id === p.id)) next.push(p)
+    if (next.length === before.size && next.every((p) => before.get(p.id)?.dir === p.dir && before.get(p.id)?.update?.version === p.update?.version)) return
     this.official = next
     const scan: Promise<unknown> = this.store.scan().catch(() => {}).finally(() => { if (this.switching === scan) this.switching = undefined })
     this.switching = scan
-  }
-  private async unpack(from: string, to: string) {
-    await fs.rm(to, { recursive: true, force: true })
-    // Copy by reading: the source may be inside an application archive.
-    const copy = async (source: string, target: string) => {
-      await fs.mkdir(target, { recursive: true })
-      for (const name of await fs.readdir(source)) {
-        const at = join(source, name)
-        if ((await fs.stat(at)).isDirectory()) await copy(at, join(target, name))
-        else await fs.writeFile(join(target, name), await fs.readFile(at))
-      }
-    }
-    await copy(from, to)
-    return fs.realpath(to)
   }
 
   async openRoot(root: string) {
@@ -1158,9 +1149,14 @@ export class PluginService {
       return list
     })
     handle('plugins:openApp', (caller, key: string, phone?: boolean) => this.openApp(caller, key, { phone: phone === true }))
-    handle('plugins:offers', () => this.offers?.list() ?? [])
-    handle('plugins:checkOffers', () => this.offers?.refresh())
-    handle('plugins:installOffer', (_, id: string, seen: { version: string; permissions: string[]; opens: string[] }) => {
+    handle('plugins:offers', () => [...this.cloud?.list() ?? [], ...this.offers?.list() ?? []])
+    handle('plugins:checkOffers', () => Promise.all([this.cloud?.refresh(), this.offers?.refresh()]))
+    handle('plugins:installOffer', async (_, id: string, seen: Shown) => {
+      if (this.cloud?.list().some((p) => p.id === id)) {
+        await this.cloud.install(id, seen)
+        await this.switching
+        return this.activity.note('builtin:' + id, 'allow', '已安装 ' + seen.version)
+      }
       if (!this.offers) throw Error('这里不能安装插件，请在客户端中安装')
       return this.offers.install(String(id), seen)
     })
@@ -1181,6 +1177,14 @@ export class PluginService {
     })
     handle('plugins:remove', async (_, key: string) => {
       const plugin = store.get(key)
+      if (plugin?.scope === 'builtin' && this.cloud) {
+        await store.dropOwn(plugin.id)
+        for (const [token, grant] of [...this.grants]) if (grant.plugin.key === key) this.revoke(token)
+        this.settle()
+        await this.switching
+        await this.cloud.remove(plugin.id)
+        return store.list()
+      }
       if (plugin?.scope !== 'user') throw Error('只能删除自己的插件')
       if (!this.options.trash) throw Error('请在客户端中删除插件')
       if (plugin.state !== 'off') await store.enable(key, false)

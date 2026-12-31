@@ -48,7 +48,7 @@ export function withRelease(current, id, release) {
   const base = current ?? empty
   return parseCatalog({ ...base, serial: base.serial + 1, plugins: { ...base.plugins, [id]: [release, ...list].slice(0, 10) } })
 }
-/** The list without a version. Clients go back to the one before, or to the copy they came with. */
+/** The list without a version. Clients go back to the one before. Without one the plugin does not run until there is another. */
 export function withoutRelease(current, id, version) {
   const list = current?.plugins[id] ?? []
   if (!list.some(r => r.version === version)) throw Error(id + ' ' + version + ' is not published')

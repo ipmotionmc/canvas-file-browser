@@ -29,6 +29,7 @@ import { WorkspaceTabs } from './WorkspaceTabs'
 import { Directory } from './Directory'
 import type { DirectoryPosition } from './directoryWindow'
 import { isSeed } from '@core/seed'
+import { PluginHint } from '../plugins/Offers'
 import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
 import { PluginCenter } from '../plugins/PluginCenter'
 import { AppLayer } from '../plugins/AppLayer'
@@ -131,6 +132,8 @@ export function Workbench({
   const byPlugin = desktop && !!pluginView(active, plain)
   // The ordinary viewer goes by the name, not by the picture a plugin draws.
   const ordinary = useMemo(() => active?.fileType === 'plugin' ? { ...active, fileType: fileTypeOf(active.name) } : active, [active])
+  /** The file or folder that takes up the workspace. */
+  const opened = preview ? active : dir
   const mode = useUi((s) => s.mode)
   const draft = useUi((s) => s.seedDraft)
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 850px)').matches)
@@ -282,6 +285,7 @@ export function Workbench({
           {dir && !shownBy && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={native ? () => showSettings('media') : undefined} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {item?.plugin && listed && !shownBy && !preview && !browsing && <MissingPlugin item={item} />}
+          {native && opened && !opened.plugin && !shownBy && !browsing && view !== 'conversation' && <PluginHint key={'hint:' + opened.path} entry={opened} canvas={!preview && mode === 'canvas'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
           {preview && active && !byPlugin && (
             <div className="wb-preview">

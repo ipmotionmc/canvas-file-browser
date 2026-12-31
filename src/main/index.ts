@@ -248,12 +248,14 @@ async function startWorkspace() {
   runtime.schedule()
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
+  /** Set by electron-vite. On a Mac the launcher for development counts as packaged. A test that starts the build itself is neither and reaches no server. */
+  const dev = !!process.env.NODE_ENV_ELECTRON_VITE, online = app.isPackaged || dev
   const host = workspace = new Workspace({
     userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
-      // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
-      offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : app.isPackaged || process.env.ELECTRON_RENDERER_URL ? offered : [],
-      cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),
+    plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
+      // Run from the sources it is the same as installed, except that our plugins can be the ones in the repository. Tests name a server of their own.
+      offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : online ? offered : [],
+      ...(process.env.BOHU_LOCAL_PLUGINS && (dev || !app.isPackaged) ? { builtin: join(__dirname, '../plugins') } : { cloud: online ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }) }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
     notify: (title, body, chosen) => {
       if (!Notification.isSupported()) return

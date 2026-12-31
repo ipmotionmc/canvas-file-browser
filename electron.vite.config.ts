@@ -1,17 +1,24 @@
-import { cpSync } from 'node:fs'
+import { cpSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { copyPlugins } from './scripts/build-editor.mjs'
 import { macLauncher } from './scripts/macLauncher'
 
-/** Plugins that come with the application stay ordinary files next to the main process. */
-const builtinPlugins = () => {
+/**
+ * Skills that can be installed stay ordinary files next to the main process. Our plugins are not part of the application:
+ * BOHU_LOCAL_PLUGINS=1 puts the ones from here beside it, to work on them.
+ */
+const beside = () => {
   let out = '', building = true
   return {
-    name: 'builtin-plugins',
-    configResolved(config: { root: string; build: { outDir: string; watch: unknown } }) { building = !config.build.watch; out = resolve(config.root, config.build.outDir, '../plugins') },
-    closeBundle() { copyPlugins(out, building && process.env.NODE_ENV_ELECTRON_VITE !== 'development') },
+    name: 'skills-and-local-plugins',
+    configResolved(config: { root: string; build: { outDir: string; watch: unknown } }) { building = !config.build.watch; out = resolve(config.root, config.build.outDir, '..') },
+    closeBundle() {
+      if (process.env.BOHU_LOCAL_PLUGINS) return copyPlugins(resolve(out, 'plugins'), building && process.env.NODE_ENV_ELECTRON_VITE !== 'development')
+      for (const name of ['plugins', 'skills']) rmSync(resolve(out, name), { recursive: true, force: true })
+      cpSync(resolve(__dirname, 'skills'), resolve(out, 'skills'), { recursive: true })
+    },
   }
 }
 
@@ -34,7 +41,7 @@ const { BOHU_MEDIA_SERVICE_URL: url, BOHU_MEDIA_SERVICE_TOKEN: token } = process
 const mediaService = url && token ? { url, token } : null
 
 export default defineConfig({
-  main: { plugins: [builtinPlugins(), sampleMedia()], resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
+  main: { plugins: [beside(), sampleMedia()], resolve: { alias }, define: { __MEDIA_SERVICE__: JSON.stringify(mediaService) } },
   preload: {
     resolve: { alias },
     build: {

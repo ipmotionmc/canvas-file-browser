@@ -24,6 +24,16 @@
 /* Sits in the free middle of the viewer's own toolbar. */
 .wb-preview button.plugin-return { position:absolute; top:9px; left:50%; z-index:6; transform:translateX(-50%); display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border:0; border-radius:8px; background:var(--night-inset,#e9eef2); color:var(--ink); font-size:12px; cursor:pointer; }
 .plugin-return svg { width:14px; height:14px; color:var(--ui-accent,#167c5f); }
+/* Floats over whatever shows the file, so nothing moves when it comes and goes. */
+.plugin-hint { position:absolute; bottom:16px; left:50%; z-index:6; transform:translateX(-50%); box-sizing:border-box; width:max-content; max-width:calc(100% - 24px); display:flex; align-items:center; gap:8px; padding:6px 6px 6px 12px; border:1px solid var(--night-line,#dbe2e9); border-radius:12px; background:var(--night-panel,#fff); color:var(--ink); box-shadow:0 6px 24px #1a27351f; font-size:12.5px; }
+/* Above the tools of the canvas. */
+.plugin-hint[data-canvas] { bottom:84px; }
+.plugin-hint>:is(svg,.plugin-glyph) { flex:none; width:15px; height:15px; color:var(--tint); }
+.plugin-hint span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.plugin-hint button { flex:none; display:grid; place-items:center; min-height:28px; padding:0 7px; border:0; border-radius:8px; background:none; color:var(--dim); font:500 12.5px var(--font-ui); cursor:pointer; }
+.plugin-hint button:hover { background:var(--ui-hover,#e4eaef); }
+.plugin-hint button.primary { padding:0 12px; background:var(--ui-solid,#197665); color:#fff; }
+.plugin-hint button svg { width:14px; height:14px; }
 /* Off screen but laid out. A page hidden with display:none could not measure or draw. */
 .plugin-offscreen { position:fixed; left:-10000px; top:0; width:960px; height:640px; border:0; pointer-events:none; }
 

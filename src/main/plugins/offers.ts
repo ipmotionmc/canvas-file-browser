@@ -5,9 +5,9 @@ import { z } from 'zod'
 import { lintManifest, opensOf, permissionLabels, requiredPermissions, type PluginOffer, type PluginPermission } from '@core/plugins'
 import { newer } from '@core/macRelease'
 import { atomicFile } from '../projectStorage'
-import { download } from '../runtime/download'
 import { extractTgz } from '../runtime/tar'
-import { MAX_ARCHIVE } from './catalog'
+import { Arrivals } from './arrivals'
+import { expect, MAX_ARCHIVE, type Shown } from './catalog'
 import { contents } from './store'
 
 /**
@@ -45,7 +45,7 @@ export interface OfferHost {
 
 export class PluginOffers {
   private lists = new Map<string, Catalog>()
-  private working = new Map<string, number>()
+  private arrivals = new Arrivals(() => this.host.changed())
   private problems = new Map<string, string>()
   private stop = new AbortController()
   private timer?: NodeJS.Timeout
@@ -69,7 +69,7 @@ export class PluginOffers {
     return this.offered.map(({ id, name, about, color, icon }) => {
       const here = this.host.installed(id), to = this.best(id), next = this.next(id), more = next && this.extra(id, next), known = this.lists.get(id)
       return {
-        id, name, about, color, ...(icon && { icon }), installed: !!here, progress: this.working.get(id), problem: this.problems.get(id),
+        id, name, about, color, ...(icon && { icon }), installed: !!here, progress: this.arrivals.get(id), problem: this.problems.get(id),
         ...(to ? { version: to.version, size: to.platforms[this.platform].size, permissions: to.permissions, opens: to.opens }
           : { unavailable: !known ? 'offline' as const : known.releases.some((r) => newer(r.app, this.app)) ? 'update' as const : 'platform' as const }),
         ...(more && (more.permissions.length || more.opens.length) && { asks: { version: next.version, ...more } }),
@@ -108,27 +108,26 @@ export class PluginOffers {
   async settle() {
     for (const { id } of this.offered) {
       const to = this.next(id)
-      if (!to || this.host.busy(id) || this.working.has(id)) continue
+      if (!to || this.host.busy(id) || this.arrivals.get(id)) continue
       const more = this.extra(id, to)
       if (more.permissions.length || more.opens.length) continue
       await this.fetch(id, to, () => !this.host.busy(id)).catch((error) => { if (!this.stop.signal.aborted) console.warn('[plugins]', id, to.version, error instanceof Error ? error.message : error) })
     }
   }
   /** @param seen what the user was shown. Something else is not installed. */
-  async install(id: string, seen: { version: string; permissions: string[]; opens: string[] }) {
+  async install(id: string, seen: Shown) {
     if (!this.lists.has(id)) await this.refresh()
     const to = this.best(id)
     if (!to) throw Error('暂时无法安装，请检查网络后重试')
-    if (seen?.version !== to.version || !to.permissions.every((p) => seen.permissions?.includes(p)) || !to.opens.every((o) => seen.opens?.includes(o))) throw Error('插件刚刚有了新版本，请重新确认权限')
-    if (this.working.has(id)) throw Error('正在安装')
+    expect(to, seen)
+    if (this.arrivals.get(id)) throw Error('正在安装')
     await this.fetch(id, to, () => true)
   }
   private fetch(id: string, to: Release, wanted: () => boolean) {
-    this.working.set(id, 0)
     this.problems.delete(id)
-    this.host.changed()
+    this.arrivals.expect(id, to.platforms[this.platform].size)
     const run = this.tail.then(() => this.bring(id, to, wanted)).catch((error) => { if (!this.stop.signal.aborted) this.problems.set(id, error instanceof Error ? error.message : String(error)); throw error })
-      .finally(() => { this.working.delete(id); this.host.changed() })
+      .finally(() => { this.arrivals.over(id) })
     this.tail = run.catch(() => {})
     return run
   }
@@ -136,8 +135,7 @@ export class PluginOffers {
     const { origin } = this.offered.find((o) => o.id === id)!, pkg = to.platforms[this.platform], name = randomUUID(), archive = join(this.folder, '.download-' + name), unpacked = join(this.folder, '.unpack-' + name)
     try {
       await fs.mkdir(unpacked, { recursive: true })
-      let shown = 0
-      await download(origin, { file: `${to.version}-${this.platform}.tgz`, size: pkg.size, sha256: pkg.sha256 }, archive, this.stop.signal, (percent) => { if (percent > shown) { this.working.set(id, shown = percent); this.host.changed() } })
+      await this.arrivals.fetch(id, origin, { file: `${to.version}-${this.platform}.tgz`, size: pkg.size, sha256: pkg.sha256 }, archive, this.stop.signal)
       await extractTgz(createReadStream(archive), unpacked, id + '/', () => false)
       const found = await contents(unpacked)
       if (found.digest !== pkg.content) throw Error('下载的插件与清单不符')

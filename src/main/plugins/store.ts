@@ -37,6 +37,8 @@ const savedMore = z.object({
   })).default({}),
   /** Data of plugins that were removed, for when they are installed from the same source again. */
   kept: z.record(z.string(), z.string().regex(/^[\w.-]+$/)).default({}),
+  /** Those of ours that are installed. Missing in a profile from when they came with the application. */
+  own: z.string().array().optional(),
 })
 export interface LoadedPlugin extends PluginInfo { digest: string; /** The name of the folder with its data. */ data: string }
 export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
@@ -51,7 +53,7 @@ function granted(plugin: ActivePlugin): ActivePlugin {
 }
 
 export interface Contents { digest: string; files: Set<string> }
-/** Where a plugin of ours runs from: the copy in the application, or a newer one from the cloud. Both are trusted alike. */
+/** Where a plugin of ours runs from. Whoever puts one here has checked that it is ours: this is what its rights rest on. */
 export interface OfficialPlugin { id: string; dir: string; contents?: Contents; update?: PluginInfo['update'] }
 
 /** Regular files only: a link could point at anything on this computer. */
@@ -135,7 +137,7 @@ export class PluginStore {
   private tail: Promise<unknown> = Promise.resolve()
   /** Plugins of the user. A folder that appears here is found at once, and runs after the user agreed. */
   own: string
-  constructor(readonly userData: string, private builtin: () => OfficialPlugin[], private onChange: (keys: string[]) => void, /** Of the application, when it is known. */ private version?: string) { this.file = join(userData, 'plugins.json'); this.moreFile = join(userData, 'plugins-more.json'); this.own = join(userData, 'plugins') }
+  constructor(readonly userData: string, private builtin: () => OfficialPlugin[], private onChange: (keys: string[]) => void, /** Of the application, when it is known. */ private version?: string, /** Ids of all of ours, whether they are here or not. */ private ours: string[] = []) { this.file = join(userData, 'plugins.json'); this.moreFile = join(userData, 'plugins-more.json'); this.own = join(userData, 'plugins') }
 
   async start() {
     await fs.mkdir(this.own, { recursive: true, mode: 0o700 })
@@ -159,7 +161,7 @@ export class PluginStore {
     const base = { key, id, scope, dir, digest: '', permissions: [] as PluginPermission[], opens: [] as string[], denied: this.denied(key), data: this.dataName(scope, id, key), ...(official?.update && { update: official.update }), ...(source && { source: source.dir, dev: true }), ...(scope === 'user' && this.more.grants[key]?.from && { from: this.more.grants[key].from }) }
     if (!source && !pluginId.safeParse(id).success) return { ...base, state: 'invalid', problems: ['文件夹名称需与插件编号一致，只用小写字母、数字和短横线'] }
     try {
-      // Ours was unpacked or checked against its signed digest at the start and stays as it is.
+      // Ours was checked against its signed digest and stays as it is.
       const known = official ? this.shipped.get(dir) ?? (official.contents ? Promise.resolve(official.contents) : contents(dir)) : contents(dir)
       if (official) this.shipped.set(dir, known)
       const { digest, files } = await known
@@ -330,11 +332,47 @@ export class PluginStore {
     this.rewatch()
     return this.scan()
   }
-  /** Permissions of our plugins beyond those of the copy in the application, agreed to when an update asked for them. */
+  /** Permissions of our plugins, agreed to when they were installed or when an update asked for more. */
   agreed(id: string) { return this.state.enabled['builtin:' + id]?.permissions ?? [] }
-  agree(id: string, permissions: string[]) {
+  private grantOwn(id: string, permissions: string[]) { this.state.enabled['builtin:' + id] = { permissions: [...new Set([...this.agreed(id), ...permissions])], digest: '' } }
+  agree(id: string, permissions: string[]) { return this.queue(async () => { this.grantOwn(id, permissions); await this.save() }) }
+  hasOwn(id: string) { return !!this.more.own?.includes(id) }
+  /** Installed by the user, so it is on, whatever was chosen before it was removed. */
+  takeOwn(id: string, permissions: string[]) {
     return this.queue(async () => {
-      this.state.enabled['builtin:' + id] = { permissions: [...new Set([...this.agreed(id), ...permissions])], digest: '' }
+      this.more.own = [...(this.more.own ?? []).filter((o) => o !== id), id]
+      this.grantOwn(id, permissions)
+      this.state.disabled = this.state.disabled.filter((k) => k !== 'builtin:' + id)
+      await this.save()
+    })
+  }
+  /** What was agreed to ends with it. Its data stays where it is, for when it is installed again. */
+  dropOwn(id: string) {
+    return this.queue(async () => {
+      const key = 'builtin:' + id
+      this.more.own = this.more.own?.filter((o) => o !== id)
+      delete this.state.enabled[key]
+      delete this.more.grants[key]
+      this.state.disabled = this.state.disabled.filter((k) => k !== key)
+      await this.save()
+    })
+  }
+  /**
+   * The first start of a version that does not bring our plugins any more. Whoever used one before keeps it, with its
+   * data and as it was, on or off: the files follow when they can be fetched. A new profile begins with none.
+   */
+  adoptOwn(plugins: { id: string; had: string[]; drawn?: boolean }[]) {
+    return this.queue(async () => {
+      if (this.more.own) return
+      const there = (path: string) => fs.access(join(this.userData, path)).then(() => true, () => false)
+      const drawn = (await fs.readdir(join(this.userData, 'thumbs')).catch(() => [] as string[])).some((name) => name.startsWith('plugin-')), own: string[] = []
+      for (const plugin of plugins) {
+        const key = 'builtin:' + plugin.id
+        if (!(this.state.enabled[key] || this.more.grants[key] || plugin.drawn && drawn || await there('plugin-data/' + plugin.id) || await there('plugin-activity/builtin-' + plugin.id + '.json'))) continue
+        own.push(plugin.id)
+        this.grantOwn(plugin.id, plugin.had)
+      }
+      this.more.own = own
       await this.save()
     })
   }
@@ -396,7 +434,7 @@ export class PluginStore {
     await this.queue(async () => {
       // Its data is put aside as well. Whoever gets the name next begins with nothing.
       const { data, from } = this.more.grants[key] ?? {}, place = join(this.userData, 'plugin-data')
-      if (data && !this.builtin().some((p) => p.id === data)) {
+      if (data && !this.ours.includes(data)) {
         const aside = data + '.removed-' + new Date().toISOString().replace(/\D/g, '').slice(0, 14)
         if (await fs.rename(join(place, data), join(place, aside)).then(() => true, () => false) && from) this.more.kept[from] = aside
       }

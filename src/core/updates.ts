@@ -14,11 +14,13 @@ export interface UpdateState extends Partial<Download> {
   checkedAt?: number
   automatic: boolean
 }
-const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 100 * 1024 * 1024 ? 1 : 0)
+const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 100 * 1024 * 1024 ? 1 : 0), kb = (bytes: number) => String(Math.ceil(bytes / 1024))
+/** "812 KB" or "52.3 MB". */
+export const sizeText = (bytes: number) => bytes < 1024 * 1024 ? kb(bytes) + ' KB' : mb(bytes) + ' MB'
 /** "52.3 / 121 MB", and "12.4 MB/s" once there is a speed to tell. */
 export function downloadAmounts({ received = 0, total = 0, speed = 0 }: Partial<Download>) {
   return {
-    size: total ? mb(received) + ' / ' + mb(total) + ' MB' : '',
+    size: total ? (total < 1024 * 1024 ? kb : mb)(received) + ' / ' + sizeText(total) : '',
     speed: !speed ? '' : speed < 1024 * 1024 ? Math.max(1, Math.round(speed / 1024)) + ' KB/s' : mb(speed) + ' MB/s',
     seconds: speed && total > received ? Math.ceil((total - received) / speed) : undefined,
   }

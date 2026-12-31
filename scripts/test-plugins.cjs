@@ -42,6 +42,7 @@ writeFileSync(join(board, 'index.html'), page(`(async()=>{
     storage: await can(() => localStorage.length), net: await can(() => fetch('https://example.com')), other: await can(() => bohu.files.read('../对白.srt')) })
 })()`))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
+require('./own-plugins.cjs').install(tmp, profile)
 
 let step = ''
 async function test(win) {

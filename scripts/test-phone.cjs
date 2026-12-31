@@ -55,6 +55,7 @@ writeFileSync(join(profile, 'agent-sessions.json'), JSON.stringify({ version: 1,
   chat('灯塔短片的开头', other, 2000, message('user', '开头怎么拍'), message('assistant', '从灯塔亮起的那一刻开始。')),
 ] }))
 writeFileSync(join(profile, 'config.json'), JSON.stringify({ root }))
+require('./own-plugins.cjs').install(tmp, profile, ['table'])
 const agent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
 
 let step = 'start', phone

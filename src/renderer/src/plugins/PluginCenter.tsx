@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { AppWindow, ArrowLeft, FolderOpen, Hammer, LoaderCircle, Search, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
-import { localized } from '@core/pluginLook'
-import { permissionLabels, type PluginInfo } from '@core/plugins'
+import { permissionLabels, type PluginInfo, type PluginProgress } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -11,12 +10,13 @@ import { useAgent } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
 import { confirmed } from '../ui/confirm'
 import { engine } from '../App'
-import { PluginIcon, tintOf, useLook } from './look'
+import { Art } from './Art'
+import { PluginIcon, tintOf } from './look'
 import { Activity } from './Activity'
 import { problem as message } from './AppLayer'
-import { OfferCards } from './Offers'
+import { Arriving, OfferCards, usePluginOffers } from './Offers'
 import { PermissionCenter, Permissions, scopeNames as scopes } from './Permissions'
-import { closeApp, enablePlugin, keepWriting, offerPlugin, openSource, pluginName, refreshPlugins, showApp, startWriting, usePlugins, type Wish } from './store'
+import { closeApp, enablePlugin, keepWriting, markDirty, offerPlugin, openSource, pageOwners, pluginName, refreshPlugins, showApp, startWriting, usePlugins, wordsOf, type Wish } from './store'
 import '../workbench/skills.css'
 import './plugins.css'
 
@@ -31,14 +31,14 @@ function opens(plugin: PluginInfo) {
 }
 
 const nameOf = (plugin: PluginInfo) => pluginName(plugin, usePreferences.getState().locale)
-const aboutOf = (plugin: PluginInfo) => plugin.manifest && localized(plugin.manifest, usePreferences.getState().locale).description
-type Group = '全部' | '内置' | '我的'
+const aboutOf = (plugin: PluginInfo) => wordsOf(plugin, usePreferences.getState().locale).description
+const groups = ['全部', '官方', '我的'] as const
 
 export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
   const tr = useT(), list = usePlugins((s) => s.list)
   const key = usePlugins((s) => s.detail), building = usePlugins((s) => s.build), points = usePlugins((s) => s.points), [asking, ask] = useState(false)
   const select = (detail?: string) => usePlugins.setState({ detail })
-  const [group, filter] = useState<Group>('全部'), [query, search] = useState(''), [error, fail] = useState('')
+  const [group, filter] = useState<typeof groups[number]>('全部'), [query, search] = useState(''), [error, fail] = useState('')
   const close = () => usePlugins.setState({ center: false })
   const active = list.find((p) => p.key === key)
   useEffect(() => { void refreshPlugins().catch((e) => fail(message(e))) }, [])
@@ -67,6 +67,13 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
     try { const key = await window.desktop.plugins.link(source); await refreshPlugins(); showApp(key) } catch (e) { fail(message(e)) }
   }
   const remove = async (plugin: PluginInfo) => {
+    if (plugin.scope === 'builtin') {
+      const unsaved = [...usePlugins.getState().dirty].filter((id) => pageOwners.get(id) === plugin.key)
+      if (!await confirmed({ title: tr('卸载「{name}」吗？').replace('{name}', nameOf(plugin)), detail: tr(unsaved.length ? '它打开的内容里有未保存的修改，卸载后会丢失。' : '你的文件和它保存的数据都会留下，重新安装后恢复。'), action: tr('卸载') })) return
+      for (const id of unsaved) markDirty(id, false)
+      try { usePlugins.setState({ list: await window.desktop.plugins.remove(plugin.key), detail: undefined }); void engine?.refreshLoaded() } catch (e) { fail(message(e)) }
+      return
+    }
     if (!await confirmed({ title: tr('把「{name}」移到废纸篓吗？').replace('{name}', nameOf(plugin)), detail: tr('它的数据会另外保留，从同一份源码重新安装时恢复。'), action: tr('移到废纸篓') })) return
     try { closeApp(plugin.key); usePlugins.setState({ list: await window.desktop.plugins.remove(plugin.key), detail: undefined }) } catch (e) { fail(message(e)) }
   }
@@ -76,8 +83,9 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
     if (plugin.scope === 'builtin') return void enable(plugin, true)
     select(plugin.key); ask(true)
   }
-  const shown = list.filter((p) => (group === '全部' || (p.scope === 'builtin') === (group === '内置')) &&
-    [nameOf(p), aboutOf(p) ?? '', ...opens(p)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const wanted = (own: boolean, words: string[]) => (group === '全部' || own === (group === '官方')) && words.join(' ').toLowerCase().includes(query.trim().toLowerCase())
+  const shown = list.filter((p) => wanted(p.scope === 'builtin', [nameOf(p), aboutOf(p) ?? '', ...opens(p)]))
+  const known = usePluginOffers(), offers = known.filter((o) => (!o.installed || o.asks) && wanted(!!o.official, [tr(o.name), tr(o.about), ...(o.opens ?? [])]))
   return <section className="skill-page plugin-center" aria-label={tr('插件')} onKeyDown={(e) => { if (e.key === 'Escape' && inside) { e.stopPropagation(); back() } }}>
     <header>
       <button onClick={inside ? back : close}><ArrowLeft />{tr(!inside ? '返回工作区' : active && points ? '插件权限' : '全部插件')}</button>
@@ -85,13 +93,13 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={() => void remove(active)} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} arriving={known.find((o) => o.official && 'builtin:' + o.id === active.key)?.progress} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={native && (active.scope === 'user' || active.scope === 'builtin' && known.some((o) => o.official && o.id === active.id)) ? () => void remove(active) : undefined} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
           <div className="plugin-start"><button onClick={() => usePlugins.setState({ points: true })}><ShieldCheck />{tr('权限')}</button>{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
         </div>
         <div className="skill-filter">
-          {(['全部', '内置', '我的'] as const).map((g) => <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>)}
+          {groups.map((g) => <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{tr(g)}</button>)}
           <label><Search /><input aria-label={tr('搜索插件')} placeholder={tr('搜索插件')} value={query} onChange={(e) => search(e.target.value)} /></label>
         </div>
         {error && <p role="alert" className="plugin-alert">{error}</p>}
@@ -108,8 +116,8 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
               <Kinds list={opens(plugin)} most={3} />
             </div>
           </li>
-        })}{group !== '内置' && !query && <OfferCards />}</ul>
-        {!shown.length && <p>{query ? tr('没有匹配的插件') : tr('还没有自己的插件，点击「让 Agent 写一个」开始。')}</p>}
+        })}<OfferCards offers={offers} /></ul>
+        {!shown.length && (query ? !offers.length && <p>{tr('没有匹配的插件')}</p> : group !== '官方' && <p>{tr('还没有自己的插件，点击「让 Agent 写一个」开始。')}</p>)}
       </>}
     </main>
   </section>
@@ -124,7 +132,7 @@ function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
   return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{tr(kind)}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
 }
 
-function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; remove: () => void; unlink: () => void }) {
+function Detail({ plugin, arriving, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; /** A newer version of it. */ arriving?: PluginProgress; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; /** Not for one that comes with a project, or that only this computer can remove. */ remove?: () => void; unlink: () => void }) {
   const [updating, setUpdating] = useState(false)
   const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app
   return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
@@ -138,7 +146,8 @@ function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, re
     {error && <p role="alert" className="plugin-alert">{error}</p>}
     {plugin.state === 'changed' && <p className="plugin-alert"><TriangleAlert />{tr('内容或权限已变化，需要重新确认才能运行。')}</p>}
     {plugin.problems.map((text) => <p key={text} className="plugin-alert"><TriangleAlert />{text}</p>)}
-    {plugin.update && <div className="plugin-consent">
+    {arriving && <Arriving progress={arriving} />}
+    {plugin.update && !arriving && <div className="plugin-consent">
       <p>{tr('新版本') + ' ' + plugin.update.version + ' · ' + tr('需要新的权限') + '：' + plugin.update.permissions.map((p) => tr(permissionLabels[p])).join('、')}</p>
       <div><button className="primary" disabled={updating} onClick={() => { setUpdating(true); void update().finally(() => setUpdating(false)) }}>{updating && <LoaderCircle className="step-spin" />}{tr('同意并更新')}</button></div>
     </div>}
@@ -155,22 +164,8 @@ function Detail({ plugin, asking, ask, error, toggle, enable, update, resume, re
     {plugin.manifest?.projects?.some((p) => p.agent?.tools && p.agent.guide) && native && <AgentGuide key={plugin.key + plugin.content} plugin={plugin} />}
     {(app || plugin.scope !== 'builtin') && <Activity plugin={plugin} />}
     {plugin.scope === 'dev' && <button className="plugin-remove" onClick={unlink}>{tr('从列表移除，保留源码')}</button>}
-    {plugin.scope === 'user' && native && <button className="plugin-remove" onClick={remove}><Trash2 />{tr('删除插件')}</button>}
+    {remove && <button className="plugin-remove" onClick={remove}><Trash2 />{tr(plugin.scope === 'builtin' ? '卸载' : '删除插件')}</button>}
   </article>
-}
-
-/** The picture a plugin brings, or a sketch of what it shows. Decoration only. */
-function Art({ plugin }: { plugin: PluginInfo }) {
-  const kind = plugin.scope === 'builtin' ? plugin.id : '', own = useLook(plugin, 'cover')
-  const box = (x: number, y: number, w: number, h: number, c: string, r = 4) => <rect key={[x, y, w].join()} x={x} y={y} width={w} height={h} rx={r} className={c} />
-  const draw: Record<string, ReactNode> = {
-    cut: <>{box(24, 24, 74, 20, 'x3')}{box(101, 24, 52, 20, 'x2')}{box(156, 24, 80, 20, 'x3')}{box(60, 49, 60, 12, 'x1')}{box(160, 49, 38, 12, 'x1')}{box(24, 66, 212, 14, 'x0')}
-      {[...'3586472953846275394685'].map((n, i) => box(29 + i * 9.4, 73 - +n / 1.7, 3, +n * 1.18, 'x2', 1.5))}<path d="M128 14v76" className="line" /><path d="M123 12h10v5l-5 5-5-5z" className="x4" /></>,
-    table: <>{box(24, 16, 212, 76, 'paper', 7)}<path d="M24 23a7 7 0 0 1 7-7h198a7 7 0 0 1 7 7v12H24z" className="x1" />{[0, 1, 2].map((r) => <g key={r}>{box(34, 42 + r * 17, 10, 6, 'x2', 3)}{box(56, 40 + r * 17, 22, 11, 'x3', 3)}{box(90, 42 + r * 17, 52 - r * 9, 6, 'x1', 3)}{box(158, 40 + r * 17, 28, 11, r === 1 ? 'x1' : 'x2', 5.5)}{box(200, 42 + r * 17, 24, 6, 'x1', 3)}</g>)}</>,
-    subtitles: <>{box(44, 14, 172, 80, 'x3', 8)}<path d="M44 74c26-22 46-26 70-10s44 6 102-22v44a8 8 0 0 1-8 8H52a8 8 0 0 1-8-8z" className="x4" />{box(84, 66, 92, 8, 'words', 4)}{box(100, 79, 60, 6, 'words soft', 3)}</>,
-    webpage: <>{box(30, 14, 162, 80, 'paper', 7)}<path d="M30 21a7 7 0 0 1 7-7h148a7 7 0 0 1 7 7v5H30z" className="x1" />{[0, 1, 2].map((i) => <circle key={i} cx={39 + i * 7} cy={20} r={2} className="x3" />)}{box(40, 34, 142, 26, 'x2')}{[0, 1, 2].map((i) => box(40 + i * 49, 66, 44, 20, 'x1'))}{box(186, 32, 40, 66, 'x4', 7)}{box(189, 36, 34, 58, 'paper', 5)}{box(193, 41, 26, 20, 'x2', 3)}{box(193, 65, 26, 5, 'x1', 2)}{box(193, 74, 18, 5, 'x1', 2)}</>,
-  }
-  return <div className="plugin-art" aria-hidden>{own ? <img src={own.url} alt="" draggable={false} /> : draw[kind] ? <svg viewBox="0 0 260 108">{draw[kind]}</svg> : <PluginIcon plugin={plugin} />}</div>
 }
 
 function Build({ tr, from, done, onRoot }: { onRoot: (entry: Entry) => void; tr: (text: string) => string; from: Wish; done: () => void }) {

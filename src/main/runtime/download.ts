@@ -12,8 +12,9 @@ class Mismatch extends Error {}
 /**
  * Downloads with the digest computed on the way. A dropped connection continues from where it stopped
  * (HTTP Range), a few times; a server that ignores the range starts the file over.
+ * @param dropped the connection is gone and will be tried again
  */
-export async function download(origin: string, pkg: Download, file: string, signal: AbortSignal, progress: (percent: number) => void, attempts = 5) {
+export async function download(origin: string, pkg: Download, file: string, signal: AbortSignal, progress: (percent: number, received: number) => void, attempts = 5, dropped?: () => void) {
   const url = new URL(pkg.file, origin)
   let hash = createHash('sha256')
   let size = 0
@@ -41,7 +42,7 @@ export async function download(origin: string, pkg: Download, file: string, sign
           hash.update(value)
           await handle.write(value, 0, value.byteLength, size)
           size += value.byteLength
-          progress(Math.floor(100 * size / pkg.size))
+          progress(Math.floor(100 * size / pkg.size), size)
         }
         if (size === pkg.size) break
         throw Error('Connection closed early')
@@ -49,6 +50,7 @@ export async function download(origin: string, pkg: Download, file: string, sign
         if (signal.aborted || error instanceof Mismatch || attempt >= attempts) {
           throw error instanceof Mismatch || signal.aborted ? error : Error('网络中断，请重试')
         }
+        dropped?.()
         console.warn('[runtime] download interrupted at', size, 'bytes, continuing')
         await new Promise(resolve => setTimeout(resolve, Math.min(8000, 1000 * attempt)))
       }

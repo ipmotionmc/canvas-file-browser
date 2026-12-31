@@ -65,5 +65,5 @@ export function MissingPlugin({ item }: { item: ProjectItem }) {
   const tr = useT(), plugin = usePlugins((s) => s.list.find((p) => p.id === item.plugin)), offer = usePluginOffers().find((o) => o.id === item.plugin && !o.installed)
   return <div className="plugin-note" role="status"><Puzzle />{(plugin ? tr('这个项目要用插件「{name}」打开，它现在没有启用。') : tr('这个项目要用插件「{name}」打开，这台电脑上还没有。')).replace('{name}', plugin?.manifest?.name ?? (offer ? tr(offer.name) : item.plugin!))}
     {plugin && !phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('查看插件')}</button>}
-    {!plugin && offer && <button type="button" onClick={() => showPlugins()}>{tr('安装')}</button>}</div>
+    {!plugin && offer && <button type="button" onClick={() => showPlugins(undefined, offer.id)}>{tr('安装')}</button>}</div>
 }

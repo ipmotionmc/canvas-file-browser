@@ -7,6 +7,7 @@ import { newModel, useAgent } from '../agent/store'
 import { confirmed } from '../ui/confirm'
 import { openProjectPath } from '../ui/ops'
 import type { Entry } from '@core/types'
+import { translate } from '../preferences/translate'
 import { desktop } from '../sources/runtime'
 import { useUi } from '../ui/store'
 import { useUsage } from '../usage/store'
@@ -21,6 +22,8 @@ export const usePlugins = create<{
   points?: boolean
   /** Opened in the list. */
   detail?: string
+  /** One that can be installed, unfolded in the list. */
+  offer?: string
   /** The form for a new one, filled in when a conversation prepared it. */
   build?: Wish
   status: Record<string, PluginStatus>
@@ -37,10 +40,10 @@ export async function installPlugin(plugin: PluginInfo) {
   return key
 }
 
-export function showPlugins(detail?: string) {
+export function showPlugins(detail?: string, offer?: string) {
   leaveApp()
   useUsage.setState({ page: false, open: false })
-  usePlugins.setState({ center: true, detail, points: false, build: undefined })
+  usePlugins.setState({ center: true, detail, offer, points: false, build: undefined })
 }
 export const offerPlugin = (build: Wish = { name: '', wish: '' }) => { showPlugins(); usePlugins.setState({ build }) }
 
@@ -48,7 +51,13 @@ const KEEP = 5
 export const appId = (key: string) => 'app:' + key
 /** Pages of their own: below 插件 in the sidebar, and on phones. Also ones that wait for the user's agreement. */
 export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.scope === 'dev' || p.manifest?.app && p.scope !== 'project')
-export const pluginName = (plugin: PluginInfo, locale: Locale) => plugin.manifest ? localized(plugin.manifest, locale).name : plugin.id
+/** Name and description. Ours are translated here, like everything else of the application, also before they are installed. */
+export function wordsOf({ manifest, scope, id }: PluginInfo, locale: Locale): { name: string; description?: string } {
+  if (!manifest) return { name: id }
+  const { name, description } = localized(manifest, locale), own = scope === 'builtin' && locale !== 'zh-CN'
+  return own ? { name: translate(locale, name), description: description && translate(locale, description) } : { name, description }
+}
+export const pluginName = (plugin: PluginInfo, locale: Locale) => wordsOf(plugin, locale).name
 export function showApp(key: string) {
   useUsage.setState({ page: false, open: false })
   usePlugins.setState(({ apps, dirty }) => {
