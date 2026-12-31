@@ -45,7 +45,7 @@ const busy = { permissions: ['network', 'project:read', 'project:write', 'proces
 
 test('one list names everything a plugin may do, and every permission is in it', () => {
   for (const id of Object.keys(permissionLabels)) assert.ok(id in permissionPoints, id)
-  const all = { manifest: { ...viewer, ...busy, app: { entry: 'index.html', background: true }, projects: [{ agent: { tools: 'tools.json' }, files: [] }], signIn: ['https://x.test'], uses: ['other'] } as any, denied: [] as any[] }
+  const all = { manifest: { ...viewer, ...busy, app: { entry: 'index.html', background: true }, projects: [{ agent: { tools: 'tools.json' }, files: [] }], signIn: ['https://x.test'], uses: ['other'], extends: [{}] } as any, denied: [] as any[] }
   assert.deepEqual(pointsOf(all.manifest), Object.keys(permissionPoints))
   assert.deepEqual([pointsOf({ ...app, views: [] } as any), pointsOf(viewer as any), pointsOf(undefined)], [['notify'], ['files'], []])
   assert.ok(may(all, 'process') && !may({ manifest: viewer as any, denied: [] }, 'network'), 'what it did not ask for it may not do')

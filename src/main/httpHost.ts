@@ -129,13 +129,13 @@ export function httpHost({ serve, pluginOpen, forward, device = 'computer', comp
       if (program && forward) return forward.request(req, res, program.token, program.path, device)
       if (!['GET', 'HEAD', 'POST'].includes(req.method!)) return json(res, null, 405)
       if (!pluginOpen(url.pathname.split('/')[2])) return json(res, null, 404)
-      const range = req.headers.range, closed = new AbortController()
+      const range = req.headers.range, dest = req.headers['sec-fetch-dest'], closed = new AbortController()
       res.once('close', () => closed.abort())
-      const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), 'plugin', url.pathname.slice('/plugin/'.length))
+      const response = await serve(new Request(url, { method: req.method, signal: closed.signal, headers: { ...(range && { range }), ...(typeof dest === 'string' && { 'sec-fetch-dest': dest }) }, ...(req.method === 'POST' && { body: await bytes(req) }) }), 'plugin', url.pathname.slice('/plugin/'.length))
       res.removeHeader('X-Frame-Options')
       for (const [name, value] of response.headers) res.setHeader(name, value)
-      // A web page of the project is shown inside a plugin page, which has no origin that could be named here.
-      const inner = /^\/plugin\/[^/]+\/(site|web)\//.test(url.pathname)
+      // A web page of the project, or a page of another plugin, is shown inside a plugin page, which has no origin that could be named here.
+      const inner = /^\/plugin\/[^/]+\/(site|web|[a-f0-9]{48})\//.test(url.pathname)
       res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'") + (inner ? '' : '; frame-ancestors ' + ancestors))
       await reply(res, response)
     },

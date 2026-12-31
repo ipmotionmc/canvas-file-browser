@@ -1829,4 +1829,11 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "使用其他插件": ["Use other plugins", "使用其他外掛"],
   "通过它列出的插件，读写你选择的那个项目，碰不到别的项目。具体能做什么由那个插件决定。": ["Through the plugins it lists, it reads and changes the project you choose and no other. What exactly it can do is up to those plugins.", "透過它列出的外掛，讀寫你選擇的那個專案，碰不到別的專案。具體能做什麼由那個外掛決定。"],
   "读写多维表格里的数据": ["Read and change data in tables", "讀寫多維表格裡的資料"],
+  "扩展其他插件": ["Extend other plugins", "擴充其他外掛"],
+  "在它列出的插件里添加内容，例如给表格加一种列。它只能看到那个插件交给它的内容。": ["Adds things to the plugins it lists, such as a kind of column for tables. It sees only what that plugin hands to it.", "在它列出的外掛裡加入內容，例如給表格加一種欄。它只能看到那個外掛交給它的內容。"],
+  "需要安装「{name}」": ["Needs “{name}” to be installed", "需要安裝「{name}」"],
+  "需要启用「{name}」": ["Needs “{name}” to be turned on", "需要啟用「{name}」"],
+  "它添加的内容": ["What it adds", "它加入的內容"],
+  "扩展": ["Extensions", "擴充"],
+  "其他插件给它添加的内容。打开它时一起可用。": ["What other plugins add to it. It is there whenever this one is open.", "其他外掛給它加入的內容。開啟它時一起可用。"],
 }

@@ -1,5 +1,5 @@
 import { hostLook, type HostLook } from '@core/pluginLook'
-import { appCall, pluginCalls, type PluginPage } from '@core/plugins'
+import { appCall, insideCall, pluginCalls, type PluginPage } from '@core/plugins'
 import { phone } from '../sources/runtime'
 import { usePreferences } from '../preferences/store'
 
@@ -28,7 +28,7 @@ export interface PageHandlers {
   /** Calls the window answers itself. */
   ui?(method: string, args: any[]): unknown
 }
-export interface PageLink { send(event: string, value: unknown): void; alive(ms: number): Promise<boolean>; /** What the page shows, and how much wider it is than its window, for checking it. */ text(ms: number): Promise<{ text: string; over: number }>; close(): void }
+export interface PageLink { /** An event for one of the pages inside it, by its token. */ pass(token: string, event: string, value: unknown): void; send(event: string, value: unknown): void; alive(ms: number): Promise<boolean>; /** What the page shows, and how much wider it is than its window, for checking it. */ text(ms: number): Promise<{ text: string; over: number }>; close(): void }
 
 /**
  * Connect one sandboxed page. It has no origin, or one of its own, and no access to this window, so it can only ask through a private
@@ -36,13 +36,16 @@ export interface PageLink { send(event: string, value: unknown): void; alive(ms:
  */
 export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers: PageHandlers): PageLink {
   let port: MessagePort | undefined
+  /** Pages of other plugins that it shows, by their token. */
+  const inside = new Map<string, MessagePort>()
   const pings = new Map<number, (answer: { text: string; over: number }) => void>()
   let next = 0
-  const answer = async ({ id, method, args }: { id: number; method: string; args: unknown[] }) => {
+  const answer = async (page: PluginPage, to: () => MessagePort | undefined, { id, method, args }: { id: number; method: string; args: unknown[] }) => {
     try {
       const spec = Object.hasOwn(pluginCalls, method) ? pluginCalls[method as keyof typeof pluginCalls] : undefined
       let value: unknown
       if (spec && 'ui' in spec) {
+        if (page.inside && !insideCall(method)) throw Error(method + ' 不能在扩展的界面里使用')
         if (page.app ? !appCall(method) : 'only' in spec) throw Error(method + (page.app ? ' 需要打开项目里的文件，独立界面不能使用' : ' 只能在独立界面里使用'))
         if ('project' in spec && !page.project) throw Error(method + ' 只能在项目界面里使用')
         if ('pick' in spec && !page.pick) throw Error(method + ' 只能在新建项目的选择页里使用')
@@ -50,15 +53,35 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
         if (!parsed.success || !handlers.ui) throw Error(method + ' 的参数无效')
         value = await handlers.ui(method, parsed.data)
       } else value = await window.desktop.plugins.call(page.token, method, args)
-      port?.postMessage({ id, value: value ?? null })
+      to()?.postMessage({ id, value: value ?? null })
     } catch (error) {
       // Electron puts its own prefix before the message of a rejected call.
-      port?.postMessage({ id, error: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '') })
+      to()?.postMessage({ id, error: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '') })
     }
   }
+  const isCall = (data: any) => typeof data.id === 'number' && typeof data.method === 'string' && Array.isArray(data.args)
+  const context = (page: PluginPage) => { const look = pageLook(); return { me: page.me, target: { name: page.name, folder: page.folder, path: page.path }, theme: look.theme, locale: look.locale, readonly: page.readonly, device: phone ? 'phone' : 'computer' } }
+  /** A page of another plugin inside this one. It speaks for itself, with what its own plugin may do. */
+  const welcome = async (source: Window, secret: string) => {
+    const own = await window.desktop.plugins.inside(page.token, secret).catch(() => undefined)
+    if (!own || closed) return
+    inside.get(own.token)?.close()
+    const channel = new MessageChannel()
+    inside.set(own.token, channel.port1)
+    channel.port1.onmessage = ({ data }) => {
+      if (!data || typeof data !== 'object') return
+      if (typeof data.error === 'string') void window.desktop.plugins.report(own.token, data.error).catch(() => {})
+      else if (isCall(data)) void answer(own, () => inside.get(own.token), data)
+    }
+    source.postMessage({ bohu: 'connect', context: context(own) }, '*', [channel.port2])
+  }
+  let closed = false
   const hello = (event: MessageEvent) => {
+    if (event.data?.bohu !== 'hello') return
+    const source = event.source as Window | null
+    if (typeof event.data.secret === 'string') { if (source?.parent === frame.contentWindow) void welcome(source!, event.data.secret); return }
     // A reload asks again and gets a fresh port. Other frames cannot pass as this one.
-    if (event.source !== frame.contentWindow || event.data?.bohu !== 'hello') return
+    if (source !== frame.contentWindow) return
     port?.close()
     const channel = new MessageChannel()
     port = channel.port1
@@ -67,10 +90,9 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
       if (typeof data.pong === 'number') { pings.get(data.pong)?.({ text: typeof data.text === 'string' ? data.text : '', over: Number(data.over) || 0 }); pings.delete(data.pong) }
       else if (typeof data.error === 'string') handlers.error?.(data.error)
       else if (data.thumbnail instanceof ArrayBuffer) handlers.thumbnail?.(data.thumbnail)
-      else if (typeof data.id === 'number' && typeof data.method === 'string' && Array.isArray(data.args)) void answer(data)
+      else if (isCall(data)) void answer(page, () => port, data)
     }
-    const look = pageLook()
-    frame.contentWindow!.postMessage({ bohu: 'connect', context: { me: page.me, target: { name: page.name, folder: page.folder, path: page.path }, theme: look.theme, locale: look.locale, readonly: page.readonly, device: phone ? 'phone' : 'computer' } }, '*', [channel.port2])
+    frame.contentWindow!.postMessage({ bohu: 'connect', context: context(page) }, '*', [channel.port2])
     handlers.ready?.()
   }
   window.addEventListener('message', hello)
@@ -82,10 +104,12 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
     port.postMessage({ ping: id, text })
   })
   return {
-    send: (event, value) => port?.postMessage({ event, value }),
+    // How things look is the same for all of them.
+    send: (event, value) => { port?.postMessage({ event, value }); if (event === 'look') for (const each of inside.values()) each.postMessage({ event, value }) },
+    pass: (token, event, value) => inside.get(token)?.postMessage({ event, value }),
     alive: async (ms) => !port || await ping(ms) !== null,
     text: async (ms) => await ping(ms, true) ?? { text: '', over: 0 },
-    close: () => { window.removeEventListener('message', hello); port?.close() },
+    close: () => { closed = true; window.removeEventListener('message', hello); port?.close(); for (const each of inside.values()) each.close() },
   }
 }
 export function pageFrame(page: PluginPage) {

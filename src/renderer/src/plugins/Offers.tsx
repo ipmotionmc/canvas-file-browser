@@ -10,7 +10,7 @@ import '../preferences/settings.css'
 import { native } from '../sources/runtime'
 import { Drawing } from './Art'
 import { shipped } from './look'
-import { PointRow } from './Permissions'
+import { PointRow, pointNames } from './Permissions'
 import './apps.css'
 import '../projects/projects.css'
 import { refreshPlugins, showPlugins, usePlugins } from './store'
@@ -32,8 +32,8 @@ export function usePluginOffers(ask = true) {
   }, [])
   return useOffers((s) => s.list)
 }
-const offerTint = (offer: PluginOffer) => ({ '--tint': offer.color }) as CSSProperties
-function Icon({ offer }: { offer: PluginOffer }) {
+export const offerTint = (offer: Pick<PluginOffer, 'color'>) => ({ '--tint': offer.color }) as CSSProperties
+export function OfferIcon({ offer }: { offer: Pick<PluginOffer, 'id' | 'icon' | 'official'> }) {
   const Mark = offer.official && shipped[offer.id]?.icon || Puzzle
   return offer.icon ? <img className="plugin-glyph" src={'data:image/svg+xml,' + encodeURIComponent(offer.icon)} alt="" draggable={false} /> : <Mark />
 }
@@ -44,7 +44,7 @@ const going = { waiting: '正在连接…', downloading: '正在下载', still: 
 export const Arriving = ({ progress }: { progress: PluginProgress }) => <UpdateProgress state={progress} note={going[progress.state]} />
 
 /** All that it will be able to do, and only then the button. For a new version, what it wants in addition. */
-function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () => void; cancel?: () => void }) {
+export function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () => void; cancel?: () => void }) {
   const tr = useT(), checked = useOffers((s) => s.checked), [error, fail] = useState(''), { asks } = offer, permissions = asks?.permissions ?? offer.permissions ?? [], opens = asks?.opens ?? offer.opens ?? []
   if (offer.unavailable === 'offline' && !checked) return <p role="status">{tr('正在读取…')}</p>
   if (offer.unavailable) return <p role="status">{tr(offer.pending && offer.unavailable === 'offline' ? '你之前用过它，连上网络后会自动装好' : why[offer.unavailable])}</p>
@@ -60,7 +60,7 @@ function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () =
   if (offer.progress) return <Arriving progress={offer.progress} />
   return <div className="offer-consent">
     <h3>{tr(asks ? '新版本还需要这些权限' : '它会获得这些权限')}</h3>
-    <ul className="plugin-permissions">{points.map((point) => <PointRow key={point} point={point} text={point === 'files' ? tr('查看和修改项目里的这些文件') + '：' + opens.join('、') : undefined} />)}</ul>
+    <ul className="plugin-permissions">{points.map((point) => <PointRow key={point} point={point} text={point === 'files' ? tr('查看和修改项目里的这些文件') + '：' + opens.join('、') : point === 'extends' ? pointNames(offer.extends ?? [], tr) : undefined} />)}</ul>
     {failed && <p role="alert">{failed}</p>}
     <footer>{cancel && <button type="button" onClick={cancel}>{tr('取消')}</button>}
       <button type="button" className="primary" onClick={() => void install()}><Download />{tr(failed ? '重试' : asks ? '同意并更新' : '安装') + ' · ' + sizeText(offer.size ?? 0)}</button></footer>
@@ -74,9 +74,9 @@ export function OfferCards({ offers }: { offers: PluginOffer[] }) {
   const there = offers.some((o) => o.id === asked)
   useEffect(() => { if (there) card.current?.scrollIntoView({ block: 'center' }) }, [asked, there])
   return offers.map((offer) => { const asking = open === offer.id && !offer.progress; return <li key={offer.id} ref={offer.id === asked ? card : undefined} className="plugin-card plugin-offer" style={offerTint(offer)}>
-    {!asking && <div className="plugin-art" aria-hidden>{offer.official && shipped[offer.id] ? <Drawing id={offer.id} /> : <Icon offer={offer} />}</div>}
+    {!asking && <div className="plugin-art" aria-hidden>{offer.official && shipped[offer.id] ? <Drawing id={offer.id} /> : <OfferIcon offer={offer} />}</div>}
     <div className="plugin-card-body">
-      <div className="plugin-card-head"><span className="plugin-mark"><Icon offer={offer} /></span><strong>{tr(offer.name)}</strong><small>{offer.asks?.version}</small>
+      <div className="plugin-card-head"><span className="plugin-mark"><OfferIcon offer={offer} /></span><strong>{tr(offer.name)}</strong><small>{offer.asks?.version}</small>
         {!asking && !offer.unavailable && !offer.progress && <button type="button" onClick={() => show(offer.id)}>{tr(offer.asks ? '更新' : '安装')}</button>}</div>
       <p>{tr(offer.about)}</p>
       {!asking && !offer.progress && !offer.unavailable && offer.problem && <p className="plugin-alert"><TriangleAlert />{offer.problem}</p>}
@@ -93,7 +93,7 @@ export function PluginHint({ entry, canvas }: { entry: Entry; /** The canvas has
   if (!offer) return null
   const hide = () => { const next = [...off, offer.id]; turnOff(next); try { localStorage.setItem(quiet, JSON.stringify(next)) } catch { /* For this time only. */ } }
   const busy = offer.progress
-  return <div className="plugin-hint" data-canvas={canvas || undefined} role="status" style={offerTint(offer)}>{busy ? <LoaderCircle className="step-spin" /> : <Icon offer={offer} />}
+  return <div className="plugin-hint" data-canvas={canvas || undefined} role="status" style={offerTint(offer)}>{busy ? <LoaderCircle className="step-spin" /> : <OfferIcon offer={offer} />}
     <span>{tr(busy ? '正在安装「{name}」' : folder ? '「{name}」可以打开这个文件夹' : '「{name}」可以打开这个文件').replace('{name}', tr(offer.name))}{busy && ' ' + busy.progress + '%'}</span>
     {!busy && <button type="button" className="primary" onClick={() => showPlugins(undefined, offer.id)}>{tr('安装')}</button>}
     {!busy && <button type="button" title={tr('不再提示')} aria-label={tr('不再提示')} onClick={hide}><X /></button>}</div>

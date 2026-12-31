@@ -48,9 +48,9 @@ export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
 /** What runs is the plugin without what the user switched off, so nothing after this has to think of it. */
 function granted(plugin: ActivePlugin): ActivePlugin {
   if (!plugin.denied.length) return plugin
-  const { manifest, permissions } = plugin, { main, app, views, projects, server, provides, uses, ...rest } = manifest
+  const { manifest, permissions } = plugin, { main, app, views, projects, server, provides, uses, extends: adds, ...rest } = manifest
   return { ...plugin, permissions: permissions.filter((p) => may(plugin, p)), opens: may(plugin, 'files') ? plugin.opens : [],
-    manifest: { ...rest, views: may(plugin, 'files') ? views : [], ...(projects && may(plugin, 'files') && { projects }), ...(main && may(plugin, 'backend') && { main }), ...(uses && may(plugin, 'plugins') && { uses }), ...(provides && may(plugin, 'process') && { provides }),
+    manifest: { ...rest, views: may(plugin, 'files') ? views : [], ...(projects && may(plugin, 'files') && { projects }), ...(main && may(plugin, 'backend') && { main }), ...(uses && may(plugin, 'plugins') && { uses }), ...(adds && may(plugin, 'extends') && { extends: adds }), ...(provides && may(plugin, 'process') && { provides }),
       ...(app && { app: { ...app, background: may(plugin, 'background') && may(plugin, 'backend') ? app.background : undefined } }), ...(server && may(plugin, 'process') && { server: { ...server, keep: !!server.keep && may(plugin, 'background') } }) } }
 }
 

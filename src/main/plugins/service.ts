@@ -4,7 +4,7 @@ import { setMaxListeners } from 'node:events'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { appCall, appManual, appStart, appTopics, createSuffix, lintManifest, matchesName, may, permissionPoints, pluginCalls, pluginGuide, pluginId, projectTools as projectToolList, requiredPermissions, type AppTopic, type PluginActivity, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginPoint, type PluginStatus, type PluginView, type ProjectKind, type ServerTarget, type LookKind, type PluginLoan, type PluginSignIn, type PluginUser } from '@core/plugins'
+import { appCall, insideCall, appManual, appStart, appTopics, createSuffix, lintManifest, matchesName, may, permissionPoints, pluginCalls, pluginGuide, pluginId, projectTools as projectToolList, requiredPermissions, type AppTopic, type PluginActivity, type EntryPlugin, type PluginPage as PluginOpen, type PluginCall, type PluginPoint, type PluginStatus, type PluginView, type ProjectKind, type ServerTarget, type LookKind, type PluginExtensionOffer, type PluginLoan, type PluginSignIn, type PluginUser } from '@core/plugins'
 import { compareEntries } from '@core/directoryUpdates'
 import { seedStatusLabel } from '@core/seed'
 import { entryRevision, fileTypeOf, IGNORED_DIRS, type Entry } from '@core/types'
@@ -22,6 +22,7 @@ import type { ProjectChange } from '@core/agent'
 import { PluginActivities } from './activity'
 import { PluginCopies } from './copies'
 import { devServer } from './devServer'
+import { PluginExtensions } from './extensions'
 import { AppRuns, type AppRun } from './apps'
 import { Companion } from './companion'
 import { PluginFiles } from './files'
@@ -43,12 +44,16 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.avif': 'image/avif', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml',
 }
 export interface CheckResult { problems: string[]; notes: string[] }
+/** Pages of other plugins inside one page. More than anybody looks at, and few enough to run. */
+const MOST_INSIDE = 24
+const secretWord = () => randomBytes(24).toString('hex')
+const framesOf = (plugin: ActivePlugin) => plugin.manifest.points?.some((p) => p.pages) ? { frames: secretWord() } : {}
 /** The main file of a project may not be there yet. */
 const real = (path: string) => fs.realpath(path).catch(() => path)
 /** It has nothing to do with the project that is open. */
 const apart = (grant: Grant) => !!(grant.app || grant.project?.trial)
 const markOf = (file: string) => fs.stat(file).then((s) => s.mtimeMs + ':' + s.size, () => '')
-interface Grant { plugin: ActivePlugin; /** The copy it was opened from. */ code: string; /** It only draws a picture: no network and no process. */ picture?: true; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; /** Files the page saved a moment ago, as it left them. */ saved: Map<string, string>; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true; /** A page of its own. It belongs to no project, and `run` holds the process all of its pages share. */ app?: { /** Not there in a check, or while the plugin waits for an answer. */ run?: AppRun; data: string; trial?: true; /** It chooses for a new project. With a page of its own as well, it shares the process of that one. */ pick?: true }; phone?: boolean; /** The page of a project, and the absolute path of its main file. */ project?: { file: string; /** The folder of a check. It is not a project of the user. */ trial?: string }; /** Started for a check alone, with nothing in its folder. */ server?: PluginServer; /** The plugins it uses, by their id: the one that runs, and the project the user chose. */ uses: Map<string, { key: string; root?: string; file?: string }> }
+interface Grant { plugin: ActivePlugin; /** The copy it was opened from. */ code: string; /** It only draws a picture: no network and no process. */ picture?: true; view: PluginView; path: string; files: PluginFiles; caller?: Caller; root: string; process?: PluginProcess; watcher?: FSWatcher; /** Files the page saved a moment ago, as it left them. */ saved: Map<string, string>; others: Map<string, { watcher: FSWatcher; names: Map<string, string> }>; stop: AbortController; wrote: number; /** The page takes requests of a conversation. */ answers?: true; /** A page of its own. It belongs to no project, and `run` holds the process all of its pages share. */ app?: { /** Not there in a check, or while the plugin waits for an answer. */ run?: AppRun; data: string; trial?: true; /** It chooses for a new project. With a page of its own as well, it shares the process of that one. */ pick?: true }; phone?: boolean; /** The page of a project, and the absolute path of its main file. */ project?: { file: string; /** The folder of a check. It is not a project of the user. */ trial?: string }; /** Started for a check alone, with nothing in its folder. */ server?: PluginServer; /** What the addresses of pages it shows of other plugins begin with. Known from the start, so its own rules can name it. */ frames?: string; /** It is shown inside the page with this token, and only it knows the secret. */ inside?: { of: string; secret: string }; /** The plugins it uses, by their id: the one that runs, and the project the user chose. */ uses: Map<string, { key: string; root?: string; file?: string }> }
 
 export interface PluginOptions {
   userData: string
@@ -102,6 +107,12 @@ export class PluginService {
   private official: OfficialPlugin[] = []
   private switching?: Promise<unknown>
   private grants = new Map<string, Grant>()
+  /** From the beginning of an address to the page that shows what is there. */
+  private frames = new Map<string, string>()
+  private extensions = new PluginExtensions({
+    active: (wanted) => this.store.active(wanted), dir: (plugin) => this.copies.of(plugin), failed: (plugin, text) => this.activity.note(plugin.key, 'error', text),
+    known: (id) => { const p = this.store.list().find((p) => p.id === id), offer = this.options.offers?.find((o) => o.id === id); return p && { name: p.manifest?.name ?? offer?.name ?? id } },
+  })
   private answers = new Map<string, (result: { value?: unknown; error?: string }) => void>()
   private checks = new Map<string, (result: { errors: string[]; text: string; ready: boolean; over?: number }) => void>()
   private runnerFile = ''
@@ -237,12 +248,13 @@ export class PluginService {
       this.dev.changed(keys)
       this.later('copies', 10_000, () => this.copies.tidy(new Set([...this.store.running().map((p) => p.digest), ...[...this.grants.values()].map((g) => g.plugin.digest)])))
       this.options.broadcast('plugins:changed', keys)
+      this.regroup()
       for (const key of keys) this.examine(key)
     }, this.options.version, [...new Set([...ours, ...this.official].map((p) => p.id))])
     await this.store.start()
     // Any agent that works in this folder finds out how it is done, not only the ones started here.
     await atomicFile(join(this.store.own, 'README.md'), appManual + '\n## 放在哪\n\n这里是安装目录，每个插件一个文件夹，名称与编号相同。客户端会立即发现，用户在「插件」里确认后运行。\n\n开发时不要直接改这里：在自己的源码目录里写，plugin.json 和页面放在它的 plugin/ 里（或由构建生成到 dist/）。用唐伯虎打开源码目录，在侧边栏启用开发版，满意后点「安装」。\n').catch(() => {})
-    const told = () => this.options.broadcast('plugins:offersChanged')
+    const told = () => { this.options.broadcast('plugins:offersChanged'); this.regroup() }
     if (this.options.cloud && !builtin) {
       await this.store.adoptOwn(ours)
       this.cloud = new PluginCloud(join(runtime, 'cloud'), this.options.cloud, ours, { has: (id) => this.store.hasOwn(id), agreed: (id) => this.store.agreed(id), take: (id, permissions) => this.store.takeOwn(id, permissions), changed: () => this.settle(), told })
@@ -292,6 +304,8 @@ export class PluginService {
       grant.app.run?.pages.add(token)
     }
   }
+  /** Whoever has an extension point looks again at what there is. */
+  private regroup() { for (const [token, grant] of this.grants) if (grant.plugin.manifest.points && !grant.inside) grant.caller?.send('plugins:event', token, 'extensions', null) }
   /** One without a valid manifest is still listed, with its problems. */
   private async folders(dir: string): Promise<OfficialPlugin[]> {
     const from = await fs.realpath(dir), items = await fs.readdir(from, { withFileTypes: true })
@@ -368,8 +382,8 @@ export class PluginService {
     const code = await this.copies.of(plugin)
     await this.opening(plugin)
     this.unchanged(plugin)
-    const grant: Grant = { plugin, code, view, path, files, caller, ...more, root, stop: new AbortController(), wrote: 0, saved: new Map(), others: new Map(), uses: new Map() }
-    this.grants.set(token, grant)
+    const grant: Grant = { plugin, code, view, path, files, caller, ...more, root, stop: new AbortController(), wrote: 0, saved: new Map(), others: new Map(), uses: new Map(), ...(!more.picture && framesOf(plugin)) }
+    this.enter(token, grant)
     if (caller) this.watchTarget(grant, token, target, folder)
     this.joined(grant)
     return { token, folder }
@@ -500,22 +514,55 @@ export class PluginService {
     if (!plugin || !kind?.pick) throw Error('插件未启用')
     return { ...await this.ownPage(plugin, kind.pick, await this.dataDir(plugin.data), { caller, phone: false, pick: true }), title: kind.title, pick: true }
   }
-  private async ownPage(plugin: ActivePlugin, entry: string, data: string, { caller, phone, trial, server, run, pick }: { caller?: Caller; phone: boolean; trial?: boolean; pick?: boolean; server?: PluginServer; run?: AppRun }): Promise<PluginOpen> {
+  private enter(token: string, grant: Grant) { this.grants.set(token, grant); if (grant.frames) this.frames.set(grant.frames, token) }
+  private async ownPage(plugin: ActivePlugin, entry: string, data: string, { caller, phone, trial, server, run, pick, inside }: { caller?: Caller; phone: boolean; trial?: boolean; pick?: boolean; server?: PluginServer; run?: AppRun; inside?: Grant['inside'] }): Promise<PluginOpen> {
     const { key } = plugin, target = await fs.realpath(await this.filesDir(data)), token = randomBytes(24).toString('hex'), title = plugin.manifest.name, code = await this.copies.of(plugin)
     await this.opening(plugin)
     this.unchanged(plugin)
-    const grant: Grant = { plugin, code, view: { id: 'app', title, entry }, path: target, caller, root: '', stop: new AbortController(), wrote: 0, saved: new Map(), others: new Map(), uses: new Map(), app: { run, data, ...(trial && { trial: true as const }), ...(pick && { pick: true as const }) }, phone, server,
+    const grant: Grant = { plugin, code, view: { id: 'app', title, entry }, path: target, caller, root: '', stop: new AbortController(), wrote: 0, saved: new Map(), others: new Map(), uses: new Map(), app: { run, data, ...(trial && { trial: true as const }), ...(pick && { pick: true as const }) }, phone, server, ...(inside ? { inside } : framesOf(plugin)),
       files: new PluginFiles({ target, folder: true, project: target, readonly: false, readProject: false, writeProject: false }) }
-    this.grants.set(token, grant)
+    // The page around it may have been closed while this one was made.
+    if (inside && !this.live(this.grants.get(inside.of))) throw Error('插件页面已关闭')
+    this.enter(token, grant)
     if (caller) { this.watchTarget(grant, token, target, true); this.follows(caller) }
     if (run) {
       // It may have been replaced while the copy was made.
       grant.app!.run = this.apps.get(key)
       grant.app!.run?.pages.add(token)
-      this.activity.note(key, 'open', '打开界面', { phone })
+      if (!inside) this.activity.note(key, 'open', '打开界面', { phone })
     }
     if (!trial) this.joined(grant)
-    return { token, me: this.who(caller), base: this.options.pages(token), page: entry, key, view: 'app', title, name: title, readonly: false, folder: true, version: plugin.digest.slice(0, 12), app: true }
+    return { token, me: this.who(caller), base: this.options.pages(token), page: entry, key, view: 'app', title, name: title, readonly: false, folder: true, version: plugin.digest.slice(0, 12), app: true, ...(inside && { inside: true as const }) }
+  }
+
+  // ---- Pages inside a page of another plugin ----
+
+  /**
+   * Opens a page of an extension for the page that has the point. That page only learns where to show it. What the
+   * extension may do in this application hangs on a secret that is served to the extension alone.
+   */
+  private async openInside(token: string, grant: Grant, key: string, name: string) {
+    const [point] = key.split(' ').slice(-2)
+    if (!grant.frames || !grant.plugin.manifest.points?.some((p) => p.id === point && p.pages)) throw Error('插件没有带界面的扩展点 ' + point)
+    if ([...this.grants.values()].filter((g) => g.inside?.of === token).length >= MOST_INSIDE) throw Error('同时打开的扩展界面太多，请先关闭一些')
+    const found = (await this.extensions.list(grant.plugin, point)).find((f) => f.item.key === key), entry = found?.addition.pages && Object.hasOwn(found.addition.pages, name) ? found.addition.pages[name] : undefined
+    if (!found) throw Error('这个扩展已停用或卸载')
+    if (!entry) throw Error('扩展「' + found.plugin.manifest.name + '」没有界面 ' + name)
+    const { plugin } = found, page = await this.ownPage(plugin, entry, await this.dataDir(plugin.data), { caller: grant.caller, phone: !!grant.phone, run: this.apps.get(plugin.key), inside: { of: token, secret: secretWord() } })
+    this.activity.note(plugin.key, 'open', '在「' + grant.plugin.manifest.name + '」里打开' + (found.addition.title ? ' ' + found.addition.title : ''), { phone: grant.phone })
+    return { id: page.token, page: entry }
+  }
+  /** A page inside another one asks the window to connect it. */
+  private insideOf(caller: Caller, token: string, secret: string): PluginOpen {
+    this.use(caller, token)
+    const found = [...this.grants].find(([, g]) => g.inside?.of === token && g.inside.secret === secret)
+    if (!found) throw Error('插件页面已失效，请重新打开')
+    const [own, { plugin, view }] = found, title = plugin.manifest.name
+    return { token: own, me: this.who(caller), base: '', page: view.entry, key: plugin.key, view: view.id, title, name: title, readonly: false, folder: true, version: plugin.digest.slice(0, 12), app: true, inside: true }
+  }
+  /** Ours that could be installed for a point of this plugin. */
+  private extensionOffers(plugin: ActivePlugin, point: string): PluginExtensionOffer[] {
+    return (this.offers?.list() ?? []).filter((o) => o.extends?.includes(plugin.id + '/' + point) && !o.installed && !o.unavailable).map(({ id, name, about, color, icon }) => ({ id, name, about, color, ...(icon && { icon }) }))
   }
   /** Pages end with the window that shows them. */
   private follows(caller: Caller) {
@@ -531,12 +578,16 @@ export class PluginService {
     const grant = this.grants.get(token)
     if (!grant) return
     this.grants.delete(token)
+    if (grant.frames) {
+      this.frames.delete(grant.frames)
+      for (const [inner, g] of [...this.grants]) if (g.inside?.of === token) this.revoke(inner)
+    }
     grant.stop.abort()
     grant.watcher?.close()
     for (const { watcher } of grant.others.values()) watcher.close()
     void grant.process?.close()
     const run = grant.app?.run
-    if (run?.pages.delete(token)) this.activity.note(grant.plugin.key, 'close', '关闭界面', { phone: grant.phone })
+    if (run?.pages.delete(token) && !grant.inside) this.activity.note(grant.plugin.key, 'close', '关闭界面', { phone: grant.phone })
     if (this.reaches(grant) && !grant.server) this.servers.get(grant.plugin.key)?.left()
     for (const { key } of grant.uses.values()) this.servers.get(key)?.left()
     if (run || this.reaches(grant) || grant.uses.size) this.options.broadcast('plugins:status', this.status())
@@ -586,6 +637,7 @@ export class PluginService {
       throw Error(loan.state === 'choose' ? '请先在电脑上打开它，选好「' + loan.name + '」的数据放在哪里' : '它需要插件「' + loan.name + '」，请先在电脑上' + (loan.state === 'off' ? '启用' : '安装'))
     }
     if (!spec || 'ui' in spec) throw Error('没有这个接口：' + method)
+    if (grant.inside && !insideCall(method)) throw Error(method + ' 不能在扩展的界面里使用')
     if (grant.app && !appCall(method)) throw Error(method + ' 需要打开项目里的文件，独立界面不能使用')
     if ('only' in spec && !grant.app) throw Error('没有这个接口：' + method)
     const parsed = (spec.args as z.ZodType<any[]>).safeParse(Array.isArray(raw) ? raw : [])
@@ -634,6 +686,10 @@ export class PluginService {
       case 'settings.lost': return plain(new Companion(this.item(grant), grant.plugin.id).lost())
       case 'settings.adopt': return plain(new Companion(this.item(grant), grant.plugin.id).adopt(a))
       case 'presets.list': return this.presets(grant.plugin.id)
+      case 'extensions.list': return (await this.extensions.list(grant.plugin, a)).map((f) => f.item)
+      case 'extensions.open': return this.openInside(token, grant, a, b)
+      case 'extensions.close': if (this.grants.get(a)?.inside?.of === token) this.revoke(a); return
+      case 'extensions.offers': return this.extensionOffers(grant.plugin, a)
       case 'agent.ready': grant.answers = true; return
       case 'agent.answer': return void this.answers.get(a)?.(b)
       case 'backend.call': {
@@ -754,7 +810,7 @@ export class PluginService {
     if (!plugin.manifest.main) throw Error(plugin.denied.includes('backend') ? '后台程序已在「插件」的权限里关闭' : '插件没有后台程序')
     if (grant.picture) throw Error('缩略图页面不能使用后台')
     if (grant.app?.run) return grant.app.run.process()
-    if (grant.app && !grant.app.trial && !grant.app.pick) throw Error('插件有变化，正在等待确认，后台暂时停止')
+    if (grant.app && !grant.app.trial && !grant.app.pick && !grant.inside) throw Error('插件有变化，正在等待确认，后台暂时停止')
     if (grant.process) return grant.process
     const made = await this.makeProcess(plugin, { data: await this.keeps(grant), target: grant.path, readonly: !!grant.view.readonly, trial: !!grant.app?.trial, ...(!grant.app && { project: grant.root }),
       onLog: (line) => this.note(grant, 'log', line),
@@ -775,11 +831,14 @@ export class PluginService {
   // ---- Page and file addresses ----
 
   /** @param rest token/ui/… for the plugin's own files, token/file/… for what it may read */
-  isOpen(token: string) { return this.live(this.grants.get(token)) }
+  isOpen(token: string) { return this.live(this.grants.get(this.frames.get(token) ?? token)) }
   async serve(req: Request, rest: string): Promise<Response> {
+    // An extension is found behind the beginning that belongs to the page around it, and nowhere else.
+    const around = this.frames.get(rest.slice(0, rest.indexOf('/'))), frames = around ? rest.slice(0, rest.indexOf('/') + 1) : ''
+    if (frames) rest = rest.slice(frames.length)
     const at = rest.indexOf('/'), next = rest.indexOf('/', at + 1)
     const grant = this.grants.get(rest.slice(0, at))
-    if (!grant || next < 0 || !this.live(grant)) return new Response('expired', { status: 404 })
+    if (!grant || grant.inside?.of !== around || next < 0 || !this.live(grant)) return new Response('expired', { status: 404 })
     const area = rest.slice(at + 1, next)
     let path: string
     try { path = rest.slice(next + 1).split('/').map(decodeURIComponent).join('/') } catch { return new Response('bad path', { status: 400 }) }
@@ -788,15 +847,18 @@ export class PluginService {
     const own = this.originOf(grant.plugin, grant.view) && url.href.startsWith(this.options.origins!(rest.slice(0, at)))
     const online = !grant.picture && grant.plugin.permissions.includes('network') ? ' https: wss:' : ''
     // Pages at an address of a server find the program beside themselves, also on a phone, which cannot reach this computer in any other way.
-    const near = /^https?:/.test(base) ? base : this.gateway.address(rest.slice(0, at)), server = this.reaches(grant) ? near + 'server/' : '', others = grant.plugin.manifest.uses && !grant.picture ? near + 'use/' : ''
+    const near = /^https?:/.test(base) ? base.replace(frames, '') : this.gateway.address(rest.slice(0, at)), server = this.reaches(grant) ? near + 'server/' : '', others = grant.plugin.manifest.uses && !grant.picture ? near + 'use/' : ''
+    const inner = grant.frames ? base.replace(rest.slice(0, at), grant.frames) : ''
     const programs = [server, others].filter(Boolean), reach = programs.map((address) => ' ' + address).join(''), sockets = programs.map((address) => ' ' + address.replace('http', 'ws')).join('')
     if (grant.app && area !== 'ui' && area !== 'file' && area !== 'thumb') return new Response('not found', { status: 404 })
     if (area === 'site' || area === 'web') return this.site(grant, req, path, base, area === 'web' && !!online)
     const headers = {
       'Content-Security-Policy': [`default-src 'none'`, `script-src ${base} 'unsafe-inline' 'wasm-unsafe-eval' blob:`, `style-src ${base} 'unsafe-inline'`, `img-src ${base} blob: data:${reach}${online}`,
-        `media-src ${base} blob: data:${reach}${online}`, `font-src ${base} data:${reach}`, `connect-src ${base} blob: data:${reach}${sockets}${online}`, `worker-src ${base} blob:`, `frame-src ${base}${online}`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock' + (own ? ' allow-same-origin' : '')].join('; '),
+        `media-src ${base} blob: data:${reach}${online}`, `font-src ${base} data:${reach}`, `connect-src ${base} blob: data:${reach}${sockets}${online}`, `worker-src ${base} blob:`, `frame-src ${base}${inner && ' ' + inner}${online}`, `base-uri 'none'`, `form-action 'none'`, 'sandbox allow-scripts allow-forms allow-pointer-lock' + (own ? ' allow-same-origin' : '')].join('; '),
       // The page has no origin of its own, so even its own files count as cross-origin.
       'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      // The address of a page is what lets it read, and a page inside it is somebody else's.
+      'Referrer-Policy': 'no-referrer',
     }
     try {
       if (req.method === 'POST') {
@@ -806,7 +868,9 @@ export class PluginService {
       }
       let file: string
       if (area === 'ui') {
-        if (basename(path) === 'bohu.js') return new Response(libraryWith(server, others), { headers: { ...headers, 'Content-Type': TYPES['.js'] } })
+        // The page around it can reach many addresses on a phone. A script that is loaded cannot be read by whoever loads it.
+        if (basename(path) === 'bohu.js' && grant.inside && !['script', null].includes(req.headers.get('sec-fetch-dest'))) return new Response('forbidden', { status: 403, headers })
+        if (basename(path) === 'bohu.js') return new Response(libraryWith({ server, others, frames: inner, secret: grant.inside?.secret }), { headers: { ...headers, 'Content-Type': TYPES['.js'] } })
         if (basename(path) === 'bohu.css') return new Response(pageSheet, { headers: { ...headers, 'Content-Type': TYPES['.css'] } })
         const dir = grant.code
         file = await fs.realpath(join(dir, path))
@@ -1245,6 +1309,8 @@ export class PluginService {
   private register({ handle }: Registry) {
     const store = this.store
     handle('plugins:list', () => store.scan(this.options.root()))
+    handle('plugins:inside', (caller, token: string, secret: string) => this.insideOf(caller, String(token), String(secret)))
+    handle('plugins:extensions', (_, key: string) => { this.known(key); return this.extensions.about(store.get(key)!) })
     handle('plugins:guides', (_, key: string) => this.guides(key))
     handle('plugins:look', (_, key: string, kind: LookKind) => store.look(key, kind).catch(() => null))
     handle('plugins:enable', async (_, key: string, on: boolean, seen?: string[], more?: { opens?: string[]; auto?: boolean }) => {

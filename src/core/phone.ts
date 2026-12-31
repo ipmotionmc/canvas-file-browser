@@ -44,12 +44,12 @@ export const phoneChannels: ReadonlySet<string> = new Set([
   'agent:snapshot', 'agent:detect', 'agent:create', 'agent:models', 'agent:setModel', 'agent:setEffort', 'agent:rename', 'agent:send', 'agent:followUp',
   'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:undoProject', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
   'plugins:list', 'plugins:look', 'plugins:open', 'plugins:close', 'plugins:call', 'plugins:resolve', 'plugins:picture', 'plugins:keepPicture', 'plugins:plain', 'plugins:create',
-  'plugins:openApp', 'plugins:use', 'plugins:projectKinds', 'plugins:openProject', 'plugins:status', 'plugins:activity', 'plugins:report',
+  'plugins:openApp', 'plugins:use', 'plugins:inside', 'plugins:projectKinds', 'plugins:openProject', 'plugins:status', 'plugins:activity', 'plugins:report',
   'skills:list', 'skills:allow', 'skills:save', 'skills:remove', 'skills:copy', 'skills:adopt',
   'projects:list', 'usage:read', 'runtime:status',
 ])
 /** All a colleague may ask for, and only about the plugins they were let in to. A new channel is closed to them until it is named here. */
-export const guestChannels: ReadonlySet<string> = new Set(['plugins:shared', 'plugins:openApp', 'plugins:close', 'plugins:call', 'plugins:use', 'plugins:look', 'plugins:report'])
+export const guestChannels: ReadonlySet<string> = new Set(['plugins:shared', 'plugins:openApp', 'plugins:close', 'plugins:call', 'plugins:use', 'plugins:inside', 'plugins:look', 'plugins:report'])
 /** Events a phone hears. The rest is about windows, accounts and tools of the computer. */
 export const phoneEvents: ReadonlySet<string> = new Set([
   'fs:changed', 'canvas:activity', 'fs:taskProgress', 'agent:event', 'media:configured', 'plugins:changed', 'plugins:event', 'plugins:status', 'plugins:activity', 'skills:changed', 'usage:changed', 'project:changed', 'projects:changed', 'host:reload', 'host:hello',
