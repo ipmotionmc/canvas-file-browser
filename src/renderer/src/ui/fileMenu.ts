@@ -44,6 +44,13 @@ export function addMenu(creators: { id: string; label: string }[] = [], phone = 
   ])
 }
 
+/** What a recording or a video says, as text. */
+export const transcriptItems = [
+  { id: 'transcribe', label: '文字稿和字幕' },
+  { id: 'transcribe-speakers', label: '文字稿和字幕，区分说话人' },
+]
+export const canTranscribe = (entry: Entry | null) => entry?.kind === 'file' && !entry.seed && !entry.plugin && (entry.fileType === 'audio' || entry.fileType === 'video')
+
 /** Keep destination-specific commands together, including inside virtual groups. */
 export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, canArrange: boolean, mac: boolean, desktop = true, locale: Locale = 'zh-CN', native = desktop): MenuItem[] {
   const { target, dir, isRoot } = ctx
@@ -89,6 +96,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
     file ? [{ id: 'preview', label: target?.plugin ? '打开' : '预览', accelerator: 'Space' }, ...(target?.plugin?.folder ? [{ id: 'plugin-plain', label: '作为普通文件夹浏览' }] : []), ...(!native ? [{ id: 'open', label: '下载文件' }] : [])] :
       [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }, ...(target.plainFolder ? [{ id: 'plugin-show', label: '用插件显示' }] : [])] : []),
         ...nodeItems.map(item => ({ ...item, label: '添加' + item.label })), { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
+    desktop && canTranscribe(target) ? [{ id: 'transcript', label: '语音转文字', submenu: transcriptItems }] : [],
     [...primary, ...agent],
     [...(editable ? [
       ...(!file && ctx.canMoveUp ? [{ id: 'move-up', label: '移出到上一级' }] : []),

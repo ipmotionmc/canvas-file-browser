@@ -9,6 +9,7 @@ clients:
     dailyImages: 200
     dailyVideos: 50
     dailyAudio: 100
+    dailyTranscripts: 100
 
 # image 可选 ppio 或 novita，video 还可选 volcengine。
 # 所选供应商没有的模型由火山方舟提供，例如 Seedance 2.6，需填写 volcengine 密钥。
@@ -24,10 +25,12 @@ keys:
   novita: ""
   volcengine: ""
   pixverse: ""   # PixVerse V7 视频，填写后启用
+  aliyun: ""     # 阿里云百炼（北京），语音转文字 paraformer-v2，填写后启用
 
 # 换一个供应商的地址。PixVerse 国内账号用国内站（密钥和素材编号只在开通它的站点有效）：
 # origins:
 #   pixverse: https://app-api.pixverseai.cn
+#   aliyun: https://业务空间ID.cn-beijing.maas.aliyuncs.com   # 可选，百炼业务空间的专属地址
 
 # 同一个模型有多个供应商时，指定其中一个。例如 GPT Image 2 只在 novita 提供，image.provider 不是 novita 时：
 # prefer:
@@ -65,7 +68,9 @@ accounts:
 # 音频按分钟（键为 text；带参考视频时用 video，火山方舟对它收费更高）。
 # 没有定价的模型或规格不能用唐伯虎账号生成。时长选"自动"的视频先按最长时长预扣，完成后按实际时长结算。
 # 音频先按 6 分钟预扣，完成后按火山方舟返回的实际时长结算，不足 1 积分的部分进为 1 积分。
+# 语音转文字按说话的分钟数计价（键为 text），静音不算。先按录音全长预扣，完成后按百炼返回的说话时长结算，不足 1 积分进为 1 积分。
 prices:
+  paraformer-v2: { "text": 1 }
   nano-banana-2: { "512": 20, "1K": 30, "2K": 50, "4K": 80 }
   seedance-2.0: { "480p": 40, "720p": 80, "1080p": 160 }
   seedance-2.0-fast: { "480p": 25, "720p": 50, "1080p": 100 }

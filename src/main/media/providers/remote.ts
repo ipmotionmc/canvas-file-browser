@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { MediaCapabilities } from '@core/referenceVideo'
 import type { AudioInput, ImageInput, MediaReference, VideoInput } from '../contracts'
 import { MediaError } from '../files'
+import type { Transcript } from '@core/transcript'
 import type { Channel, GenerationProvider, VideoPoll } from './contracts'
 import { promptTemplate, referencePrompt } from './prompt'
 import { checkReferenceImages } from './referenceImage'
@@ -20,9 +21,11 @@ const failure = z.object({ error: z.object({
   uncertain: z.boolean().optional(), retryAfterMs: z.number().optional(), code: z.string().max(60).optional(),
   detail: z.string().max(4000).optional(),
 }) })
-const line = z.union([failure, z.object({ phase: z.string() }), z.object({ id: z.string().min(1).max(220) }), z.object({ mime: z.string(), data: z.string() }),
+const word = { begin: z.number(), end: z.number(), text: z.string() }
+const transcript = z.object({ speechSeconds: z.number(), sentences: z.object({ ...word, speaker: z.number().optional(), words: z.object(word).array() }).array() })
+const line = z.union([failure, transcript, z.object({ phase: z.string() }), z.object({ id: z.string().min(1).max(220) }), z.object({ mime: z.string(), data: z.string() }),
   z.object({ url: z.string().url(), subtitlesUrl: z.string().url().optional() })])
-const capabilities = z.object({ image: z.boolean(), video: z.boolean(), audio: z.boolean().optional(), references: z.boolean(),
+const capabilities = z.object({ image: z.boolean(), video: z.boolean(), audio: z.boolean().optional(), transcript: z.boolean().optional(), references: z.boolean(),
   referenceVideo: z.object({ minPixels: z.number(), maxPixels: z.number() }).optional(), models: z.string().array().optional(),
   prices: z.record(z.string(), z.record(z.string(), z.number())).optional(),
   /** template: the service names each mentioned reference the model's way. */
@@ -99,7 +102,7 @@ export class RemoteMediaProvider implements GenerationProvider {
   private prompt(prompt: string, refs: MediaReference[], frames = false) {
     return this.templates ? promptTemplate(prompt, refs) : { prompt: referencePrompt(prompt, refs, frames) }
   }
-  private async generate(path: string, request: object, refs: MediaReference[], progress: (phase: string) => void = () => {}) {
+  private async generate(path: string, request: object, refs: Pick<MediaReference, 'path' | 'mime'>[], progress: (phase: string) => void = () => {}) {
     const form = new FormData()
     form.set('request', JSON.stringify(request))
     for (const ref of refs) form.append('reference', await openAsBlob(ref.path, { type: ref.mime }), basename(ref.path))
@@ -168,6 +171,11 @@ export class RemoteMediaProvider implements GenerationProvider {
       data: await downloadAudio(result.url, this.request),
       subtitles: result.subtitlesUrl ? await downloadSubtitles(result.subtitlesUrl, this.request).catch(() => undefined) : undefined,
     }
+  }
+  async transcribe(recording: string, input: { seconds: number; speakers: boolean }, progress: (phase: string) => void): Promise<Transcript> {
+    const result = await this.generate('/v1/transcripts', input, [{ path: recording, mime: 'audio/mp4' }], progress)
+    if (!('sentences' in result)) throw new MediaError('转写响应格式无效', true)
+    return result
   }
   /** Service IDs name their gateway. Tasks submitted before the switch only have it in the job record. */
   async poll(id: string, channel: Channel = 'ppio', signal?: AbortSignal): Promise<VideoPoll> {

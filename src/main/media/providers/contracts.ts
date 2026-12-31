@@ -29,6 +29,8 @@ export interface GenerationProvider {
   video(input: VideoInput, refs: MediaReference[], progress: (phase: string) => void): Promise<string>
   /** Only the generation service offers audio. Direct mode has no key for it. */
   audio?(input: AudioInput, refs: MediaReference[], progress: (phase: string) => void): Promise<{ data: Uint8Array; subtitles?: Uint8Array }>
+  /** A recording as text. Only the generation service offers it. seconds is its length, which is what is held. */
+  transcribe?(recording: string, input: { seconds: number; speakers: boolean }, progress: (phase: string) => void): Promise<import('@core/transcript').Transcript>
   poll(id: string, channel?: Channel, signal?: AbortSignal): Promise<VideoPoll>
   download(url: string, signal?: AbortSignal): Promise<Uint8Array>
   downloadImage?(url: string, signal?: AbortSignal): Promise<{ data: Uint8Array; mime: string }>

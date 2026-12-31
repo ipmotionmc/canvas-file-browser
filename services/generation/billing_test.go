@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -82,9 +83,18 @@ func (f *fakeSite) wait(t *testing.T, path string, n int) map[string]any {
 
 func send(t *testing.T, url, auth, request string) (int, map[string]any) {
 	t.Helper()
+	return sendFile(t, url, auth, request)
+}
+
+func sendFile(t *testing.T, url, auth, request string, files ...file) (int, map[string]any) {
+	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	form.WriteField("request", request)
+	for _, f := range files {
+		part, _ := form.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="reference"; filename="x"`}, "Content-Type": {f.mime}})
+		io.WriteString(part, f.data)
+	}
 	form.Close()
 	req, _ := http.NewRequest("POST", url, &body)
 	req.Header.Set("Content-Type", form.FormDataContentType())

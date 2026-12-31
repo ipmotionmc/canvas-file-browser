@@ -40,7 +40,7 @@ export const phoneChannels: ReadonlySet<string> = new Set([
   'fs:root', 'fs:setRoot', 'fs:resolve', 'fs:complete', 'fs:move', 'fs:mkdir', 'fs:rename', 'fs:rmdirEmpty', 'fs:createFile', 'fs:saveImages',
   'fs:currentTask', 'fs:search', 'fs:list', 'fs:listUpdates', 'fs:watch', 'fs:thumb', 'clip:files', 'clip:state', 'clip:paste',
   'layout:read', 'layout:save', 'canvas:undo', 'csv:read', 'csv:edit', 'csv:schema', 'csv:attachments',
-  'seeds:jobs', 'seeds:save', 'seeds:update', 'seeds:renew', 'seeds:history', 'seeds:attach', 'seeds:snapshot', 'seeds:capabilities', 'seeds:submit', 'seeds:resume',
+  'seeds:jobs', 'seeds:save', 'seeds:update', 'seeds:renew', 'seeds:history', 'seeds:attach', 'seeds:snapshot', 'seeds:capabilities', 'seeds:submit', 'seeds:resume', 'seeds:transcribe',
   'agent:snapshot', 'agent:detect', 'agent:create', 'agent:models', 'agent:setModel', 'agent:setEffort', 'agent:rename', 'agent:send', 'agent:followUp',
   'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:undoProject', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
   'plugins:list', 'plugins:look', 'plugins:open', 'plugins:close', 'plugins:call', 'plugins:resolve', 'plugins:picture', 'plugins:keepPicture', 'plugins:plain', 'plugins:create',

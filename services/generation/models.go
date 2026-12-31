@@ -59,8 +59,19 @@ var models = func() []model {
 	return file.Models
 }()
 
-// gateways cover what the configured gateway lacks: Volcengine for the newer Seedance and audio, PixVerse for its own model.
-var gateways = []string{"volcengine", "pixverse"}
+// gateways cover what the configured gateway lacks: Volcengine for the newer Seedance and audio, PixVerse for its own model,
+// 阿里云百炼 for transcripts.
+var gateways = []string{"volcengine", "pixverse", "aliyun"}
+
+// priced finds a model that has a price, or may be hidden: the catalog's and the one for transcripts.
+func priced(id string) (model, bool) {
+	for _, m := range append([]model{transcriber}, models...) {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return model{}, false
+}
 
 // provider names the gateway that serves a model, or "" when none does. A gateway named for the model comes
 // first, then the one configured for its kind, then the ones above. Only the configuration decides, never the

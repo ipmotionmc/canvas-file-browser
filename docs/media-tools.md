@@ -20,6 +20,7 @@ The Electron host exposes the same media tools to Codex (app-server dynamic tool
 
 - The 2.5 and 2.6 families decide from the prompt whether to use a clip as reference, edit it or extend it. Editing and extending need `aspectRatio: auto`, and editing also needs `durationSeconds: -1`. First and last frames always follow the first picture's shape. Audio alone is accepted as a reference; 2.0 also needs a picture or a clip.
 - With keys kept on this computer, PPIO offers 2.5 and 2.0, and Novita offers 2.0. The 2.6 family, 2.5 Flash and audio need the [generation service](../services/generation/README.md) with a Volcengine key.
+- `media_transcribe`: the words of a recording or a video, through the generation service only. The host takes the sound out with FFmpeg (one channel, about 20 MB an hour), so the picture and the file's name stay on this computer. It saves `<name>-文字稿.md` and `<name>-文字稿.srt` beside the source. A call waits up to 45 seconds; the same call again goes on waiting and is not charged again while the app runs. An unfinished transcription does not survive closing the app. People start the same work from a file's menu, the bar below it on the canvas, or its preview.
 - `media_capabilities`: configuration availability and validated limits, no credentials.
 - `media_job_status`: session-scoped status; optional wait up to 30 seconds. Only `succeeded` promises a local output file.
 
@@ -103,6 +104,7 @@ This local setup separates provider credentials from the model protocol; it is *
 | `gemini.ts` | Build native image requests and validate image responses |
 | `seedance.ts` | Submit video tasks and normalize remote task states |
 | `remote.ts` | Call the generation service, which holds every provider key |
+| `../transcripts.ts` | Take the sound out, follow a transcription, write the manuscript and subtitles |
 | `rejection.ts` | Turn moderation and task errors into advice |
 
 `service.ts` owns admission, idempotency, durable job state, output publication, and public status. `bootstrap.ts` reads host-only configuration. UI types are in `src/core/media.ts` and the progress card in `MediaJobCard.tsx`.
