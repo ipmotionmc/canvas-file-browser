@@ -314,16 +314,22 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
           {cwd && state.loaded && <ApprovalPicker key={JSON.stringify([session?.id, provider, cwd])} id={session?.id} cwd={cwd} />}
           {session && !session.partial && <ContextMeter session={session} />}
           <AgentPicker session={session} provider={provider} detecting={detecting} detect={() => void refreshCli()} />
-          {busy && <>
-            <button type="button" disabled={!ready} aria-label={tr('加入队列')} title={tr('本轮完成后发送 · Tab')}
-              onClick={() => send(true)}><ListEnd /></button>
-            <button className="agent-send stop" type="button" disabled={stopping} title={tr('停止任务')}
+          {/* One main button at a time: stop while it runs and nothing is written; once something is, send it into this
+              turn, with queueing beside it and stop made small. */}
+          {busy && !ready && <button className="agent-send stop" type="button" disabled={stopping} title={tr('停止任务')}
+            aria-label={tr('停止 Agent 任务')} onClick={() => void stop()}><span /></button>}
+          {busy && ready && <>
+            <button type="button" className="agent-stop-mini" disabled={stopping} title={tr('停止任务')}
               aria-label={tr('停止 Agent 任务')} onClick={() => void stop()}><span /></button>
+            {session?.canSteer && <button type="button" className="agent-queue" title={tr('本轮完成后发送 · Tab')}
+              aria-label={tr('加入队列')} onClick={() => send(true)}>{tr('排队')}</button>}
           </>}
-          <button form="agent-task-form" className="agent-send" type="submit"
-            disabled={!ready || (busy ? !session?.canSteer : !install?.available)}
-            title={busy ? tr('追加到本轮 · Enter') : tr('发送任务 · Enter')}
-            aria-label={busy ? tr('追加到本轮') : tr('发送给 Agent')}><ArrowUp /></button>
+          {busy && ready && !session?.canSteer
+            ? <button type="button" className="agent-send" title={tr('本轮完成后发送 · Tab')} aria-label={tr('加入队列')} onClick={() => send(true)}><ListEnd /></button>
+            : (!busy || ready) && <button form="agent-task-form" className="agent-send" type="submit"
+              disabled={!ready || (!busy && !install?.available)}
+              title={busy ? tr('追加到本轮 · Enter') : tr('发送任务 · Enter')}
+              aria-label={busy ? tr('追加到本轮') : tr('发送给 Agent')}><ArrowUp /></button>}
         </div>
         {state.loaded && !install?.available && (() => {
           const manual = <div className="agent-install-state"><span>{tr('请在终端安装并登录') + ' '}{AGENT_LABELS[provider]}。</span><button disabled={detecting} onClick={() => void refreshCli()}>{detecting ? tr('检测中…') : tr('重新检测')}</button></div>
