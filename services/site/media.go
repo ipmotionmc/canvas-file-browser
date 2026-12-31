@@ -97,7 +97,7 @@ func (s *Server) mediaHold(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	s.link(r, u)
+	s.link(r.Context(), u)
 	if u.AccountID == "" {
 		fail(w, 503, "upstream", "暂时无法开通额度，请稍后再试")
 		return

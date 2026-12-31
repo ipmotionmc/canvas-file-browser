@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +69,145 @@ func TestOnlyAdminsSeeTheStatistics(t *testing.T) {
 	command(dir, []string{"admin", "remove", "lin@example.com"})
 	if code := ask(signedIn); code != 403 {
 		t.Fatal("no longer an admin:", code)
+	}
+}
+
+func TestWorksAreTheWebsites(t *testing.T) {
+	var reported string
+	status, space := "active", `,"space":{"limit":2}`
+	quota := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "PUT":
+			body, _ := io.ReadAll(r.Body)
+			reported = r.URL.Path + " " + string(body)
+			io.WriteString(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/grants"):
+			io.WriteString(w, `{"data":[{"id":"g1","amount":1024,"unit":"space","title":"空间"},{"id":"g2","amount":5,"unit":"token","title":"礼物"}],"total":2}`)
+		default:
+			io.WriteString(w, `{"id":"acc_1","status":"`+status+`","wallet":{"granted":5`+space+`}}`)
+		}
+	}))
+	defer quota.Close()
+	dir := t.TempDir()
+	store, err := openStore(filepath.Join(dir, "site.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _ := store.CreateUser("lin@example.com", "林", "x")
+	store.Link(user.ID, "acc_1")
+	cookie, _ := store.NewSession(user.ID, time.Hour)
+	device, _ := store.NewDevice(user.ID, "电脑")
+	srv := &Server{Store: store, Prefix: "/canvas/api", Quota: &Quota{Base: quota.URL, Client: http.DefaultClient}}
+	ask := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/canvas/api"+path, strings.NewReader(body))
+		r.Header.Set("X-Requested-With", "bohu-site")
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		return w
+	}
+	if w := ask("GET", "/admin/works", ""); w.Code != 403 {
+		t.Fatal("not an admin:", w.Code)
+	}
+	command(dir, []string{"admin", "add", "lin@example.com"})
+	if w := ask("GET", "/admin/works", ""); w.Code != 503 {
+		t.Fatal("off:", w.Code)
+	}
+
+	t.Setenv("SHARE_ADDR", "127.0.0.1:0")
+	published, shared, err := openWorks(dir, people{srv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer published.Store.Close()
+	srv.Works = published
+	host := httptest.NewServer(shared.Handler)
+	defer host.Close()
+	published.Public = host.URL
+	client := func(method, path, body string) (int, map[string]any) {
+		r, _ := http.NewRequest(method, host.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+device)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out
+	}
+	text := "hello"
+	sum := digest(text)
+	begin := func(size int) (int, map[string]any) {
+		return client("POST", "/_/v1/uploads", fmt.Sprintf(`{"title":"作品","files":[{"path":"a.txt","size":%d,"sha256":"%s"}]}`, size, sum))
+	}
+	if code, out := begin(3 << 20); code != 413 {
+		t.Fatal("two megabytes are all there is:", code, out)
+	}
+	_, out := begin(len(text))
+	up := out["upload"].(string)
+	client("PUT", "/_/v1/uploads/"+up+"/files/"+sum+".txt", text)
+	code, out := client("POST", "/_/v1/uploads/"+up+"/finish", "")
+	if code != 200 {
+		t.Fatal(code, out)
+	}
+	link := out["work"].(map[string]any)["url"].(string)
+	published.Sweep(context.Background())
+	if reported != `/api/v1/accounts/acc_1/space {"used_bytes":5}` {
+		t.Fatal(reported)
+	}
+
+	// The website's own address serves none of it, and the works' address none of the website.
+	if w := httptest.NewRecorder(); true {
+		srv.Handler().ServeHTTP(w, httptest.NewRequest("GET", strings.TrimPrefix(link, host.URL), nil))
+		if w.Code != 404 {
+			t.Fatal("a page of a user on the website's own address:", w.Code)
+		}
+	}
+	if code, _ := client("GET", "/canvas/api/me", ""); code != 404 {
+		t.Fatal(code)
+	}
+
+	var me struct {
+		Space   map[string]int64
+		Records []Grant
+	}
+	json.Unmarshal(ask("GET", "/me", "").Body.Bytes(), &me)
+	if me.Space["used"] != 5 || me.Space["limit"] != 2<<20 || len(me.Records) != 1 || me.Records[0].Unit != "token" {
+		t.Fatalf("%+v", me)
+	}
+	if body := ask("GET", "/me?units=space", "").Body.String(); !strings.Contains(body, `"unit":"space"`) {
+		t.Fatal(body)
+	}
+
+	id := strings.Split(strings.TrimPrefix(link, host.URL), "/")[2]
+	if w := ask("POST", "/admin/works", `{"action":"disable","id":"`+id+`"}`); w.Code != 422 || !strings.Contains(w.Body.String(), "请写明原因") {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := ask("POST", "/admin/works", `{"action":"disable","id":"`+id+`","value":"侵权"}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := ask("GET", "/admin/works", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"email":"lin@example.com"`) || !strings.Contains(w.Body.String(), "侵权") {
+		t.Fatal(w.Code, w.Body)
+	}
+	if res, _ := http.Get(link); res.StatusCode != 410 {
+		t.Fatal(res.Status)
+	}
+	if err := command(dir, []string{"works", "enable", id}); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := http.Get(link); res.StatusCode != 200 {
+		t.Fatal(res.Status)
+	}
+
+	status = "disabled"
+	if code, out := begin(1); code != 403 {
+		t.Fatal(code, out)
+	}
+	// A quota center from before there was space: everyone keeps what they had.
+	status, space = "active", ""
+	if code, out := begin(len(text)); code != 200 {
+		t.Fatal(code, out)
 	}
 }
 

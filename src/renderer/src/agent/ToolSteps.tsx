@@ -16,6 +16,9 @@ function title(step: AgentMessage) {
   const name = step.title?.replace(/^mcp__canvas_media__/, '')
   if (name === 'media_capabilities') return '检查生成能力'
   if (name === 'media_transcribe') return '语音转文字'
+  if (name === 'share_publish') return '发布作品'
+  if (name === 'share_list') return '查看已发布的作品'
+  if (name === 'share_delete') return '删除已发布的作品'
   return step.title || '工具调用'
 }
 

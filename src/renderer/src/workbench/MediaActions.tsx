@@ -1,18 +1,38 @@
 import { useT } from '../preferences/i18n'
-import { Captions, Film, ImageIcon, Images, MessageSquarePlus, Play, TextQuote } from 'lucide-react'
+import { Captions, Film, ImageIcon, Images, MessageSquarePlus, Play, Share2, TextQuote } from 'lucide-react'
 import { canReference } from '@core/seedSelection'
 import type { Entry } from '@core/types'
 import { engine } from '../App'
 import { canPlay } from '../canvas/playback'
-import { desktop } from '../sources/runtime'
+import { desktop, native } from '../sources/runtime'
 import { ShotLinkButton } from '../table/ShotResults'
 import { canTranscribe } from '../ui/fileMenu'
 import { dirOf, transcriptMenu } from '../ui/ops'
 import { sendToConversation } from './agentReference'
 import { composeMedia } from './composeMedia'
 import { Price } from './MediaPrice'
+import { canPublish } from '@core/works'
+import { share } from '../works/share'
 
 export type HistoryView = 'prompt' | 'references'
+
+function ShareButton({ entry }: { entry: Entry }) {
+  const tr = useT()
+  return native && canPublish(entry) ? (
+    <button title={tr('发布成链接，别人用浏览器就能打开')} aria-label={tr('分享')} onClick={() => void share(entry)}>
+      <Share2 /><span>{tr('分享')}</span>
+    </button>
+  ) : null
+}
+
+/** What there is to do with a page. */
+export function PageActions({ entry }: { entry: Entry }) {
+  const tr = useT()
+  return <>
+    <ShareButton entry={entry} />
+    <button className="send-to-agent" title="引用到当前会话" aria-label={tr('交给 Agent')} onClick={() => sendToConversation(entry)}><MessageSquarePlus /></button>
+  </>
+}
 
 export function MediaActions({ entry, view, onHistory }: { entry: Entry; /** What is open below. */ view?: HistoryView; onHistory: (view: HistoryView) => void }) {
   const tr = useT()
@@ -57,6 +77,7 @@ export function MediaActions({ entry, view, onHistory }: { entry: Entry; /** Wha
           <Captions /><span>{tr('转文字')}</span>
         </button>
       )}
+      <ShareButton entry={entry} />
       {(desktop || image) && (
         <button className="send-to-agent" title="引用到当前会话" aria-label={tr('交给 Agent')} onClick={() => sendToConversation(entry)}>
           <MessageSquarePlus />

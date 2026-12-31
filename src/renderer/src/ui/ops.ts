@@ -19,6 +19,7 @@ import { useUi } from './store'
 import { addNode, settleComposer, type NodeKind } from '../workbench/mediaNode'
 import { referenceEntry } from '../agent/actions'
 import { useAgent } from '../agent/store'
+import { share } from '../works/share'
 
 // 改动磁盘的操作都在这里：移动、新建文件夹、重命名，以及它们的撤销和右键菜单
 
@@ -56,7 +57,7 @@ const push = (op: Op) => {
 const shared = Object.assign(Object.create(host) as typeof host, { merge: true })
 
 let toastId = 0
-export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; batches?: string[]; folders?: string[] } = {}) =>
+export const toast = (text: string, extra: { kind?: 'ok' | 'bad'; undo?: boolean; goto?: string; batches?: string[]; folders?: string[]; action?: { label: string; run(): void } } = {}) =>
   useUi.getState().set({ toast: { id: ++toastId, text, ...extra } })
 
 // Opening a project changes both the host filesystem root and the renderer's canvas.
@@ -537,6 +538,7 @@ export async function contextMenu(ctx: FileMenuContext) {
       case 'reveal': await host.reveal(t.path); break
       case 'enter': await jumpToPath(t.path); break
       case 'transcribe': case 'transcribe-speakers': void transcribe(t, id === 'transcribe-speakers'); break
+      case 'share': void share(t); break
       case 'copy-path': await host.copyText(t.path); toast('已复制路径'); break
       case 'copy-files': await copyFiles(t, 'copy'); break
       case 'cut': await copyFiles(t, 'cut'); break

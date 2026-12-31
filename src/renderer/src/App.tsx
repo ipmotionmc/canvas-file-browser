@@ -5,6 +5,7 @@ import type { Entry } from '@core/types'
 import { agentBusy } from '@core/agent'
 import { sessionProject } from './workbench/sessionProjects'
 import { taskFinished } from '@core/fileTask'
+import { canPublish, isPage } from '@core/works'
 import { FileCanvas } from './components/FileCanvas'
 import { CanvasEngine } from './canvas/engine'
 import { directorySource as source, desktop, native, host, initialProject, assetRoot, phone } from './sources/runtime'
@@ -208,7 +209,7 @@ export function App() {
       {picking && <ProjectPicker close={() => setPicking(false)} choose={openRoot} />}
       <FileCanvas id="stage" source={source} callbacks={canvasCallbacks} onReady={onCanvasReady} />
       {desktop && root && !kind && <AgentCursors key={root.path} root={root.path} />}
-      {canvasSelection && !composing && (mediaSelected || canvasSelection.seed) &&
+      {canvasSelection && !composing && (mediaSelected || canvasSelection.seed || native && isPage(canvasSelection) && canPublish(canvasSelection)) &&
         <CanvasNodeTools openRecipe={() => setSeedPath(canvasSelection.path)} compact={!showRecipe && !!canvasSelection.seed} key={canvasSelection.path} entry={canvasSelection} close={() => setSeedPath(null)} />}
       {root ? (
         <div className={codeFocus ? 'hud-hidden' : ''}>

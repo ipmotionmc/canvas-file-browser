@@ -213,6 +213,26 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
       return () => { ipc.removeListener('account:changed', handler) }
     },
   },
+  works: {
+    list: (): Promise<import('@core/works').WorkList> => ipc.invoke('works:list'),
+    /** Publishes a file or a folder of the open project. Published before, its link shows the new version. */
+    publish: (path: string): Promise<import('@core/works').Published> => ipc.invoke('works:publish', path),
+    /** Publishes a work again from where it lies on this computer. */
+    update: (id: string): Promise<import('@core/works').Published> => ipc.invoke('works:update', id),
+    /** In the system's browser. Links of ours only. */
+    open: (url: string): Promise<void> => ipc.invoke('works:open', url),
+    remove: (id: string): Promise<import('@core/works').WorkUsage> => ipc.invoke('works:delete', id),
+    onProgress: (listener: (progress: import('@core/works').WorkProgress) => void) => {
+      const handler = (_event: unknown, progress: import('@core/works').WorkProgress) => listener(progress)
+      ipc.on('works:progress', handler)
+      return () => { ipc.removeListener('works:progress', handler) }
+    },
+    onChange: (listener: () => void) => {
+      const handler = () => listener()
+      ipc.on('works:changed', handler)
+      return () => { ipc.removeListener('works:changed', handler) }
+    },
+  },
   usage: {
     read: (): Promise<import('@core/usage').UsageReport> => ipc.invoke('usage:read'),
     /** Asks the signed-in CLIs, at most once a minute unless fresh. */

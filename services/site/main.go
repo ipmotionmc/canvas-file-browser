@@ -80,6 +80,29 @@ func main() {
 	h := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	published, shared, err := openWorks(dataDir, people{srv})
+	if err != nil {
+		// Signing in and paying go on without it.
+		log.Printf("works are off: %v", err)
+	}
+	if published != nil {
+		srv.Works = published
+		go func() {
+			if err := shared.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("works are off: %v", err)
+			}
+		}()
+		go func() {
+			for {
+				published.Sweep(ctx)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(10 * time.Minute):
+				}
+			}
+		}()
+	}
 	if counts != nil {
 		go func() {
 			tick := time.NewTicker(6 * time.Hour)
@@ -100,6 +123,9 @@ func main() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		if shared != nil {
+			shared.Shutdown(c)
+		}
 		h.Shutdown(c)
 	}()
 	log.Printf("site backend on http://%s%s (quota center %s)", addr, srv.Prefix, srv.Quota.Base)

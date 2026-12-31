@@ -7,7 +7,8 @@ import { MediaThumbnail } from './MediaThumbnail'
 import { Price, useCapabilities } from './MediaPrice'
 import { useT } from '../preferences/i18n'
 import { nodeToolsPosition } from '../canvas/selectionLayout'
-import { MediaActions, type HistoryView } from './MediaActions'
+import { MediaActions, PageActions, type HistoryView } from './MediaActions'
+import { isPage } from '@core/works'
 import { useReferenceDrag } from './useReferenceDrag'
 import { ShotLinkButton } from '../table/ShotResults'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -1408,7 +1409,7 @@ export function CanvasNodeTools({
     }
   }, [history])
   return <>
-    {actions && <aside ref={bar} className="seed-media-actions" aria-label={tr('素材操作')}><MediaActions entry={entry} view={history} onHistory={choose} /></aside>}
+    {actions && <aside ref={bar} className="seed-media-actions" aria-label={tr('素材操作')}>{isPage(entry) ? <PageActions entry={entry} /> : <MediaActions entry={entry} view={history} onHistory={choose} />}</aside>}
     {(compact || detail) && <aside
       ref={panel}
       className={compact ? 'seed-summary' : 'seed-node-panel'}

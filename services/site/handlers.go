@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"bohu/site/stats"
+	"bohu/site/works"
 )
 
 const (
@@ -29,6 +32,8 @@ const (
 )
 
 type Server struct {
+	// Works are what people published with a link, served on a host of its own. nil when that is off.
+	Works        *works.Server
 	Store        *Store
 	Quota        *Quota
 	Prefix       string // the path the site's API is served under, e.g. /canvas/api
@@ -53,6 +58,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+p+"/me", s.me)
 	mux.HandleFunc("POST "+p+"/me/gifts/read", s.readGifts)
 	mux.HandleFunc("GET "+p+"/admin/stats", s.admin(s.adminStats))
+	mux.HandleFunc("GET "+p+"/admin/works", s.admin(s.adminWorks))
+	mux.HandleFunc("POST "+p+"/admin/works", s.admin(s.adminChangeWorks))
 	// The desktop client signs in with a bearer token per device instead of a cookie.
 	mux.HandleFunc("POST "+p+"/device/login", s.deviceLogin)
 	mux.HandleFunc("GET "+p+"/device/me", s.deviceMe)
@@ -164,11 +171,11 @@ func (s *Server) user(r *http.Request) *User {
 }
 
 // link makes sure the user has a quota center account; a failure is retried on the next /me.
-func (s *Server) link(r *http.Request, u *User) {
+func (s *Server) link(ctx context.Context, u *User) {
 	if u.AccountID != "" {
 		return
 	}
-	acc, err := s.Quota.Upsert(r.Context(), u)
+	acc, err := s.Quota.Upsert(ctx, u)
 	if err != nil {
 		log.Printf("link %s: %v", u.ID, err)
 		return
@@ -218,7 +225,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "internal", "注册失败，请稍后再试")
 		return
 	}
-	s.link(r, u)
+	s.link(r.Context(), u)
 	token, err := s.Store.NewSession(u.ID, sessionTTL)
 	if err != nil {
 		fail(w, 500, "internal", "注册成功，请登录")
@@ -288,11 +295,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 // they haven't seen, and whether their welcome gift is still being prepared
 // (nothing granted yet: an operator reviews new users and grants by hand).
 func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, u *User, status int) {
-	s.link(r, u)
+	s.link(r.Context(), u)
 	out := map[string]any{
 		"user":    map[string]any{"id": u.ID, "email": u.Email, "name": u.Name, "created_at": u.CreatedAt},
 		"admin":   u.Admin,
 		"wallet":  nil,
+		"space":   nil,
 		"gift":    map[string]any{"state": "unavailable", "unread": []Grant{}},
 		"records": []Grant{},
 	}
@@ -302,6 +310,10 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, u *User, status
 		if err == nil {
 			unread, _, _ := s.Quota.Grants(r.Context(), u.AccountID, true, 10)
 			records, total, _ := s.Quota.Grants(r.Context(), u.AccountID, false, 20)
+			// Clients from before there was space would call a gift of it tokens.
+			if r.URL.Query().Get("units") != "space" {
+				unread, records = withoutSpace(unread), withoutSpace(records)
+			}
 			state := "received"
 			switch {
 			case acc.Status != "active":
@@ -312,6 +324,7 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, u *User, status
 				state = "new"
 			}
 			out["wallet"] = acc.Wallet
+			out["space"] = s.space(u.ID, &acc.Wallet)
 			out["gift"] = map[string]any{"state": state, "unread": unread}
 			out["records"] = records
 		} else if errors.As(err, &qe) {
@@ -319,6 +332,10 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, u *User, status
 		}
 	}
 	reply(w, status, out)
+}
+
+func withoutSpace(grants []Grant) []Grant {
+	return slices.DeleteFunc(grants, func(g Grant) bool { return g.Unit == "space" })
 }
 
 func (s *Server) readGifts(w http.ResponseWriter, r *http.Request) {
@@ -383,7 +400,7 @@ func (s *Server) deviceLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "internal", "登录失败，请稍后再试")
 		return
 	}
-	s.link(r, u)
+	s.link(r.Context(), u)
 	reply(w, 200, map[string]any{"token": token, "user": map[string]any{"id": u.ID, "email": u.Email, "name": u.Name}})
 }
 
@@ -399,7 +416,7 @@ func (s *Server) deviceCredential(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	s.link(r, u)
+	s.link(r.Context(), u)
 	if u.AccountID == "" {
 		fail(w, 503, "upstream", "暂时无法开通额度，请稍后再试")
 		return

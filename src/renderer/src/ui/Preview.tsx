@@ -10,6 +10,8 @@ import type { Shortcut } from './VideoPlayer'
 import { VideoReview } from './VideoReview'
 import { canTranscribe } from './fileMenu'
 import { transcriptMenu } from './ops'
+import { canPublish } from '@core/works'
+import { share } from '../works/share'
 
 const FILE_KEYS: Shortcut[] = [['↑ / ↓', '上一个 / 下一个文件'], ['Esc', '关闭预览']]
 
@@ -79,6 +81,7 @@ export function Preview({ autoPlay = true, files, index, source, onIndex, onClos
           {desktop && canTranscribe(entry) && (
             <button type="button" aria-haspopup="menu" title={tr('把说的话转成文字稿和字幕')} onClick={event => void transcriptMenu(entry, event.currentTarget)}>{tr('转文字')}</button>
           )}
+          {native && canPublish(entry) && <button type="button" title={tr('发布成链接，别人用浏览器就能打开')} onClick={() => void share(entry)}>{tr('分享')}</button>}
           <button type="button" onClick={() => host.open(entry.path)}>{native?tr('用默认应用打开'):tr('下载文件')}</button>
           {native && <button type="button" onClick={() => host.reveal(entry.path)}>{tr('在文件夹中显示')}</button>}
           <button type="button" className="pv-close" onClick={onClose} aria-label={tr('关闭')}>✕</button>

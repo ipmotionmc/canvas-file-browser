@@ -36,6 +36,7 @@ import type { Offered } from './plugins/offers'
 import { PluginService } from './plugins/service'
 import { SkillStore } from './skills/store'
 import { UsageService } from './usage/service'
+import { WorksService } from './works/service'
 import type { BrowserTask } from './douyin/agent'
 import type { WebTask } from './web/browse'
 
@@ -67,6 +68,8 @@ export interface WorkspaceOptions {
   documents?: string
   /** Address of an opened plugin page, and where our plugins come from: a folder with them, or the list they are installed from. */
   plugins: { version?: string; key?(name: string): string; owner?(): string; gone?(key: string): void; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
+  /** The token of the signed-in account, to publish works with. Without it nothing can be published. */
+  account?(): string | null
   /** The folder with the skills that can be installed. */
   skillLibrary?: string
 }
@@ -83,6 +86,7 @@ export class Workspace {
   readonly skills: SkillStore
   readonly canvas: CanvasService
   usage?: UsageService
+  readonly works?: WorksService
   private watchers = new Map<string, DirectoryWatcher>()
   private fileTasks = new Map<string, FileTaskProgress>()
   constructor(private options: WorkspaceOptions) {
@@ -91,6 +95,7 @@ export class Workspace {
       this.history = new ProjectHistoryService(new ReplayJournal(join(options.userData, 'project-history')), () => this.historyStatus(),
         root => this.recording(root))
     } catch (error) { console.warn('Automatic project history unavailable', error) }
+    if (options.account) this.works = new WorksService({ userData: options.userData, token: options.account, root: () => this.root, broadcast: options.broadcast, open: options.openExternal })
     this.canvas = new CanvasService({
       root: () => this.root, broadcast: options.broadcast,
       files: {
@@ -128,6 +133,7 @@ export class Workspace {
     this.media.onCapabilities = () => this.options.broadcast('media:configured')
     this.registerFiles(registry)
     this.canvas.register(registry)
+    this.works?.register(registry)
     this.projects.register(registry)
     await this.projects.start()
     if (this.root) await this.projects.opened(this.root)
@@ -142,7 +148,7 @@ export class Workspace {
       usage: this.usage, shrink: this.options.shrink,
       directory: userData, currentRoot: () => this.root, media: this.media,
       // Read fresh each time: another device or a gift may have changed it.
-      mediaBalance: async () => bohu.signedIn() ? (await bohu.status(true)).wallet?.media?.available : undefined, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), project: cwd => this.plugins.projectAgent(cwd), undoProject: (plugin, items, undo) => this.plugins.projectUndo(plugin, items, undo), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      mediaBalance: async () => bohu.signedIn() ? (await bohu.status(true)).wallet?.media?.available : undefined, works: cwd => this.works?.tools(cwd) ?? {}, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), project: cwd => this.plugins.projectAgent(cwd), undoProject: (plugin, items, undo) => this.plugins.projectUndo(plugin, items, undo), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
@@ -155,7 +161,7 @@ export class Workspace {
     return !!this.agents?.snapshot().sessions.some(session => session.id === id && session.cwd === cwd)
   }
   get busy() {
-    return !!this.agents?.hasActiveRuns || this.capture.status().active || !!this.media?.hasActiveJobs ||
+    return !!this.agents?.hasActiveRuns || this.capture.status().active || !!this.media?.hasActiveJobs || !!this.works?.active ||
       [...this.fileTasks.values()].some(task => !taskFinished(task))
   }
   /** History is saved only for the project being recorded, whether the recording covers all of it or one folder. */
@@ -228,7 +234,7 @@ export class Workspace {
     const root = this.root
     await this.history?.beforeEdit(root, path)
     const result = await work()
-    if (result.ok) this.history?.edit(root, [path, result.path])
+    if (result.ok) { this.history?.edit(root, [path, result.path]); void this.works?.moved(path, result.path) }
     return result
   }
   private registerFiles({ handle }: Registry) {
@@ -365,6 +371,7 @@ export class Workspace {
   async dispose() {
     this.closeWatchers()
     this.skills.dispose()
+    this.works?.dispose()
     await this.plugins.dispose()
     await this.agents?.dispose().catch(error => console.error('Unable to save agent sessions', error))
     this.usage?.close()

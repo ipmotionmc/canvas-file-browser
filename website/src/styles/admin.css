@@ -57,3 +57,29 @@ body { margin: 0; }
   .ad-grid:is(.three, .two, .wide) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 460px) { .ad-grid.four { grid-template-columns: minmax(0, 1fr); } }
+
+/* Published works. */
+.ad-tabs { margin-bottom: 20px; width: max-content; }
+.ad-section { margin-bottom: 16px; }
+.ad-said { padding: 10px 14px; border-radius: 7px; background: var(--sheet); color: #a3401f; }
+.ad-table.ad-plain :is(th, td) { text-align: left; vertical-align: top; }
+.ad-plain td { white-space: nowrap; }
+.ad-plain td.ad-long { min-width: 160px; max-width: 380px; white-space: normal; overflow-wrap: anywhere; }
+.ad-plain td:last-child { padding-right: 0; text-align: right; }
+.ad-plain td small { display: block; color: var(--faint); font-size: 12px; }
+.ad-plain a { color: var(--malachite); }
+.ad-plain progress { display: block; width: 140px; height: 5px; margin-top: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--mist); }
+.ad-plain progress::-webkit-progress-bar { background: var(--mist); }
+.ad-plain progress::-webkit-progress-value { background: var(--malachite); }
+.ad-plain progress::-moz-progress-bar { background: var(--malachite); }
+.ad-plain button { margin-left: 6px; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ad-plain button:is(:hover, [aria-pressed='true']) { background: var(--mist); }
+.ad-ask { box-sizing: border-box; width: min(420px, calc(100vw - 32px)); padding: 22px; border: 0; border-radius: 12px; background: var(--sheet); color: var(--text); font: 14px/1.6 var(--sans); }
+.ad-ask::backdrop { background: #0b142255; }
+.ad-ask h2 { margin: 0 0 14px; color: var(--deep); font: 600 16px/1.5 var(--sans); overflow-wrap: anywhere; }
+.ad-ask label { display: grid; gap: 6px; color: var(--faint); font-size: 12.5px; }
+.ad-ask input { padding: 9px 11px; border: 1px solid var(--rule); border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 14px; }
+.ad-ask p { margin: 10px 0 0; color: #a3401f; }
+.ad-ask footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.ad-ask footer button { padding: 7px 16px; border: 1px solid var(--rule); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.ad-ask footer .ad-go { border-color: transparent; background: var(--malachite); color: #fff; }

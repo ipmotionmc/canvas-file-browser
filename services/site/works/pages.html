@@ -1,0 +1,29 @@
+{{define "head"}}<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>{{.Title}}</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f9f8;--fg:#172925;--soft:#5f6f6c;--line:#dfe6e4;--card:#fff;--accent:#0b715b}
+@media(prefers-color-scheme:dark){:root{--bg:#141a18;--fg:#e8eeec;--soft:#9aa9a5;--line:#2b3532;--card:#1c2422;--accent:#5fc4a8}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{flex:1;width:min(100%,1100px);margin:0 auto;padding:28px 16px}h1{margin:0 0 18px;font-size:21px;line-height:1.4;overflow-wrap:anywhere}
+a{color:var(--accent)}footer{padding:16px;text-align:center;color:var(--soft);font-size:13px}
+figure{margin:0 0 24px}figcaption{margin-top:6px;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+video,img{display:block;max-width:100%;max-height:82vh;margin:0 auto;border-radius:10px}video{width:100%;background:#000}audio{width:100%}
+.file{display:block;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);overflow-wrap:anywhere}
+.note{width:min(100%,460px);margin:12vh auto 0;text-align:center}.note p{color:var(--soft)}
+form{display:grid;gap:14px;width:min(100%,520px);margin:0 auto}label{display:grid;gap:6px}textarea,input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:inherit}
+button{justify-self:start;padding:9px 20px;border:0;border-radius:8px;background:var(--accent);color:var(--bg);font:inherit;cursor:pointer}
+</style></head><body><main>{{end}}
+
+{{define "files"}}{{template "head" .}}<h1>{{.Title}}</h1>
+{{range .Files}}{{if eq .Kind "video"}}<figure><video src="{{.Path}}" controls playsinline preload="metadata"></video>{{if $.Many}}<figcaption>{{.Path}}</figcaption>{{end}}{{if .Odd}}<figcaption>有的浏览器放不了这种视频，可以<a href="{{.Path}}" download>下载</a>后观看。</figcaption>{{end}}</figure>
+{{else if eq .Kind "image"}}<figure><a href="{{.Path}}"><img src="{{.Path}}" alt="{{.Path}}" loading="lazy"></a>{{if $.Many}}<figcaption>{{.Path}}</figcaption>{{end}}</figure>
+{{else if eq .Kind "audio"}}<figure><audio src="{{.Path}}" controls preload="metadata"></audio><figcaption>{{.Path}}</figcaption></figure>
+{{else}}<figure><a class="file" href="{{.Path}}">{{.Path}}</a></figure>
+{{end}}{{end}}</main><footer>由唐伯虎用户发布 · <a href="/_/report?work={{.Work}}">举报</a></footer></body></html>{{end}}
+
+{{define "note"}}{{template "head" .}}<div class="note"><h1>{{.Title}}</h1><p>{{.Text}}</p></div></main></body></html>{{end}}
+
+{{define "report"}}{{template "head" .}}<form method="post" action="/_/report"><h1>举报这个作品</h1><input type="hidden" name="work" value="{{.Work}}">
+<label>有什么问题？<textarea name="reason" rows="5" maxlength="1000" required placeholder="例如：假冒登录页骗取密码、侵权、违法内容"></textarea></label>
+<label>联系方式（选填）<input name="contact" maxlength="100" placeholder="需要回复时填写"></label><button>提交</button></form></main></body></html>{{end}}

@@ -4,7 +4,8 @@ import {
   ArrowRight, ChartColumn, Check, Clock3, Download, Gift, LogOut, MonitorSmartphone, PartyPopper, RefreshCw, Wand2,
 } from 'lucide-react'
 import '../../src/brand/favicon'
-import { ApiError, call, initial, tokens, type Grant, type Me } from './account-api'
+import { ApiError, call, given, initial, tokens, type Grant, type Me } from './account-api'
+import { Space } from './account-space'
 import { SiteFooter, SiteHeader } from './site/Chrome'
 import './site/site.css'
 import './styles/account-page.css'
@@ -33,7 +34,7 @@ function Page() {
 
   const load = useCallback(async () => {
     try {
-      const next = await call<Me>('/me')
+      const next = await call<Me>('/me?units=space')
       setMe(next)
       setDown(false)
       if (next.gift.unread.length) setCelebrate(next.gift.unread)
@@ -171,6 +172,7 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
                 {w.media.expiring ? ` · 其中 ${w.media.expiring.amount.toLocaleString('zh-CN')} 将于 ${day(w.media.expiring.at)}到期` : ''}</small>
             </div>
           )}
+          {me.space && <Space {...me.space} />}
         </section>
 
         <GiftProgress state={state} welcome={welcome} busy={busy} refresh={refresh} />
@@ -197,7 +199,7 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
                 <li key={g.id}>
                   <span className={'ac-kind k-' + g.kind}><Gift size={15} /></span>
                   <div><b>{g.title}</b><small>{kindLabel[g.kind] ?? '积分'} · {day(g.created_at)}{g.expires_at ? (g.expired ? ' · 已过期' : ` · ${day(g.expires_at)}到期`) : ''}</small></div>
-                  <em className={g.amount < 0 ? 'minus' : ''}>{g.amount > 0 ? '+' : ''}{g.unit === 'media' ? `${g.amount.toLocaleString('zh-CN')} 媒体积分` : tokens(g.amount)}</em>
+                  <em className={g.amount < 0 ? 'minus' : ''}>{g.amount > 0 ? '+' : ''}{g.unit && g.unit !== 'token' ? given(g.amount, g.unit).join(' ') : tokens(g.amount)}</em>
                 </li>
               ))}
             </ul>
@@ -223,7 +225,7 @@ function GiftProgress({ state, welcome, busy, refresh }: { state: Me['gift']['st
   const steps: { label: string; note: ReactNode; status: 'done' | 'doing' | 'todo' }[] = [
     { label: '注册成功', note: '账号已创建', status: 'done' },
     { label: '礼物审核', note: arrived ? '已通过' : '团队正在为你准备', status: arrived ? 'done' : 'doing' },
-    { label: '礼物到账', note: arrived && welcome ? `+${tokens(welcome.amount)}` : '到账后自动显示', status: arrived ? 'done' : 'todo' },
+    { label: '礼物到账', note: arrived && welcome ? `+${given(welcome.amount, welcome.unit)[0]}` : '到账后自动显示', status: arrived ? 'done' : 'todo' },
   ]
   return (
     <section className={'ac-gift' + (arrived ? ' arrived' : '')}>
@@ -231,7 +233,7 @@ function GiftProgress({ state, welcome, busy, refresh }: { state: Me['gift']['st
         <span className="ac-giftbox" aria-hidden><Gift size={26} /></span>
         <div>
           <h2>{arrived ? '礼物已到账' : '正在为你准备礼物'}</h2>
-          <p>{arrived ? (welcome ? `${welcome.title} · ${tokens(welcome.amount)} Token` : '欢迎来到唐伯虎') : '新用户礼物由团队审核后发放，通常一个工作日内到账，稍后回来刷新看看。'}</p>
+          <p>{arrived ? (welcome ? `${welcome.title} · ${given(welcome.amount, welcome.unit).join(' ')}` : '欢迎来到唐伯虎') : '新用户礼物由团队审核后发放，通常一个工作日内到账，稍后回来刷新看看。'}</p>
         </div>
       </div>
       <ol className="ac-track">
@@ -249,7 +251,8 @@ function GiftProgress({ state, welcome, busy, refresh }: { state: Me['gift']['st
 }
 
 function Celebration({ gifts, onClose }: { gifts: Grant[]; onClose: () => void }) {
-  const total = gifts.reduce((s, g) => s + Math.max(0, g.amount), 0)
+  const totals = (['token', 'media', 'space'] as const).map(unit => given(gifts.reduce((s, g) => s + ((g.unit ?? 'token') === unit ? Math.max(0, g.amount) : 0), 0), unit))
+    .filter((_, i) => gifts.some(g => (g.unit ?? 'token') === ['token', 'media', 'space'][i]))
   useEffect(() => {
     const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     addEventListener('keydown', on)
@@ -261,7 +264,7 @@ function Celebration({ gifts, onClose }: { gifts: Grant[]; onClose: () => void }
         <div className="ac-sparkles" aria-hidden>{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ ['--i' as string]: i }} />)}</div>
         <span className="ac-giftbox big"><PartyPopper size={34} /></span>
         <p className="ac-celebrate-kicker">你收到{gifts.length > 1 ? ` ${gifts.length} 份` : '一份'}礼物</p>
-        <strong className="ac-celebrate-amount">{tokens(total)}<small>Token</small></strong>
+        {totals.map(([amount, name]) => <strong key={name} className="ac-celebrate-amount">{amount}<small>{name}</small></strong>)}
         <p className="ac-celebrate-title">{gifts.length === 1 ? gifts[0].title : gifts.map((g) => g.title).join('、')}</p>
         {gifts.length === 1 && gifts[0].note && <p className="ac-celebrate-note">{gifts[0].note}</p>}
         <button className="ac-primary" onClick={onClose}>收下礼物</button>

@@ -3,6 +3,7 @@ import { translate } from '../preferences/translate'
 import type { Entry, FileClipboardState, MenuItem } from '@core/types'
 import { FILE_TEMPLATES } from '@core/fileTemplates'
 import { parentPath } from '@core/fileGroup'
+import { canPublish } from '@core/works'
 
 /** Only on a phone, where the photos are. */
 export const uploadItem = { id: 'upload', label: '从手机上传' }
@@ -97,6 +98,7 @@ export function fileMenu(ctx: FileMenuContext, clipboard: FileClipboardState, ca
       [...(target ? [{ id: 'enter', label: '进入文件夹', accelerator: 'Enter' }, ...(target.plainFolder ? [{ id: 'plugin-show', label: '用插件显示' }] : [])] : []),
         ...nodeItems.map(item => ({ ...item, label: '添加' + item.label })), { id: 'new-file', label: '新建文件', submenu: templates }, mkdir],
     desktop && canTranscribe(target) ? [{ id: 'transcript', label: '语音转文字', submenu: transcriptItems }] : [],
+    native && target && canPublish(target) ? [{ id: 'share', label: '分享链接' }] : [],
     [...primary, ...agent],
     [...(editable ? [
       ...(!file && ctx.canMoveUp ? [{ id: 'move-up', label: '移出到上一级' }] : []),

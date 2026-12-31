@@ -13,6 +13,7 @@ import { answeredQuestions, answeredText, askReply, agentBusy, effortValue, find
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
+import { WORKS_INSTRUCTIONS } from '../works/service'
 import type { ProjectAgent } from '../plugins/projectAgent'
 import { MAX_IMAGES, saveToolImage, toolImageFile } from './toolImages'
 import type { Shrink } from './imageInput'
@@ -56,6 +57,8 @@ interface Dependencies {
   plugins?: (cwd: string) => HostedTools | undefined
   /** What enabled plugins can do in any conversation. */
   pluginTools?: (cwd: string, signal: AbortSignal) => HostedTools['tools']
+  /** To publish files of the folder with a link. */
+  works?: (cwd: string) => HostedTools['tools']
   /** For a conversation in a project that a plugin shows. */
   project?: (cwd: string) => Promise<ProjectAgent | undefined>
   /** Takes back what its tools changed, or brings it back. */
@@ -559,7 +562,8 @@ export class AgentService {
         changed: change => { changes.push(change); upsert('project-change', { role: 'tool', title: '修改', text: changes.map(c => c.text).join('、'), state: 'completed', projectChange: { plugin: project!.plugin, items: [...changes] } }) },
       })
       for (const name of Object.keys(own || {})) ownTools.add(name)
-      const tools = building ? hostedTools(building) : withTools(withTools(media, this.deps.pluginTools?.(session.cwd, signal) ?? {}), canvas || own || {}, canvas ? CANVAS_INSTRUCTIONS : own ? project!.instructions : '')
+      const works = this.deps.works?.(session.cwd) ?? {}
+      const tools = building ? hostedTools(building) : withTools(withTools(withTools(media, this.deps.pluginTools?.(session.cwd, signal) ?? {}), works, WORKS_INSTRUCTIONS), canvas || own || {}, canvas ? CANVAS_INSTRUCTIONS : own ? project!.instructions : '')
       const browser: AgentBrowser | undefined = this.deps.browser && (!building || building.browser) ? browserBridge(this.deps.browser, session.cwd, signal, (id, step) => {
         if (step.state === 'failed') browserError = step.text
         else if (step.state === 'completed' && step.browserStep?.file) browserError = undefined
