@@ -7,7 +7,7 @@ import (
 
 // Installers are served by the CDN, next to the Mac updates. This route only
 // exists so each download passes through the site once and lands in its access
-// log, where the download statistics count it. It never redirects anywhere but
+// log, where the download statistics count it, and in the quota center's. It never redirects anywhere but
 // these fixed files, so it cannot be used to send people elsewhere.
 const installerOrigin = "https://oss.zqyd.setbug.com/bohu/beta/"
 
@@ -26,11 +26,14 @@ func installerURL(platform, version string) (string, bool) {
 	return "", false
 }
 
-func download(w http.ResponseWriter, r *http.Request) {
+func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	url, ok := installerURL(r.PathValue("platform"), r.URL.Query().Get("v"))
 	if !ok {
 		fail(w, 404, "not_found", "没有这个安装包")
 		return
+	}
+	if r.Method == http.MethodGet { // not a HEAD, which only asks
+		s.Reports.download(r.PathValue("platform"), r.URL.Query().Get("v"))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, url, http.StatusFound)

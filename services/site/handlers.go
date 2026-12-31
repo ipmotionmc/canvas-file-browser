@@ -34,7 +34,9 @@ type Server struct {
 	SecureCookie bool
 	// ServiceToken is the generation service's, for charging media credits; empty turns those routes off.
 	ServiceToken string
-	limits       limiter
+	// Reports passes usage counts on to the quota center; nil turns them off.
+	Reports *reporter
+	limits  limiter
 }
 
 func (s *Server) Handler() http.Handler {
@@ -42,7 +44,7 @@ func (s *Server) Handler() http.Handler {
 	p := s.Prefix
 	mux.HandleFunc("GET "+p+"/healthz", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]bool{"ok": true}) })
 	// The download page's buttons: counted in the access log, then the installer from the CDN.
-	mux.HandleFunc("GET "+p+"/download/{platform}", download)
+	mux.HandleFunc("GET "+p+"/download/{platform}", s.download)
 	mux.HandleFunc("POST "+p+"/auth/register", s.register)
 	mux.HandleFunc("POST "+p+"/auth/login", s.login)
 	mux.HandleFunc("POST "+p+"/auth/logout", s.logout)
@@ -53,6 +55,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+p+"/device/me", s.deviceMe)
 	mux.HandleFunc("POST "+p+"/device/credential", s.deviceCredential)
 	mux.HandleFunc("POST "+p+"/device/logout", s.deviceLogout)
+	// What clients count about their use, without saying whose it is.
+	mux.HandleFunc("POST "+p+"/device/reports", s.deviceReports)
 	// Browser sign-in: the website approves for its signed-in user, the client trades the code.
 	mux.HandleFunc("POST "+p+"/device/authorize", s.deviceAuthorize)
 	mux.HandleFunc("POST "+p+"/device/token", s.deviceToken)

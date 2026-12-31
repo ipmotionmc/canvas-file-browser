@@ -62,7 +62,8 @@ class BohuAccount {
     handle('account:openCenter', async () => { await this.open?.(process.env.CANVAS_ACCOUNT_PAGE || PAGE) })
   }
 
-  private base() { return (process.env.CANVAS_ACCOUNT_URL || SITE).replace(/\/$/, '') }
+  /** The website's backend. */
+  base() { return (process.env.CANVAS_ACCOUNT_URL || SITE).replace(/\/$/, '') }
 
   private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown, token = this.token): Promise<T> {
     let res: Response

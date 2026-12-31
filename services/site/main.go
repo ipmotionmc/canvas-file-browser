@@ -62,10 +62,21 @@ func main() {
 		SecureCookie: env("SECURE_COOKIES", "1") == "1",
 		ServiceToken: service,
 	}
+	// On once the website's app has the quota center's stats:write scope.
+	if env("USAGE_REPORTS", "") == "1" {
+		srv.Reports = &reporter{quota: srv.Quota, every: 10 * time.Second}
+	}
 	addr := env("ADDR", "127.0.0.1:8781")
 	h := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	reported := make(chan struct{})
+	go func() {
+		defer close(reported)
+		if srv.Reports != nil {
+			srv.Reports.run(ctx)
+		}
+	}()
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -76,4 +87,5 @@ func main() {
 	if err := h.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-reported
 }

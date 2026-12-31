@@ -23,6 +23,7 @@ import { StatusPanel } from './ui/StatusPanel'
 import { PathBar } from './ui/PathBar'
 import { RenameBox } from './ui/RenameBox'
 import { UpdateNotice } from './preferences/UpdateNotice'
+import { UsageNotice } from './preferences/UsageReports'
 import { CodeView } from './ui/CodeView'
 import { move, dissolve, undoLatest, redoLatest, clearFileRedo, resetFileHistory, newFolderHere, newFile, copyFiles, pasteFiles, trash, contextMenu, addAt, toast, readyToFollow } from './ui/ops'
 import { updatePreview } from './ui/previewChanges'
@@ -229,6 +230,7 @@ export function App() {
       <CodeView />
       <RenameBox />
       {native && <UpdateNotice />}
+      {native && <UsageNotice />}
     </Workbench>
   )
 }
