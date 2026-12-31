@@ -14,3 +14,16 @@ export function mediaPrice(prices: MediaPrices | undefined, kind: MediaKind, { m
   if (kind === 'audio') return { rate, per: 'minute' }
   return { rate, per: 'second', ...(seconds && seconds !== AUTO_DURATION && seconds > 0 && { total: rate * seconds }) }
 }
+
+/** What several jobs cost together: exact when every job's price and length are known, else the rate they are charged at,
+ * and nothing where the service names no price. */
+export function groupCost(prices: MediaPrices | undefined, group: { kind: MediaKind; works: MediaWork[] }): { total: number } | { rate: number; per: MediaPrice['per'] } | undefined {
+  let total = 0
+  for (const work of group.works) {
+    const price = mediaPrice(prices, group.kind, work)
+    if (!price) return undefined
+    if (price.total === undefined) return { rate: price.rate, per: price.per }
+    total += price.total
+  }
+  return { total }
+}
