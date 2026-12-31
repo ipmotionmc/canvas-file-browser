@@ -73,13 +73,13 @@ async function test(win) {
   assert.deepEqual(await place('.wb-reopen button'), open)
   await click('.wb-resize-workspace'); await clear('workspace'); await click('.wb-resize-workspace')
   await click('.wb-reopen button')
-  await run("window.desktop.list(" + JSON.stringify(root) + ").then(()=>1)")
   await click('.plugin-line .plugin-all'); await until(() => run("!!document.querySelector('.plugin-center')"), 'plugins'); await clear('plugins')
   await run("[...document.querySelectorAll('.wb-sidebar>button')].find(b=>b.innerText.includes('技能中心')).click()"); await until(() => run("!!document.querySelector('.skill-page:not(.plugin-center)')"), 'skills'); await clear('skills')
   await run("document.querySelector('.plugin-fold[aria-expanded=false]')?.click()")
   await click('.plugin-items button'); await until(() => run("!!document.querySelector('.plugin-app:not([hidden])')"), 'plugin'); await clear('plugin')
   await click('.wb-head button[title=收起侧边栏]'); await clear('plugin-collapsed'); await click('.wb-reopen button')
   await click('.plugin-app header button[aria-label=关闭]')
+  if (real) { win.maximize(); await until(() => run('innerWidth>1400'), 'maximized'); await clear('maximized'); win.unmaximize() }
   for (const width of [1000, 860, 700, 640]) { win.setContentSize(width, 700); await until(() => run(`innerWidth===${width}`), 'narrow'); await clear('width-' + width) }
   await run("document.querySelector('.wb-return-chat')?.click()"); await clear('conversation-640')
   console.log('PASS ' + pages.join(', '))
