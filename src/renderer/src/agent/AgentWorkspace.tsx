@@ -37,7 +37,7 @@ import { ProjectTasks } from '../workbench/ProjectTasks'
 import { goBack, isMobile, useMobile } from '../mobile/nav'
 import { showCanvas } from '../mobile/pages'
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
-import { QuestionPanel } from './QuestionPanel'
+import { AnsweredCard, QuestionPanel } from './QuestionPanel'
 import { agentBusy, mentioned, mentionParts, AGENT_LABELS, type AgentAnswer, type AgentReference, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
 import { Icon } from '../ui/Icon'
@@ -391,6 +391,7 @@ function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string
   </div> : null
   const pictures = message.references?.flatMap(file => file.kind === 'file' ? workspaceImage(encodeURIComponent(file.path), cwd, file.name, assetUrl) ?? [] : []) ?? []
   const content = <MessageText files={files} text={message.text} cwd={cwd} references={inline.size ? message.references : undefined} />
+  if (message.answered) return <AnsweredCard answered={message.answered} />
   if (message.role === 'notice') return <CompactNotice text={message.text} compact={message.compact ?? {}} />
   if (message.role === 'user') return <UserMessage references={<>{references}<ImageGallery images={pictures} open={path => void previewAgentFile(path)} /></>}>{content}</UserMessage>
   return <article className={'agent-message ' + message.role}>

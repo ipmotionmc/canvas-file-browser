@@ -34,6 +34,8 @@ const message = z.object({
   title: str.optional(),
   tokens: z.number().int().nonnegative().optional(),
   compact: z.object({ automatic: z.boolean().optional(), from: z.number().optional(), to: z.number().optional(), failed: str.optional() }).optional(),
+  answered: z.object({ title: str, skipped: z.boolean().optional(), purpose: z.literal('generation').optional(),
+    questions: z.object({ question: str, header: str.optional(), answer: str.array().max(20) }).array().max(10) }).optional(),
   steering: z.boolean().optional(),
   role: z.enum(['user', 'assistant', 'tool', 'notice']),
   state: z.enum(['running', 'completed', 'failed']).optional(),

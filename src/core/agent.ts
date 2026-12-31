@@ -63,9 +63,30 @@ export interface AgentMessage {
   context?: import('./plugins').ProjectContext[]
   /** What the tools of such a project changed in this turn. Each can be taken back by its plugin. */
   projectChange?: { plugin: string; items: ProjectChange[] }
+  /** What was asked and what the user answered, kept in the conversation once the question card closes. */
+  answered?: AnsweredQuestions
   /** A notice that the conversation was summarized, and how full it was before and after. */
   compact?: { automatic?: boolean; from?: number; to?: number; /** It was not, and why. */ failed?: string }
 }
+/** A question card after it was answered or skipped: each question with the user's answer. */
+export interface AnsweredQuestions {
+  title: string
+  skipped?: boolean
+  purpose?: 'generation'
+  questions: { question: string; header?: string; answer: string[] }[]
+}
+/** The record of a closed question card, or nothing when the request was no question. */
+export function answeredQuestions(request: Pick<AgentRequest, 'kind' | 'title' | 'questions' | 'purpose'>, answer: AgentAnswer): AnsweredQuestions | undefined {
+  if (request.kind !== 'question' || !request.questions?.length) return
+  return {
+    title: request.title, ...(!answer.approved && { skipped: true }), ...(request.purpose && { purpose: request.purpose }),
+    questions: request.questions.map(q => ({ question: q.question, ...(q.header && { header: q.header }),
+      // A secret is never written into the conversation.
+      answer: !answer.approved ? [] : q.secret ? ['••••••'] : (answer.answers?.[q.id] ?? []).map(a => a.slice(0, 2000)).slice(0, 20) })),
+  }
+}
+/** The same in plain words, for search, export and anything that reads only the text. */
+export const answeredText = (a: AnsweredQuestions) => a.questions.map(q => `问：${q.question}\n答：${a.skipped ? '（跳过）' : q.answer.join('、') || '（未回答）'}`).join('\n')
 /** `id` takes it back, or brings it back once it was undone. */
 export interface ProjectChange { id: string; text: string; /** Where it happened. */ tab?: string; undone?: true }
 /** A tool step in terms a person reads: which files, folder, search or command. */
