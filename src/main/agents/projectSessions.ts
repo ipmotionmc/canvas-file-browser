@@ -334,6 +334,16 @@ export class ProjectSessions {
       if (errors.length) throw errors[0]
     })
   }
+  /** Forgets a session: its file in the project goes, and so does its entry in the index. */
+  remove(id: string) {
+    return this.queue(async () => {
+      const local = this.bindings.get(id)
+      if (local) await fs.rm(join(await projectDir(local.root, 'sessions'), local.file + '.json'), { force: true })
+      this.legacy = this.legacy.filter(s => s.id !== id)
+      this.bindings.delete(id); this.revisions.delete(id); this.originals.delete(id)
+      await this.saveIndex()
+    })
+  }
   async location(id: string) {
     await this.flush()
     const local = this.bindings.get(id)

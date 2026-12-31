@@ -22,13 +22,13 @@ import { changedFiles, pathWithin, snapshotFiles } from './files'
 import { restingCodex, runCodex, type CodexOptions } from './codex'
 import { restingContext, runClaude } from './claude'
 import type { ContextAnswer, ContextLists, ContextUse } from '@core/usage'
-import { cleanTitle, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
+import { cleanTitle, deleteClaude, deleteCodex, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
 import type { SequenceProgress } from '../media/sequences'
 import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
-import { confirmAnswer, confirmQuestion } from '../media/confirm'
+import { choiceAnswer, choiceQuestions, costAnswer, costQuestion, switched } from '../media/confirm'
 
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
@@ -66,7 +66,14 @@ interface Dependencies {
   canvas?: CanvasTools
   /** Naming conversations in each CLI's own records. */
   titles?: Partial<Titles>
+  /** Stands in for removing a conversation from its CLI's records. */
+  forget?: Forget
 }
+/** Removes a conversation from its CLI's own records, once it is deleted here. */
+type Forget = (session: AgentSession, executable?: string) => Promise<unknown>
+const forget: Forget = (session, executable) => !session.providerSessionId ? Promise.resolve()
+  : session.provider === 'claude' ? deleteClaude(session.providerSessionId, session.cwd)
+  : executable ? deleteCodex(executable, session.providerSessionId, session.cwd) : Promise.reject(Error('未找到 Codex'))
 interface Titles {
   /** Asks the conversation's CLI for a short name and saves it in that CLI's records. */
   name: (executable: string, session: AgentSession, compatibility: boolean) => Promise<string>
@@ -514,10 +521,17 @@ export class AgentService {
         signal,
         // Generating costs the user's credits: before it is paid for, the same question card agents use says what it will cost.
         confirm: async groups => {
+          const caps = this.deps.media?.capabilities()
+          // First the prompt and the model, then, with the model known, what it costs: two cards, three steps.
+          const first = choiceQuestions(groups, caps?.prices, caps?.models)
+          const picked = choiceAnswer(...await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail: first.detail, questions: first.questions })
+            .then(a => [a.approved, a.answers] as const), groups)
+          if (!picked.approved) return picked
+          const chosen = groups.map((g, i) => picked.models?.[i] ? switched(g, picked.models[i]!) : g)
           const balance = await this.deps.mediaBalance?.().catch(() => undefined)
-          const { detail, question } = confirmQuestion(groups, this.deps.media?.capabilities().prices, balance)
-          const answer = await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail, questions: [question] })
-          return confirmAnswer(answer.approved, answer.answers?.[question.id])
+          const cost = costQuestion(chosen, caps?.prices, balance)
+          const paid = await sink.request({ kind: 'question', purpose: 'generation', title: '确认扣费', detail: '', questions: [cost] })
+          return { ...costAnswer(paid.approved, paid.answers?.[cost.id]), models: picked.models }
         },
         report: (id, state, text, path) => {
           if (signal.aborted) return
@@ -673,6 +687,8 @@ export class AgentService {
       for (const question of request.questions ?? []) {
         const values = answer.answers?.[question.id]
         if (!Array.isArray(values) || !values.length || values.some(value => typeof value !== 'string' || !value.trim() || value.length > 10000)) throw new Error('请回答每一个问题后再提交')
+        // An answer of the user's own where it ends the card: the steps after it were not asked.
+        if (question.otherEnds && values.some(v => !question.options?.some(o => (o.value ?? o.label) === v))) break
       }
     }
     run.answers.delete(requestId)
@@ -832,6 +848,25 @@ export class AgentService {
       .finally(() => this.naming.delete(session.id))
   }
   /** The user's own name for a conversation. It replaces any automatic one, here and in the CLI's records. */
+  /** Deletes a conversation for good: here, in its project, and in its CLI's own records. A running one is stopped first by the user.
+   * When the CLI could not forget it, the conversation is still gone here and the reason comes back. */
+  async remove(sessionId: string): Promise<{ cli?: string }> {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (agentBusy(session.status) || this.active.has(sessionId)) throw Error('请先停止这个会话，再删除')
+    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    await this.repository.remove(sessionId)
+    this.sessions.delete(sessionId)
+    this.dirty.delete(sessionId)
+    clearTimeout(this.broadcastTimers.get(sessionId)); this.broadcastTimers.delete(sessionId)
+    const executable = this.installations.find(item => item.provider === session.provider && item.available)?.executable
+    try { await (this.deps.forget ?? forget)(session, executable) }
+    catch (error) {
+      console.warn('未能从 ' + AGENT_LABELS[session.provider] + ' 删除对话记录', error)
+      return { cli: AGENT_LABELS[session.provider] + ' 自己的对话记录没有删掉：' + (error instanceof Error ? error.message : String(error)) }
+    }
+    return {}
+  }
   rename(sessionId: string, value: string) {
     this.mutable()
     const session = this.get(sessionId)

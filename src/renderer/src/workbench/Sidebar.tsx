@@ -34,6 +34,8 @@ import type { Entry, MenuItem } from '@core/types'
 import { projectGroups, type ThreadResult } from './sessionProjects'
 import { request } from '../sources/cloud'
 import { useAgent } from '../agent/store'
+import { confirmed } from '../ui/confirm'
+import { AGENT_LABELS } from '@core/agent'
 
 const formatters = new Map<string, Intl.DateTimeFormat>()
 function dateFormat(locale: string, kind: 'time' | 'date') {
@@ -115,15 +117,29 @@ function SessionLine({ session, active, choose }: {
   const marker = running || status === 'waiting' ? <i className="thread-dot" aria-hidden />
     : status === 'failed' ? <CircleAlert aria-hidden /> : status === 'stopped' ? <Pause aria-hidden /> : null
   const accessible = [title, session.excerpt, detail, stamp].filter(Boolean)
+  // For good: the conversation goes here, from its project and from its CLI's own records.
+  const remove = async () => {
+    if (running) return toast(tr('请先停止这个会话，再删除'), { kind: 'bad' })
+    const provider = useAgent.getState().sessions.find(s => s.id === session.id)?.provider
+    const cli = provider ? AGENT_LABELS[provider] : 'CLI'
+    if (!await confirmed({ title: tr('删除「{title}」吗？').replace('{title}', title), action: tr('删除'),
+      detail: tr('对话会从客户端和 {cli} 的记录里一起删除，无法恢复。项目里的文件不受影响。').replace('{cli}', cli) })) return
+    try {
+      const result = await window.desktop.agent.remove(session.id)
+      useAgent.setState(state => ({ sessions: state.sessions.filter(s => s.id !== session.id), activeId: state.activeId === session.id ? null : state.activeId }))
+      toast(result.cli ? tr('会话已删除。') + result.cli : tr('会话已删除'), result.cli ? { kind: 'bad' } : undefined)
+    } catch (error) { toast(String(error).replace(/^Error:\s*Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''), { kind: 'bad' }) }
+  }
   const menu = async (event: React.MouseEvent<HTMLButtonElement>) => {
     try {
-      const action = await rowMenu(event, title, '会话操作', [{ id: 'rename', label: tr('重命名') }, { type: 'separator' }, { id: 'enter', label: tr('打开工作目录') }, { id: 'reveal', label: tr('显示会话文件') }])
+      const action = await rowMenu(event, title, '会话操作', [{ id: 'rename', label: tr('重命名') }, { type: 'separator' }, { id: 'enter', label: tr('打开工作目录') }, { id: 'reveal', label: tr('显示会话文件') }, { type: 'separator' }, { id: 'delete', label: tr('删除') }])
       if (action === 'rename') setEditing(true)
       if (action === 'enter') {
         await window.desktop.agent.openDirectory({ sessionId: session.id })
           .catch(() => toast(tr('无法打开目录，请检查文件夹是否仍在原位置'), { kind: 'bad' }))
       }
       if (action === 'reveal') await window.desktop.agent.revealSession(session.id)
+      if (action === 'delete') await remove()
     } catch { toast(tr('无法定位会话文件，请检查项目目录'), { kind: 'bad' }) }
   }
   if (editing) return <div className="wb-session" data-state={status} data-editing aria-pressed={active}>
