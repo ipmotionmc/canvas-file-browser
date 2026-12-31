@@ -32,17 +32,20 @@
    ```
 
 3. 在真实客户端里验证，见「验证」。
-4. 发布：
+4. 给合并后的提交打标签并推送，CI 测试、打包、签名、上传：
 
    ```sh
-   npm run plugins:publish -- cut
+   git tag plugin-cut-v1.1.0 && git push origin plugin-cut-v1.1.0
    ```
+
+   标签里的版本要和 `plugin.json` 一致。几个插件一起发布时，把标签打在同一个提交上，每次运行会补上这个提交上所有还没发布的插件。改动插件的 PR，以及在 GitHub 的 Actions 里手动运行 Plugins，都会构建并打包全部插件，不上传。
 
 已经打开的客户端最迟约 6 小时后更新，新启动的客户端约 30 秒后检查。打开「插件」页会立即检查。
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm run plugins:publish -- <编号>` | 发布 `plugin.json` 中的版本 |
+| `npm run plugins:publish -- <编号>` | 在本机发布 `plugin.json` 中的版本，CI 用的也是它 |
+| `npm run plugins:publish -- <编号> --once` | 这个版本已经发布过时什么都不做 |
 | `npm run plugins:publish -- <编号> --app 0.1.11` | 指定最低客户端版本 |
 | `npm run plugins:publish -- <编号> --dry-run` | 只检查和打包 |
 | `npm run plugins:publish -- <编号> --withdraw 1.1.0` | 撤回一个版本 |
@@ -54,7 +57,7 @@
 - 版本发布后内容不能改。内容有变化就提高版本号。
 - 中断后可以重新运行同一条命令，已上传的包会跳过。
 
-发布机需要 `qshell` 的存储凭证，以及 `~/.config/bohu-release/plugins-private.pem`。这把密钥只签插件清单，与客户端更新的密钥分开。公钥在 `scripts/release/plugins-public.pem`，并写进客户端。密钥丢失后，已安装的客户端无法再收到插件更新，请备份。
+CI 用 `release` 环境里的 `QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY` 和 `BOHU_PLUGINS_PRIVATE_KEY`，这个环境要允许 `plugin-*-v*` 标签。在本机发布需要 `qshell` 的存储凭证，以及 `~/.config/bohu-release/plugins-private.pem`。这把密钥只签插件清单，与客户端更新的密钥分开。公钥在 `scripts/release/plugins-public.pem`，并写进客户端。密钥丢失后，已安装的客户端无法再收到插件更新，请备份。
 
 ## 撤回
 

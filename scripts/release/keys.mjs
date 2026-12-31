@@ -20,9 +20,10 @@ if (process.argv[2] === '--init') {
   writeFileSync(publicFileOf(name), encode(pair.publicKey), { flag: 'wx' })
 }
 
-// CI passes the update key in BOHU_UPDATE_PRIVATE_KEY (the release environment's secret); a release machine keeps it in a file.
-const ciKey = process.env.BOHU_UPDATE_PRIVATE_KEY
+// CI passes the keys as secrets of the release environment; a release machine keeps them in files.
+const { BOHU_UPDATE_PRIVATE_KEY: ciKey, BOHU_PLUGINS_PRIVATE_KEY: ciPluginKey } = process.env
 delete process.env.BOHU_UPDATE_PRIVATE_KEY
+delete process.env.BOHU_PLUGINS_PRIVATE_KEY
 
 function load(name, given) {
   if (!given && statSync(privateFile(name)).mode & 0o077) throw Error('The ' + name + ' key must be private to the release user')
@@ -31,4 +32,4 @@ function load(name, given) {
   return privateKey
 }
 export const signingKey = () => load('update', ciKey)
-export const pluginKey = () => load('plugins')
+export const pluginKey = () => load('plugins', ciPluginKey)
