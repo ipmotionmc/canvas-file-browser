@@ -640,11 +640,24 @@ export class AgentService {
     if (!message?.ask) throw new Error('这组问题已经回答过了')
     if (answers && message.ask.some(q => !Array.isArray(answers[q.id]) || !answers[q.id].length || answers[q.id].some(a => typeof a !== 'string' || !a.trim() || a.length > 10000)))
       throw new Error('请回答每一个问题后再提交')
-    if (answers && (agentBusy(session.status) || this.active.has(session.id))) throw new Error('请等这一轮结束后再回答')
     const questions = message.ask
+    // Kept as answered first: a message sent now otherwise takes the questions for answered by writing.
     message.answered = answeredQuestions({ kind: 'question', title: AGENT_LABELS[session.provider] + ' 的提问', questions }, { approved: !!answers, ...(answers && { answers }) })
     this.publish(session, true)
-    if (answers) await this.send({ sessionId, text: askReply(questions, answers), references: [] })
+    if (!answers) return
+    const input = { sessionId, text: askReply(questions, answers), references: [] }
+    try {
+      // Codex asks while it goes on working: the answers then join this turn, or wait for the next when they cannot.
+      if (this.active.has(session.id)) {
+        const runId = session.runId!
+        try { await this.followUp({ action: session.canSteer ? 'steer' : 'queue', runId, input }) }
+        catch { await this.followUp({ action: 'queue', runId, input }) }
+      } else await this.send(input)
+    } catch (error) {
+      delete message.answered
+      this.publish(session, true)
+      throw error
+    }
   }
   answer(sessionId: string, requestId: string, answer: AgentAnswer) {
     const session = this.get(sessionId), run = this.active.get(sessionId), resolve = run?.answers.get(requestId)

@@ -85,13 +85,15 @@ export function asyncQuestions(raw: unknown): AgentQuestion[] {
     if (!q || typeof q !== 'object' || typeof (q as { title?: unknown }).title !== 'string' || !(q as { title: string }).title.trim()) return []
     const options = Array.isArray((q as { options?: unknown }).options) ? (q as { options: unknown[] }).options.flatMap(o => {
       if (typeof o !== 'string' || !o.trim()) return []
+      // Answering says the option as the agent wrote it, so two options that look alike stay apart.
+      const value = o.replace(marked, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000)
       const at = o.search(marked)
-      // "Nano Banana 2 擅长暖光…": a name in Latin letters, then what it means.
-      const named = at < 0 && o.match(/^([\x20-\x7E]*[A-Za-z0-9][\x20-\x7E]*?)\s+([\u3400-\u9fff].*)$/s)
-      if (named) return [{ ...agentOption(named[1])!, description: named[2].slice(0, 1000) }]
+      // "Nano Banana 2 擅长暖光…": a name with Latin letters, then what it means. "16:9 横版…" stays whole.
+      const named = at < 0 && o.match(/^([\x20-\x7E]*[A-Za-z][\x20-\x7E]*?)\s+([\u3400-\u9fff].*)$/s)
+      if (named) return [{ ...agentOption(named[1])!, description: named[2].slice(0, 1000), value }]
       if (at < 0) return [agentOption(o)!]
       const description = o.slice(at).replace(marked, '').trim()
-      return [{ ...agentOption(o.slice(0, at))!, recommended: true, ...(description && { description: description.slice(0, 1000) }) }]
+      return [{ ...agentOption(o.slice(0, at))!, recommended: true, ...(description && { description: description.slice(0, 1000) }), value }]
     }).slice(0, 12) : []
     return [{ id: 'q' + i, question: (q as { title: string }).title.slice(0, 2000), other: true, ...(options.length && { options }) }]
   })
@@ -126,7 +128,9 @@ export interface ToolStep {
 }
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
 /** One choice of a question, as the asking agent wrote it. */
-export interface AgentOption { label: string; description?: string; preview?: string; recommended?: boolean }
+export interface AgentOption { label: string; description?: string; preview?: string; recommended?: boolean
+  /** What answering with it says, where that differs from the label: the agent's own words for the option. */
+  value?: string }
 /** A question an agent asks the user, shown one step at a time. Claude Code and Codex both ask this way. */
 export interface AgentQuestion {
   id: string
