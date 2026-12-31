@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"bohu/site/stats"
 )
 
 func env(key, def string) string {
@@ -24,6 +26,16 @@ func env(key, def string) string {
 }
 
 func main() {
+	dataDir := env("DATA_DIR", "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		log.Fatal(err)
+	}
+	if len(os.Args) > 1 {
+		if err := command(dataDir, os.Args[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	secret := os.Getenv("QC_APP_SECRET")
 	if file := os.Getenv("QC_APP_SECRET_FILE"); secret == "" && file != "" {
 		raw, err := os.ReadFile(file)
@@ -46,37 +58,44 @@ func main() {
 	if service != "" && len(service) < 32 {
 		log.Fatal("MEDIA_SERVICE_TOKEN must be at least 32 characters")
 	}
-	dataDir := env("DATA_DIR", "data")
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		log.Fatal(err)
-	}
 	store, err := openStore(filepath.Join(dataDir, "site.sqlite"))
 	if err != nil {
 		log.Fatal(err)
 	}
+	counts, err := stats.Open(filepath.Join(dataDir, "stats.sqlite"))
+	if err != nil {
+		log.Printf("statistics are off: %v", err)
+		counts = nil
+	}
 	srv := &Server{
 		Store:        store,
+		Stats:        counts,
 		Quota:        &Quota{Base: strings.TrimRight(env("QC_URL", "http://127.0.0.1:28787"), "/"), Secret: secret, Client: &http.Client{}},
 		Prefix:       strings.TrimRight(env("PREFIX", "/canvas/api"), "/"),
 		CookiePath:   env("COOKIE_PATH", "/canvas/"),
 		SecureCookie: env("SECURE_COOKIES", "1") == "1",
 		ServiceToken: service,
 	}
-	// On once the website's app has the quota center's stats:write scope.
-	if env("USAGE_REPORTS", "") == "1" {
-		srv.Reports = &reporter{quota: srv.Quota, every: 10 * time.Second}
-	}
 	addr := env("ADDR", "127.0.0.1:8781")
 	h := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	reported := make(chan struct{})
-	go func() {
-		defer close(reported)
-		if srv.Reports != nil {
-			srv.Reports.run(ctx)
-		}
-	}()
+	if counts != nil {
+		go func() {
+			tick := time.NewTicker(6 * time.Hour)
+			defer tick.Stop()
+			for {
+				if err := counts.Clean(ctx); err != nil && ctx.Err() == nil {
+					log.Printf("clean statistics: %v", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+				}
+			}
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -87,5 +106,4 @@ func main() {
 	if err := h.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
-	<-reported
 }

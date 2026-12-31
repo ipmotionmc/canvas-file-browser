@@ -8,6 +8,8 @@ export interface Grant { id: string; amount: number; unit?: 'token' | 'media'; k
 export interface Expiring { amount: number; at: number }
 export interface Me {
   user: { id: string; email: string; name: string; created_at: number }
+  /** May open the admin page. */
+  admin?: boolean
   /** Tokens for the language models; media credits for pictures, videos and audio, counted apart. */
   wallet: { granted: number; used: number; remaining: number; expiring?: Expiring | null; media?: { granted: number; held: number; spent: number; available: number; expiring?: Expiring | null } } | null
   gift: { state: GiftState; unread: Grant[] }

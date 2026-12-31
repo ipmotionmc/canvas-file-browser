@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"bohu/site/stats"
 )
 
 const (
@@ -34,9 +36,9 @@ type Server struct {
 	SecureCookie bool
 	// ServiceToken is the generation service's, for charging media credits; empty turns those routes off.
 	ServiceToken string
-	// Reports passes usage counts on to the quota center; nil turns them off.
-	Reports *reporter
-	limits  limiter
+	// Stats counts downloads and what clients report. nil when its file could not be opened: the site works without it.
+	Stats  *stats.Store
+	limits limiter
 }
 
 func (s *Server) Handler() http.Handler {
@@ -50,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+p+"/auth/logout", s.logout)
 	mux.HandleFunc("GET "+p+"/me", s.me)
 	mux.HandleFunc("POST "+p+"/me/gifts/read", s.readGifts)
+	mux.HandleFunc("GET "+p+"/admin/stats", s.admin(s.adminStats))
 	// The desktop client signs in with a bearer token per device instead of a cookie.
 	mux.HandleFunc("POST "+p+"/device/login", s.deviceLogin)
 	mux.HandleFunc("GET "+p+"/device/me", s.deviceMe)
@@ -288,6 +291,7 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, u *User, status
 	s.link(r, u)
 	out := map[string]any{
 		"user":    map[string]any{"id": u.ID, "email": u.Email, "name": u.Name, "created_at": u.CreatedAt},
+		"admin":   u.Admin,
 		"wallet":  nil,
 		"gift":    map[string]any{"state": "unavailable", "unread": []Grant{}},
 		"records": []Grant{},

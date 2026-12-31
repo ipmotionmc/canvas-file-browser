@@ -44,6 +44,7 @@ export default defineConfig(({ mode }) => {
         gallery: resolve(__dirname, 'website/index.html'),
         download: resolve(__dirname, 'website/download/index.html'),
         account: resolve(__dirname, 'website/account/index.html'),
+        admin: resolve(__dirname, 'website/admin/index.html'),
         docs: resolve(__dirname, 'website/docs/index.html'),
       } },
     },

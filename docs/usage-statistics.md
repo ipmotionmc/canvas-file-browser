@@ -1,13 +1,24 @@
 # 使用统计
 
-客户端匿名上报使用次数，下载由官网后端计数，都在额度中心控制台的「使用统计」里查看。不经过 Google。
+客户端匿名上报使用次数，下载由官网后端计数，都存在官网后端，在官网后台 `https://www.shinghan.com/canvas/admin/` 查看。不经过 Google，也不进额度中心。
 
 ```
-客户端 ──> 官网后端 /canvas/api/device/reports ──> 额度中心 POST /api/v1/stats ──> 控制台「使用统计」
-下载按钮 ──> 官网后端 /canvas/api/download/… ──┘
+客户端 ──> /canvas/api/device/reports ──┐
+                                        ├─> 官网后端 stats.sqlite ──> 官网后台「使用统计」
+下载按钮 ──> /canvas/api/download/… ────┘
 ```
 
-官网本身的访问量用 Google Analytics，见 [website/README.md](../website/README.md)。
+官网本身的访问量另用 Google Analytics。
+
+## 谁能看
+
+管理员就是被授权的官网账号，用平时的账号登录，账户页下方会出现「后台」。没有权限的账号打不开。授权只能在服务器上做，网页上没有入口：
+
+```bash
+DATA_DIR=<数据目录> ./site admin add <邮箱>      # 这个邮箱要先在官网注册
+DATA_DIR=<数据目录> ./site admin remove <邮箱>
+DATA_DIR=<数据目录> ./site admin list
+```
 
 ## 上报什么
 
@@ -31,14 +42,21 @@
 - 「设置 → 问题反馈 → 匿名使用统计」可以关闭。关闭会删除安装编号和还没发出的上报，再次打开时用新的编号。
 - 开发运行（`npm run dev`）、浏览器版和手机不上报。
 
-## 怎么发
+## 怎么发，怎么存
 
-`usage-reports.json` 在用户目录里，存开关、编号和还没发出的上报。每分钟发一次，每次最多 50 条。发不出去就留着，最多 300 条、72 小时。官网后端先放进内存队列，每 10 秒转给额度中心，额度中心不可用时最多留 5000 条。每条都有唯一编号，重发不会重复计数。
+客户端把开关、编号和还没发出的上报存在用户目录的 `usage-reports.json`。每分钟发一次，每次最多 50 条。发不出去就留着，最多 300 条、72 小时。每条都有唯一编号，重发不会重复计数。
 
-## 开启
+官网后端不保存单条上报，收到时直接累加成当天的次数，长期保留。另外只记哪个安装编号在哪天用过，保留 90 天，用来算在用数和留存。数据在单独的 `stats.sqlite`，不和用户放在一起；文件打不开时只有统计停用，网站照常。每天最多计入 20 万条。
 
-1. 部署带「使用统计」的额度中心，在控制台「应用」里给唐伯虎官网勾选「写入使用统计」。
-2. 部署官网后端，环境变量加 `USAGE_REPORTS=1`。没有这一项时，上报接口返回 404，客户端会把上报留到下次再试。
-3. 导入以前的下载次数：在服务器上运行额度中心的 `stats downloads --app <应用名称> /srv/canvas-replay/admin/counts.json`，可以重复运行。
+上报来自用户的电脑，可以伪造，只用来看趋势。老用户第一次用上带统计的版本时，也算作新增安装。
 
-测试：`tests/usageReports.test.mts`、`services/site/reports_test.go`、`scripts/test-usage-reports.cjs`。
+## 上线
+
+1. 部署官网后端。第一次启动会建好 `stats.sqlite`，并给用户表加一列 `admin`。
+2. 导入以前的下载次数，可以重复运行：`DATA_DIR=<数据目录> ./site stats downloads /srv/canvas-replay/admin/counts.json`。
+3. `site admin add` 授权管理员，再发布页面：`npm run site:page -- admin` 和 `-- account`。
+4. 发布新版客户端。先于官网后端发布也没关系，上报会留到下次再试。
+
+上面的命令要用服务自己的系统用户运行，否则新建的文件服务写不了。
+
+测试：`tests/usageReports.test.mts`、`tests/adminStats.test.mts`、`services/site/*_test.go`、`scripts/test-usage-reports.cjs`。
