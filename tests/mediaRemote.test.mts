@@ -168,3 +168,20 @@ test("the provider's own words reach the caller when a generation fails", async 
   replies['/v1/videos/ppio:b'] = res => res.end(JSON.stringify({ state: 'failed', reason: '内容审核', detail: 'failed OutputVideoSensitiveContentDetected: x' }))
   assert.deepEqual(await provider.poll('ppio:b'), { state: 'failed', reason: '内容审核', detail: 'failed OutputVideoSensitiveContentDetected: x' })
 })
+
+// The agent asked right after the client started and was told pictures were unavailable, because only the remembered answer was read.
+test('the agent is told what the service offers on its first question', async t => {
+  const { root, cwd, url } = await setup(t)
+  const service = new MediaService(join(root, 'jobs'), new RemoteMediaProvider({ url, token }))
+  await service.initialize()
+  t.after(() => service.dispose())
+  const caps = JSON.parse((await service.bridge({ cwd, sessionId: 's', turnId: 't' }).call('media_capabilities', {})).text)
+  assert.equal(caps.image, true)
+  assert.equal(caps.reason, undefined)
+  const signedOut = new MediaService(join(root, 'jobs-2'), new RemoteMediaProvider({ url, token: () => '' }, fetch, true))
+  await signedOut.initialize()
+  t.after(() => signedOut.dispose())
+  const none = JSON.parse((await signedOut.bridge({ cwd, sessionId: 's', turnId: 't' }).call('media_capabilities', {})).text)
+  assert.equal(none.image, false)
+  assert.match(none.reason, /登录唐伯虎账号/)
+})
