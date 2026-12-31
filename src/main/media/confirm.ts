@@ -1,13 +1,16 @@
-import type { AgentAnswer, GenerationEdit, GenerationGroup, GenerationSetting } from '@core/agent'
-import { defaultModel, defaultRatio, mediaModel, modelQuality, ratiosAt, type MediaKind } from '@core/mediaModels'
+import type { AgentAnswer, GenerationChoice, GenerationGroup, GenerationJob } from '@core/agent'
+import { defaultModel, defaultRatio, mediaModel, modelQuality, modelsFor, ratiosAt, sizesFor, type MediaKind } from '@core/mediaModels'
 import { imageSchema, sequenceSchema, videoSchema, type AudioInput, type ImageInput, type SequenceInput, type VideoInput } from './contracts'
 import { MediaError } from './files'
 
-/** Asks the user to check and change what the agent is about to generate. */
+/** Tells the user what the agent is about to generate and what it costs, and waits for a yes or no, maybe with another model. */
 export type Confirm = (groups: GenerationGroup[]) => Promise<AgentAnswer>
 
 type Single = ImageInput | VideoInput | AudioInput
-const settings: GenerationSetting[] = ['model', 'aspectRatio', 'size', 'quality', 'durationSeconds', 'generateAudio']
+const shown = ['model', 'aspectRatio', 'size', 'quality', 'durationSeconds', 'generateAudio'] as const
+const kinds: Record<string, 'image' | 'video' | 'audio'> = { png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', mp4: 'video', mov: 'video', webm: 'video', mp3: 'audio', wav: 'audio', m4a: 'audio' }
+/** What the agent attached, by file type: the media tools take nothing else. */
+const referenceKinds = (paths: string[] = []) => paths.map(p => kinds[p.split('.').pop()!.toLowerCase()]).filter(Boolean)
 
 /** The picture shape used when none was picked: 16:9 where the size allows it. */
 export function imageRatio(model: string, size: string) {
@@ -16,110 +19,110 @@ export function imageRatio(model: string, size: string) {
 }
 
 /** Every setting as it will be sent, defaults filled in, so the user sees what they pay for. */
-export function describe(kind: MediaKind, input: Single, count = 1): GenerationGroup {
+export function describe(kind: MediaKind, input: Single, count = 1, extraKinds: GenerationJob['referenceKinds'] = []): GenerationGroup {
   const model = ('model' in input && input.model) || defaultModel[kind]
+  const refs = [...referenceKinds(input.references), ...extraKinds]
   const base = { kind, count, prompt: input.prompt, references: input.references ?? [], outputPath: count === 1 ? input.outputPath : undefined, model }
-  if (kind === 'audio') return base
+  if (kind === 'audio') return { ...base, jobs: [{ model, size: refs.includes('video') ? 'video' : 'text', referenceKinds: refs }] }
   if ('mode' in input || kind === 'video') {
     const v = input as VideoInput
-    const size = v.resolution ?? '720p'
-    return { ...base, mode: v.mode, aspectRatio: v.aspectRatio ?? defaultRatio(model, v.mode), size, durationSeconds: v.durationSeconds, generateAudio: v.generateAudio ?? true }
+    const size = v.resolution ?? '720p', ratio = v.aspectRatio ?? defaultRatio(model, v.mode)
+    return { ...base, mode: v.mode, aspectRatio: ratio, size, durationSeconds: v.durationSeconds, generateAudio: v.generateAudio ?? true,
+      jobs: [{ model, size, seconds: v.durationSeconds, ratio, mode: v.mode, referenceKinds: refs }] }
   }
   const i = input as ImageInput
-  const size = i.imageSize ?? '1K'
-  return { ...base, aspectRatio: i.aspectRatio ?? imageRatio(model, size), size, quality: modelQuality(mediaModel(model)!, i.quality) }
+  const size = i.imageSize ?? '1K', ratio = i.aspectRatio ?? imageRatio(model, size), quality = modelQuality(mediaModel(model)!, i.quality)
+  return { ...base, aspectRatio: ratio, size, quality, jobs: [{ model, size, quality, ratio, referenceKinds: refs }] }
 }
 
-/** What the user changed, put back into the agent's request. Only settings of this kind are taken. */
-export function apply<T extends Single>(kind: MediaKind, input: T, edit: GenerationEdit | undefined): T {
-  if (!edit || kind === 'audio') return input
-  const known = Object.fromEntries(Object.entries(edit).filter(([key]) => settings.includes(key as GenerationSetting)))
-  const next: Record<string, unknown> = { ...input }
-  if (known.model !== undefined) next.model = known.model
-  if (known.aspectRatio !== undefined) next.aspectRatio = known.aspectRatio
-  if (known.size !== undefined) next[kind === 'image' ? 'imageSize' : 'resolution'] = known.size
+/** The user's pick, checked against what the jobs need: a model, size or tier that cannot make them is refused, not sent. */
+function checked(kind: MediaKind, group: GenerationGroup, choice: GenerationChoice | null | undefined) {
+  if (!choice || kind === 'audio') return
+  const model = mediaModel(choice.model)
+  if (!model || !modelsFor(kind, group.jobs).some(m => m.id === model.id)) throw new MediaError('所选模型做不了这次生成，未提交，未扣费。')
+  const size = choice.size ?? group.jobs[0].size
+  if (!sizesFor(model.id, kind, group.jobs).includes(size)) throw new MediaError(`${model.label} 不支持 ${size}，未提交，未扣费。`)
+  if (choice.quality && !model.qualities?.includes(choice.quality)) throw new MediaError(`${model.label} 不支持这个质量档，未提交，未扣费。`)
+  return { model: model.id, size, quality: modelQuality(model, choice.quality) }
+}
+
+/** The pick put into one request. Nothing else the agent asked for changes. */
+function applied<T extends Single>(kind: MediaKind, input: T, pick: ReturnType<typeof checked>): T {
+  if (!pick) return input
+  const next: Record<string, unknown> = { ...input, model: pick.model, [kind === 'image' ? 'imageSize' : 'resolution']: pick.size }
   if (kind === 'image') {
-    if (known.quality !== undefined) next.quality = known.quality
-    // A model without tiers takes none.
-    if (!mediaModel(String(next.model ?? defaultModel.image))?.qualities?.length) delete next.quality
-  } else {
-    if (known.durationSeconds !== undefined) next.durationSeconds = known.durationSeconds
-    if (known.generateAudio !== undefined) next.generateAudio = known.generateAudio
+    if (pick.quality) next.quality = pick.quality
+    else delete next.quality
   }
-  const schema = kind === 'image' ? imageSchema : videoSchema
-  const parsed = schema.safeParse(next)
-  if (!parsed.success) throw new MediaError('确认后的生成参数无效，未提交')
+  const parsed = (kind === 'image' ? imageSchema : videoSchema).safeParse(next)
+  if (!parsed.success) throw new MediaError('所选模型做不了这次生成，未提交，未扣费。')
   return parsed.data as T
 }
 
-/** A shot plan is confirmed as up to two groups, its pictures and its videos; a change applies to every shot. */
+/** A shot plan is shown as up to two groups, its pictures and its videos, each job as it is. */
 export function describePlan(input: SequenceInput): GenerationGroup[] {
   const groups: GenerationGroup[] = []
-  const group = (kind: 'image' | 'video', inputs: Single[]) => {
-    if (!inputs.length) return
-    const all = inputs.map(i => describe(kind, i, inputs.length))
+  const group = (kind: 'image' | 'video', all: GenerationGroup[], prompts: string[]) => {
+    if (!all.length) return
     const first = all[0]
-    const mixed = settings.filter(key => all.some(g => g[key] !== first[key]))
-    groups.push({ ...first, prompt: inputs.length === 1 ? first.prompt : inputs.map((i, n) => `${n + 1}. ${i.prompt}`).join('\n'),
-      references: [...new Set(all.flatMap(g => g.references))], ...(mixed.length && { mixed }) })
+    const mixed = shown.filter(key => all.some(g => g[key] !== first[key]))
+    groups.push({ ...first, count: all.length, outputPath: all.length === 1 ? first.outputPath : undefined,
+      prompt: all.length === 1 ? first.prompt : prompts.map((p, n) => `${n + 1}. ${p}`).join('\n'),
+      references: [...new Set(all.flatMap(g => g.references))], jobs: all.flatMap(g => g.jobs), ...(mixed.length && { mixed }) })
   }
-  group('image', input.shots.flatMap(s => s.image ? [{ ...s.image, requestId: input.requestId }] : []))
-  group('video', input.shots.map(s => ({ ...s.video, requestId: input.requestId, mode: 'reference' as const })))
+  const images = input.shots.flatMap(s => s.image ? [s.image] : [])
+  group('image', images.map(i => describe('image', { ...i, requestId: input.requestId })), images.map(i => i.prompt))
+  // A shot's video refers to its new keyframe as well as to what it names.
+  group('video', input.shots.map(s => {
+    const mode = s.image || s.video.references?.length ? 'reference' as const : 'text' as const
+    return describe('video', { ...s.video, requestId: input.requestId, mode }, 1, s.image ? ['image'] : [])
+  }), input.shots.map(s => s.video.prompt))
   return groups
 }
 
-export function applyPlan(input: SequenceInput, groups: GenerationGroup[], edits: GenerationEdit[] | undefined): SequenceInput {
-  if (!edits?.length) return input
-  const edit = (kind: 'image' | 'video') => edits[groups.findIndex(g => g.kind === kind)]
+function appliedPlan(input: SequenceInput, groups: GenerationGroup[], choices: AgentAnswer['generation']): SequenceInput {
+  const pick = (kind: 'image' | 'video') => { const i = groups.findIndex(g => g.kind === kind); return i < 0 ? undefined : checked(kind, groups[i], choices?.[i]) }
+  const image = pick('image'), video = pick('video')
+  if (!image && !video) return input
   const shots = input.shots.map(shot => {
-    const video = apply('video', { ...shot.video, requestId: input.requestId, mode: 'reference' as const }, edit('video'))
-    const { requestId: _, mode: __, ...videoRest } = video
-    const next: SequenceInput['shots'][number] = { ...shot, video: { ...videoRest, durationSeconds: video.durationSeconds as number } }
+    const { requestId: _, mode: __, ...v } = applied('video', { ...shot.video, requestId: input.requestId, mode: 'reference' as const }, video)
+    const next: SequenceInput['shots'][number] = { ...shot, video: { ...v, durationSeconds: shot.video.durationSeconds } }
     if (shot.image) {
-      const { requestId: _r, ...image } = apply('image', { ...shot.image, requestId: input.requestId }, edit('image'))
-      next.image = image
+      const { requestId: _r, ...i } = applied('image', { ...shot.image, requestId: input.requestId }, image)
+      next.image = i
     }
     return next
   })
   const parsed = sequenceSchema.safeParse({ ...input, shots })
-  if (!parsed.success) throw new MediaError('确认后的分镜参数无效，未提交')
+  if (!parsed.success) throw new MediaError('所选模型做不了这次分镜，未提交，未扣费。')
   return parsed.data
 }
 
-export const cancelled = () => new MediaError('用户取消了这次生成，未提交。可以按用户的意见调整模型、画幅或时长后再提出，或先问用户想要的参数。')
+export const cancelled = () => new MediaError('用户取消了这次生成，未提交，未扣费。')
 
-/** Keeps a confirmed request, so the agent asking again with the same request ID is not asked twice. */
+/** Asks once per request: the agent repeating a request it already had confirmed, or already sent, is not asked again. */
 export class Confirmations {
-  private answered = new Map<string, { asked: string; final: unknown }>()
+  private answered = new Map<string, unknown>()
   private turns = new Set<string>()
   constructor(private confirm?: Confirm) {}
-  async single<T extends Single>(turn: string, kind: MediaKind, input: T, submitted: boolean): Promise<T> {
-    if (!this.confirm || kind === 'audio') return input
-    const key = JSON.stringify([turn, kind, input.requestId]), asked = JSON.stringify(input)
-    const known = this.answered.get(key)
-    if (known?.asked === asked) return known.final as T
-    if (submitted || this.turns.has(turn)) return input
-    const answer = await this.confirm([describe(kind, input)])
+  private async ask<T>(turn: string, key: string, input: T, groups: () => GenerationGroup[], submitted: boolean, apply: (g: GenerationGroup[], a: AgentAnswer) => T): Promise<T> {
+    if (this.answered.has(key)) return this.answered.get(key) as T
+    if (!this.confirm || submitted || this.turns.has(turn)) return input
+    const shownGroups = groups()
+    const answer = await this.confirm(shownGroups)
     if (!answer.approved) throw cancelled()
+    const final = apply(shownGroups, answer)
     if (answer.allowForTurn) this.turns.add(turn)
-    const final = apply(kind, input, answer.generation?.[0])
-    this.answered.set(key, { asked, final })
+    this.answered.set(key, final)
     return final
   }
-  async plan(turn: string, input: SequenceInput, submitted: boolean): Promise<SequenceInput> {
-    if (!this.confirm) return input
-    const key = JSON.stringify([turn, 'plan', input.requestId]), asked = JSON.stringify(input)
-    const known = this.answered.get(key)
-    if (known?.asked === asked) return known.final as SequenceInput
-    if (submitted || this.turns.has(turn)) return input
-    const groups = describePlan(input)
-    const answer = await this.confirm(groups)
-    if (!answer.approved) throw cancelled()
-    if (answer.allowForTurn) this.turns.add(turn)
-    const final = applyPlan(input, groups, answer.generation)
-    this.answered.set(key, { asked, final })
-    return final
+  single<T extends Single>(turn: string, kind: MediaKind, input: T, submitted: boolean): Promise<T> {
+    if (kind === 'audio') return Promise.resolve(input)
+    return this.ask(turn, JSON.stringify([turn, kind, input]), input, () => [describe(kind, input)], submitted,
+      (groups, answer) => applied(kind, input, checked(kind, groups[0], answer.generation?.[0])))
+  }
+  plan(turn: string, input: SequenceInput, submitted: boolean): Promise<SequenceInput> {
+    return this.ask(turn, JSON.stringify([turn, 'plan', input]), input, () => describePlan(input), submitted,
+      (groups, answer) => appliedPlan(input, groups, answer.generation))
   }
 }
-
-export const generationSettings = settings
