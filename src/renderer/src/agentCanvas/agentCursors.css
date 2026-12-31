@@ -1,6 +1,7 @@
 .agent-cursors { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:6; }
 .agent-cursor { position:absolute; left:0; top:0; visibility:hidden; opacity:0; transition:opacity .25s, visibility 0s .25s; will-change:transform; }
-.agent-cursor[data-on] { visibility:visible; opacity:1; transition:opacity .25s; }
+/* Not visible on its own account: the canvas may be hidden behind a list or a preview. */
+.agent-cursor[data-on] { visibility:inherit; opacity:1; transition:opacity .25s; }
 /* What somebody works on. It breathes while they are at it. */
 .agent-focus { position:absolute; left:0; top:0; box-sizing:border-box; border:2px solid var(--cursor); border-radius:9px; opacity:0; transition:opacity .25s; }
 .agent-focus[data-on] { opacity:.75; }
@@ -15,6 +16,6 @@
 .agent-cursor span { opacity:.85; flex:none; }
 .agent-cursor[data-left] button { left:auto; right:6px; border-radius:11px 3px 11px 11px; }
 .agent-cursor[data-on][data-away] { opacity:.72; }
-.agent-cursor[data-leaving], .agent-focus[data-leaving] { opacity:0; transition:opacity .4s; animation:none; }
+.agent-cursor[data-leaving], .agent-focus[data-leaving] { opacity:0 !important; transition:opacity .4s; animation:none !important; }
 /* Drawn for an agent. It needs a size, but is never seen. */
 .agent-picture { position:fixed; left:-10000px; top:0; pointer-events:none; }

@@ -164,7 +164,7 @@ async function test(win) {
 
   // A cursor is where something happens, while it happens. It is sampled here from the outside, as a person would see it.
   const watchCursor = `(() => { const c = [...document.querySelectorAll('.agent-cursor')].find(c => c.innerText.includes('甲')), s = c && getComputedStyle(c), m = c && /translate\\(([-\\d.]+)px, ?([-\\d.]+)px/.exec(c.style.transform)
-    return { on: !!c && s.visibility === 'visible' && +s.opacity > .2, x: m ? +m[1] : 0, y: m ? +m[2] : 0, text: c?.querySelector('span')?.innerText ?? '', ring: [...document.querySelectorAll('.agent-focus')].some(f => +getComputedStyle(f).opacity > .2 && f.offsetWidth > 0) } })()`
+    return { on: !!c && s.visibility === 'visible' && +s.opacity > .2, x: m ? +m[1] : 0, y: m ? +m[2] : 0, text: c?.querySelector('span')?.innerText ?? '', ring: (f => { const b = f && +getComputedStyle(f).opacity > .2 && f.getBoundingClientRect(); return b && b.width ? [b.x, b.y, b.width, b.height] : null })(document.querySelector('.agent-focus[data-on]')) } })()`
   const sample = async ms => { const seen = [], from = Date.now(); while (Date.now() - from < ms) { seen.push({ t: Date.now() - from, ...await run(watchCursor) }); await wait(40) } return seen }
   const edit = (id, status, path) => ask('a', { item: { method: status === 'inProgress' ? 'item/started' : 'item/completed', value: { type: 'fileChange', id, status, changes: [{ path, diff: '' }] } } })
   await until(async () => !(await run(watchCursor)).on, 'the cursor goes once its work is done')
@@ -186,13 +186,27 @@ async function test(win) {
   const { picture: found } = await use('a', 'canvas_look', {}), spot = found.pixels.find(([path]) => path === '素材/人物小传.md'), unit = stage.w / found.size[0]
   assert.ok(spot, 'the new file is on the canvas')
   assert.ok(last.x > spot[1] * unit - 8 && last.x < (spot[1] + spot[3]) * unit + 8 && last.y > spot[2] * unit - 8 && last.y < (spot[2] + spot[4]) * unit + 8, 'it ended on the file: ' + [last.x, last.y] + ' in ' + spot.slice(1).map(n => n * unit))
+  const around = (ring, [, x, y, w, h], label) => assert.ok(ring && [stage.x + x * unit, stage.y + y * unit, w * unit, h * unit].every((n, i) => Math.abs(ring[i] + (i < 2 ? 5 : -10) - n) < 6), label + ': ' + ring + ' for ' + [stage.x + x * unit, stage.y + y * unit, w * unit, h * unit])
+  around(visible.findLast(s => s.ring).ring, spot, 'the ring is around the new file alone')
   await until(async () => !(await run(watchCursor)).on, 'gone after looking')
+
+  // One that was there is not new, and after a rename the ring is around the file, not all of its folder.
+  await edit('n2', 'inProgress', note); await wait(700)
+  assert.equal((await run(watchCursor)).text, '修改')
+  // Behind a list or a preview the canvas is hidden, and so is whoever works on it.
+  assert.deepEqual(await run(`(c => { const s = document.querySelector('.canvas-surface'), was = s.style.visibility, at = () => getComputedStyle(c).visibility, before = at(); s.style.visibility = 'hidden'; const behind = at(); s.style.visibility = was; return [before, behind] })(${cursor('甲')})`), ['visible', 'hidden'])
+  await edit('n2', 'completed', note)
+  assert.ok((await use('a', 'canvas_edit', { steps: [{ action: 'rename', path: '素材/人物小传.md', name: '小传.md' }] })).ok)
+  await wait(1100)
+  const renamed = await run(watchCursor), now2 = await use('a', 'canvas_look', {})
+  around(renamed.ring, now2.picture.pixels.find(([path]) => path === '素材/小传.md'), 'the ring after a rename')
+  await until(async () => !(await run(watchCursor)).on, 'gone once more')
 
   // Nothing on the canvas to point at: no cursor, least of all in the middle of it.
   await edit('h1', 'inProgress', join(root, '.notes', 'plan.md')); await edit('h1', 'completed', join(root, '.notes', 'plan.md'))
   await edit('h2', 'inProgress', join(tmp, 'elsewhere.md')); await edit('h2', 'completed', join(tmp, 'elsewhere.md'))
   assert.ok((await sample(1500)).every(s => !s.on), 'nothing is pointed at that is not there')
-  rmSync(note)
+  rmSync(join(root, '素材', '小传.md'))
 
   // A second conversation works at the same time, once on the canvas and once straight on the disk.
   const second = await start('写分镜 乙')

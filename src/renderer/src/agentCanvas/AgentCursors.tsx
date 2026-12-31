@@ -25,7 +25,7 @@ export function AgentCursors({ root }: { root: string }) {
   const marks = useRef(new Map<string, HTMLElement>()), rings = useRef(new Map<string, HTMLElement>())
   /** Where a cursor came from, relative to where it goes, so that it arrives even while the camera moves. */
   const trips = useRef(new Map<string, Trip>())
-  /** Work on something that is not on the canvas yet, by its paths. */
+  /** Work on something that does not exist yet, by its paths. */
   const awaited = useRef(new Map<string, string>())
   const current = useRef(cursors)
   current.current = cursors
@@ -38,25 +38,27 @@ export function AgentCursors({ root }: { root: string }) {
     return () => { off(); useCursors.setState({ cursors: [] }) }
   }, [root])
 
-  const waitFor = (cursor: AgentCursor) => awaited.current.set(cursor.id, cursor.paths.join('\n'))
   const place = useRef<() => boolean>(() => false)
   place.current = () => {
     let moving = false
     const time = performance.now(), spots = new Map<string, number>(), outside: { x: number; y: number }[] = [], done: string[] = []
     for (const cursor of current.current) {
       const mark = marks.current.get(cursor.id), ring = rings.current.get(cursor.id)
-      if (!mark || cursor.leaving) continue
+      if (!mark) continue
       const goal = engine?.cursorPlace(cursor.paths, cursor.id)
       let trip = trips.current.get(cursor.id)
+      // Fading out it still goes with the canvas, and that is all it does.
+      if (cursor.leaving && (!goal || !trip)) continue
+      // It ended while nobody could see it, in a window that was hidden.
+      if (!cursor.busy && !cursor.leaving && Date.now() - cursor.at > LATE && (!trip || time - trip.last > LATE / 2)) { done.push(cursor.id); continue }
+      if (goal?.there !== true && engine?.lacks(cursor.paths)) awaited.current.set(cursor.id, cursor.paths.join('\n'))
       if (!goal) {
-        waitFor(cursor)
         if (trip && time - trip.last > GAP) { mark.removeAttribute('data-on'); ring?.removeAttribute('data-on'); trips.current.delete(cursor.id) }
         if (trip) moving = true
-        if (!cursor.busy) { moving = true; if (Date.now() - cursor.at > LATE) done.push(cursor.id) }
+        if (!cursor.busy) moving = true
         continue
       }
-      if (!goal.there) waitFor(cursor)
-      else if (awaited.current.get(cursor.id) === cursor.paths.join('\n')) {
+      if (goal.there && awaited.current.get(cursor.id) === cursor.paths.join('\n')) {
         awaited.current.delete(cursor.id)
         if (cursor.text === '修改') queueMicrotask(() => renameWork(cursor.id, '新建'))
       }
@@ -66,14 +68,14 @@ export function AgentCursors({ root }: { root: string }) {
       goal.x += beside * 26; goal.y += beside * 30
       // A new place to go, or the next item to take.
       const at = goal.held ?? cursor.at + '\n' + goal.on
-      if (!trip || trip.at !== at) {
+      if (!trip || (trip.at !== at && !cursor.leaving)) {
         const from = trip ?? { x: goal.x + 60, y: goal.y + 50 }
         trip = { at, start: still ? -Infinity : time, time: goal.held && trip ? CARRY : TRAVEL, dx: from.x - goal.x, dy: from.y - goal.y, x: 0, y: 0, last: time }
         trips.current.set(cursor.id, trip)
       }
       trip.last = time
       const k = Math.min(1, (time - trip.start) / trip.time), rest = 1 - ease(k)
-      if (k < 1 || goal.held || !cursor.busy) moving = true
+      if (k < 1 || goal.held || !cursor.busy || cursor.leaving) moving = true
       // It has arrived and nothing is under way any more: from here it rests, then goes.
       if (k < 1 || goal.held || cursor.busy) trip.rest = undefined
       else if (time - (trip.rest ??= time) > REST) done.push(cursor.id)

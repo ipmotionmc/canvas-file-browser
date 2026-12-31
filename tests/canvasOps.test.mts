@@ -334,7 +334,7 @@ test('cursors tell conversations apart and follow the file an agent works on', (
   assert.equal(cursorColor('x', []), cursorColor('x', []))
   const step = (id: string, kind: any, targets: string[], state = 'completed') => ({ id, role: 'tool', text: '', at: 0, state, step: { kind, targets } }) as any
   const messages = [{ id: 'u', role: 'user', text: '', at: 0 } as any, step('1', 'read', ['/p/a.md']), step('2', 'edit', ['src/b.ts'], 'running'), step('3', 'web', ['https://x'])]
-  assert.deepEqual(workingFile({ cwd: '/p', messages }), { key: '2:1', paths: ['/p/src/b.ts'], text: '修改', busy: true, at: 0 })
+  assert.deepEqual(workingFile({ cwd: '/p', messages }), { step: '2', paths: ['/p/src/b.ts'], text: '修改', state: 'running', began: 0, at: 0 })
   assert.deepEqual(workingFile({ cwd: '/p', messages: [step('4', 'list', ['.'])] })!.paths, ['/p'])
   assert.equal(workingFile({ cwd: '/p', messages: messages.slice(0, 1) }), undefined)
 })
@@ -367,7 +367,45 @@ test('a cursor is there while something is done, not while its conversation thin
   assert.deepEqual(now(), [['s', '整理布局', ['/p/c/1.png'], false]])
   act('working', ['/p/d'], '摆放'); act('failed', [], '出错')
   assert.deepEqual(now(), [], 'nothing was done, nothing to look at')
+  follow([], 'completed'); useCursors.setState({ cursors: [] })
+
+  // What the user adds on the way does not hide that the step ends.
+  const added = { id: 'u', role: 'user', text: '', at: 0, steering: true }
+  follow([step('5', 'e.md', 'running'), added]); follow([step('5', 'e.md', 'completed'), added])
+  assert.deepEqual(now(), [['s', '修改', ['/p/e.md'], false]])
+  // One that needs the user's word is not under way, and comes back once it is.
+  follow([step('6', 'f.md', 'running')]); follow([step('6', 'f.md', 'running')], 'waiting')
+  assert.equal(now()[0][3], false, 'it rests, then goes')
+  removeCursor('s'); follow([step('6', 'f.md', 'running')])
+  assert.deepEqual(now(), [['s', '修改', ['/p/f.md'], true]])
+  follow([step('6', 'f.md', 'failed')])
+  assert.deepEqual(now(), [], 'a step that failed changed nothing')
+  // Only the step that made a file says it is new.
+  follow([step('7', 'g.md', 'running')]); renameWork('s', '新建'); follow([step('7', 'g.md', 'completed')])
+  follow([step('7', 'g.md', 'completed'), { ...step('8', 'g.md', 'running'), step: { kind: 'read', targets: ['g.md'] } }])
+  assert.equal(now()[0][1], '读取')
+  // Two at once: the cursor stays with the one that is still going on.
+  follow([step('9', 'h.md', 'running'), step('10', 'i.md', 'completed')])
+  assert.deepEqual(now()[0].slice(2), [['/p/h.md'], true])
+  follow([step('11', 'j.md', 'running', Date.now() - 120_000), step('12', 'k.md', 'completed')])
+  assert.deepEqual(now()[0].slice(2), [['/p/k.md'], false], 'not with one whose end was never heard of')
+  // The canvas tools do not end what the agent does by itself in the meantime.
+  act('working', ['/p/c'], '查看'); follow([step('13', 'l.md', 'running', Date.now() + 5)]); act('done', ['/p/c'], '查看')
+  assert.deepEqual(now(), [['s', '修改', ['/p/l.md'], true]])
+
+  // The end of an earlier step is told late, and does not call the cursor back.
+  act('working', ['/p/m.md'], '重命名'); follow([step('14', 'm.md', 'completed', Date.now() - 300)])
+  assert.deepEqual(now(), [['s', '重命名', ['/p/m.md'], true]])
+
   act('working', ['/p/e'], '摆放'); follow([], 'completed')
   assert.deepEqual(now(), [['s', '摆放', ['/p/e'], false]], 'its last step rests as well')
-  removeCursor('s')
+  useCursors.setState({ cursors: [] })
+
+  // Colours are free again when a conversation ends, also while another project is open.
+  const others = Array.from({ length: 8 }, (_, i) => ({ ...session, id: 'old' + i, projectRoot: '/old', messages: [step('1', 'a.md', 'running')] }))
+  followSessions('/old', others, new Map())
+  useCursors.setState({ cursors: [] })
+  followSessions('/p', [...others.map(o => ({ ...o, status: 'completed' })), ...Array.from({ length: 8 }, (_, i) => ({ ...session, id: 'new' + i, messages: [step('1', i + '.md', 'running')] }))], new Map())
+  assert.equal(new Set(useCursors.getState().cursors.map(c => c.color)).size, 8)
+  followSessions('/p', [], new Map()); useCursors.setState({ cursors: [] })
 })
