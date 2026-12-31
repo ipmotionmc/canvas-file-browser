@@ -3,6 +3,11 @@ import { PRODUCT_NAME, PRODUCT_NAME_EN } from '@core/brand'
 // UI copy only. Filenames, user messages and creative instructions stay in their source language.
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
   "撤销": ["Undo", "復原"],
+  "匿名使用统计": ["Anonymous usage statistics", "匿名使用統計"],
+  "只有次数、版本、系统、模型名称、耗时和出错类别，用来改进唐伯虎。不包含对话、提示词、文件名、路径和账号。每次安装用一个随机编号，关闭后编号会删除。": ["Only counts, the version, the system, model names, times and kinds of errors, to make Bohu better. Never conversations, prompts, file names, paths or your account. Each installation has a random number, which is deleted when you turn this off.", "只有次數、版本、系統、模型名稱、耗時和出錯類別，用來改進唐伯虎。不包含對話、提示詞、檔案名稱、路徑和帳號。每次安裝用一個隨機編號，關閉後編號會刪除。"],
+  "唐伯虎会匿名统计使用次数和出错类别，用来改进产品。": ["Bohu counts, anonymously, how often things are used and which kinds of errors happen, to get better.", "唐伯虎會匿名統計使用次數和出錯類別，用來改進產品。"],
+  "不包含对话、提示词、文件名和账号，可随时在「设置 → 问题反馈」关闭。": ["Never conversations, prompts, file names or your account. Turn it off any time in Settings → Report a problem.", "不包含對話、提示詞、檔案名稱和帳號，可隨時在「設定 → 問題回報」關閉。"],
+  "关闭统计": ["Turn off", "關閉統計"],
   "移动": ["Moving", "移動"],
   "打开这个对话": ["Open this conversation", "開啟這個對話"],
   "新建": ["New", "新建"],

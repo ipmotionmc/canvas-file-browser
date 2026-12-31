@@ -50,6 +50,13 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     /** Packs everything into one file in the downloads folder and returns its name. */
     export: (words: string): Promise<string> => ipc.invoke('logs:export', words),
   },
+  /** How the client is used, in numbers only. Client window only. */
+  usageReports: {
+    state: (): Promise<import('@core/usageReports').UsageReportsState> => ipc.invoke('usage-reports:state'),
+    /** The person has seen what is counted. */
+    told: (): Promise<void> => ipc.invoke('usage-reports:told'),
+    turn: (on: boolean): Promise<import('@core/usageReports').UsageReportsState> => ipc.invoke('usage-reports:turn', on),
+  },
   mediaSettings: {
     read: (): Promise<import('@core/mediaSettings').MediaSettings> => ipc.invoke('media:settings'),
     save: (patch: import('@core/mediaSettings').MediaKeyPatch | null): Promise<import('@core/mediaSettings').MediaSettings> =>

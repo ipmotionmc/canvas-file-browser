@@ -61,7 +61,7 @@ export function installOnStart(store: UpdateStore | undefined) {
   }
 }
 
-export function registerUpdates(store: UpdateStore | undefined, busy: () => boolean) {
+export function registerUpdates(store: UpdateStore | undefined, busy: () => boolean, broken?: () => void) {
   const windowsApp = installedOnWindows(store) ? windowsPreferences(join(app.getPath('userData'), 'updates')) : undefined
   const self = windowsApp && windowsSelf()
   let staged: ReturnType<WindowsUpdater['staged']>
@@ -173,6 +173,8 @@ export function registerUpdates(store: UpdateStore | undefined, busy: () => bool
       send({ phase: 'ready', progress: 100 })
     } catch (error) {
       console.warn('[update]', error instanceof Error ? error.message : 'check failed')
+      // Only looking for an update fails whenever there is no network.
+      if (state.phase === 'downloading') broken?.()
       send({ phase: 'failed', ...cleared })
     }
   }

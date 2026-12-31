@@ -29,6 +29,7 @@ import { installOnStart, registerUpdates } from './updates/service'
 import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
 import { systemBinary } from './media/ffmpeg'
 import { startDiagnostics } from './diagnostics/service'
+import { startUsageReports } from './usageReports/service'
 import { sampleProject } from './sample'
 
 configureProfile()
@@ -44,6 +45,7 @@ protocol.registerSchemesAsPrivileged([
 
 let workspace: Workspace | undefined
 let diagnostics: ReturnType<typeof startDiagnostics> | undefined
+let usage: ReturnType<typeof startUsageReports> | undefined
 let browserTask: ReturnType<typeof attachBrowser> | undefined
 
 const callers = new WeakMap<Electron.WebContents, Caller>()
@@ -197,6 +199,7 @@ function createWindow() {
   win.once('closed', () => { if (workbench === win) workbench = undefined })
   attachUpdates?.(win)
   diagnostics?.window(win)
+  usage?.window(win)
   attachWindowFrame(win)
   attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => workspace?.root ?? null)
@@ -239,6 +242,7 @@ async function startWorkspace() {
     return
   }
   diagnostics = startDiagnostics(mainWindow)
+  usage = startUsageReports(mainWindow, version)
   const config = await loadMediaConfig(userData)
   // The app's own key instead of the Keychain, which asks unsigned builds for the Mac password.
   const vault = new FileVault(userData, safeStorage)
@@ -269,7 +273,7 @@ async function startWorkspace() {
       note.show()
     },
     openExternal: url => shell.openExternal(url),
-    media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
+    media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); usage?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
     browser: async (...args) => {
       if (!browserTask) throw Error('请打开客户端工作区')
       return browserTask(...args)
@@ -287,8 +291,8 @@ async function startWorkspace() {
   registerHistoryIpc(host.history, root)
   await host.start()
   const { media, agents, capture } = host
-  agents.subscribe(session => diagnostics?.session(session))
-  bohu.watch(() => media.refreshProvider())
+  agents.subscribe(session => { diagnostics?.session(session); usage?.session(session) })
+  bohu.watch(() => { media.refreshProvider(); if (bohu.signedIn()) usage?.say('sign_in', {}) })
   registry.handle('media:settings', (caller, patch?: unknown) => {
     if (patch === undefined) return { ...keys.status(), service: media.remote }
     if (media.hasActiveJobs) return keys.status('busy')
@@ -304,7 +308,7 @@ async function startWorkspace() {
   ipcMain.handle('project:settled', (event, id: number, reason?: string) => { mainWindow(event); settled.get(id)?.(reason) })
   registerNativeAgentIpc(registry, agents, root)
   registerRecordingIpc(capture, root, (id, cwd) => host.ownsSession(id, cwd), () => host.recordingStopped())
-  attachUpdates = registerUpdates(release, () => shuttingDown || host.busy)
+  attachUpdates = registerUpdates(release, () => shuttingDown || host.busy, () => usage?.say('error', { area: 'update' }))
   ready = true
   createWindow()
   void phone.resume()

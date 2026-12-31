@@ -22,6 +22,7 @@ type User struct {
 	Hash      string
 	AccountID string // the quota center's account, "" until linked
 	CreatedAt int64
+	Admin     bool // may open the site's admin page
 }
 
 func openStore(file string) (*Store, error) {
@@ -63,7 +64,20 @@ CREATE TABLE IF NOT EXISTS device_codes (
   device_name TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );`)
-	return &Store{db}, err
+	if err != nil {
+		return nil, err
+	}
+	// Added after the first release.
+	var has int
+	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'admin'").Scan(&has); err != nil {
+		return nil, err
+	}
+	if has == 0 {
+		if _, err := db.Exec("ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return nil, err
+		}
+	}
+	return &Store{db}, nil
 }
 
 func now() int64 { return time.Now().UnixMilli() }
@@ -82,14 +96,14 @@ func digest(s string) string {
 func (s *Store) scanUser(row *sql.Row) (*User, error) {
 	var u User
 	var account sql.NullString
-	if err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Hash, &account, &u.CreatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Hash, &account, &u.CreatedAt, &u.Admin); err != nil {
 		return nil, err
 	}
 	u.AccountID = account.String
 	return &u, nil
 }
 
-const userCols = "id, email, name, password_hash, account_id, created_at"
+const userCols = "id, email, name, password_hash, account_id, created_at, admin"
 
 func (s *Store) CreateUser(email, name, hash string) (*User, error) {
 	u := &User{ID: "u_" + randomHex(8), Email: email, Name: name, Hash: hash, CreatedAt: now()}
@@ -116,7 +130,7 @@ func (s *Store) NewSession(userID string, ttl time.Duration) (string, error) {
 }
 
 func (s *Store) SessionUser(token string) (*User, error) {
-	return s.scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.name, u.password_hash, u.account_id, u.created_at
+	return s.scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.name, u.password_hash, u.account_id, u.created_at, u.admin
 		FROM sessions x JOIN users u ON u.id = x.user_id WHERE x.token_hash = ? AND x.expires_at > ?`, digest(token), now()))
 }
 
@@ -132,7 +146,7 @@ func (s *Store) NewDevice(userID, name string) (string, error) {
 }
 
 func (s *Store) DeviceUser(token string) (*User, error) {
-	u, err := s.scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.name, u.password_hash, u.account_id, u.created_at
+	u, err := s.scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.name, u.password_hash, u.account_id, u.created_at, u.admin
 		FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?`, digest(token)))
 	if err == nil {
 		s.db.Exec("UPDATE devices SET last_used_at = ? WHERE token_hash = ?", now(), digest(token))
@@ -166,4 +180,31 @@ func (s *Store) TakeDeviceCode(code string) (*DeviceCode, error) {
 	err := s.db.QueryRow("DELETE FROM device_codes WHERE code_hash = ? AND expires_at > ? RETURNING user_id, challenge, redirect_uri, device_name",
 		digest(code), now()).Scan(&c.UserID, &c.Challenge, &c.RedirectURI, &c.DeviceName)
 	return &c, err
+}
+
+// SetAdmin lets a user into the admin page, or no longer. False when there is no such user.
+func (s *Store) SetAdmin(email string, on bool) (bool, error) {
+	res, err := s.db.Exec("UPDATE users SET admin = ? WHERE email = ?", on, email)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *Store) Admins() ([]string, error) {
+	rows, err := s.db.Query("SELECT email FROM users WHERE admin = 1 ORDER BY email")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		out = append(out, email)
+	}
+	return out, rows.Err()
 }
