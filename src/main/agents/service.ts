@@ -28,7 +28,7 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
-import { choiceAnswer, choiceQuestions, costAnswer, costQuestion, switched } from '../media/confirm'
+import { costAnswer, costQuestion, promptAnswer, promptQuestion } from '../media/confirm'
 
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
@@ -535,18 +535,17 @@ export class AgentService {
         confirm: async groups => {
           // Asked for first: right after the start the prices are not known yet, and nobody agrees to pay an amount that is not shown.
           const caps = await this.deps.media?.freshCapabilities()
-          // First the prompt and the model, then, with the model known, what it costs: two cards, three steps.
-          // Without the prompt step and with one model to use, there is nothing to choose: straight to the cost.
-          const first = choiceQuestions(groups, caps?.prices, caps?.models, this.confirmPrompt)
-          const picked = !first.questions.length ? choiceAnswer(true, undefined, groups)
-            : choiceAnswer(...await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail: first.detail, questions: first.questions })
-              .then(a => [a.approved, a.answers] as const), groups)
-          if (!picked.approved) return picked
-          const chosen = groups.map((g, i) => picked.models?.[i] ? switched(g, picked.models[i]!) : g)
+          // First the prompt, unless the user turned that off, then what it costs. The model is the agent's, as agreed with the user.
+          if (this.confirmPrompt) {
+            const { detail, question } = promptQuestion(groups)
+            const said = await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail, questions: [question] })
+            const answer = promptAnswer(said.approved, said.answers?.[question.id])
+            if (!answer.approved) return answer
+          }
           const balance = await this.deps.mediaBalance?.().catch(() => undefined)
-          const cost = costQuestion(chosen, caps?.prices, balance)
+          const cost = costQuestion(groups, caps?.prices, balance)
           const paid = await sink.request({ kind: 'question', purpose: 'generation', title: '确认扣费', detail: '', questions: [cost] })
-          return { ...costAnswer(paid.approved, paid.answers?.[cost.id]), models: picked.models }
+          return costAnswer(paid.approved, paid.answers?.[cost.id])
         },
         report: (id, state, text, path) => {
           if (signal.aborted) return

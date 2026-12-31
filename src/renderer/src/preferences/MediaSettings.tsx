@@ -40,7 +40,7 @@ function PromptConfirmation() {
   return <label className="pref-row media-confirm">
     <span>
       {t('生成前确认提示词')}
-      <span className="media-confirm-detail">{t('关闭后不再询问提示词，仍会请你选模型、确认扣费。')}</span>
+      <span className="media-confirm-detail">{t('关闭后不再询问提示词，仍会请你确认扣费。')}</span>
     </span>
     <input type="checkbox" role="switch" checked={on ?? true} disabled={on === undefined}
       onChange={e => { const next = e.target.checked; set(next); void window.desktop.agent.setPromptConfirmation(next).catch(() => set(!next)) }} />

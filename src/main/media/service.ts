@@ -400,7 +400,8 @@ export class MediaService {
     const turn = scope.sessionId + ':' + scope.turnId
     const ask = async <T extends ImageInput | VideoInput | AudioInput>(kind: MediaKind, input: T) => {
       const named = this.named(kind, input)
-      return this.submit(scope, kind, await confirmations.single(turn, kind, named, this.submitted(scope, named.requestId)))
+      await confirmations.single(turn, kind, named, this.submitted(scope, named.requestId))
+      return this.submit(scope, kind, named)
     }
     return createMediaBridge({
       capabilities: () => this.freshCapabilities(),
@@ -415,7 +416,8 @@ export class MediaService {
       sequence: async (input) => {
         // Through the schema again, so a plan read back from disk compares equal key for key.
         const named = sequenceSchema.parse({ ...input, shots: input.shots.map(s => ({ ...s, video: this.named('video', s.video), ...(s.image && { image: this.named('image', s.image) }) })) })
-        return this.sequences.enqueue(scope, await confirmations.plan(turn, named, this.sequences.has(scope, input.requestId)), context?.signal)
+        await confirmations.plan(turn, named, this.sequences.has(scope, input.requestId))
+        return this.sequences.enqueue(scope, named, context?.signal)
       },
       sequenceStatus: ({ requestId, waitSeconds, stop }) =>
         this.sequences.status(scope, requestId, waitSeconds, stop, context?.signal),
