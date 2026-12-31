@@ -29,6 +29,13 @@ import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
 
+/** A pick per group: null to keep the agent's, or a model with an optional size and tier, all short strings. The media tools check the values. */
+export function generationChoices(value: unknown, groups: number) {
+  const short = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 60
+  return Array.isArray(value) && value.length <= groups && value.every(c => c === null || (typeof c === 'object' && !Array.isArray(c) &&
+    Object.keys(c).every(k => ['model', 'size', 'quality'].includes(k)) && short(c.model) && (c.size === undefined || short(c.size)) && (c.quality === undefined || short(c.quality))))
+}
+
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
 interface Dependencies {
   directory: string
@@ -638,6 +645,8 @@ export class AgentService {
         if (!Array.isArray(values) || !values.length || values.some(value => typeof value !== 'string' || !value.trim() || value.length > 10000)) throw new Error('请回答每一个问题后再提交')
       }
     }
+    if (answer.approved && request.kind === 'generation' && answer.generation !== undefined && !generationChoices(answer.generation, request.generation?.length ?? 0))
+      throw new Error('所选模型无效，请重新选择')
     run.answers.delete(requestId)
     session.requests = session.requests.filter(request => request.id !== requestId)
     session.status = session.requests.length ? 'waiting' : 'running'

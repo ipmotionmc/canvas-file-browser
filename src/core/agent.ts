@@ -82,10 +82,21 @@ export interface ToolStep {
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
 export interface AgentQuestion { id: string; question: string; options?: string[]; secret?: boolean; multiple?: boolean }
 export type ApprovalMode = 'ask' | 'turn' | 'session'
-/** What one job will be charged for: its model, its price key (size, and tier where the model has them), and a video's length. */
-export interface GenerationWork { model: string; size: string; seconds?: number }
+/** One job as it will be sent: what it costs and which models could make it. */
+export interface GenerationJob {
+  model: string
+  /** Picture size or video resolution; "text" or "video" for a recording. */
+  size: string
+  quality?: string
+  seconds?: number
+  ratio?: string
+  mode?: 'text' | 'reference' | 'frames'
+  referenceKinds: ('image' | 'video' | 'audio')[]
+}
+/** The user's pick for a group: another model, and its size and tier. Applied to every job of the group. */
+export interface GenerationChoice { model: string; size?: string; quality?: string }
 /** One group of generations the user is told about before paying: a single job, or the pictures or videos of a shot plan.
- * The agent decides every setting; the user only confirms or cancels. */
+ * The agent decides the prompt, shape and length; the user may pick another model, size or tier, then confirms or cancels. */
 export interface GenerationGroup {
   kind: 'image' | 'video' | 'audio'
   /** How many jobs share these settings. */
@@ -103,8 +114,8 @@ export interface GenerationGroup {
   generateAudio?: boolean
   /** Settings the shots of a plan differ in, shown as such. */
   mixed?: ('model' | 'aspectRatio' | 'size' | 'quality' | 'durationSeconds' | 'generateAudio')[]
-  /** Each job, for the price: a plan's shots may differ in length or model. */
-  works: GenerationWork[]
+  /** Each job: a plan's shots may differ in length, shape or model. */
+  jobs: GenerationJob[]
 }
 export interface AgentRequest {
   id: string
@@ -120,7 +131,9 @@ export interface AgentRequest {
   /** kind generation: what the agent is about to generate and what it costs, for the user to confirm. */
   generation?: GenerationGroup[]
 }
-export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
+export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]>
+  /** kind generation: the model, size or tier the user picked, per group; null keeps the agent's. */
+  generation?: (GenerationChoice | null)[] }
 /** Where a conversation branched off. The source may live in another project or on another computer. */
 export interface SessionOrigin { session: string; message: string; at: number }
 export interface AgentSession {
