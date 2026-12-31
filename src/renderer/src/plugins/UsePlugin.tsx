@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { ArrowRight, FileSearch, FolderPlus } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Cloud, FileSearch, FolderPlus } from 'lucide-react'
 import type { PluginInfo, PluginLoan } from '@core/plugins'
 import type { ProjectItem } from '@core/projects'
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { phone } from '../sources/runtime'
+import { newKinds } from '../projects/kinds'
+import { asked } from './asked'
 import { PluginIcon, tintOf } from './look'
+import { makeProject } from './PickProject'
 import { pluginName, showPlugins, usePlugins } from './store'
 import './share.css'
 
@@ -14,27 +16,10 @@ const words = (error: unknown) => (error instanceof Error ? error.message : Stri
 const last = (path: string) => path.split(/[/\\]/).filter(Boolean)
 type Choice = Extract<PluginLoan, { state: 'choose' }>
 
-/** A dialog of its own, until one of its buttons ends it. */
-export function asked<T>(show: (done: (value: T) => void) => ReactNode) {
-  return new Promise<T>((resolve) => {
-    const previous = document.activeElement, container = document.createElement('div')
-    // Inside the workbench, where its colours apply.
-    ;(document.querySelector('.wb') ?? document.body).append(container)
-    const root = createRoot(container)
-    root.render(show((value) => {
-      if (!container.isConnected) return
-      container.remove()
-      setTimeout(() => root.unmount())
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
-      resolve(value)
-    }))
-  })
-}
-
 /** Where the data of a plugin goes that keeps it with another one. */
 function Choose({ plugin, id, loan, done }: { plugin: PluginInfo; id: string; loan: Choice; done: (path?: string) => void }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), dialog = useRef<HTMLDialogElement>(null), [items, setItems] = useState<ProjectItem[]>(), [error, fail] = useState('')
-  const lender = usePlugins((s) => s.list.find((p) => p.id === id && p.state === 'on')), name = tr(loan.name), making = loan.kinds.find((k) => k.create && k.suffix)
+  const lender = usePlugins((s) => s.list.find((p) => p.id === id && p.state === 'on')), name = tr(loan.name), making = newKinds(loan.kinds)
   useEffect(() => { dialog.current!.showModal(); void window.desktop.projects.list([], []).then((all) => setItems(all.filter((p) => p.plugin === id && p.listed)), () => setItems([])) }, [])
   const from = async (work: Promise<string | null>) => { fail(''); try { const path = await work; if (path) done(path) } catch (error) { fail(words(error)) } }
   return <dialog ref={dialog} className="wb-dialog use-dialog" aria-labelledby="use-title" style={lender && tintOf(lender)} onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); done() }}>
@@ -42,9 +27,9 @@ function Choose({ plugin, id, loan, done }: { plugin: PluginInfo; id: string; lo
       <h3 id="use-title">{tr('「{plugin}」的数据放在哪里？').replace('{plugin}', pluginName(plugin, locale))}</h3>
       <p>{tr('它用「{name}」保存数据，只能读写你选的这个项目。每个使用它的人看到的是同一份。').replace('{name}', name)}</p>
       <ul>
-        {making && <li><button type="button" autoFocus onClick={() => void from(window.desktop.projects.create(making.plugin + '/' + making.kind))}><FolderPlus /><span><strong>{tr('新建一个')}</strong><small>{tr('选择名称和位置')}</small></span></button></li>}
+        {making.map((kind, i) => <li key={'new:' + kind.kind}><button type="button" autoFocus={!i} onClick={() => void from(makeProject(kind))}>{kind.pick ? <Cloud /> : <FolderPlus />}<span><strong>{kind.pick ? kind.locales?.[locale]?.title ?? kind.title : tr('新建一个')}</strong><small>{tr(kind.pick ? '先选择内容，再选择放在哪里' : '选择名称和位置')}</small></span></button></li>)}
         {items?.map((item) => <li key={item.path}><button type="button" title={item.path} onClick={() => done(item.path)}>{lender ? <PluginIcon plugin={lender} /> : <FileSearch />}<span><strong>{last(item.path).at(-1)}</strong><small>{last(item.path).slice(-3, -1).join(' / ')}</small></span></button></li>)}
-        {loan.kinds.map((kind) => <li key={kind.kind}><button type="button" onClick={() => void from(window.desktop.projects.adopt(kind.plugin + '/' + kind.kind))}><FileSearch /><span><strong>{tr('打开已有的文件')}</strong><small>{kind.files.join('、')}</small></span></button></li>)}
+        {loan.kinds.filter((k) => !k.pick).map((kind) => <li key={kind.kind}><button type="button" onClick={() => void from(window.desktop.projects.adopt(kind.plugin + '/' + kind.kind))}><FileSearch /><span><strong>{tr('打开已有的文件')}</strong><small>{kind.files.join('、')}</small></span></button></li>)}
       </ul>
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" onClick={() => done()}>{tr('取消')}</button></footer>

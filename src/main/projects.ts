@@ -104,16 +104,22 @@ export class ProjectList {
     if (!found) throw Error('这种项目的插件没有启用，请先在「插件」里启用')
     return found
   }
-  /** A new folder with the note that says which plugin shows it. The plugin makes its file when it is opened. */
-  async create(place: string, name: string, key: string) {
+  /** A name that a folder can have. */
+  named(name: string) { return named(String(name)) }
+  /** A new folder with the note that says which plugin shows it. @param content of its file. Without it the plugin makes the file when it is opened. */
+  async create(place: string, name: string, key: string, content?: string) {
     if (typeof place !== 'string' || !isAbsolute(place)) throw Error('请选择项目的位置')
     const folder = named(String(name)), kind = this.kind(key)
     if (!folder) throw Error('请填写项目名称')
     if (!kind.suffix) throw Error('这个插件不能新建项目')
+    if (kind.pick && !content) throw Error('请先选择内容')
     place = await fs.realpath(place).catch(() => { throw Error('选择的位置已不存在') })
     const dir = join(place, folder)
     await fs.mkdir(dir).catch((error) => { throw Error(error.code === 'EEXIST' ? '这个位置已有「' + folder + '」，请换一个名称' : '无法在这个位置新建文件夹') })
-    await this.note(dir, { plugin: kind.plugin, kind: kind.kind, file: folder + kind.suffix })
+    try {
+      if (content !== undefined) await fs.writeFile(join(dir, folder + kind.suffix), content, { flag: 'wx' })
+      await this.note(dir, { plugin: kind.plugin, kind: kind.kind, file: folder + kind.suffix })
+    } catch (error) { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); throw error }
     this.state.place = place
     await this.save()
     return dir

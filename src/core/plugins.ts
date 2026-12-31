@@ -13,6 +13,8 @@ export const permissionLabels = {
   'project:read': '读取整个项目的文件',
   'project:write': '修改整个项目的文件',
   network: '访问网络',
+  /** Implied by "signIn". */
+  account: '在浏览器里登录它的网站',
   /** Implied by "uses". */
   plugins: '使用其他插件',
   /** Asked for by "main", or implied by "server". */
@@ -34,6 +36,7 @@ export const permissionPoints = {
   'project:read': { label: permissionLabels['project:read'], about: '不只是打开的那个文件，项目里的其他文件也能读到。' },
   'project:write': { label: permissionLabels['project:write'], about: '可以新建、修改和删除项目里的文件。' },
   network: { label: permissionLabels.network, about: '界面可以连接任何网站，它读到的内容也就可能被发送出去。' },
+  account: { label: permissionLabels.account, about: '打开系统的浏览器，登录插件写明的网站。密码只在那个网站上填写，插件拿到的是登录凭证，用它读写你在那里的内容。' },
   plugins: { label: permissionLabels.plugins, about: '通过它列出的插件，读写你选择的那个项目，碰不到别的项目。具体能做什么由那个插件决定。' },
   backend: { label: permissionLabels.backend, about: '界面之外的程序，只能读写获准的文件夹。它总是可以联网，要让插件完全离线，这一项也要关掉。' },
   process: { label: permissionLabels.process, about: '它启动的程序和你有一样的权限，可以读写电脑上的任何文件。只留给完全信任的插件。' },
@@ -76,6 +79,8 @@ const view = z.strictObject({
   /** Lets a conversation work with an opened item. Only the short line is known beforehand, the guide is read when it is needed. */
   agent: z.strictObject({ use: z.string().min(1).max(120), guide: inside.regex(/\.md$/) }).optional(),
 })
+/** Only on this computer may it be without encryption, for trying things out. */
+const site = z.string().max(200).regex(/^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/127\.0\.0\.1:\d+)$/, '填写网站地址，例如 https://www.example.com')
 const named = z.strictObject({ name: z.string().min(1).max(40).optional(), description: z.string().max(200).optional() })
 const projectWords = z.strictObject({ title: z.string().min(1).max(40).optional(), create: z.string().min(1).max(40).optional(), tabs: z.string().min(1).max(40).optional(), examples: z.string().min(1).max(120).array().max(3).optional() })
 export const pluginManifest = z.strictObject({
@@ -112,6 +117,8 @@ export const pluginManifest = z.strictObject({
     files: glob.array().min(1).max(20),
     /** Offers "new". Without it only what is there already can be opened. */
     create: z.string().min(1).max(20).optional(),
+    /** What a new one is about is chosen in this page first, such as something that is in the cloud already. Its place on the disk comes after that. */
+    pick: inside.regex(/\.html$/, '选择页需为 .html 文件').optional(),
     /** Its page has several things in it, and each opens in a tab of the workspace. This is the name of the first tab, with all of them. */
     tabs: z.string().min(1).max(20).optional(),
     /** How a conversation in such a project works with it. */
@@ -133,6 +140,8 @@ export const pluginManifest = z.strictObject({
     /** Starts with the client and stays. Otherwise it ends some minutes after its last page. */
     keep: z.boolean().optional(),
   }).optional(),
+  /** Websites it signs in to in the browser of the system. It opens no others there. */
+  signIn: site.array().min(1).max(3).optional(),
   /** Its program may be used by other plugins, on a project the user chooses for them. What they can ask is up to the program. */
   provides: z.strictObject({ /** For the user, before another plugin may use it. */ about: z.string().min(1).max(60), /** For whoever writes such a plugin. */ docs: inside.regex(/\.md$/, '接口说明需为 .md 文件') }).optional(),
   /** Plugins whose programs its pages use. */
@@ -222,14 +231,16 @@ export interface PluginOffer {
 export interface PluginUser { id: string; name: string; owner: boolean }
 /** What a page gets when it wants to use another plugin. Before that the user may have something to choose or to install. */
 export type PluginLoan = { state: 'ready'; name: string; project?: { name: string } } | { state: 'choose'; name: string; kinds: ProjectKind[] } | { state: 'missing' | 'off'; name: string }
-export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true }
+export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true; /** It chooses what a new project is about. */ pick?: true }
+/** What the browser came back with. `redirect` is the address it came to, which the website wants to see again. */
+export interface PluginSignIn { code: string; state: string; redirect: string }
 /** What an enabled plugin can open as a project of its own. */
-export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; files: string[]; suffix?: string; /** Name of the tab with everything in it. */ tabs?: string; examples?: string[]; locales?: Partial<Record<Locale, { title?: string; create?: string; tabs?: string; examples?: string[] }>> }
+export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; /** It is chosen in a page first. */ pick?: true; files: string[]; suffix?: string; /** Name of the tab with everything in it. */ tabs?: string; examples?: string[]; locales?: Partial<Record<Locale, { title?: string; create?: string; tabs?: string; examples?: string[] }>> }
 /** One of the things in a plugin's project. */
 export interface ProjectTab { id: string; name: string }
 /** What the user has in front of them there, for the next message. With a label it is shown above the composer. */
 export interface ProjectContext { id: string; text: string; label?: string }
-export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.uses ? ['plugins' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.signIn ? ['account' as const] : []), ...(m.uses ? ['plugins' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
 export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
@@ -295,6 +306,7 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   for (const p of m.projects ?? []) {
     need(p.entry, 'projects.' + p.id)
     if (p.create && !createSuffix(p)) problems.push('projects.' + p.id + '：create 需要形如 *.ext 的匹配规则')
+    if (p.pick) { need(p.pick, 'projects.' + p.id + '.pick'); if (!p.create) problems.push('projects.' + p.id + '.pick：需要同时填写 create') }
     for (const file of [p.agent?.guide, p.agent?.tools]) if (file) need(file, 'projects.' + p.id + '.agent')
     if (p.agent?.tools && !m.server) problems.push('projects.' + p.id + '.agent.tools：需要同时填写 server')
   }
@@ -365,6 +377,8 @@ export const pluginCalls = {
   'tabs.open': { ui: true, project: true, args: z.tuple([tabId.nullable()]), doc: 'tabs.open(id | null)。打开或切到一项，null 回到第一个标签。' },
   'plugins.use': { ui: true, app: true, args: z.tuple([pluginId, z.strictObject({ choose: z.boolean().optional() }).optional()]),
     doc: 'use(id, { choose }?) → { name, project, url(path), socket(path) }。使用另一个插件的程序，要在 plugin.json 的 uses 里写上它的编号。第一次会请用户选择或新建一个项目来放数据，之后记住；choose 为 true 时重新选。url 和 socket 与 bohu.server 用法相同，能请求什么见那个插件的接口说明。' },
+  'projects.create': { ui: true, app: true, pick: true, args: z.tuple([z.strictObject({ name: z.string().min(1).max(200), content: z.string().max(64 * 1024) })]),
+    doc: 'projects.create({ name, content }) → true | false。只能在 projects[].pick 的页面里使用：请用户选择放在哪里，新建项目，把 content 写进主文件，然后打开它。用户取消时是 false。' },
   'ui.toast': { ui: true, app: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
   'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
   'ui.copy': { ui: true, app: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
@@ -372,13 +386,15 @@ export const pluginCalls = {
   'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成待生成的节点，需要 project:write。' },
   'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
   'ui.browse': { ui: true, app: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
+  'ui.signIn': { ui: true, app: true, args: z.tuple([z.strictObject({ url: z.string().max(4000), state: z.string().min(16).max(200) })]),
+    doc: 'ui.signIn({ url, state }) → { code, state, redirect }。在系统的浏览器里登录 plugin.json 的 signIn 里写明的网站，用户同意后带着一次性的 code 回来，用户取消时是 null。url 里的 {redirect} 会换成接收结果的本机地址，路径是 /auth-callback。请用 PKCE，由自己的程序保管 verifier 并换取凭证，不要把凭证交给页面。只能在电脑上使用。' },
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
   'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },
   'ui.download': { ui: true, app: true, args: z.tuple([z.instanceof(Blob), z.string().min(1).max(200)]), doc: 'ui.download(blob, name)。把页面里生成的内容交给用户保存，例如导出的表格。手机上同样可用。' },
   'notify.show': { app: true, only: true, args: z.tuple([z.string().min(1).max(100), z.string().max(300).optional()]), doc: 'notify.show(title, text?)。弹出系统通知，点击后打开这个插件。每分钟最多三条。界面关着时请用后台的 notify。' },
   'log.write': { app: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
-} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true; project?: true }>
+} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true; project?: true; pick?: true }>
 /** Calls a page of its own may use. The rest is about an opened file. */
 export const appCall = (method: string) => Object.hasOwn(pluginCalls, method) && 'app' in pluginCalls[method as PluginCall]
 export type PluginCall = keyof typeof pluginCalls

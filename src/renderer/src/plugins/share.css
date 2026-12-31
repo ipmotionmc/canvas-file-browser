@@ -1,3 +1,11 @@
+/* A page of a plugin that says what a new project is about. */
+.wb-dialog.pick-dialog { flex-direction:column; width:min(520px,92vw); height:min(560px,82vh); padding:0; overflow:hidden; }
+.wb-dialog.pick-dialog[open] { display:flex; }
+.pick-dialog header { display:flex; align-items:center; justify-content:space-between; flex:none; padding:14px 14px 10px 22px; }
+.pick-dialog h3 { margin:0; font-size:16px; }
+.pick-dialog header button { display:grid; place-items:center; width:30px; height:30px; min-width:0; min-height:0; padding:0; border:0; border-radius:8px; background:none; color:var(--dim); cursor:pointer; }
+.pick-dialog header button:hover { background:var(--ui-hover,#e4eaef); }
+.pick-dialog header button svg { width:16px; height:16px; }
 /* Choosing where a plugin keeps its data, and sharing one with colleagues. */
 .wb-dialog:is(.use-dialog,.share-dialog) { width:min(460px,92vw); padding:0; }
 :is(.use-dialog,.share-dialog)>div { box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; width:100%; padding:22px 24px 20px; text-align:left; }
