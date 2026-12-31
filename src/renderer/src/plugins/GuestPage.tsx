@@ -30,7 +30,10 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
             case 'ui.toast': return say(value, kind === 'bad')
             case 'ui.dirty': dirty = value; return
             case 'ui.copy': return window.desktop.copyText(value)
-            case 'ui.browse': return void window.open(value, '_blank', 'noopener')
+            case 'ui.browse':
+              // An address can carry content out, so this is as much as using the network.
+              if (!page.online) throw Error('插件没有访问网络的权限')
+              return void window.open(value, '_blank', 'noopener')
             case 'ui.download': return saveBlob(value, kind)
             case 'ui.export': {
               const response = await fetch(page.base + 'file/' + String(value).split('/').map(encodeURIComponent).join('/'))
@@ -39,14 +42,15 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
             }
             // Where the data lies was chosen at the computer.
             case 'plugins.use': return api.call(token, method, [value])
+            case 'extensions.install': throw Error('请在电脑上的唐伯虎里安装')
             case 'ui.signIn': throw Error('请在电脑上的唐伯虎里登录')
           }
         },
       })
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
       place.current!.append(frame)
-      const events = api.onEvent((target, name, value) => { if (target === token) link.send(name, value) }), look = usePreferences.subscribe(() => link.send('look', pageLook()))
-      const changed = api.onChange((keys) => { if (keys.includes(plugin.key) && (!dirty || confirm(tr('插件已更新，重新载入会丢失没有保存的修改。现在载入吗？')))) again((n) => n + 1) })
+      const events = api.onEvent((target, name, value) => { if (target === token) link.send(name, value); else link.pass(target, name, value) }), look = usePreferences.subscribe(() => link.send('look', pageLook()))
+      const changed = api.onChange((keys) => { if (keys.includes(plugin.key) && (!dirty && !link.busy() || confirm(tr('插件已更新，重新载入会丢失没有保存的修改。现在载入吗？')))) again((n) => n + 1) })
       end = () => { events(); look(); changed(); link.close(); frame.remove() }
     }, (error) => { if (!closed) setState(words(error)) })
     const leave = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault() }
@@ -65,6 +69,9 @@ function Guest() {
   useEffect(() => { const on = (event: Event) => setOnline((event as CustomEvent<boolean>).detail); window.addEventListener('bohu:online', on); return () => window.removeEventListener('bohu:online', on) }, [])
   useEffect(() => { const end = () => setOver(true); window.addEventListener('bohu:over', end); return () => window.removeEventListener('bohu:over', end) }, [])
   useEffect(() => { if (note) { const timer = setTimeout(() => setNote(undefined), 3500); return () => clearTimeout(timer) } }, [note])
+  const noted = useRef<HTMLDivElement>(null)
+  // A page of a plugin can be over the window, and what is said then has to be above it.
+  useEffect(() => { if (note && noted.current && document.querySelector('.plugin-dialog[open]')) { noted.current.popover = 'manual'; noted.current.showPopover() } }, [note])
   const plugin = list?.find((p) => p.key === at) ?? list?.[0]
   useEffect(() => { if (plugin) document.title = plugin.name }, [plugin?.name])
   if (over) return <div className="guest-empty" role="status"><Puzzle /><h1>{tr('分享已停止')}</h1><p>{tr('已经保存的内容不受影响。主人重新打开分享后，这个页面会自动恢复。')}</p></div>
@@ -74,9 +81,11 @@ function Guest() {
     {list.length > 1 && <nav className="guest-tabs">{list.map((p) => <button key={p.key} type="button" aria-current={p === plugin ? 'page' : undefined} style={{ '--tint': p.color } as CSSProperties} onClick={() => choose(p.key)}>{p.name}</button>)}</nav>}
     <Shared key={plugin.key} plugin={plugin} say={(text, bad) => setNote({ text, bad })} />
     {!online && <div className="guest-note" role="status"><WifiOff />{tr('连不上主人的电脑，正在重试…')}</div>}
-    {online && note && <div className="guest-note" data-bad={note.bad || undefined} role="status">{note.text}</div>}
+    {online && note && <div ref={noted} key={note.text} className="guest-note" data-bad={note.bad || undefined} role="status">{note.text}</div>}
   </>
 }
 
 installPreferences()
+// The dialogs of the application take their colours from it.
+document.body.classList.add('wb')
 createRoot(document.getElementById('root')!).render(<Guest />)

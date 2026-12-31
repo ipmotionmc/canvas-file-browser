@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AppWindow, Bell, Blocks, FileText, FolderOpen, FolderPen, Globe, LogIn, Server, ShieldCheck, Sparkles, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
+import { AppWindow, Bell, Blocks, FileText, FolderOpen, FolderPen, Globe, LogIn, Puzzle, Server, ShieldCheck, Sparkles, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 import { heldBy, may, permissionPoints, pointsOf, type PluginInfo, type PluginPoint } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -9,12 +9,20 @@ import { permitPlugin, pluginName, usePlugins } from './store'
 import './plugins.css'
 import './apps.css'
 
-const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, account: LogIn, plugins: Blocks, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
+const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, account: LogIn, plugins: Blocks, extends: Puzzle, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
 const everyPoint = Object.keys(permissionPoints) as PluginPoint[]
 export const scopeNames = { builtin: '官方', user: '个人', project: '当前项目', dev: '开发版' } as const
 
 /** Which ones, and what they say they are good for. */
 const lenders = (ids: string[], tr: (text: string) => string) => ids.map((id) => { const m = usePlugins.getState().list.find((p) => p.id === id)?.manifest; return m ? tr(m.name) + (m.provides ? '：' + tr(m.provides.about) : '') : id }).join('；')
+/** What it adds things to, and what it gets to see there. */
+const extended = (plugin: PluginInfo, tr: (text: string) => string) => { const all = plugin.manifest?.extends?.map((e) => e.point) ?? []; return pointNames(all, tr) }
+export function pointNames(points: string[], tr: (text: string) => string) {
+  return [...new Set(points)].map((point) => {
+    const [id, at] = point.split('/'), m = usePlugins.getState().list.find((p) => p.id === id && p.scope !== 'project')?.manifest, found = m?.points?.find((p) => p.id === at)
+    return tr(m?.name ?? id) + ' · ' + tr(found?.title ?? at) + (found?.gives ? '：' + tr(found.gives) : '')
+  }).join('\n')
+}
 /** One thing one plugin may do. It takes effect at once. */
 function PermitSwitch({ plugin, point, label, fail }: { plugin: PluginInfo; point: PluginPoint; label: string; fail: (text: string) => void }) {
   const tr = useT(), [busy, setBusy] = useState(false)
@@ -44,12 +52,13 @@ export function Permissions({ plugin, edit = false, before }: { plugin: PluginIn
   return <><ul className="plugin-permissions">
     {points.map((point) => {
       const Icon = icons[point], { label, about } = permissionPoints[point], other = heldBy(plugin, point), on = may(plugin, point)
-      const added = !!before && (!had.includes(point) || point === 'files' && plugin.opens.some((o) => !before.opens.includes(o)) || point === 'account' && plugin.manifest?.signIn?.some((s) => !before.manifest?.signIn?.includes(s)))
+      const added = !!before && (!had.includes(point) || point === 'files' && plugin.opens.some((o) => !before.opens.includes(o)) || point === 'extends' && plugin.manifest?.extends?.some((e) => !before.manifest?.extends?.some((b) => b.point === e.point)) || point === 'account' && plugin.manifest?.signIn?.some((s) => !before.manifest?.signIn?.includes(s)))
       return <li key={point} data-strong={point === 'process' || undefined} data-off={!on || undefined}><Icon />
         <div><strong>{tr(label)}{added && <em>{tr('新增')}</em>}{!on && !edit && <em>{tr('已关闭')}</em>}</strong>
           {point === 'files' && <span>{tr(reads ? '查看项目里的这些文件' : '查看和修改项目里的这些文件') + '：' + plugin.opens.join('、')}</span>}
           {point === 'account' && <span>{(plugin.manifest?.signIn ?? []).map((site) => site.replace(/^https:\/\//, '')).join('、')}</span>}
           {point === 'plugins' && <span>{lenders(plugin.manifest?.uses ?? [], tr)}</span>}
+          {point === 'extends' && <span>{extended(plugin, tr)}</span>}
           <small>{other ? tr('需要先打开「{name}」').replace('{name}', tr(permissionPoints[other].label)) : tr(about)}</small></div>
         {edit && !phone && <PermitSwitch plugin={plugin} point={point} label={tr(label)} fail={fail} />}</li>
     })}

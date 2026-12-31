@@ -18,7 +18,7 @@ export function turn(way: 'in' | 'out', change: () => void) {
 
 // What the system's own "back" closes: the edge swipe of iOS, the gesture or button of Android. Each open page or
 // sheet is one step in the browser's history. The history moves later than the interface, so it is brought in line afterwards.
-type Step = { close: () => void }
+type Step = { close: () => void; /** It may ask first and stay, so nothing slides away. */ still?: boolean }
 const steps: Step[] = []
 /** `base` is where this page was loaded, which can be in the middle of what was open before a reload. */
 let base = Number(history.state?.bohu) || 0, depth = 0, moving: ReturnType<typeof setTimeout> | undefined, due: ReturnType<typeof setTimeout> | undefined
@@ -34,8 +34,8 @@ function align() {
     while (depth < steps.length) history.pushState({ bohu: base + ++depth }, '')
   }, 0)
 }
-function step(close: () => void) {
-  const item = { close }
+function step(close: () => void, still?: boolean) {
+  const item: Step = { close, still }
   steps.push(item); align()
   return () => { const at = steps.indexOf(item); if (at >= 0) { steps.splice(at, 1); align() } }
 }
@@ -47,21 +47,21 @@ if (phone) {
     depth = at - base
     if (moving) { clearTimeout(moving); moving = undefined }
     else while (steps.length > depth) {
-      const { close } = steps.pop()!
+      const { close, still } = steps.pop()!
       // The browser may already have shown the page leaving, under the finger.
-      if ((event as { hasUAVisualTransition?: boolean }).hasUAVisualTransition) close()
+      if (still || (event as { hasUAVisualTransition?: boolean }).hasUAVisualTransition) close()
       else turn('out', close)
     }
     align()
   })
 }
 /** Leaves the page or sheet on top, exactly as the system's own gesture does. */
-export const goBack = () => { if (depth) history.back(); else { const top = steps.pop(); if (top) turn('out', top.close) } }
+export const goBack = () => { if (depth) history.back(); else { const top = steps.pop(); if (top?.still) top.close(); else if (top) turn('out', top.close) } }
 
-export function useBack(open: boolean, close: () => void) {
+export function useBack(open: boolean, close: () => void, still?: boolean) {
   const latest = useRef(close)
   latest.current = close
-  useEffect(() => phone && open ? step(() => latest.current()) : undefined, [open])
+  useEffect(() => phone && open ? step(() => latest.current(), still) : undefined, [open])
 }
 /** The same for something with several levels, such as folders in folders. */
 export function useBackLevels(levels: number, close: () => void) {

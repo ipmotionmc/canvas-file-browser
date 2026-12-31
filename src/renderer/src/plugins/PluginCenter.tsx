@@ -16,6 +16,7 @@ import { Art } from './Art'
 import { PluginIcon, tintOf } from './look'
 import { Activity } from './Activity'
 import { problem as message } from './AppLayer'
+import { Extensions } from './Extensions'
 import { Arriving, OfferCards, usePluginOffers } from './Offers'
 import { PermissionCenter, Permissions, scopeNames as scopes } from './Permissions'
 import { closeApp, enablePlugin, keepWriting, markDirty, offerPlugin, openSource, pageOwners, pluginName, refreshPlugins, showApp, startWriting, usePlugins, wordsOf, type Wish } from './store'
@@ -25,11 +26,12 @@ import './plugins.css'
 const placeKey = 'plugin-source-place'
 
 /** What a plugin opens, in words a person can check. */
-function opens(plugin: PluginInfo) {
+function opens(plugin: PluginInfo, whole = true) {
   // Its own presets are part of it, not something it offers.
   const others = [...new Set(plugin.manifest?.presets?.filter((p) => p.for !== plugin.id).map((p) => p.for === 'table' ? 'CSV 表格' : p.for))]
   const offers = others.length ? ['为「' + others.join('、') + '」提供预设'] : []
-  return [...(plugin.manifest?.app ? ['独立界面'] : []), ...plugin.manifest?.projects?.map((p) => p.title + ' 项目') ?? [], ...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...offers]
+  const adds = !whole ? [] : [...new Set(plugin.manifest?.extends?.map((e) => e.point.split('/')[0]))].map((id) => '扩展「' + (usePlugins.getState().list.find((p) => p.id === id)?.manifest?.name ?? id) + '」')
+  return [...(plugin.manifest?.app ? ['独立界面'] : []), ...plugin.manifest?.projects?.map((p) => p.title + ' 项目') ?? [], ...plugin.manifest?.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + ' 文件夹'), ...(v.folderWith ? ['含 ' + v.folderWith + ' 的文件夹'] : [])]) ?? [], ...adds, ...offers]
 }
 
 const nameOf = (plugin: PluginInfo) => pluginName(plugin, usePreferences.getState().locale)
@@ -87,7 +89,7 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
   }
   const wanted = (own: boolean, words: string[]) => (group === '全部' || own === (group === '官方')) && words.join(' ').toLowerCase().includes(query.trim().toLowerCase())
   const shown = list.filter((p) => wanted(p.scope === 'builtin', [nameOf(p), aboutOf(p) ?? '', ...opens(p)]))
-  const known = usePluginOffers(), offers = known.filter((o) => (!o.installed || o.asks) && wanted(!!o.official, [tr(o.name), tr(o.about), ...(o.opens ?? [])]))
+  const known = usePluginOffers(), offers = known.filter((o) => (!o.installed && (!o.extends || query.trim() && !o.unavailable) || o.asks) && wanted(!!o.official, [tr(o.name), tr(o.about), ...(o.opens ?? [])]))
   return <section className="skill-page plugin-center" aria-label={tr('插件')} onKeyDown={(e) => { if (e.key === 'Escape' && inside) { e.stopPropagation(); back() } }}>
     <header>
       <button onClick={inside ? back : close}><ArrowLeft />{tr(!inside ? '返回工作区' : active && points ? '插件权限' : '全部插件')}</button>
@@ -95,7 +97,7 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} onRoot={onRoot} arriving={known.find((o) => o.official && 'builtin:' + o.id === active.key)?.progress} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={native && (active.scope === 'user' || active.scope === 'builtin' && known.some((o) => o.official && o.id === active.id)) ? () => void remove(active) : undefined} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} select={select} onRoot={onRoot} arriving={known.find((o) => o.official && 'builtin:' + o.id === active.key)?.progress} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={native && (active.scope === 'user' || active.scope === 'builtin' && known.some((o) => o.official && o.id === active.id)) ? () => void remove(active) : undefined} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
           <div className="plugin-start"><button onClick={() => usePlugins.setState({ points: true })}><ShieldCheck />{tr('权限')}</button>{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
@@ -134,9 +136,9 @@ function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
   return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{tr(kind)}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
 }
 
-function Detail({ plugin, onRoot, arriving, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; onRoot: (entry: Entry) => void; /** A newer version of it. */ arriving?: PluginProgress; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; /** Not for one that comes with a project, or that only this computer can remove. */ remove?: () => void; unlink: () => void }) {
+function Detail({ plugin, select, onRoot, arriving, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; select: (key: string) => void; onRoot: (entry: Entry) => void; /** A newer version of it. */ arriving?: PluginProgress; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; /** Not for one that comes with a project, or that only this computer can remove. */ remove?: () => void; unlink: () => void }) {
   const [updating, setUpdating] = useState(false)
-  const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app, kind = useProjects((s) => newKinds(s.kinds).some((k) => k.key === plugin.key))
+  const tr = useT(), kinds = opens(plugin, false), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app, kind = useProjects((s) => newKinds(s.kinds).some((k) => k.key === plugin.key))
   return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
     <Art plugin={plugin} />
     <div className="plugin-title"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
@@ -163,6 +165,7 @@ function Detail({ plugin, onRoot, arriving, asking, ask, error, toggle, enable, 
       {!!kinds.length && <><dt>{tr('打开')}</dt><dd><Kinds list={kinds} /></dd></>}
       {!!made.length && <><dt>{tr('可以新建')}</dt><dd>{made.join('、')}</dd></>}
       </dl>
+    {plugin.manifest && <Extensions plugin={plugin} select={select} />}
     {plugin.manifest && <section className="plugin-rights"><h2>{tr('权限')}</h2><Permissions plugin={plugin} edit /></section>}
     {plugin.manifest?.projects?.some((p) => p.agent?.tools && p.agent.guide) && native && <AgentGuide key={plugin.key + plugin.content} plugin={plugin} />}
     {(app || plugin.scope !== 'builtin') && <Activity plugin={plugin} />}

@@ -16,3 +16,7 @@
 .guest-note { position:fixed; z-index:10; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translateX(-50%); display:flex; align-items:center; gap:8px; max-width:calc(100% - 32px); padding:9px 16px; border-radius:12px; background:var(--ui-ink,#1f2a30); color:var(--ui-panel,#fff); font-size:13.5px; box-shadow:0 8px 28px #0003; }
 .guest-note[data-bad] { background:#b3372f; color:#fff; }
 .guest-note svg { width:16px; height:16px; }
+.guest-note[popover] { top:auto; right:auto; margin:0; border:0; }
+/* The question before unsaved work is given up. */
+.wb-dialog { box-sizing:border-box; border:1px solid var(--edge); border-radius:16px; padding:0; background:var(--ui-panel,#fff); color:var(--ink); font-family:var(--font-ui); box-shadow:0 9px 28px #0003; }
+.wb-dialog::backdrop { background:#17203626; }

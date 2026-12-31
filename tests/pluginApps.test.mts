@@ -412,7 +412,7 @@ test('the page follows theme, skin, language and size, and old pages still get w
 
 test('every call is either for files of a project, for pages of their own, or for both', () => {
   assert.ok(appCall('files.read') && appCall('ui.export') && !appCall('project.media') && !appCall('constructor'))
-  for (const [name, spec] of Object.entries(pluginCalls)) assert.equal(appStart.includes('- bohu.' + spec.doc), appCall(name), name)
+  for (const [name, spec] of Object.entries(pluginCalls)) assert.equal(name.startsWith('extensions.') ? !appStart.includes(spec.doc) && appTopics.extends.text.includes('- bohu.' + spec.doc) : appStart.includes('- bohu.' + spec.doc), appCall(name), name)
 })
 
 test('a backend can show a notification without being allowed to run programs, and not without end', async t => {

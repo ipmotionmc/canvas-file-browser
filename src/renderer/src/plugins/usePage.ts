@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PluginPage } from '@core/plugins'
 import { usePreferences } from '../preferences/store'
 import { connectPage, pageFrame, pageLook, saveBlob, type PageLink } from './bridge'
+import { installExtension } from './InstallExtension'
 import { endSignIn, signIn } from './SignIn'
 import { markDirty, pageOwners, usePlugins } from './store'
 
@@ -39,19 +40,20 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
       latest.current.opened?.(page)
       frame = pageFrame(page)
       link.current = connectPage(frame, page, {
+        hidden: () => !latest.current.visible,
         ready: () => { setState('ready'); latest.current.ready?.(link.current!) },
         error: (text) => { void window.desktop.plugins.report(token, text).catch(() => {}); setErrors((list) => list.includes(text) ? list : [...list, text].slice(-20)) },
-        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : latest.current.ui(method, args, page),
+        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : method === 'extensions.install' ? installExtension(plugin, args[0]) : latest.current.ui(method, args, page),
       })
       // A page without bohu.js never connects, but may still show something useful.
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
       place.current!.append(frame)
     }, (error) => { if (!closed) setState(String(error?.message ?? error).replace(/^.*?Error: /, '')) })
-    const events = window.desktop.plugins.onEvent((target, name, value) => { if (target === token) link.current?.send(name, value) })
+    const events = window.desktop.plugins.onEvent((target, name, value) => { if (target === token) link.current?.send(name, value); else link.current?.pass(target, name, value) })
     const look = usePreferences.subscribe(() => link.current?.send('look', pageLook()))
     const changed = window.desktop.plugins.onChange((keys) => {
       if (!keys.includes(plugin)) return
-      if (usePlugins.getState().dirty.has(id)) setOutdated(true); else again((n) => n + 1)
+      if (usePlugins.getState().dirty.has(id) || link.current?.busy()) setOutdated(true); else again((n) => n + 1)
     })
     return () => {
       closed = true

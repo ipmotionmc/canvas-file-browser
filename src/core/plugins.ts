@@ -1,5 +1,6 @@
 import type { Download } from './updates'
 import { z } from 'zod'
+import { dialogOptions, dialogState, textOptions } from './pluginDialog'
 import { lookTokens } from './pluginLook'
 import type { Locale } from './preferences'
 
@@ -17,6 +18,8 @@ export const permissionLabels = {
   account: '在浏览器里登录它的网站',
   /** Implied by "uses". */
   plugins: '使用其他插件',
+  /** Implied by "extends". */
+  extends: '扩展其他插件',
   /** Asked for by "main", or implied by "server". */
   process: '运行本机程序，不再受目录限制',
   /** Implied by "main". Node cannot withhold the network from a process. */
@@ -38,6 +41,7 @@ export const permissionPoints = {
   network: { label: permissionLabels.network, about: '界面可以连接任何网站，它读到的内容也就可能被发送出去。' },
   account: { label: permissionLabels.account, about: '打开系统的浏览器，登录插件写明的网站。密码只在那个网站上填写，插件拿到的是登录凭证，用它读写你在那里的内容。' },
   plugins: { label: permissionLabels.plugins, about: '通过它列出的插件，读写你选择的那个项目，碰不到别的项目。具体能做什么由那个插件决定。' },
+  extends: { label: permissionLabels.extends, about: '在它列出的插件里添加内容，例如给表格加一种列。它只能看到那个插件交给它的内容。' },
   backend: { label: permissionLabels.backend, about: '界面之外的程序，只能读写获准的文件夹。它总是可以联网，要让插件完全离线，这一项也要关掉。' },
   process: { label: permissionLabels.process, about: '它启动的程序和你有一样的权限，可以读写电脑上的任何文件。只留给完全信任的插件。' },
   agent: { label: permissionLabels.agent, about: '在它的项目里对话时，Agent 会读到它写的使用说明，可以查看和修改其中的内容。' },
@@ -79,6 +83,10 @@ const view = z.strictObject({
   /** Lets a conversation work with an opened item. Only the short line is known beforehand, the guide is read when it is needed. */
   agent: z.strictObject({ use: z.string().min(1).max(120), guide: inside.regex(/\.md$/) }).optional(),
 })
+/** An extension point of a plugin, as others name it: the plugin and the point. */
+const pointName = z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}\/[a-z0-9][a-z0-9-]{1,39}$/, '写成 插件编号/扩展点编号，例如 xinghan/field')
+/** One page can hold several, told apart by what follows the #. */
+const extensionPage = inside.regex(/\.html(#[\w./-]*)?$/, '界面需为 .html 文件，可以带 #')
 /** Only on this computer may it be without encryption, for trying things out. */
 const site = z.string().max(200).regex(/^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/127\.0\.0\.1:\d+)$/, '填写网站地址，例如 https://www.example.com')
 const named = z.strictObject({ name: z.string().min(1).max(40).optional(), description: z.string().max(200).optional() })
@@ -148,6 +156,29 @@ export const pluginManifest = z.strictObject({
   provides: z.strictObject({ /** For the user, before another plugin may use it. */ about: z.string().min(1).max(60), /** For whoever writes such a plugin. */ docs: inside.regex(/\.md$/, '接口说明需为 .md 文件') }).optional(),
   /** Plugins whose programs its pages use. */
   uses: pluginId.array().min(1).max(5).optional(),
+  /** Where other plugins can add something. What such an addition says, and what it is given, is up to this plugin. */
+  points: z.strictObject({
+    id: pluginId,
+    /** Raised only when what was written for it would stop working. */
+    version: z.number().int().min(1).max(999),
+    title: z.string().min(1).max(20),
+    /** A JSON Schema of what an extension says about itself. */
+    data: inside.regex(/\.json$/, '数据格式需为 .json 文件').optional(),
+    /** Extensions bring pages, shown inside a page of this plugin. */
+    pages: z.literal(true).optional(),
+    /** What an extension gets to see and change, for the user, before one is installed. */
+    gives: z.string().min(1).max(80).optional(),
+    /** For whoever writes an extension. */
+    docs: inside.regex(/\.md$/, '说明需为 .md 文件').optional(),
+  }).array().min(1).max(20).optional(),
+  /** What it adds to other plugins. */
+  extends: z.strictObject({
+    point: pointName, version: z.number().int().min(1).max(999), id: pluginId,
+    /** What the user calls it. */
+    title: z.string().min(1).max(40).optional(),
+    data: z.record(z.string(), z.unknown()).optional(),
+    pages: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, '界面名称只能用小写字母、数字和短横线'), extensionPage).optional(),
+  }).array().min(1).max(64).optional(),
   /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
   presets: z.strictObject({ for: pluginId, file: inside.regex(/\.json$/, '预设需为 .json 文件') }).array().max(20).optional(),
   /** Optional logic, run in its own process. */
@@ -219,6 +250,8 @@ export interface PluginOffer {
   pending?: true
   icon?: string
   installed: boolean
+  /** The extension points it is made for. It is offered where those are, not among all plugins. */
+  extends?: string[]
   version?: string; size?: number; permissions?: PluginPermission[]; opens?: string[]
   /** Why there is nothing to install: no list yet, a newer application is needed, or it does not run on this system. */
   unavailable?: 'offline' | 'update' | 'platform'
@@ -226,14 +259,20 @@ export interface PluginOffer {
   progress?: PluginProgress
   problem?: string
   /** A newer version that wants more than the user agreed to. */
-  asks?: { version: string; permissions: PluginPermission[]; opens: string[] }
+  asks?: { version: string; permissions: PluginPermission[]; opens: string[]; extends: string[] }
 }
 /** An opened page. The address works until the page is closed. */
 /** Who has a page open: the user of this computer, also on a phone of theirs, or a colleague a plugin was shared with. */
 export interface PluginUser { id: string; name: string; owner: boolean }
 /** What a page gets when it wants to use another plugin. Before that the user may have something to choose or to install. */
 export type PluginLoan = { state: 'ready'; name: string; project?: { name: string } } | { state: 'choose'; name: string; kinds: ProjectKind[] } | { state: 'missing' | 'off'; name: string }
-export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true; /** It chooses what a new project is about. */ pick?: true }
+/** Something another plugin adds to an extension point, for the plugin that has the point. */
+export interface PluginExtension { key: string; plugin: { id: string; name: string; version: string; /** Signed by its publisher. Nobody else can pass as it. */ official: boolean }; id: string; version: number; title?: string; data: Record<string, unknown>; /** Names of its pages. */ pages: string[] }
+/** One of ours that could be installed for a point. */
+export interface PluginExtensionOffer { id: string; name: string; about: string; color: string; icon?: string; /** It is here and switched off. */ off?: true }
+/** For the user: what one extension adds where, or why it does not. */
+export interface ExtensionState { plugin: string; name: string; point: string; id: string; title?: string; /** Name of the plugin it is for, and of the point in it. */ to: { id: string; name: string; point: string; gives?: string }; state: 'on' | 'missing' | 'off' | 'version' | 'invalid'; problem?: string }
+export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true; /** It chooses what a new project is about. */ pick?: true; /** It is shown inside a page of another plugin. */ inside?: true; /** It may use the network, and so open websites. */ online?: true }
 /** What the browser came back with. `redirect` is the address it came to, which the website wants to see again. */
 export interface PluginSignIn { code: string; state: string; redirect: string }
 /** What an enabled plugin can open as a project of its own. */
@@ -242,10 +281,13 @@ export interface ProjectKind { key: string; plugin: string; kind: string; title:
 export interface ProjectTab { id: string; name: string }
 /** What the user has in front of them there, for the next message. With a label it is shown above the composer. */
 export interface ProjectContext { id: string; text: string; label?: string }
-export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.signIn ? ['account' as const] : []), ...(m.uses ? ['plugins' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.signIn ? ['account' as const] : []), ...(m.uses ? ['plugins' as const] : []), ...(m.extends ? ['extends' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
 export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
+
+/** The points of other plugins it adds something to. Agreed to like a permission. */
+export const addsOf = (m: PluginManifest) => [...new Set(m.extends?.map((e) => e.point))]
 
 /** The points a plugin asks for. Files and messages need no line in its manifest, since they follow from what it is. */
 export function pointsOf(m?: PluginManifest): PluginPoint[] {
@@ -298,7 +340,7 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   const m = parsed.data, problems: string[] = []
   const need = (path: string, where: string) => { if (!exists(path)) problems.push(`${where}：找不到 ${path}`) }
   if (m.main) need(m.main, 'main')
-  if (!m.views.length && !m.presets?.length && !m.app && !m.projects) problems.push('views：至少需要一个视图、app 或 projects，或者提供 presets')
+  if (!m.views.length && !m.presets?.length && !m.app && !m.projects && !m.extends) problems.push('views：至少需要一个视图、app 或 projects，或者提供 extends 或 presets')
   if (m.app) {
     need(m.app.entry, 'app')
     if (m.app.background && !m.main) problems.push('app.background：需要同时填写 main')
@@ -320,6 +362,21 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   if (m.provides) {
     need(m.provides.docs, 'provides.docs')
     if (!m.server) problems.push('provides：需要同时填写 server')
+  }
+  if (new Set(m.points?.map((p) => p.id)).size !== (m.points?.length ?? 0)) problems.push('points：编号重复')
+  for (const p of m.points ?? []) {
+    const at = 'points.' + p.id
+    for (const file of [p.data, p.docs]) if (file) need(file, at)
+    if (p.pages && !p.gives) problems.push(at + '：有界面的扩展点需要写 gives，说明扩展能看到和修改什么')
+  }
+  const named = new Set<string>()
+  for (const e of m.extends ?? []) {
+    const at = 'extends.' + e.point + '.' + e.id
+    if (named.has(at)) problems.push(at + '：编号重复')
+    named.add(at)
+    if (e.point.startsWith(m.id + '/')) problems.push(at + '：不能扩展自己')
+    if (JSON.stringify(e.data ?? {}).length > 64 * 1024) problems.push(at + '：data 不能超过 64 KB')
+    for (const page of Object.values(e.pages ?? {})) need(page.split('#')[0], at)
   }
   if (m.uses?.includes(m.id)) problems.push('uses：不用写自己，直接用 bohu.server')
   for (const p of m.presets ?? []) need(p.file, 'presets')
@@ -354,22 +411,22 @@ export type ComposedDraft = z.infer<typeof composed>
  * a project.
  */
 export const pluginCalls = {
-  'files.read': { app: true, args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
-  'files.write': { app: true, args: z.tuple([path, z.union([text, z.strictObject({ base64: text })]), z.string().nullish()]),
+  'files.read': { app: true, inside: true, args: z.tuple([path.optional()]), doc: 'files.read(path?) → { text, revision, utf8 }。读取文本，也能识别 GBK。utf8 为 false 时写回会改变编码，应先征得用户同意。' },
+  'files.write': { app: true, inside: true, args: z.tuple([path, z.union([text, z.strictObject({ base64: text })]), z.string().nullish()]),
     doc: 'files.write(path, text | { base64 }, revision?) → { revision }。整体写入，自动建立上级文件夹。传入读取时的 revision 可避免覆盖别处的修改，冲突时抛错；传 null 表示必须是新文件。' },
-  'files.list': { app: true, args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
-  'files.remove': { app: true, args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
+  'files.list': { app: true, inside: true, args: z.tuple([path.optional()]), doc: 'files.list(path?) → [{ name, path, folder, size, mtime }]。列出一层。' },
+  'files.remove': { app: true, inside: true, args: z.tuple([path]), doc: 'files.remove(path)。删除当前文件夹里的一个文件。' },
   'project.media': { args: z.tuple([z.enum(['image', 'video', 'audio']).array().optional()]), doc: 'project.media(types?) → [{ name, path, type, size, mtime }]。项目里的媒体文件，最多 2000 个。需要 project:read。' },
   'project.find': { args: z.tuple([z.string().min(3).max(80).array().min(1).max(10)]), doc: 'project.find(["*.csv"]) → [{ name, path, size, mtime }]。按文件名查找整个项目，最多 2000 个。需要 project:read。' },
   'project.siblings': { args: z.tuple([]), doc: 'project.siblings() → [{ name, path, type, mtime, id, seed?, status? }]。与当前文件同一层的文件。seed 是图片、视频、音频节点的提示词摘要，status 是它的状态文字。需要 project:read。' },
-  'storage.get': { app: true, args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
-  'storage.set': { app: true, args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
+  'storage.get': { app: true, inside: true, args: z.tuple([z.string().min(1).max(200)]), doc: 'storage.get(key) → 值或 null。插件自己的设置，不属于任何文件。' },
+  'storage.set': { app: true, inside: true, args: z.tuple([z.string().min(1).max(200), z.unknown()]), doc: 'storage.set(key, value)。值需能转成 JSON，全部合计不超过 1 MB。' },
   'settings.get': { args: z.tuple([path.optional()]), doc: 'settings.get(path?) → { value, revision } 或 null。只和当前文件有关的设置，存在它旁边的隐藏目录里，复制文件夹时一起带走，不改动文件本身。path 用 project: 开头时读取另一个文件的设置，需要 project:read。' },
   'settings.set': { args: z.tuple([z.unknown(), z.string().nullish(), path.optional()]), doc: 'settings.set(value, revision?, path?) → { revision }。不超过 256 KB。传入读取时的 revision 可避免覆盖别处的修改，传 null 表示之前没有设置。修改另一个文件的设置需要 project:write，打开着它的页面会收到 settings 事件。' },
   'settings.lost': { args: z.tuple([]), doc: 'settings.lost() → [{ name, value }]。同一文件夹里，文件已经不在的设置，通常是文件改了名。' },
   'settings.adopt': { args: z.tuple([z.string().min(1).max(255)]), doc: 'settings.adopt(name) → { value, revision }。把 settings.lost() 里的一份设置转给当前文件。' },
   'presets.list': { args: z.tuple([]), doc: 'presets.list() → [{ id, plugin, value?, problem? }]。各个已启用插件为这个插件提供的预设。' },
-  'backend.call': { app: true, args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
+  'backend.call': { app: true, inside: true, args: z.tuple([z.string().min(1).max(100), z.unknown().optional()]), doc: 'backend.call(method, params?)。调用 main 里导出的方法，首次调用时启动进程。' },
   'agent.ready': { args: z.tuple([]), doc: 'agent.serve({ 方法名: async (input, { cwd }) => 结果 })。让对话里的 Agent 调用这个页面，需要在 plugin.json 的视图里声明 agent，目前只对应用自带的插件开放。cwd 是对话所在的目录，相对于项目。' },
   'agent.answer': { args: z.tuple([z.string().uuid(), z.strictObject({ value: z.unknown().optional(), error: z.string().max(4000).optional() })]), doc: 'agent.answer(id, { value } | { error })。由 agent.serve 调用，一般不直接使用。' },
   'agent.context': { ui: true, project: true, args: z.tuple([z.strictObject({ id: z.string().min(1).max(40), text: z.string().min(1).max(4000), label: z.string().min(1).max(40).optional() }).array().max(5)]),
@@ -379,11 +436,24 @@ export const pluginCalls = {
   'tabs.open': { ui: true, project: true, args: z.tuple([tabId.nullable()]), doc: 'tabs.open(id | null)。打开或切到一项，null 回到第一个标签。' },
   'plugins.use': { ui: true, app: true, args: z.tuple([pluginId, z.strictObject({ choose: z.boolean().optional() }).optional()]),
     doc: 'use(id, { choose }?) → { name, project, url(path), socket(path) }。使用另一个插件的程序，要在 plugin.json 的 uses 里写上它的编号。第一次会请用户选择或新建一个项目来放数据，之后记住；choose 为 true 时重新选。url 和 socket 与 bohu.server 用法相同，能请求什么见那个插件的接口说明。' },
+  'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official }, id, title, version, data, pages }]。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
+  'extensions.open': { app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40)]),
+    doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, attach(iframe), send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者把自己建的 iframe 交给 attach。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
+  'extensions.dialog': { ui: true, app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40), dialogOptions]),
+    doc: 'extensions.dialog(key, 界面名称, { title, width?, height?, filled?, query?, context?, message?(data, ports), user?(what, value) }) → { id, post(data, transfer?), send(名称, 值), on(名称, 函数), set({ title?, status?, tone?: "warn" | "bad", actions?: [{ id, label, primary?, disabled? }] }), close() }。在整个应用窗口的正中打开扩展的一个界面，适合编辑一份内容，标题栏由唐伯虎画。宽高按 1440×900 的窗口来写。用户的操作交给 user：load 界面载入，action 点了某个按钮，fill 铺满或还原，close 想关掉。没有保存的内容先用 ui.confirm 问，再调用 close，不调用就一直开着。context、send、on 与 open 相同，post 和 message 直接收发 window 消息。' },
+  'extensions.setDialog': { ui: true, app: true, args: z.tuple([z.string().max(100), dialogState]), doc: 'extensions.setDialog(id, 标题栏)。由 dialog 返回的 set 调用，一般不直接使用。' },
+  'extensions.close': { app: true, args: z.tuple([z.string().max(100)]), doc: 'extensions.close(id)。由 open 和 dialog 返回的 close 调用，一般不直接使用。' },
+  'extensions.offers': { app: true, args: z.tuple([pluginId]), doc: 'extensions.offers(扩展点编号) → [{ id, name, about, color, icon?, off? }]。可以为这个扩展点安装的官方插件，off 表示装了但停用着。' },
+  'extensions.install': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.install(id) → true | false。请用户安装或启用 extensions.offers 里的一个插件，用户看过权限后决定。只能在电脑上使用。' },
   'projects.create': { ui: true, app: true, pick: true, args: z.tuple([z.strictObject({ name: z.string().min(1).max(200), content: z.string().max(64 * 1024) })]),
     doc: 'projects.create({ name, content }) → true | false。只能在 projects[].pick 的页面里使用：请用户选择放在哪里，新建项目，把 content 写进主文件，然后打开它。用户取消时是 false。' },
-  'ui.toast': { ui: true, app: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
+  'ui.toast': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
+  'ui.confirm': { ui: true, app: true, args: z.tuple([z.strictObject({ title: z.string().min(1).max(200), detail: z.string().max(2000).optional(), action: z.string().min(1).max(20), stay: z.string().min(1).max(20).optional(), safe: z.boolean().optional() })]),
+    doc: 'ui.confirm({ title, detail?, action, stay?, safe? }) → true | false。请用户决定一件事，窗口中间会出现一个提问。action 是继续的按钮，stay 代替「取消」，safe 表示继续不会丢东西。' },
+  'ui.editText': { ui: true, app: true, args: z.tuple([textOptions]),
+    doc: 'ui.editText({ title, text, note?, readonly?, width?, height? }) → 保存的文字 | null。在整个应用窗口的正中编辑一段纯文本，保存、取消和没有保存时的提问都由唐伯虎负责，null 表示没有保存。' },
   'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
-  'ui.copy': { ui: true, app: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
+  'ui.copy': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
   'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },
   'ui.compose': { ui: true, args: z.tuple([z.array(composed).min(1).max(20)]), doc: 'ui.compose([{ kind: "image" | "video", text, refs: ["project:…"], title, duration?, aspectRatio?, source? }])。打开创作面板并填好内容，由用户决定是否生成。多于一份时存成待生成的节点，需要 project:write。' },
   'ui.locate': { ui: true, args: z.tuple([path]), doc: 'ui.locate(path)。回到画布并定位到一个文件。' },
@@ -393,10 +463,12 @@ export const pluginCalls = {
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
   'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },
-  'ui.download': { ui: true, app: true, args: z.tuple([z.instanceof(Blob), z.string().min(1).max(200)]), doc: 'ui.download(blob, name)。把页面里生成的内容交给用户保存，例如导出的表格。手机上同样可用。' },
+  'ui.download': { ui: true, app: true, inside: true, args: z.tuple([z.instanceof(Blob), z.string().min(1).max(200)]), doc: 'ui.download(blob, name)。把页面里生成的内容交给用户保存，例如导出的表格。手机上同样可用。' },
   'notify.show': { app: true, only: true, args: z.tuple([z.string().min(1).max(100), z.string().max(300).optional()]), doc: 'notify.show(title, text?)。弹出系统通知，点击后打开这个插件。每分钟最多三条。界面关着时请用后台的 notify。' },
-  'log.write': { app: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
-} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true; project?: true; pick?: true }>
+  'log.write': { app: true, inside: true, args: z.tuple([z.string().min(1).max(2000)]), doc: 'log.write(text)。写进活动记录。报错会自动记录，不用重复写。' },
+} satisfies Record<string, { args: z.ZodType; doc: string; ui?: true; app?: true; only?: true; project?: true; pick?: true; inside?: true }>
+/** Calls of a page inside another plugin's page. It has its own data, and the rest of the window belongs to the other one. */
+export const insideCall = (method: string) => Object.hasOwn(pluginCalls, method) && 'inside' in pluginCalls[method as PluginCall]
 /** Calls a page of its own may use. The rest is about an opened file. */
 export const appCall = (method: string) => Object.hasOwn(pluginCalls, method) && 'app' in pluginCalls[method as PluginCall]
 export type PluginCall = keyof typeof pluginCalls
@@ -436,7 +508,7 @@ const { target, theme, locale, readonly } = await bohu.ready
 // 颜色使用 CSS 变量：--bg --panel --text --muted --line --accent --danger，会随主题变化。还有 --inset --hover --on-accent --radius --radius-small --shadow --font --font-mono --text-size。
 // 可以引入 <link rel="stylesheet" href="bohu.css">，按钮和输入框就和应用一致。语言切换时触发 bohu.on('look')，bohu.t({ "zh-CN": "保存", en: "Save" }) 按当前语言返回。
 
-${Object.values(pluginCalls).filter((c) => !('only' in c)).map((c) => '- bohu.' + c.doc).join('\n')}
+${Object.entries(pluginCalls).filter(([name, c]) => !('only' in c) && !name.startsWith('extensions.')).map(([, c]) => c).map((c) => '- bohu.' + c.doc).join('\n')}
 - bohu.url(path?)：文件地址，可用于 img、video、audio 和 fetch，支持拖动进度。同步返回。
 - bohu.site("project:网页/index.html", { online? })：项目里一个网页的地址，放进 iframe 就能按原样显示，它引用的样式、脚本和图片也会载入。不联网时网页脚本可以读取项目文件，online 为 true 时可以联网但读不到本地文件的内容，需要 network 权限。
 - bohu.thumb(path, 尺寸)：图片或视频的小图地址，用于列表和表格。没有小图时返回原图或 404。
@@ -517,7 +589,7 @@ const { device } = await bohu.ready   // "computer" | "phone"
 - 文字写成 bohu.t({ "zh-CN": "保存", "zh-TW": "儲存", en: "Save" })，按当前语言返回一种。只有一种语言时直接写字符串。
 - bohu.look 是当前的 { theme, locale, skin, motion, tokens }。变量会自动更新；用画布绘图或文字用了 bohu.t 时，在 bohu.on('look', 重画) 里更新。
 
-${Object.values(pluginCalls).filter((c) => 'app' in c).map((c) => '- bohu.' + c.doc).join('\n')}
+${Object.entries(pluginCalls).filter(([name, c]) => 'app' in c && !name.startsWith('extensions.')).map(([, c]) => c).map((c) => '- bohu.' + c.doc).join('\n')}
 - bohu.url(path)：自己文件夹里一个文件的地址，可用于 img、video、audio、fetch。
 - bohu.save(path, blob, 进度 => {})：写入任意大小的文件。
 - bohu.on('change', () => {})：文件被后台或另一台设备改了，重新读取。bohu.on('storage', () => {})：设置在别处改了。
@@ -642,6 +714,30 @@ await bohu.ready 之后，bohu.me 是 { id, name, owner }。用户可以在界�
 - bohu.storage 不分人。只属于一个人的设置，把 bohu.me.id 写进键名。
 - 别人会同时修改。收到变化就更新界面，保存时带上读取时的版本，冲突时重新读取，不要整份覆盖。
 - 页面可能在普通浏览器或手机里打开，按窗口宽度布局。
+` },
+  extends: { about: '扩展别的插件，例如给表格加一种列；或者让别的插件扩展自己', text: `# 扩展
+
+## 给别的插件添加内容
+
+"extends": [{ "point": "插件编号/扩展点编号", "version": 1, "id": "board", "title": "画板", "data": {}, "pages": { "editor": "ui/index.html#/field" } }]
+
+- 能扩展什么、data 怎么写、要哪些界面，看那个插件的说明。version 是照着写的那一版扩展点。
+- 只有 extends 的插件不需要 views 和 app。写错的那一项不生效，原因在插件详情里。
+- 界面在那个插件的界面里打开，仍然有自己的沙箱，两边只能互发消息：
+
+const { context, send, on } = await bohu.extension   // 不是这样打开时是 null
+on('value', (value) => {})
+send('save', value)
+
+- 能用 bohu.storage、bohu.files、bohu.backend、bohu.ui.toast、copy、download 和 bohu.look，用的是自己的数据和权限。其他 ui 接口属于外面的插件。
+
+## 让别的插件扩展自己
+
+"points": [{ "id": "field", "version": 1, "title": "字段", "data": "points/field.schema.json", "pages": true, "gives": "读写用到它的那一格", "docs": "points/field.md" }]
+
+- data 是 JSON Schema，唐伯虎先按它核对，不合格的不会出现在名单里。gives 在安装扩展前给用户看。会让已有扩展不能用时才把 version 加一。
+${Object.entries(pluginCalls).filter(([name]) => name.startsWith('extensions.')).map(([, c]) => '- bohu.' + c.doc).join('\n')}
+- 扩展可能随时被停用或卸载。名单只在用到时读，已经保存的内容要能在扩展不在时照样显示。
 ` },
   server: { about: '本机程序和项目：自带编译好的程序，或让一种文件夹成为项目', text: `# 本机程序和项目
 

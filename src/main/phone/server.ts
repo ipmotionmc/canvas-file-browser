@@ -52,7 +52,9 @@ const quiet: Record<string, unknown> = { 'history:active': false, 'usage:account
 /** The same handlers as the client, for phones on the same network that somebody at the computer let in.
  * Everything but the pairing page needs a pass, and a pass opens only what phoneChannels names. */
 export function phoneServer(o: PhoneServerOptions) {
-  const pluginBase = /^cfb:\/\/plugin-([a-f0-9]+)\/$/
+  const pluginBase = /^cfb:\/\/plugin-([a-f0-9]+(?:\/[a-f0-9]+)?)\/$/
+  /** What answers with the page of a plugin. */
+  const pages = new Set(['plugins:open', 'plugins:openApp', 'plugins:openProject', 'plugins:picture', 'plugins:dialog'])
   /** Plugin pages come from here as well, under their one-time address. */
   const here = (value: unknown) => {
     const page = value as { base?: string; origin?: boolean } | null, token = page?.base && pluginBase.exec(page.base)?.[1]
@@ -70,7 +72,7 @@ export function phoneServer(o: PhoneServerOptions) {
     // Where the data lies is chosen at the computer.
     if (channel === 'plugins:use') args.length = Math.min(args.length, 2)
     caller.guest = { id: guest.id, name: guest.name }
-    return channel === 'plugins:openApp' ? here(await run()) : run()
+    return pages.has(channel) ? here(await run()) : run()
   }
   const host = httpHost({ serve: o.serve, pluginOpen: o.pluginOpen, forward: o.forward, device: 'phone', compress: true, call: async (channel, args, caller, run) => {
     const guest = guestOf(caller)
@@ -97,7 +99,7 @@ export function phoneServer(o: PhoneServerOptions) {
     if (channel === 'projects:list') return (value as ProjectItem[]).filter((item) => o.knows(item.path))
     if (channel === 'agent:snapshot') return { ...value as AgentSnapshot, sessions: (value as AgentSnapshot).sessions.map(talks.head) }
     if (channel === 'agent:send') return talks.head(value as AgentSession)
-    if (channel !== 'plugins:open' && channel !== 'plugins:openApp' && channel !== 'plugins:openProject' && channel !== 'plugins:picture') return value
+    if (!pages.has(channel)) return value
     return here(value)
   } })
   const talks = phoneConversations(() => own().values(), id => o.conversation(id))

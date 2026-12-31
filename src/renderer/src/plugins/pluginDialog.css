@@ -1,0 +1,42 @@
+/* A page of an extension over the whole window. The page fills it, below one row with what can be done. */
+.wb-dialog.plugin-dialog { width:var(--w); height:var(--h); max-width:none; max-height:none; padding:0; border:1px solid var(--edge,var(--ui-line)); border-radius:14px; overflow:hidden; background:var(--night-panel,var(--ui-panel,#fff)); color:var(--ink,var(--ui-ink)); font-family:var(--font-ui); -webkit-app-region:no-drag; }
+.wb-dialog.plugin-dialog[open] { display:flex; flex-direction:column; }
+.plugin-dialog::backdrop { background:#0d131a73; }
+.plugin-dialog>header { display:flex; align-items:center; gap:10px; flex:none; box-sizing:border-box; height:44px; padding:0 10px 0 18px; border-bottom:1px solid var(--edge,var(--ui-line)); }
+.plugin-dialog h3 { min-width:0; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:14px; font-weight:600; }
+.plugin-dialog-status { flex:none; color:var(--dim,var(--ui-muted)); font-size:12px; }
+.plugin-dialog-status[data-tone=warn] { color:#96600f; }
+[data-theme=dark] .plugin-dialog-status[data-tone=warn] { color:#e2b563; }
+.plugin-dialog-status[data-tone=bad] { color:var(--night-warm,#b7433a); }
+.plugin-dialog>header>div { display:flex; align-items:center; gap:6px; flex:none; margin-left:auto; }
+.plugin-dialog>header button { box-sizing:border-box; border:0; background:none; color:var(--dim,var(--ui-muted)); font:500 13px var(--font-ui); cursor:pointer; }
+.plugin-dialog>header :is(.plugin-dialog-fill,.plugin-dialog-close) { display:grid; place-items:center; width:28px; height:28px; min-width:0; min-height:0; padding:0; border-radius:8px; }
+.plugin-dialog>header :is(.plugin-dialog-fill,.plugin-dialog-close) svg { width:15px; height:15px; }
+.plugin-dialog>header .plugin-dialog-action { height:28px; min-height:0; padding:0 12px; border:1px solid var(--edge,var(--ui-line)); border-radius:8px; color:var(--ink,var(--ui-ink)); }
+.plugin-dialog>header .plugin-dialog-action+.plugin-dialog-fill { margin-left:6px; }
+.plugin-dialog>header button:hover { background:var(--ui-hover,#e4eaef); }
+.plugin-dialog>header .plugin-dialog-action[data-primary] { border-color:transparent; background:var(--ui-solid,#197665); color:#fff; }
+.plugin-dialog>header .plugin-dialog-action[data-primary]:hover { background:color-mix(in srgb,var(--ui-solid,#197665) 88%,#000); }
+.plugin-dialog>header button:disabled { opacity:.45; cursor:default; }
+.plugin-dialog-page { position:relative; flex:1; min-height:0; }
+.plugin-dialog-page iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+/* The class twice, since the application styles every text box in a dialog. */
+.plugin-dialog .plugin-dialog-text.plugin-dialog-text { flex:1; box-sizing:border-box; width:100%; min-height:0; margin:0; padding:16px 18px; border:0; border-radius:0; outline:0; resize:none; background:none; color:inherit; font:13px/1.7 var(--font-mono,ui-monospace,Menlo,monospace); tab-size:2; }
+/* It is the window then: what moves the window and its buttons are where they always are. */
+.wb-dialog.plugin-dialog[data-filled] { width:100vw; height:100dvh; border:0; border-radius:0; }
+.plugin-dialog[data-filled]>header { -webkit-app-region:drag; }
+.plugin-dialog[data-filled]>header button { -webkit-app-region:no-drag; }
+.plugin-dialog[data-filled][data-mac]>header { padding-left:88px; }
+[data-frame=windows] .plugin-dialog[data-filled]>header { padding-right:calc(10px + var(--window-controls)); }
+@media (max-width:690px) {
+  .wb-dialog.plugin-dialog { width:100vw; height:100dvh; border:0; border-radius:0; }
+  .plugin-dialog>header { height:calc(52px + env(safe-area-inset-top)); padding:env(safe-area-inset-top) 8px 0 16px; }
+  /* A narrow window of the computer still has its buttons up there. */
+  .plugin-dialog[data-mac]>header { padding-left:88px; -webkit-app-region:drag; }
+  [data-frame=windows] .plugin-dialog>header { padding-right:calc(10px + var(--window-controls)); -webkit-app-region:drag; }
+  .plugin-dialog>header button { -webkit-app-region:no-drag; }
+  .plugin-dialog>header .plugin-dialog-fill { display:none; }
+  .plugin-dialog .plugin-dialog-text.plugin-dialog-text { font-size:16px; }
+  .plugin-dialog>header .plugin-dialog-close { width:40px; height:40px; }
+  .plugin-dialog>header .plugin-dialog-action { height:36px; padding:0 14px; }
+}

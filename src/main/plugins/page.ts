@@ -6,11 +6,13 @@ export const pageLibrary = `(() => {
   const calls = ${JSON.stringify(Object.keys(pluginCalls))}
   const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
   const root = document.documentElement, params = new URLSearchParams(location.search)
-  const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
-  const program = "", others = "", rest = path => String(path ?? '').replace(/^\\/+/, ''), place = path => {
+  const near = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
+  const program = "", others = "", frames = "", secret = "", rest = path => String(path ?? '').replace(/^\\/+/, ''), place = path => {
     if (!program) throw Error('插件没有本机程序，或者它的权限已在「插件」里关闭')
     return program + rest(path)
   }
+  // Inside a page of another plugin its files are at an address that only it knows.
+  const base = secret ? near.replace(/[^/]+\\/file\\/$/, secret + '/file/') : near
   let port, next = 0, finish, look, me = { id: 'owner', name: '', owner: true }
   const first = new Set(${JSON.stringify(firstTokens)}), sheet = document.createElement('style')
   const paint = value => {
@@ -107,10 +109,72 @@ export const pageLibrary = `(() => {
       post({ thumbnail: bytes })
     },
   }
+  // Shown inside a page of another plugin: that one is around it, and the application is around both.
+  const host = secret ? top : parent
+  /** Two ends of one conversation. What is sent before the other side listens waits. */
+  const talk = () => {
+    const heard = new Map(), early = [], later = []
+    let line
+    return {
+      use(port) { line?.close(); line = port; port.onmessage = ({ data }) => { if (!data || typeof data.name !== 'string') return; if (heard.has(data.name)) for (const f of heard.get(data.name)) f(data.value); else if (early.length < 200) early.push(data) }; for (const m of later.splice(0)) port.postMessage(m) },
+      on(name, f) { if (!heard.has(name)) heard.set(name, new Set()); heard.get(name).add(f); for (const m of early.filter(m => m.name === name)) { early.splice(early.indexOf(m), 1); queueMicrotask(() => f(m.value)) } return () => heard.get(name).delete(f) },
+      send(name, value) { const m = { name: String(name), value }; if (line) line.postMessage(m); else later.push(m) },
+      close() { line?.close(); line = undefined },
+    }
+  }
   for (const name of calls) {
     const [group, method] = name.split('.')
     ;(api[group] = api[group] || {})[method] = (...args) => call(name, args)
   }
+  const { open, close, dialog, setDialog } = api.extensions
+  api.extensions.open = async (key, name, { context } = {}) => {
+    if (!frames) throw Error('这里不能打开扩展的界面')
+    const { id, page } = await open(key, name), [path, at] = page.split('#'), both = talk()
+    const url = frames + id + '/ui/' + path.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(look) }) + (at ? '#' + at : '')
+    let frame
+    const greet = event => {
+      // A page that loads again says hello again and gets everything anew.
+      if (!frame || event.source !== frame.contentWindow || !event.data || event.data.bohu !== 'extension') return
+      const { port1, port2 } = new MessageChannel()
+      both.use(port1)
+      event.source.postMessage({ bohu: 'extension', context }, '*', [port2])
+    }
+    addEventListener('message', greet)
+    return { id, url, on: both.on, send: both.send,
+      /** For a page that makes its frames itself. */
+      attach(own) { frame = own; if (own.src !== url) own.src = url; return own },
+      /** Only made for whoever asks for it. */
+      get frame() {
+        if (!frame) { frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock'); frame.setAttribute('allow', 'autoplay; fullscreen; clipboard-write'); frame.src = url }
+        return frame
+      },
+      close() { removeEventListener('message', greet); both.close(); frame?.remove(); return close(id).catch(() => {}) } }
+  }
+  /** Over the whole window. The application makes the frame and the row above it, and hands messages on. */
+  api.extensions.dialog = async (key, name, { context, message, user, ...options } = {}) => {
+    const { id, port } = await dialog(key, name, options), both = talk()
+    port.onmessage = ({ data, ports }) => {
+      const kind = data && data.bohu
+      if (kind === 'dialog') { if (user) user(data.what, data.value) }
+      else if (kind === 'extension') {
+        const { port1, port2 } = new MessageChannel()
+        both.use(port1)
+        port.postMessage({ bohu: 'extension', context }, [port2])
+      } else if (message) message(data, ports)
+    }
+    return { id, on: both.on, send: both.send, post: (data, transfer) => port.postMessage(data, transfer || []), set: state => setDialog(id, state),
+      close() { both.close(); port.close(); return close(id).catch(() => {}) } }
+  }
+  /** Inside a page of another plugin: what that one said about it, and the way to talk to it. Null anywhere else. */
+  api.extension = !secret ? Promise.resolve(null) : new Promise(resolve => {
+    const both = talk()
+    addEventListener('message', event => {
+      if (event.source !== parent || !event.data || event.data.bohu !== 'extension' || !event.ports[0]) return
+      both.use(event.ports[0])
+      resolve({ context: event.data.context, on: both.on, send: both.send })
+    })
+    parent.postMessage({ bohu: 'extension' }, '*')
+  })
   // Methods a conversation may call on this page, one at a time.
   api.agent.serve = methods => { api.on('agent', async ({ id, method, input, cwd }) => {
     try {
@@ -118,11 +182,11 @@ export const pageLibrary = `(() => {
       await api.agent.answer(id, { value: await methods[method](input, { cwd }) })
     } catch (error) { await api.agent.answer(id, { error: String(error && error.message || error).slice(0, 4000) }) }
   }); return api.agent.ready() }
-  const hear = data => {
+  const hear = (data, ports = []) => {
       if (data.id) {
         const entry = waiting.get(data.id)
         waiting.delete(data.id)
-        if (entry) data.error === undefined ? entry.resolve(data.value) : entry.reject(Error(data.error))
+        if (entry) data.error === undefined ? entry.resolve(ports[0] ? { ...data.value, port: ports[0] } : data.value) : entry.reject(Error(data.error))
         return
       }
       if (data.event === 'look') {
@@ -136,13 +200,14 @@ export const pageLibrary = `(() => {
       for (const listener of listeners.get(data.event) || []) listener(data.value)
   }
   // Opened by itself in a browser while it is written: the same calls, answered over the address it came from.
-  if (parent === window || params.has('direct')) {
+  if (!secret && (parent === window || params.has('direct'))) {
+    api.extensions.open = api.extensions.dialog = async () => { throw Error('扩展的界面请在唐伯虎里打开') }
     let unsaved = false
     const own = location.href.slice(0, location.href.indexOf('/ui/') + 1)
     const send = body => fetch(own + 'call', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json())
     const ui = {
       'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
-      'ui.dirty': on => { unsaved = on }, 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
+      'ui.dirty': on => { unsaved = on }, 'ui.editText': q => q.readonly ? (alert(q.text), null) : prompt(q.title, q.text), 'ui.confirm': q => confirm(q.title + (q.detail ? '\\n\\n' + q.detail : '')), 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
       'ui.export': path => { const link = document.createElement('a'); link.href = api.url(path); link.download = path.split('/').pop(); link.click() },
       'ui.download': (blob, name) => { const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000) },
     }
@@ -160,22 +225,22 @@ export const pageLibrary = `(() => {
     return
   }
   addEventListener('message', event => {
-    if (event.source !== parent || port || !event.data || event.data.bohu !== 'connect') return
+    if (event.source !== host || port || !event.data || event.data.bohu !== 'connect') return
     port = event.ports[0]
-    port.onmessage = ({ data }) => {
+    port.onmessage = ({ data, ports }) => {
       if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined, over: Math.max(0, root.scrollWidth - innerWidth) })
-      hear(data)
+      hear(data, ports)
     }
     for (const message of queue.splice(0)) port.postMessage(message)
     if (event.data.context.me) me = event.data.context.me
     finish(event.data.context)
   })
   window.bohu = api
-  parent.postMessage({ bohu: 'hello' }, '*')
+  host.postMessage({ bohu: 'hello', ...(secret && { secret }) }, '*')
 })()
 `
-/** For one page. @param server where the program of its plugin is reached, so the page has it at once. @param others the same for plugins it uses */
-export const libraryWith = (server: string, others = '') => pageLibrary.replace('const program = "", others = ""', () => 'const program = ' + JSON.stringify(server) + ', others = ' + JSON.stringify(others))
+/** For one page. `server` is where the program of its plugin is reached, so the page has it at once, and `others` the same for plugins it uses. `frames`: where pages of other plugins inside it are. `secret`: it is such a page itself. */
+export const libraryWith = ({ server = '', others = '', frames = '', secret = '' }) => pageLibrary.replace('const program = "", others = "", frames = "", secret = ""', () => 'const ' + Object.entries({ program: server, others, frames, secret }).map(([name, value]) => name + ' = ' + JSON.stringify(value)).join(', '))
 
 /** Started for each plugin process. It leaves with the application, even when that one crashed. */
 export const runner = `import { pathToFileURL } from 'node:url'

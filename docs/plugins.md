@@ -187,6 +187,8 @@ CSV 表格是官方插件 `table`，和其他插件一样在沙箱页面里运�
 | `files` 打开项目里的文件 | 写了 `views` 或 `projects` | 文件和项目用普通方式显示 |
 | `project:read`、`project:write` | `permissions` | 只剩打开的那个文件。关掉读取时，修改也一起关掉 |
 | `network` | `permissions` | 页面不能联网，也不能在浏览器里打开网页 |
+| `plugins` | 写了 `uses` | 不能用其他插件的程序 |
+| `extends` | 写了 `extends` | 它添加的内容从其他插件里消失，已经存下的照样显示 |
 | `backend` | 写了 `main` | 后台不启动，它的 `process` 和 `background` 随之无效 |
 | `process` | `permissions`，或写了 `server` | 后台不能启动其他程序，本机程序不启动 |
 | `background` | 写了 `app.background` 或 `server.keep` | 后台和本机程序只在页面用到时运行 |

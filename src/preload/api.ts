@@ -286,6 +286,12 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     /** A page of its own, which belongs to no project. */
     /** Another plugin for an opened page. project: what the user chose for it, '' to ask again. */
     use: (token: string, id: string, project?: string): Promise<import('@core/plugins').PluginLoan> => ipc.invoke('plugins:use', token, id, project),
+    /** A page inside an opened one asked to be connected. The secret says which it is. */
+    inside: (token: string, secret: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:inside', token, secret),
+    /** A page of an extension over the window, for an opened page with the point it belongs to. */
+    dialog: (token: string, key: string, name: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:dialog', token, key, name),
+    /** What a plugin adds to others, and others to it. */
+    extensions: (key: string): Promise<import('@core/plugins').ExtensionState[]> => ipc.invoke('plugins:extensions', key),
     /** For a colleague: the plugins they were let in to. */
     shared: (): Promise<import('@core/phone').SharedPlugin[]> => ipc.invoke('plugins:shared'),
     openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
@@ -304,7 +310,7 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     /** Plugins that can be installed from their makers' lists. */
     offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
     /** seen: what the user was shown and agreed to. */
-    installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
+    installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[]; extends?: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
     /** Looks for newer versions now. */
     checkOffers: (): Promise<void> => ipc.invoke('plugins:checkOffers'),
     onOffers: (listener: () => void) => {
