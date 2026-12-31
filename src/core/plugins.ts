@@ -268,7 +268,7 @@ export type PluginLoan = { state: 'ready'; name: string; project?: { name: strin
 /** Something another plugin adds to an extension point, for the plugin that has the point. */
 export interface PluginExtension { key: string; plugin: { id: string; name: string; version: string; /** Signed by its publisher. Nobody else can pass as it. */ official: boolean }; id: string; version: number; title?: string; data: Record<string, unknown>; /** Names of its pages. */ pages: string[] }
 /** One of ours that could be installed for a point. */
-export interface PluginExtensionOffer { id: string; name: string; about: string; color: string; icon?: string }
+export interface PluginExtensionOffer { id: string; name: string; about: string; color: string; icon?: string; /** It is here and switched off. */ off?: true }
 /** For the user: what one extension adds where, or why it does not. */
 export interface ExtensionState { plugin: string; name: string; point: string; id: string; title?: string; /** Name of the plugin it is for, and of the point in it. */ to: { id: string; name: string; point: string; gives?: string }; state: 'on' | 'missing' | 'off' | 'version' | 'invalid'; problem?: string }
 export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true; /** It chooses what a new project is about. */ pick?: true; /** It is shown inside a page of another plugin. */ inside?: true }
@@ -436,8 +436,8 @@ export const pluginCalls = {
   'extensions.open': { app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40)]),
     doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者自己建 iframe 指向 url。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
   'extensions.close': { app: true, args: z.tuple([z.string().max(100)]), doc: 'extensions.close(id)。由 open 返回的 close 调用，一般不直接使用。' },
-  'extensions.offers': { app: true, args: z.tuple([pluginId]), doc: 'extensions.offers(扩展点编号) → [{ id, name, about, color, icon? }]。可以为这个扩展点安装、还没有安装的官方插件。' },
-  'extensions.install': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.install(id) → true | false。请用户安装 extensions.offers 里的一个插件，用户看过权限后决定。只能在电脑上使用。' },
+  'extensions.offers': { app: true, args: z.tuple([pluginId]), doc: 'extensions.offers(扩展点编号) → [{ id, name, about, color, icon?, off? }]。可以为这个扩展点安装的官方插件，off 表示装了但停用着。' },
+  'extensions.install': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.install(id) → true | false。请用户安装或启用 extensions.offers 里的一个插件，用户看过权限后决定。只能在电脑上使用。' },
   'projects.create': { ui: true, app: true, pick: true, args: z.tuple([z.strictObject({ name: z.string().min(1).max(200), content: z.string().max(64 * 1024) })]),
     doc: 'projects.create({ name, content }) → true | false。只能在 projects[].pick 的页面里使用：请用户选择放在哪里，新建项目，把 content 写进主文件，然后打开它。用户取消时是 false。' },
   'ui.toast': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
@@ -449,6 +449,7 @@ export const pluginCalls = {
   'ui.browse': { ui: true, app: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
   'ui.signIn': { ui: true, app: true, args: z.tuple([z.strictObject({ url: z.string().max(4000), state: z.string().min(16).max(200) })]),
     doc: 'ui.signIn({ url, state }) → { code, state, redirect }。在系统的浏览器里登录 plugin.json 的 signIn 里写明的网站，用户同意后带着一次性的 code 回来，用户取消时是 null。url 里的 {redirect} 会换成接收结果的本机地址，路径是 /auth-callback。请用 PKCE，由自己的程序保管 verifier 并换取凭证，不要把凭证交给页面。只能在电脑上使用。' },
+  'ui.expand': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.expand(true | false)。让自己的界面铺满整个窗口，盖住侧边栏和对话，适合放大一份内容来编辑。窗口顶上会有一个退出按钮，用户用它退出时有 expand 事件，值是 false。' },
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
   'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },

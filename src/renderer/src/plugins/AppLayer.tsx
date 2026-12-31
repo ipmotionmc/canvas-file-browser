@@ -91,7 +91,7 @@ function AppFrame({ plugin, visible, reload }: { plugin: PluginInfo; visible: bo
   const page = usePage(place, { id: appId(plugin.key), plugin: plugin.key, visible, open: () => window.desktop.plugins.openApp(plugin.key, phone), ui: (method, args, page) => ownAction(appId(plugin.key), plugin, page, method, args) })
   reload.current = page.reload
   return <div className="plugin-app-main"><PageNotes page={page} />
-    <PagePlace place={place} page={page}>{!phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button>}</PagePlace></div>
+    <PagePlace place={place} page={page} title={pluginName(plugin, usePreferences.getState().locale)}>{!phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button>}</PagePlace></div>
 }
 /** What such a page may ask the window to do. None of it touches the open project. */
 export async function ownAction(id: string, plugin: PluginInfo, page: PluginPage, method: string, [value, kind]: any[]) {

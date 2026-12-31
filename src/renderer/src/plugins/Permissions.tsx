@@ -21,7 +21,7 @@ export function pointNames(points: string[], tr: (text: string) => string) {
   return [...new Set(points)].map((point) => {
     const [id, at] = point.split('/'), m = usePlugins.getState().list.find((p) => p.id === id && p.scope !== 'project')?.manifest, found = m?.points?.find((p) => p.id === at)
     return tr(m?.name ?? id) + ' · ' + tr(found?.title ?? at) + (found?.gives ? '：' + tr(found.gives) : '')
-  }).join('；')
+  }).join('\n')
 }
 /** One thing one plugin may do. It takes effect at once. */
 function PermitSwitch({ plugin, point, label, fail }: { plugin: PluginInfo; point: PluginPoint; label: string; fail: (text: string) => void }) {

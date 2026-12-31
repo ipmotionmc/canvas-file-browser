@@ -39,6 +39,8 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
             }
             // Where the data lies was chosen at the computer.
             case 'plugins.use': return api.call(token, method, [value])
+            // It has the whole window already.
+            case 'ui.expand': return
             case 'extensions.install': throw Error('请在电脑上的唐伯虎里安装')
             case 'ui.signIn': throw Error('请在电脑上的唐伯虎里登录')
           }

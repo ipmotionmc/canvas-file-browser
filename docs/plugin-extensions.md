@@ -1,6 +1,6 @@
 # 插件扩展插件：扩展点
 
-状态：方案，还没有实现。写于 2027-01-01。
+状态：第一步已实现（2027-01-01），第二、三步还是方案。没有做的地方都标明了。
 
 一个插件可以声明扩展点，别的插件往里加东西。例如星汉多维表格声明「字段」，画板插件就能给表格加一种画板列。所有插件都在唐伯虎的一个池子里，安装、授权、更新、停用只有一套；谁扩展了谁，由唐伯虎按清单算出来，用到时才加载。
 
@@ -34,11 +34,9 @@
   "id": "xinghan",
   "points": [{
     "id": "field", "version": 1,
-    "title": "字段", "about": "给多维表格加一种列",
-    "data": "points/field.schema.json",
-    "pages": ["editor", "config", "block"],
+    "title": "字段",
+    "data": "points/field.schema.json", "pages": true,
     "gives": "读写用到它的那一格，知道这一列的设置",
-    "asks": [{ "id": "read-tables", "label": "读取这个项目里的全部表格" }],
     "docs": "points/field.md"
   }]
 }
@@ -47,32 +45,31 @@
 | 字段 | 说明 |
 | --- | --- |
 | `version` | 整数。只有会让已有扩展不能用时才加一。加可选的内容不用加 |
-| `data` | 扩展要写的数据的格式，用 JSON Schema 的一小部分。安装、检查和加载时由唐伯虎核对 |
-| `pages` | 扩展可以带哪几种页面。不写就是只要数据 |
-| `service` | 为 `true` 时扩展要有自己的程序，见「服务」 |
+| `data` | 扩展要写的数据的格式，JSON Schema。每次列出扩展时由唐伯虎核对 |
+| `pages` | 为 `true` 时扩展可以带页面，名称和用途由扩展点的说明规定。不写就是只要数据 |
 | `gives` | 扩展默认能得到什么。安装扩展时原文给用户看 |
-| `asks` | 更多的权限，扩展要另外申请，用户可以单独关掉 |
 | `docs` | 给写扩展的人和 Agent 看 |
 
 ### 扩展别人
 
 ```json
 {
-  "id": "whiteboard", "name": "画板",
+  "id": "xinghan-whiteboard", "name": "画板",
   "extends": [{
-    "point": "xinghan/field", "version": 1, "id": "board",
-    "data": { "type": "xinghan.whiteboard:board", "name": { "zh-CN": "画板", "en": "Whiteboard" }, "base": "text", "summary": "$.summary", "maxBytes": 1048576 },
-    "pages": { "editor": "ui/index.html#/field" }
+    "point": "xinghan/field", "version": 1, "id": "board", "title": "画板",
+    "data": { "plugin": "xinghan.whiteboard", "typeKey": "board", "name": { "zh-CN": "画板", "en-US": "Whiteboard" }, "baseType": "text", "summaryPath": "$.summary", "editor": { "view": "field-editor" } },
+    "pages": { "field-editor": "ui/index.html#/field" }
   }, {
-    "point": "xinghan/file", "version": 1, "id": "board",
-    "data": { "type": "xinghan.whiteboard::board", "suffix": "board", "storage": "text" },
-    "pages": { "main": "ui/index.html#/board" }
+    "point": "xinghan/file", "version": 1, "id": "board", "title": "画板",
+    "data": { "plugin": "xinghan.whiteboard", "fileType": "xinghan.whiteboard::board", "name": "画板", "suffix": "board", "storage": "text", "page": "board" },
+    "pages": { "board": "ui/index.html#/board" }
   }]
 }
 ```
 
-- `asks`：申请扩展点列出的权限，例如 `["read-tables"]`。
+- `title`：在插件详情里显示。`data` 怎么写由扩展点规定。
 - 可以只有 `extends`，没有 `app` 和 `views`。
+- 更多的权限（`asks`，例如读取全部表格）等第二步有扩展点需要时再加。现在的扩展点都不给。
 - 每个插件最多 64 项，每项的 `data` 不超过 64 KB。
 
 ## 三种扩展
@@ -81,7 +78,7 @@
 | --- | --- | --- |
 | **数据** | 一段 JSON | 取材预设、公式说明、剪辑模板 |
 | **页面** | 在沙箱里打开的页面，和扩展点互发消息 | 画板字段、Excel 文件、日历视图 |
-| **服务** | 自己的程序，扩展点像 `bohu.use` 一样请求它 | 发消息：企业微信、飞书各是一个扩展，红娘工作台只管「发给这个人」 |
+| **服务**（第三步） | 自己的程序，扩展点像 `bohu.use` 一样请求它 | 发消息：企业微信、飞书各是一个扩展，红娘工作台只管「发给这个人」 |
 
 ## 页面里怎么用
 
@@ -89,14 +86,17 @@
 
 ```js
 const list = await bohu.extensions.list('field')
-// [{ key, plugin: { id, name }, id, data, pages, granted: ['read-tables'] }]
+// [{ key, plugin: { id, name, version, official }, id, title, version, data, pages }]
 bohu.on('extensions', () => { … })              // 安装、停用、更新以后
 
-const page = await bohu.extensions.open(key, 'editor', { value, config })
-box.append(page.frame)                          // 一个 iframe，放在哪里、多大由自己定
+const page = await bohu.extensions.open(key, 'editor', { context: { value, config } })
+box.append(page.frame)                          // 或者自己建 iframe，指向 page.url
 page.on('save', (value) => { … })
 page.send('value', value)
 page.close()
+
+const more = await bohu.extensions.offers('field')      // 还没装的官方扩展
+await bohu.extensions.install(more[0].id)              // 请用户安装，看过权限后决定
 ```
 
 扩展的一方：
@@ -106,11 +106,13 @@ const { context, send, on } = await bohu.extension   // 不是作为扩展打开
 send('save', value)
 ```
 
-`bohu.storage`、主题、语言、`bohu.ui.*` 在扩展的页面里照常能用，用的是扩展自己的身份和数据。
+扩展的页面里能用 `bohu.storage`、`bohu.files`、`bohu.backend`、`bohu.log`、主题和语言，以及提示、复制和下载，用的是扩展自己的身份和数据。其余 `ui` 接口属于外面的插件。`pluginCalls` 里标了 `inside` 的就是。
+
+星汉的扩展不用 `bohu.extension`：它们沿用星汉原来的消息格式，直接和外面的页面收发消息，只用到 `page.url`。
 
 ## 隔离
 
-每打开一个扩展页面，唐伯虎发一个新的一次性地址，跟着外层页面一起失效。
+每打开一个扩展页面，唐伯虎发一个新的一次性地址，跟着外层页面一起失效。实现在 `PluginService.openInside`、`serve` 和 `bridge.ts` 的 `connectPage`。
 
 ```
 唐伯虎窗口
@@ -121,9 +123,11 @@ send('save', value)
 - 甲只属于星汉。乙是星汉页面加载时就定好的一处，它打开的扩展都在下面，所以星汉的安全策略只需要放行乙。丙是这一次打开的扩展。手机上是同样的层次，写成路径。
 - 扩展不知道甲，也就请求不到星汉的程序。
 - 扩展和唐伯虎直接通信，不经过星汉。它和星汉之间是另一条单独的通道。
+- 扩展凭一个密钥和唐伯虎相认。密钥写在只给它的 `bohu.js` 里，外层页面知道丙，但读不到密钥，所以不能冒充扩展去读它的数据。
+- 页面都带 `Referrer-Policy: no-referrer`，扩展不会从来源里看到甲。
 - 由扩展先打招呼，外层再给通道，不然页面还没准备好时发的消息会丢。
 
-2027-01-01 用两层沙箱页面试过，客户端和手机的地址各一遍：
+`scripts/test-plugin-extensions.cjs` 在客户端和同事的浏览器里各跑一遍：
 
 | 扩展的页面 | 结果 |
 | --- | --- |
@@ -132,32 +136,30 @@ send('save', value)
 | 碰星汉的页面、碰唐伯虎的窗口、用浏览器存储 | 被沙箱拦下 |
 | 和唐伯虎、和星汉互发消息 | 可以 |
 | 星汉打开没有放行的地址 | 被安全策略拦下 |
+| 星汉自己建一个页面冒充扩展 | 没有密钥，不理会 |
 
 ## 权限
 
-唐伯虎负责问用户和记住，开放扩展点的插件负责执行。
-
-- 新增权限点「扩展其他插件」（`extends`）。安装前写明扩展了谁、得到什么，文字来自扩展点的 `gives`。它和其他权限一样可以关掉。
-- `asks` 里的每一项单独列出，单独开关。`extensions.list` 把结果放在 `granted` 里，星汉据此决定答不答应。
-- 扩展自己的权限照旧单独算。**有「访问网络」的扩展要多提醒一句**：它在表格里读到的内容可能被发出去。
+- 权限点「扩展其他插件」（`extends`）。安装前写明扩展了谁、得到什么，文字来自扩展点的 `gives`。它和其他权限一样可以关掉。
+- 扩展自己的权限照旧单独算。有「访问网络」的，说明里写明读到的内容可能被发出去。
 - 扩展的页面不能再打开别的扩展，只有一层。
-- 同一个扩展点的页面同时最多开 8 个。
+- 一个页面里最多同时打开 24 个扩展的页面。
 
 ## 名字和冲突
 
-表格里存着「这一列是谁的」，星汉的写法是 `xinghan.whiteboard:board`。桌面版、网页版和唐伯虎打开的是同一份数据，所以**这个写法不能变**，由扩展写在 `data.type` 里。
+表格里存着「这一列是谁的」，星汉的写法是 `xinghan.whiteboard:board`。桌面版、网页版和唐伯虎打开的是同一份数据，所以**这个写法不能变**，由扩展写在 `data.plugin` 里，唐伯虎只在 `list` 里说明它是不是官方的，认不认由星汉决定。
 
 - `xinghan.` 开头的名字只认官方签名的插件，避免别人冒充。
-- 两个插件写了同一个名字：先官方，再按安装的先后，只有一个生效。另一个在插件详情里说明原因。
-- 写错格式的那一项不生效，同一个插件的其他项照常。原因写在详情和 `plugin_check` 的结果里。
+- 两个插件写了同一个名字：官方的排在前面，只有第一个生效，另一个记在日志里。插件详情里还不显示这个原因。
+- 写错格式的那一项不生效，同一个插件的其他项照常。原因写在插件详情里。
 
 ## 各种情况
 
 | 情况 | 用户看到 |
 | --- | --- |
 | 装了画板，没装星汉 | 画板可以装，写明「需要星汉多维表格」，装上以后自动生效 |
-| 表格里有画板列，没装画板 | 列照样显示摘要，只能看。表头有「安装画板」，官方的点一下就能装 |
-| 停用、卸载画板 | 同上。已经打开的编辑窗口留到关闭为止 |
+| 表格里有画板列，没装画板 | 列照样显示摘要，只能看。双击格子时请用户安装，装好接着打开 |
+| 停用、卸载画板 | 同上。停用的在双击格子时问要不要启用。已经打开的编辑窗口还能存完，但不能再用它自己的数据 |
 | 画板更新 | 正在编辑的用旧版直到关闭，下次打开用新版 |
 | 星汉把扩展点升到第 2 版 | 可以同时认 1 和 2。不再认 1 时，旧扩展写明「需要更新」 |
 | 云端项目，同事没装 | 同事看到摘要，和星汉桌面版一样 |
@@ -168,25 +170,29 @@ send('save', value)
 
 | 扩展点 | 能得到 | 可以另外申请 | 现有的插件 |
 | --- | --- | --- | --- |
-| `xinghan/field` 字段 | 用到它的那一格、这一列的设置 | 读取全部表格 | Excel、画板、思维导图、Markdown、JSON |
-| `xinghan/file` 文件类型 | 打开的那个文件，多人同时编辑 | 读取全部表格 | 同上 |
-| `xinghan/view` 表视图 | 看这一张表 | 改这张表的格子、加行、删行，各一项 | 卡片视图 |
-| `xinghan/action` 选中内容后的操作 | 选中的行或文字 | 改选中的内容 | 查重、选段翻译 |
-| `xinghan/node` 自动化节点 | 这一步的输入 | — | JS 变换、AI 图片生成，见第三步 |
+| `xinghan/field` 字段 | 用到它的那一格、这一列的设置 | 读取全部表格（第二步） | Excel、画板、思维导图、Markdown、JSON |
+| `xinghan/file` 文件类型 | 打开的那个文件，多人同时编辑 | 读取全部表格（第二步） | 同上 |
+| `xinghan/view` 表视图（第二步） | 看这一张表 | 改这张表的格子、加行、删行，各一项 | 卡片视图 |
+| `xinghan/action` 选中内容后的操作（第二步） | 选中的行或文字 | 改选中的内容 | 查重、选段翻译 |
+| `xinghan/node` 自动化节点（第三步） | 这一步的输入 | — | JS 变换、AI 图片生成 |
 
 不搬的：AI 助手、终端、Shell。前两样唐伯虎自己有，Shell 等于在电脑上运行任何命令。
 
 **已有的界面不用重写。** 它们说的是星汉自己的那套消息，由星汉的页面照旧应答（`PluginIframeHost.vue`），唐伯虎只换了地址从哪里来。用一个小工具把星汉的 `plugin.json` 转成唐伯虎的清单，原来的放在 `xinghan/` 下面，同一份代码两边都能装。
 
-五个官方插件的界面已经在唐伯虎的沙箱里试过，都能加载。编辑和保存还没有试。已知要改的：Excel 用到 IndexedDB，沙箱里没有。
+五个官方插件都试过安装、编辑、保存、再打开，手机上也能改；同一个项目拿到桌面版接着改，内容一致。脚本是 `scripts/test-tables-extensions.cjs`，做法写在星汉的 `docs/architecture/BOHU_PLUGIN.md`「扩展」。云端项目用的是同一套接口，还没有单独试过。
+
+编辑弹窗画在星汉的页面里，平时只在表格区域内。`bohu.ui.expand(true)` 让整个页面盖住侧边栏和对话，窗口顶上留一条，有退出按钮。
 
 ## Agent
 
+以下第二步做。现在表格工具只给 Agent 看画板这类列的摘要，也不让它写。
+
 - 「让 Agent 写一个」时可以选「给星汉多维表格加字段」。说明来自扩展点的 `docs`，和实际版本一致。
 - `plugin_check` 用扩展点的 `data` 核对，再用示例内容打开每个页面。
-- 改表格的工具说清一列是哪个扩展的、存的是什么格式，由扩展用 `guide` 提供。没有写的只能看摘要，不让 Agent 乱写。
+- 改表格的工具说清一列是哪个扩展的、存的是什么格式，由扩展用 `guide` 提供。
 
-## 代码在哪里改
+## 代码在哪里
 
 | 位置 | 内容 |
 | --- | --- |
@@ -194,20 +200,19 @@ send('save', value)
 | `src/main/plugins/extensions.ts`（新） | 按扩展点算出名单，处理版本、格式和冲突。插件有变化时重算 |
 | `src/main/plugins/service.ts` | 打开扩展页面：跟着外层页面的授权，地址和安全策略 |
 | `src/main/plugins/page.ts` | `bohu.extensions`、`bohu.extension` |
-| `src/renderer/src/plugins/` | 直接接住扩展页面的消息，安装前的说明，详情里「扩展了谁、被谁扩展」 |
-| `src/main/plugins/offered.ts` | 星汉的密钥可以签 `xinghan` 和它的官方扩展 |
-| 星汉 `apps/editor-web/src/stores/plugins.ts` | 插件名单改从 `bohu.extensions.list` 来 |
-| 星汉 `PluginIframeHost.vue` | 地址改从 `bohu.extensions.open` 来，读表格按 `granted` 放行 |
+| `src/renderer/src/plugins/` | `bridge.ts` 直接接住扩展页面的消息，`InstallExtension.tsx` 原地安装，`Extensions.tsx` 是详情里「扩展了谁、被谁扩展」 |
+| `src/main/plugins/offered.ts` | 星汉的五个官方扩展，用星汉的密钥，每个有自己的清单。发布之前读不到清单，哪里都不显示 |
+| `src/main/plugins/offers.ts` | 清单里可以写 `any`，只有界面的插件不分系统 |
+| 星汉 `src/bohu/pluginHost.ts` | 换掉 `components/editor/plugins/pluginHost.ts`：名单、页面地址、页面能要什么 |
 
 ## 分三步
 
-**第一步：打通。** 唐伯虎的扩展点，数据和页面两种；星汉开放字段和文件类型；五个官方插件转过来，在「插件」页列为星汉的扩展。`presets` 换成同一套。
-做到：装上画板，加一列，画一张，保存；停用后仍能看摘要；手机上能打开；桌面版星汉打开同一个项目，内容一致。
+**第一步：打通（已完成）。** 唐伯虎的扩展点，数据和页面两种；星汉开放字段和文件类型；五个官方插件转过来，在星汉的插件详情和「加一列」里列出。`presets` 没有换：它只有 CSV 表格在用，挪到第三步。
 
 **第二步：让用户自己写。** 表视图和选中内容后的操作；「让 Agent 写一个」；把用户以前在星汉里写的、只有界面的插件转过来。
 做到：对 Agent 说「加一种评分列」，几分钟后能用。
 
-**第三步：服务。** 扩展带程序。红娘工作台的「发消息」改成扩展点，企业微信是其中一个实现；自动化节点用插件的 `main` 运行，不用星汉的 Node 服务。
+**第三步：服务。** 扩展带程序，`presets` 换成同一套。红娘工作台的「发消息」改成扩展点，企业微信是其中一个实现；自动化节点用插件的 `main` 运行，不用星汉的 Node 服务。
 
 ## 参考了谁
 
@@ -219,8 +224,8 @@ send('save', value)
 
 三家的文档都没有说明扩展的代码和对方隔离。我们多了这一层，因为插件可能是 Agent 刚写的，也可能来自别人。
 
-## 要你定的
+## 已经定的
 
-1. 五个官方扩展：默认不装，在「加一列」里列出来，点一下安装（建议）；或者随星汉一起装。画板压缩后约 15 MB，Excel 约 3 MB，其余三个一共约 1.5 MB。
-2. 字段插件默认只能碰自己那一格，要读全部表格得另外申请（建议）。这比桌面版星汉严，那边任何插件都能读。
-3. 桌面版星汉的插件市场照旧，不在这次范围里（建议）。
+1. 五个官方扩展默认不装，在「加一列」里列出来，点一下安装。
+2. 字段插件只能碰自己那一格。桌面版星汉里任何插件都能读全部表格，那边不变。
+3. 桌面版星汉的插件市场照旧。

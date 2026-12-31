@@ -562,7 +562,10 @@ export class PluginService {
   }
   /** Ours that could be installed for a point of this plugin. */
   private extensionOffers(plugin: ActivePlugin, point: string): PluginExtensionOffer[] {
-    return (this.offers?.list() ?? []).filter((o) => o.extends?.includes(plugin.id + '/' + point) && !o.installed && !o.unavailable).map(({ id, name, about, color, icon }) => ({ id, name, about, color, ...(icon && { icon }) }))
+    return (this.offers?.list() ?? []).filter((o) => o.extends?.includes(plugin.id + '/' + point)).flatMap(({ id, name, about, color, icon, installed, unavailable }) => {
+      const off = installed && this.store.get('user:' + id)?.state === 'off'
+      return installed ? off ? [{ id, name, about, color, ...(icon && { icon }), off: true as const }] : [] : unavailable ? [] : [{ id, name, about, color, ...(icon && { icon }) }]
+    })
   }
   /** Pages end with the window that shows them. */
   private follows(caller: Caller) {
