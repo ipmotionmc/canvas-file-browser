@@ -80,46 +80,34 @@ export interface ToolStep {
   exitCode?: number
 }
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
-export interface AgentQuestion { id: string; question: string; options?: string[]; secret?: boolean; multiple?: boolean }
-export type ApprovalMode = 'ask' | 'turn' | 'session'
-/** One job as it will be sent: what it costs and which models could make it. */
-export interface GenerationJob {
-  model: string
-  /** Picture size or video resolution; "text" or "video" for a recording. */
-  size: string
-  quality?: string
-  seconds?: number
-  ratio?: string
-  mode?: 'text' | 'reference' | 'frames'
-  referenceKinds: ('image' | 'video' | 'audio')[]
+/** One choice of a question, as the asking agent wrote it. */
+export interface AgentOption { label: string; description?: string; preview?: string; recommended?: boolean }
+/** A question an agent asks the user, shown one step at a time. Claude Code and Codex both ask this way. */
+export interface AgentQuestion {
+  id: string
+  question: string
+  /** A short name for the step, such as 模型 or 画幅. */
+  header?: string
+  options?: AgentOption[]
+  secret?: boolean
+  multiple?: boolean
+  /** The user may write an answer of their own instead of picking one. */
+  other?: boolean
 }
-/** The user's pick for a group: another model, and its size and tier. Applied to every job of the group. */
-export interface GenerationChoice { model: string; size?: string; quality?: string }
-/** One group of generations the user is told about before paying: a single job, or the pictures or videos of a shot plan.
- * The agent decides the prompt, shape and length; the user may pick another model, size or tier, then confirms or cancels. */
-export interface GenerationGroup {
-  kind: 'image' | 'video' | 'audio'
-  /** How many jobs share these settings. */
-  count: number
-  prompt: string
-  references: string[]
-  outputPath?: string
-  mode?: 'text' | 'reference' | 'frames'
-  model: string
-  aspectRatio?: string
-  /** Picture size or video resolution. */
-  size?: string
-  quality?: string
-  durationSeconds?: number
-  generateAudio?: boolean
-  /** Settings the shots of a plan differ in, shown as such. */
-  mixed?: ('model' | 'aspectRatio' | 'size' | 'quality' | 'durationSeconds' | 'generateAudio')[]
-  /** Each job: a plan's shots may differ in length, shape or model. */
-  jobs: GenerationJob[]
+export type ApprovalMode = 'ask' | 'turn' | 'session'
+const recommended = /\s*[(（]\s*(recommended|推荐)\s*[)）]\s*$/i
+/** An option as a CLI sent it. Claude Code marks the one it suggests by ending its label with "(Recommended)". */
+export function agentOption(raw: unknown): AgentOption | undefined {
+  const o = typeof raw === 'string' ? { label: raw } : raw && typeof raw === 'object' ? raw as Record<string, unknown> : undefined
+  if (!o || typeof o.label !== 'string' || !o.label.trim()) return
+  const label = o.label.replace(recommended, '')
+  const text = (v: unknown, most: number) => typeof v === 'string' && v.trim() ? v.slice(0, most) : undefined
+  return { label: label.slice(0, 200), ...(text(o.description, 1000) && { description: text(o.description, 1000) }), ...(text(o.preview, 8000) && { preview: text(o.preview, 8000) }),
+    ...((recommended.test(o.label) || o.recommended === true) && { recommended: true }) }
 }
 export interface AgentRequest {
   id: string
-  kind: 'approval' | 'question' | 'generation'
+  kind: 'approval' | 'question'
   title: string
   detail: string
   autoEligible?: boolean
@@ -128,12 +116,10 @@ export interface AgentRequest {
   /** What happens then, in place of "allow". */
   action?: string
   questions?: AgentQuestion[]
-  /** kind generation: what the agent is about to generate and what it costs, for the user to confirm. */
-  generation?: GenerationGroup[]
+  /** Asked by this client rather than by the agent: before a generation is paid for. */
+  purpose?: 'generation'
 }
-export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]>
-  /** kind generation: the model, size or tier the user picked, per group; null keeps the agent's. */
-  generation?: (GenerationChoice | null)[] }
+export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
 /** Where a conversation branched off. The source may live in another project or on another computer. */
 export interface SessionOrigin { session: string; message: string; at: number }
 export interface AgentSession {
