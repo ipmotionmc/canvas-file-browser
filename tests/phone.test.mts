@@ -8,6 +8,7 @@ import type { PhoneSessionEvent } from '../src/core/phone.ts'
 import type { Tab } from '../src/main/httpHost.ts'
 import { phoneConversations } from '../src/main/phone/conversations.ts'
 import { phoneDevices } from '../src/main/phone/devices.ts'
+import { phoneGuests } from '../src/main/phone/guests.ts'
 import { phoneServer } from '../src/main/phone/server.ts'
 import { request } from 'node:http'
 import { FileOperations } from '../src/main/fileOperations.ts'
@@ -106,7 +107,7 @@ test('the phone server asks before switching, keeps paths in the project, renews
   const got = devices.collect(asked.id); assert.ok(got.state === 'allowed')
   let root = '/a', busy: string | undefined = '电脑上有没完成的编辑', served = 0
   const phone = phoneServer({
-    devices, platform: 'darwin', serve: async () => { served++; return new Response('x') }, pluginOpen: token => token === 'open', page: async () => ({ type: 'text/html', data: Buffer.from('app') }),
+    devices, guests: phoneGuests(dir), phones: () => true, shared: () => [], platform: 'darwin', serve: async () => { served++; return new Response('x') }, pluginOpen: token => token === 'open', page: async () => ({ type: 'text/html', data: Buffer.from('app') }),
     knows: path => ['/a', '/b'].includes(path), root: () => root, inside: async path => path.startsWith(root + '/'), conversation: () => undefined,
     receive: async () => '', settle: async () => { if (busy) throw Error(busy) }, opened() {}, changed() {},
   })

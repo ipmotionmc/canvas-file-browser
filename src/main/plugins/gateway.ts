@@ -4,13 +4,15 @@ import type { Duplex } from 'node:stream'
 import { guard, json, refuse, serverPath } from '../httpHost'
 import type { ServerAddress } from './server'
 
-/** Where the requests of one opened page go. */
+/** Where the requests of one opened page go: `token` names the page, and `token/use/id` another plugin it uses. */
 export interface Route {
   where(): Promise<ServerAddress>
   /** What the program is told about the page. The page cannot say any of it itself. */
   headers: Record<string, string>
   /** Origin of a page that has one. The others say "null". */
   origin?: string
+  /** Where the page itself is open, when the way it came does not tell. */
+  device?: Device
   /** Everything it has open ends with this. */
   signal: AbortSignal
 }
@@ -31,7 +33,7 @@ const NOT_BACK = new Set([...HOP, 'set-cookie', 'set-cookie2', 'clear-site-data'
 function outgoing(from: IncomingHttpHeaders, route: Route, token: string, device: Device) {
   const headers: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(from)) if (value !== undefined && !KEPT_BACK.has(name) && !name.startsWith('x-bohu-')) headers[name] = value
-  return { ...headers, ...route.headers, 'X-Bohu-Token': token, 'X-Bohu-Device': device }
+  return { ...headers, ...route.headers, 'X-Bohu-Token': token, 'X-Bohu-Device': route.device ?? device }
 }
 const allowed = (origin: string | undefined, route: Route) => origin === undefined || origin === 'null' || origin === route.origin
 
@@ -140,7 +142,7 @@ export function gateway(forward: Forward) {
   return {
     /** Only once a plugin needs it. */
     start: () => starting ??= new Promise<void>((done, fail) => server.once('error', fail).listen(0, '127.0.0.1', () => { port = (server.address() as AddressInfo).port; server.unref(); done() })).catch((error) => { starting = undefined; throw error }),
-    address: (token: string) => `http://127.0.0.1:${port}/${token}/server/`,
+    address: (token: string) => `http://127.0.0.1:${port}/${token}/`,
     close() { server.close(); server.closeAllConnections() },
   }
 }

@@ -32,6 +32,8 @@ const savedMore = z.object({
     /** The user lets every change run at once while it is written, also with the right to start programs. */
     auto: z.boolean().optional(),
     from: z.string().optional(),
+    /** The project each plugin it uses works on for it. */
+    uses: z.record(z.string(), z.string()).optional(),
     /** Switched off one by one, for plugins of the application as well. */
     denied: z.string().array().optional(),
   })).default({}),
@@ -46,9 +48,9 @@ export type ActivePlugin = LoadedPlugin & { manifest: PluginManifest }
 /** What runs is the plugin without what the user switched off, so nothing after this has to think of it. */
 function granted(plugin: ActivePlugin): ActivePlugin {
   if (!plugin.denied.length) return plugin
-  const { manifest, permissions } = plugin, { main, app, views, projects, server, ...rest } = manifest
+  const { manifest, permissions } = plugin, { main, app, views, projects, server, provides, uses, ...rest } = manifest
   return { ...plugin, permissions: permissions.filter((p) => may(plugin, p)), opens: may(plugin, 'files') ? plugin.opens : [],
-    manifest: { ...rest, views: may(plugin, 'files') ? views : [], ...(projects && may(plugin, 'files') && { projects }), ...(main && may(plugin, 'backend') && { main }),
+    manifest: { ...rest, views: may(plugin, 'files') ? views : [], ...(projects && may(plugin, 'files') && { projects }), ...(main && may(plugin, 'backend') && { main }), ...(uses && may(plugin, 'plugins') && { uses }), ...(provides && may(plugin, 'process') && { provides }),
       ...(app && { app: { ...app, background: may(plugin, 'background') && may(plugin, 'backend') ? app.background : undefined } }), ...(server && may(plugin, 'process') && { server: { ...server, keep: !!server.keep && may(plugin, 'background') } }) } }
 }
 
@@ -314,6 +316,14 @@ export class PluginStore {
       await this.save()
     })
     return this.scan()
+  }
+  /** Where a plugin keeps what it stores with another one. The same for everybody who uses it. */
+  lent(key: string, id: string) { return this.more.grants[key]?.uses?.[id] }
+  lend(key: string, id: string, project: string) {
+    return this.queue(async () => {
+      this.more.grants[key] = { ...this.more.grants[key], uses: { ...this.more.grants[key]?.uses, [id]: project } }
+      await this.save()
+    })
   }
   /** A folder the user chose. It is listed from now on, and runs once they agreed to what it wants. */
   async link(source: string) {

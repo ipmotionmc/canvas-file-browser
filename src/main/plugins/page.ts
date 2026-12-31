@@ -7,11 +7,11 @@ export const pageLibrary = `(() => {
   const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
   const root = document.documentElement, params = new URLSearchParams(location.search)
   const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
-  const program = "", place = path => {
+  const program = "", others = "", rest = path => String(path ?? '').replace(/^\\/+/, ''), place = path => {
     if (!program) throw Error('插件没有本机程序，或者它的权限已在「插件」里关闭')
-    return program + String(path ?? '').replace(/^\\/+/, '')
+    return program + rest(path)
   }
-  let port, next = 0, finish, look
+  let port, next = 0, finish, look, me = { id: 'owner', name: '', owner: true }
   const first = new Set(${JSON.stringify(firstTokens)}), sheet = document.createElement('style')
   const paint = value => {
     look = value
@@ -69,6 +69,14 @@ export const pageLibrary = `(() => {
     thumb: (path = '', size = 320) => base.replace(/file\\/$/, 'thumb/') + size + '/' + path.split('/').map(encodeURIComponent).join('/'),
     /** The native program of the plugin. */
     server: { url: path => place(path), socket: path => place(path).replace(/^http/, 'ws') },
+    /** The native program of another plugin. The window asks the user for whatever is missing. */
+    async use(id, options) {
+      if (!others) throw Error('需要在 plugin.json 的 uses 里写上 ' + id + '，或者权限「使用其他插件」已在「插件」里关闭')
+      const loan = await api.plugins.use(id, options), url = path => others + id + '/' + rest(path)
+      return { ...loan, url, socket: path => url(path).replace(/^http/, 'ws') }
+    },
+    /** Who has this page open. Known once it is ready. */
+    get me() { return me },
     /** Writes a Blob of any size piece by piece. */
     async save(path, blob, progress) {
       const id = crypto.randomUUID ? crypto.randomUUID() : '00000000-0000-4000-8000-' + String(Date.now()).slice(-12), step = 8 * 1024 * 1024
@@ -159,14 +167,15 @@ export const pageLibrary = `(() => {
       hear(data)
     }
     for (const message of queue.splice(0)) port.postMessage(message)
+    if (event.data.context.me) me = event.data.context.me
     finish(event.data.context)
   })
   window.bohu = api
   parent.postMessage({ bohu: 'hello' }, '*')
 })()
 `
-/** For one page. @param server where the program of its plugin is reached, so the page has it at once */
-export const libraryWith = (server: string) => pageLibrary.replace('const program = ""', () => 'const program = ' + JSON.stringify(server))
+/** For one page. @param server where the program of its plugin is reached, so the page has it at once. @param others the same for plugins it uses */
+export const libraryWith = (server: string, others = '') => pageLibrary.replace('const program = "", others = ""', () => 'const program = ' + JSON.stringify(server) + ', others = ' + JSON.stringify(others))
 
 /** Started for each plugin process. It leaves with the application, even when that one crashed. */
 export const runner = `import { pathToFileURL } from 'node:url'

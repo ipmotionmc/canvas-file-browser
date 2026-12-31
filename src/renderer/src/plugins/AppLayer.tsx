@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Check, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, TriangleAlert, X } from 'lucide-react'
+import { Check, UsersRound, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, TriangleAlert, X } from 'lucide-react'
 import { may, type PluginInfo, type PluginPage } from '@core/plugins'
 import type { Entry, MenuItem } from '@core/types'
 import { goBack, useMobile } from '../mobile/nav'
@@ -15,6 +15,8 @@ import { Permissions } from './Permissions'
 import { saveBlob } from './bridge'
 import { PageNotes, PagePlace } from './PluginLayer'
 import { appId, closeApp, enablePlugin, installedOf, installPlugin, markDirty, openSource, pluginName, showPlugins, sourceOf, usePlugins } from './store'
+import { sharePlugin } from './SharePlugin'
+import { lend } from './UsePlugin'
 import { usePage } from './usePage'
 import './plugins.css'
 import './apps.css'
@@ -70,6 +72,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
         {written && !phone && <button type="button" title={tr('把源码作为项目打开，在里面和 Agent 一起改')} onClick={() => act(openSource(written.source!, onRoot))}><PencilLine />{tr('修改')}</button>}
         {dev && !phone && <button type="button" className="plugin-install" aria-pressed={asking} disabled={plugin.state !== 'on' || same} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => ask(!asking)}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
+        {native && plugin.state === 'on' && <button type="button" className="plugin-icon" title={tr('分享给同事')} aria-label={tr('分享给同事')} onClick={() => sharePlugin(plugin)}><UsersRound /></button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
         <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => void close()}><X /></button>
@@ -100,6 +103,7 @@ export async function ownAction(id: string, plugin: PluginInfo, page: PluginPage
       if (!may(usePlugins.getState().list.find((p) => p.key === plugin.key) ?? plugin, 'network')) throw Error('插件没有访问网络的权限')
       if (!native) return void open(value, '_blank', 'noopener')
       return void await window.desktop.browser.run({ kind: 'open', url: value })
+    case 'plugins.use': return lend(plugin, page.token, value, kind)
     case 'ui.export': {
       const response = await fetch(page.base + 'file/' + String(value).split('/').map(encodeURIComponent).join('/'))
       if (!response.ok) throw Error('找不到文件')

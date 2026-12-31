@@ -93,7 +93,7 @@ const settleDesk = () => new Promise<void>((done, fail) => {
   workbench.webContents.send('project:settle', id)
 })
 let awake: number | undefined
-/** The page phones get. A development run hands on what its dev server makes, so changes show there as well. */
+/** The pages phones and colleagues get. A development run hands on what its dev server makes, so changes show there as well. */
 const phonePage = async (path: string) => {
   const dev = process.env.ELECTRON_RENDERER_URL
   if (dev) {
@@ -101,12 +101,13 @@ const phonePage = async (path: string) => {
     return response.ok ? { type: response.headers.get('content-type') ?? 'application/octet-stream', data: new Uint8Array(await response.arrayBuffer()) } : null
   }
   const name = path.split('?')[0]
-  if (name !== '/web.html' && !/^\/assets\/[\w.-]+$/.test(name)) return null
+  if (name !== '/web.html' && name !== '/guest.html' && !/^\/assets\/[\w.-]+$/.test(name)) return null
   const data = await fs.readFile(join(__dirname, '../renderer', name)).catch(() => null)
   return data && { type: PAGE[extname(name)] ?? 'application/octet-stream', data }
 }
 const phone = phoneAccess({
   directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
+  shared: keys => workspace?.plugins.shared(keys) ?? [],
   serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
   forward: { request: (...args) => workspace!.plugins.forward.request(...args), upgrade: (...args) => workspace!.plugins.forward.upgrade(...args) },
   root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,

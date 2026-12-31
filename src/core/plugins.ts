@@ -13,6 +13,8 @@ export const permissionLabels = {
   'project:read': '读取整个项目的文件',
   'project:write': '修改整个项目的文件',
   network: '访问网络',
+  /** Implied by "uses". */
+  plugins: '使用其他插件',
   /** Asked for by "main", or implied by "server". */
   process: '运行本机程序，不再受目录限制',
   /** Implied by "main". Node cannot withhold the network from a process. */
@@ -32,6 +34,7 @@ export const permissionPoints = {
   'project:read': { label: permissionLabels['project:read'], about: '不只是打开的那个文件，项目里的其他文件也能读到。' },
   'project:write': { label: permissionLabels['project:write'], about: '可以新建、修改和删除项目里的文件。' },
   network: { label: permissionLabels.network, about: '界面可以连接任何网站，它读到的内容也就可能被发送出去。' },
+  plugins: { label: permissionLabels.plugins, about: '通过它列出的插件，读写你选择的那个项目，碰不到别的项目。具体能做什么由那个插件决定。' },
   backend: { label: permissionLabels.backend, about: '界面之外的程序，只能读写获准的文件夹。它总是可以联网，要让插件完全离线，这一项也要关掉。' },
   process: { label: permissionLabels.process, about: '它启动的程序和你有一样的权限，可以读写电脑上的任何文件。只留给完全信任的插件。' },
   agent: { label: permissionLabels.agent, about: '在它的项目里对话时，Agent 会读到它写的使用说明，可以查看和修改其中的内容。' },
@@ -130,6 +133,10 @@ export const pluginManifest = z.strictObject({
     /** Starts with the client and stays. Otherwise it ends some minutes after its last page. */
     keep: z.boolean().optional(),
   }).optional(),
+  /** Its program may be used by other plugins, on a project the user chooses for them. What they can ask is up to the program. */
+  provides: z.strictObject({ /** For the user, before another plugin may use it. */ about: z.string().min(1).max(60), /** For whoever writes such a plugin. */ docs: inside.regex(/\.md$/, '接口说明需为 .md 文件') }).optional(),
+  /** Plugins whose programs its pages use. */
+  uses: pluginId.array().min(1).max(5).optional(),
   /** Data for another plugin that asks for it, such as ways to turn table rows into drafts. */
   presets: z.strictObject({ for: pluginId, file: inside.regex(/\.json$/, '预设需为 .json 文件') }).array().max(20).optional(),
   /** Optional logic, run in its own process. */
@@ -211,14 +218,18 @@ export interface PluginOffer {
   asks?: { version: string; permissions: PluginPermission[]; opens: string[] }
 }
 /** An opened page. The address works until the page is closed. */
-export interface PluginPage { token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true }
+/** Who has a page open: the user of this computer, also on a phone of theirs, or a colleague a plugin was shared with. */
+export interface PluginUser { id: string; name: string; owner: boolean }
+/** What a page gets when it wants to use another plugin. Before that the user may have something to choose or to install. */
+export type PluginLoan = { state: 'ready'; name: string; project?: { name: string } } | { state: 'choose'; name: string; kinds: ProjectKind[] } | { state: 'missing' | 'off'; name: string }
+export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true }
 /** What an enabled plugin can open as a project of its own. */
 export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; files: string[]; suffix?: string; /** Name of the tab with everything in it. */ tabs?: string; examples?: string[]; locales?: Partial<Record<Locale, { title?: string; create?: string; tabs?: string; examples?: string[] }>> }
 /** One of the things in a plugin's project. */
 export interface ProjectTab { id: string; name: string }
 /** What the user has in front of them there, for the next message. With a label it is shown above the composer. */
 export interface ProjectContext { id: string; text: string; label?: string }
-export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
+export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [...new Set([...(m.permissions ?? []), ...(m.main ? ['backend' as const] : []), ...(m.server ? ['process' as const] : []), ...(m.uses ? ['plugins' as const] : []), ...(m.projects?.some((p) => p.agent?.tools) ? ['agent' as const] : []), ...(m.app?.background || m.server?.keep ? ['background' as const] : [])])]
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
 export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
@@ -292,6 +303,11 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
     if (!programs.length) problems.push('server.run：至少填写一个系统的程序，例如 "darwin-arm64": "bin/server"')
     else if (!programs.some((path) => path && exists(path))) problems.push('server.run：找不到 ' + programs.join('、'))
   }
+  if (m.provides) {
+    need(m.provides.docs, 'provides.docs')
+    if (!m.server) problems.push('provides：需要同时填写 server')
+  }
+  if (m.uses?.includes(m.id)) problems.push('uses：不用写自己，直接用 bohu.server')
   for (const p of m.presets ?? []) need(p.file, 'presets')
   for (const kind of ['icon', 'cover'] as const) if (m.look?.[kind]) need(m.look[kind], 'look.' + kind)
   if (new Set(m.views.map((v) => v.id)).size !== m.views.length) problems.push('views：视图编号重复')
@@ -347,6 +363,8 @@ export const pluginCalls = {
   'tabs.set': { ui: true, project: true, args: z.tuple([z.strictObject({ id: tabId, name: z.string().max(200) }).array().max(500)]),
     doc: 'tabs.set([{ id, name }]) → { id }。告诉工作区现在有哪些内容，每项可以开成一个标签。增减、改名时再调一次。返回现在要显示的一项，null 表示第一个标签，也就是全部内容。用户换标签时有 tab 事件，值是 { id }。需要在 plugin.json 里写 tabs，只能在项目界面里使用。' },
   'tabs.open': { ui: true, project: true, args: z.tuple([tabId.nullable()]), doc: 'tabs.open(id | null)。打开或切到一项，null 回到第一个标签。' },
+  'plugins.use': { ui: true, app: true, args: z.tuple([pluginId, z.strictObject({ choose: z.boolean().optional() }).optional()]),
+    doc: 'use(id, { choose }?) → { name, project, url(path), socket(path) }。使用另一个插件的程序，要在 plugin.json 的 uses 里写上它的编号。第一次会请用户选择或新建一个项目来放数据，之后记住；choose 为 true 时重新选。url 和 socket 与 bohu.server 用法相同，能请求什么见那个插件的接口说明。' },
   'ui.toast': { ui: true, app: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
   'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
   'ui.copy': { ui: true, app: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
@@ -585,6 +603,28 @@ bohu.css 里的规则优先级为零，自己写的样式总会生效。用户�
 - color：图标和卡片底色。
 - SVG 里的脚本、外部图片和字体不会生效。
 ` },
+  uses: { about: '用别的插件存取数据，例如星汉多维表格；知道是谁在用；分享给同事', text: `# 用别的插件，和多人使用
+
+要存成表格、要筛选关联、要几个人一起改时，不用自己写存储，用已经安装的插件。plugin.json 写 "uses": ["xinghan"]，用户会看到权限「使用其他插件」。
+
+const db = await bohu.use('xinghan')
+await fetch(db.url('…'), { method: 'POST', body })      // 能请求什么，看那个插件的接口说明
+const ws = new WebSocket(db.socket('…'))
+
+- 第一次使用时，窗口会请用户选择或新建一个项目来放数据，之后记住。db.project.name 是它的名字。bohu.use(id, { choose: true }) 重新选。
+- 失败时抛出一句能直接给用户看的话，例如没有安装。把它显示出来，并提供「重试」。
+- 页面关闭后地址失效。连接会断，例如对方更新时，断开后隔几秒重连，再重新读取。
+- 需要的表和字段自己建：打开时检查，缺少就建，只增加，不改也不删用户已有的。记住编号，用户改了列名也能找到。
+
+## 是谁
+
+await bohu.ready 之后，bohu.me 是 { id, name, owner }。用户可以在界面右上角把这个插件分享给同事，同事用浏览器打开，和用户看同一份数据。
+
+- owner 为 true 是这台电脑的主人。同事的 id 和 name 不变，可以记「谁负责」，但不要用它保密：能打开界面的人，都能通过它读到同样的数据。
+- bohu.storage 不分人。只属于一个人的设置，把 bohu.me.id 写进键名。
+- 别人会同时修改。收到变化就更新界面，保存时带上读取时的版本，冲突时重新读取，不要整份覆盖。
+- 页面可能在普通浏览器或手机里打开，按窗口宽度布局。
+` },
   server: { about: '本机程序和项目：自带编译好的程序，或让一种文件夹成为项目', text: `# 本机程序和项目
 
 只在 main 做不到时使用，例如已有的 Go、Rust 服务。它不受目录限制，权限等同 process，用户要确认。
@@ -598,6 +638,8 @@ bohu.css 里的规则优先级为零，自己写的样式总会生效。用户�
 - 标准输入关闭就是要结束：保存数据，5 秒内退出。不要依赖信号。
 - X-Bohu-Project 和 X-Bohu-File 是页面所在的项目和主文件，经 encodeURIComponent。只让这个请求访问它们。X-Bohu-Device 是 computer 或 phone。
 - keep 为 true 时随客户端启动并一直运行，否则最后一个页面关闭 5 分钟后结束。意外退出后隔 2、10、30、60 秒重启。
+- X-Bohu-User 是 owner 或一位同事的编号，X-Bohu-User-Name 是名字，经 encodeURIComponent。不要让同事得到主人在这台电脑上的权限。
+- 写 "provides": { "about": "一句话", "docs": "api.md" } 后，别的插件也能用这个程序。它们的请求带 X-Bohu-From，项目由用户选择。
 
 页面用 bohu.server.url(路径) 和 bohu.server.socket(路径) 取得地址，引入 bohu.js 后立刻可用，手机上也一样。支持任意方法、流式响应、Range、大文件上传、EventSource 和 WebSocket。程序没有运行时返回 503 和 { "error": 原因 }，提示后允许重试。
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AppWindow, Bell, FileText, FolderOpen, FolderPen, Globe, Server, ShieldCheck, SquareTerminal, Timer, type LucideIcon, Sparkles } from 'lucide-react'
+import { AppWindow, Bell, Blocks, FileText, FolderOpen, FolderPen, Globe, Server, ShieldCheck, SquareTerminal, Timer, type LucideIcon, Sparkles } from 'lucide-react'
 import { heldBy, may, permissionPoints, pointsOf, type PluginInfo, type PluginPoint } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -9,10 +9,12 @@ import { permitPlugin, pluginName, usePlugins } from './store'
 import './plugins.css'
 import './apps.css'
 
-const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
+const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, plugins: Blocks, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
 const everyPoint = Object.keys(permissionPoints) as PluginPoint[]
 export const scopeNames = { builtin: '官方', user: '个人', project: '当前项目', dev: '开发版' } as const
 
+/** Which ones, and what they say they are good for. */
+const lenders = (ids: string[], tr: (text: string) => string) => ids.map((id) => { const m = usePlugins.getState().list.find((p) => p.id === id)?.manifest; return m ? tr(m.name) + (m.provides ? '：' + tr(m.provides.about) : '') : id }).join('；')
 /** One thing one plugin may do. It takes effect at once. */
 function PermitSwitch({ plugin, point, label, fail }: { plugin: PluginInfo; point: PluginPoint; label: string; fail: (text: string) => void }) {
   const tr = useT(), [busy, setBusy] = useState(false)
@@ -46,6 +48,7 @@ export function Permissions({ plugin, edit = false, before }: { plugin: PluginIn
       return <li key={point} data-strong={point === 'process' || undefined} data-off={!on || undefined}><Icon />
         <div><strong>{tr(label)}{added && <em>{tr('新增')}</em>}{!on && !edit && <em>{tr('已关闭')}</em>}</strong>
           {point === 'files' && <span>{tr(reads ? '查看项目里的这些文件' : '查看和修改项目里的这些文件') + '：' + plugin.opens.join('、')}</span>}
+          {point === 'plugins' && <span>{lenders(plugin.manifest?.uses ?? [], tr)}</span>}
           <small>{other ? tr('需要先打开「{name}」').replace('{name}', tr(permissionPoints[other].label)) : tr(about)}</small></div>
         {edit && !phone && <PermitSwitch plugin={plugin} point={point} label={tr(label)} fail={fail} />}</li>
     })}

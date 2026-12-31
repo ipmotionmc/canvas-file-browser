@@ -22,7 +22,7 @@ import { readProjectLayout } from './projectLayout'
 import { CanvasService } from './canvas/service'
 import { canvasTools } from './canvas/tools'
 import { localSearch } from './projectSearch'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { ProjectList } from './projects'
 import { pathWithin } from './pathWithin'
 import { ProjectHistoryService } from './recording/history'
@@ -102,7 +102,7 @@ export class Workspace {
     })
     this.skills = new SkillStore({ userData: options.userData, library: options.skillLibrary, root: () => this.root, broadcast: options.broadcast, trash: options.trash })
     this.plugins = new PluginService({
-      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast, usesProject: (plugin) => this.projects.uses(plugin),
+      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast, usesProject: (plugin) => this.projects.uses(plugin), used: (path) => void this.projects.opened(path), owner: () => userInfo().username,
       tools: async () => {
         const [BOHU_FFMPEG, BOHU_FFPROBE] = await Promise.all([binary('ffmpeg').catch(() => ''), binary('ffprobe').catch(() => '')])
         return { BOHU_FFMPEG, BOHU_FFPROBE }

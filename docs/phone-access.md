@@ -53,3 +53,5 @@
 对话按需传输：先传不含消息的列表，打开哪段读哪段，之后只传有变化的消息（`src/main/phone/conversations.ts` 和 `src/renderer/src/sources/phoneAgent.ts`）。电脑窗口每 80 毫秒收到完整会话，几 MB 的会话不能这样发给手机。
 
 `node_modules/.bin/electron scripts/test-phone.cjs` 走一遍配对、权限、触摸、上传、表格、断开和重连。样式或键盘相关的改动要在 iOS 的 Safari 里再看一次，Chromium 不会重现它的缩放、键盘和断线行为。
+
+把一个插件单独分享给同事用的是另一种通行证，见 [plugin-uses.md](plugin-uses.md)。两者共用这个服务，权限互不相通：同事的凭证在 `guests.json`，能调用的接口是 `guestChannels`。

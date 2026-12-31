@@ -11,6 +11,7 @@ import { dirOf, toast } from '../ui/ops'
 import { settleComposer } from '../workbench/mediaNode'
 import { useUi } from '../ui/store'
 import { markDirty, usePlugins } from './store'
+import { lend } from './UsePlugin'
 
 /** What a page may ask the window to do. Nothing here submits a paid task or sends a message. */
 export async function pageAction(entry: Entry, token: string, method: string, [value, kind]: any[]): Promise<unknown> {
@@ -31,6 +32,11 @@ export async function pageAction(entry: Entry, token: string, method: string, [v
       throw Error('插件没有访问网络的权限')
     }
     case 'ui.open': return useUi.getState().open([await resolve()], 0, kind)
+    case 'plugins.use': {
+      const plugin = usePlugins.getState().list.find((p) => p.key === entry.plugin?.key)
+      if (!plugin) throw Error('插件未启用')
+      return lend(plugin, token, value, kind)
+    }
     case 'ui.locate': {
       const file = await resolve(), active = engine
       if (!active) return

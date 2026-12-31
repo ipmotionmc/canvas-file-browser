@@ -22,6 +22,7 @@ export class Tab implements Caller {
   private waiting: string[] = []
   private closed: (() => void)[] = []
   private timer?: NodeJS.Timeout
+  guest?: Caller['guest']
   constructor(readonly id: string, readonly owner: string, private remove: () => void) { this.expire() }
   private expire() { this.timer = setTimeout(() => this.close(), IDLE).unref() }
   get connected() { return !!this.stream }
@@ -80,10 +81,10 @@ export function guard(res: ServerResponse) {
 }
 /** Turns away a request for a WebSocket. */
 export const refuse = (socket: Duplex, status: string) => { socket.on('error', () => {}); socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`) }
-/** Which page asks for its plugin's program, and for what. Nothing in the address is resolved, so it cannot lead to another page. */
+/** Which page asks for its plugin's program, or for the one of another plugin, and for what. Nothing in the address is resolved, so it cannot lead to another page. */
 export function serverPath(url: string | undefined, before: string) {
-  const [, token, path] = /^([a-f0-9]{48})\/server(\/.*)$/.exec(url?.startsWith(before) ? url.slice(before.length) : '') ?? []
-  return token ? { token, path } : null
+  const [, page, use, path] = /^([a-f0-9]{48})\/(?:server|use\/([a-z0-9][a-z0-9-]{1,39}))(\/.*)$/.exec(url?.startsWith(before) ? url.slice(before.length) : '') ?? []
+  return page ? { page, token: use ? page + '/use/' + use : page, path } : null
 }
 async function reply(res: ServerResponse, response: Response) {
   res.writeHead(response.status)

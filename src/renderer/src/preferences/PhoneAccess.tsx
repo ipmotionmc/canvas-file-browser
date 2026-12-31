@@ -6,10 +6,11 @@ import { qrCode } from '@core/qr'
 import { Select } from '../ui/Select'
 import { useT } from './i18n'
 
-const usePhone = create<{ status?: PhoneStatus }>(() => ({}))
+export const usePhone = create<{ status?: PhoneStatus }>(() => ({}))
 const keep = (status: PhoneStatus) => usePhone.setState({ status })
+export const keepPhone = keep
 
-function Code({ text, label }: { text: string; label: string }) {
+export function Code({ text, label }: { text: string; label: string }) {
   const { path, size } = useMemo(() => {
     const rows = qrCode(text)
     // Dark on white in every theme: some scanners do not read the inverse.
