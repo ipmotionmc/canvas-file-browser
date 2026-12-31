@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { answeredQuestions, answeredText, type AgentRequest } from '../src/core/agent.ts'
 
-const request: Pick<AgentRequest, 'kind' | 'title' | 'questions' | 'purpose'> = { kind: 'question', title: 'Claude Code 需要补充信息', questions: [
+const request: Pick<AgentRequest, 'kind' | 'title' | 'questions'> = { kind: 'question', title: 'Claude Code 需要补充信息', questions: [
   { id: '0', header: '模型', question: '用哪个模型？', options: [{ label: 'Nano Banana 2', recommended: true }, { label: 'GPT Image 2' }] },
   { id: '1', header: '画幅', question: '用什么画幅？', other: true },
   { id: '2', question: '密钥', secret: true },
@@ -19,9 +19,8 @@ test('the conversation keeps what was asked and what was answered, never a secre
 })
 
 test('a skipped card is kept as skipped; an approval is no question', () => {
-  const skipped = answeredQuestions({ ...request, purpose: 'generation' }, { approved: false })
+  const skipped = answeredQuestions(request, { approved: false })
   assert.equal(skipped?.skipped, true)
-  assert.equal(skipped?.purpose, 'generation')
   assert.deepEqual(skipped?.questions.map(q => q.answer), [[], [], []])
   assert.match(answeredText(skipped!), /答：（跳过）/)
   assert.equal(answeredQuestions({ kind: 'approval', title: '运行命令' }, { approved: true }), undefined)

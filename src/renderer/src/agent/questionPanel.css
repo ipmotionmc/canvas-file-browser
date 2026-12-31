@@ -8,7 +8,6 @@
 .agent-ask-steps button[aria-current] { opacity:1; border-color:currentColor; }
 .agent-ask-steps button:disabled { cursor:default; opacity:.35; }
 .agent-ask-detail { margin:0 0 12px; padding:9px 11px; border-radius:8px; background:color-mix(in srgb, currentColor 6%, transparent); }
-.agent-ask-detail-label { display:block; margin-bottom:3px; font:600 11px var(--font-ui); opacity:.7; }
 .agent-ask-detail p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; margin:0; font:12.5px/1.65 var(--font-ui); white-space:pre-wrap; overflow-wrap:anywhere; }
 .agent-ask-detail[data-open] p { -webkit-line-clamp:unset; max-height:360px; overflow:auto; }
 .agent-ask-detail button { margin-top:4px; padding:0; border:0; background:none; color:inherit; font:500 11.5px var(--font-ui); text-decoration:underline; text-underline-offset:2px; opacity:.75; cursor:pointer; }

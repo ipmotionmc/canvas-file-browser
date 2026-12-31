@@ -16,9 +16,9 @@ const values = (q: AgentQuestion, r: Reply) => r.picked.flatMap(p => p === OTHER
 const reason = (e: unknown) => String(e).replace(/^Error:\s*Error invoking remote method '[^']*':\s*(Error:\s*)?/, '')
 
 /** An agent's questions, one step at a time: each option with what it means and which one is suggested, an answer of the
- * user's own where the agent allows it. Claude Code and Codex ask this way, and so does this client before a generation is paid for. */
+ * user's own where the agent allows it. Claude Code and Codex both ask this way. */
 export function QuestionPanel({ request, answer }: {
-  request: Pick<AgentRequest, 'title' | 'detail' | 'questions' | 'purpose'>
+  request: Pick<AgentRequest, 'title' | 'detail' | 'questions'>
   /** Where the answers go: back to the waiting agent, or out as the next message. */
   answer: (approved: boolean, answers: Record<string, string[]>) => Promise<void>
 }) {
@@ -27,15 +27,11 @@ export function QuestionPanel({ request, answer }: {
   const [step, setStep] = useState(0), [replies, setReplies] = useState<Record<string, Reply>>({})
   const [focus, setFocus] = useState<string>(), [sending, setSending] = useState(false), [error, setError] = useState('')
   const q = questions[step], reply = q && (replies[q.id] ?? { picked: [], own: '' })
-  // Words of the user's own end the card where the question says so: the steps after it are not asked.
-  const ends = !!q?.otherEnds && !!reply?.picked.includes(OTHER)
-  const last = step >= questions.length - 1 || ends
+  const last = step >= questions.length - 1
   const set = (next: Reply) => setReplies(all => ({ ...all, [q.id]: next }))
   const respond = async (approved: boolean) => {
     setSending(true); setError('')
-    // Steps after one that ended the card are left out.
-    const asked = ends ? questions.slice(0, step + 1) : questions
-    const answers = Object.fromEntries(asked.map(item => [item.id, replies[item.id] ? values(item, replies[item.id]) : []]))
+    const answers = Object.fromEntries(questions.map(item => [item.id, replies[item.id] ? values(item, replies[item.id]) : []]))
     try { await answer(approved, answers) }
     catch (e) { setError(reason(e)); setSending(false) }
   }
@@ -49,14 +45,14 @@ export function QuestionPanel({ request, answer }: {
   const shown = focus ?? reply.picked.find(p => p !== OTHER)
   const preview = shown === undefined ? undefined : q.options?.[Number(shown)]?.preview
   const canOwn = q.other || !q.options?.length
-  return <section className="agent-request agent-ask" role="group" aria-label={tr(request.title)} data-purpose={request.purpose}>
+  return <section className="agent-request agent-ask" role="group" aria-label={tr(request.title)}>
     <header className="agent-ask-head">
       <h3>{tr(request.title)}</h3>
       {questions.length > 1 && <span className="agent-ask-steps" aria-label={tr('进度')}>{questions.map((item, i) =>
         <button key={item.id} type="button" aria-current={i === step || undefined} data-done={answered(item, replies[item.id]) || undefined}
           disabled={i > step && !questions.slice(0, i).every(prev => answered(prev, replies[prev.id]))} onClick={() => setStep(i)}>{item.header ?? i + 1}</button>)}</span>}
     </header>
-    {request.detail && step === 0 && <Detail text={request.detail} label={request.purpose === 'generation' ? tr('提示词') : undefined} />}
+    {request.detail && step === 0 && <Detail text={request.detail} />}
     <div className="agent-ask-question">
       {q.header && questions.length === 1 && q.header !== request.title && <span className="agent-ask-chip">{q.header}</span>}
       <p>{q.question}</p>
@@ -73,18 +69,18 @@ export function QuestionPanel({ request, answer }: {
       })}
       {canOwn && <button type="button" role={q.multiple ? 'checkbox' : 'radio'} aria-checked={reply.picked.includes(OTHER)} data-on={reply.picked.includes(OTHER) || undefined}
         onClick={() => pick(OTHER)}><span className="agent-ask-key">{reply.picked.includes(OTHER) ? <Check /> : q.options.length + 1}</span>
-        <span className="agent-ask-text"><strong>{q.otherLabel ?? tr('其他')}</strong><span>{q.otherHint ?? tr('自己写')}</span></span></button>}
+        <span className="agent-ask-text"><strong>{tr('其他')}</strong><span>{tr('自己写')}</span></span></button>}
     </div>}
     {preview && <pre className="agent-ask-preview">{preview}</pre>}
-    {canOwn && (!q.options?.length || reply.picked.includes(OTHER)) && <input className="agent-ask-own" autoFocus type={q.secret ? 'password' : 'text'} placeholder={q.otherPlaceholder ?? tr('写下你的回答')}
+    {canOwn && (!q.options?.length || reply.picked.includes(OTHER)) && <input className="agent-ask-own" autoFocus type={q.secret ? 'password' : 'text'} placeholder={tr('写下你的回答')}
       value={reply.own} onChange={e => set({ picked: q.options?.length ? (q.multiple ? reply.picked : [OTHER]) : [OTHER], own: e.target.value })}
       onKeyDown={e => { if (e.key === 'Enter' && answered(q, reply)) { e.preventDefault(); if (last) void respond(true); else setStep(step + 1) } }} />}
     {error && <p className="agent-request-error">{error}</p>}
     <div className="agent-request-actions">
-      <button type="button" disabled={sending} onClick={() => void respond(false)}>{tr(request.purpose === 'generation' ? '取消' : '跳过')}</button>
+      <button type="button" disabled={sending} onClick={() => void respond(false)}>{tr('跳过')}</button>
       {step > 0 && <button type="button" disabled={sending} onClick={() => setStep(step - 1)}>{tr('上一步')}</button>}
       {last
-        ? <button type="button" className="primary" disabled={sending || !questions.slice(0, step + 1).every(item => answered(item, replies[item.id]))} onClick={() => void respond(true)}>{tr('提交')}</button>
+        ? <button type="button" className="primary" disabled={sending || !questions.every(item => answered(item, replies[item.id]))} onClick={() => void respond(true)}>{tr('提交')}</button>
         : <button type="button" className="primary" disabled={!answered(q, reply)} onClick={() => setStep(step + 1)}>{tr('下一步')}</button>}
     </div>
   </section>
@@ -102,13 +98,12 @@ export function AnsweredCard({ answered }: { answered: AnsweredQuestions }) {
   </div>
 }
 
-/** What the question is about, such as the prompt about to be paid for: a few lines first, the whole of it on demand. */
-function Detail({ text, label }: { text: string; label?: string }) {
+/** What the question is about: a few lines first, the whole of it on demand. */
+function Detail({ text }: { text: string }) {
   const tr = useT()
   const [open, setOpen] = useState(false)
   const long = text.length > 160 || text.split('\n').length > 4
   return <div className="agent-ask-detail" data-open={open || undefined}>
-    {label && <span className="agent-ask-detail-label">{label}</span>}
     <p>{text}</p>
     {long && <button type="button" onClick={() => setOpen(!open)}>{tr(open ? '收起' : '展开全文')}</button>}
   </div>

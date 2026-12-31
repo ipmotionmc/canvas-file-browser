@@ -90,30 +90,3 @@ test('answers given while Codex goes on working join its turn, or wait for the n
   for (let i = 0; i < 300 && prompts.length < 2; i++) await new Promise(r => setTimeout(r, 10))
   assert.match(prompts[1] ?? '', /你喜欢哪种画面？：9:16 竖版，喜庆国风插画/)
 })
-
-test('an answer of the user\'s own on a step that ends the card is taken without the steps after it', async t => {
-  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'cfb-ends-')))
-  const work = join(root, 'work')
-  await fs.mkdir(work)
-  const got: unknown[] = []
-  const run = async (_path: string, _session: AgentSession, _prompt: string, sink: AgentSink) => {
-    got.push(await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail: '一匹马', questions: [
-      { id: 'prompt', question: '提示词这样写可以吗？', options: [{ label: '可以' }], other: true, otherEnds: true },
-      { id: 'generation', question: '将扣 25 积分，确认生成吗？', options: [{ label: '确认生成' }] },
-    ] }))
-  }
-  const service = new AgentService({ directory: join(root, 'store'), currentRoot: () => work, emit: () => {},
-    detect: async () => [{ provider: 'codex', available: true, executable: 'fake' }], runners: { codex: run, claude: run } })
-  t.after(async () => { await service.dispose(); await fs.rm(root, { recursive: true, force: true }) })
-  await service.initialize()
-  const session = await service.create('codex', work)
-  void service.send({ sessionId: session.id, text: '画一匹马', references: [] })
-  for (let i = 0; i < 200 && !session.requests.length; i++) await new Promise(r => setTimeout(r, 10))
-  const request = session.requests[0]
-  assert.throws(() => service.answer(session.id, request.id, { approved: true, answers: { prompt: ['可以'] } }), /请回答每一个问题/, 'picking 可以 goes on to the cost step')
-  service.answer(session.id, request.id, { approved: true, answers: { prompt: ['马换成白马'] } })
-  for (let i = 0; i < 200 && !got.length; i++) await new Promise(r => setTimeout(r, 10))
-  assert.deepEqual(got[0], { approved: true, answers: { prompt: ['马换成白马'] } })
-  const record = session.messages.find(m => m.answered)?.answered
-  assert.deepEqual(record?.questions.map(q => q.answer), [['马换成白马']], 'the step that was not asked is not recorded')
-})
