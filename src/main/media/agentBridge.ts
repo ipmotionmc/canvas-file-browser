@@ -31,7 +31,7 @@ interface SessionActions {
   remaining(): { images: number; videos: number; audio: number }
   assemblyAvailable(): Promise<boolean>
   report?: AssemblyContext['report']
-  capabilities(): import('@core/referenceVideo').MediaCapabilities
+  capabilities(): (import('@core/referenceVideo').MediaCapabilities & { reason?: string }) | Promise<import('@core/referenceVideo').MediaCapabilities & { reason?: string }>
   sequence(input: SequenceInput): Promise<unknown>
   sequenceStatus(input: z.infer<typeof schemas.media_sequence_status>): Promise<unknown>
   image(input: ImageInput): Promise<MediaJobView>
@@ -55,7 +55,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
         let value: unknown
         if (name === 'media_capabilities') {
           schemas.media_capabilities.parse(input)
-          const { referenceVideo, ...capabilities } = actions.capabilities()
+          const { referenceVideo, ...capabilities } = await actions.capabilities()
           value = {
             ...capabilities,
             assembly: await actions.assemblyAvailable(),

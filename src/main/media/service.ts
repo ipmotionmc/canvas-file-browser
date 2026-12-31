@@ -124,7 +124,7 @@ export class MediaService {
       available: () => !this.closing && this.tasks.size < jobLimits.concurrentJobs,
       check: async (scope, input) => {
         await this.checkRoot(scope.cwd)
-        const caps = this.capabilities()
+        const caps = await this.freshCapabilities()
         const images = input.shots.filter((s) => s.image).length
         if (
           !caps.video ||
@@ -229,6 +229,12 @@ export class MediaService {
     this.watchProvider()
   }
   capabilities() {
+    return this.provider.capabilities()
+  }
+  /** Asks the service first when the remembered answer is stale, so a client that just started does not report it unavailable. */
+  async freshCapabilities(): Promise<import('@core/referenceVideo').MediaCapabilities & { reason?: string }> {
+    try { await this.provider.ready?.() }
+    catch (error) { return { ...this.provider.capabilities(), reason: error instanceof Error ? error.message : String(error) } }
     return this.provider.capabilities()
   }
   cards(root: string, items: import('@core/types').Entry[], recipes?: Map<string,import('@core/projectSearch').Recipe[]>) {
@@ -388,7 +394,7 @@ export class MediaService {
   bridge(scope: MediaScope, progress?: (job: MediaJobView) => void, context?: AssemblyContext): MediaToolBridge {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
     return createMediaBridge({
-      capabilities: () => this.capabilities(),
+      capabilities: () => this.freshCapabilities(),
       remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video'), audio: this.remaining(scope, 'audio') }),
       report: context?.report,
       assemblyAvailable: () =>
