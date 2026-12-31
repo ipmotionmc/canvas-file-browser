@@ -37,7 +37,7 @@ import { ProjectTasks } from '../workbench/ProjectTasks'
 import { goBack, isMobile, useMobile } from '../mobile/nav'
 import { showCanvas } from '../mobile/pages'
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
-import { GenerationCard } from './GenerationCard'
+import { QuestionPanel } from './QuestionPanel'
 import { agentBusy, mentioned, mentionParts, AGENT_LABELS, type AgentAnswer, type AgentReference, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
 import { Icon } from '../ui/Icon'
@@ -435,7 +435,7 @@ function RunningLine({ session, text }: { session: AgentSession; text?: string }
 }
 
 function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
-  if (request.kind === 'generation') return <GenerationCard request={request} sessionId={sessionId} />
+  if (request.kind === 'question' && request.questions?.length) return <QuestionPanel request={request} sessionId={sessionId} />
   return <AnswerCard request={request} sessionId={sessionId} />
 }
 function AnswerCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
@@ -446,7 +446,7 @@ function AnswerCard({ request, sessionId }: { request: AgentRequest; sessionId: 
     try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers, allowForTurn } satisfies AgentAnswer) }
     catch (error) { setError(String(error)); setSending(false) }
   }
-  return <section className="agent-request" role="group" data-action={!!request.action || undefined} aria-label={tr(request.title)}><h3>{tr(request.title)}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}
+  return <section className="agent-request" role="group" data-action={!!request.action || undefined} aria-label={tr(request.title)}><h3>{tr(request.title)}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(({ label: option }) => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}
     {request.turnApproval && <p className="agent-approval-scope">
       {request.turnApproval === 'command'
         ? tr('本轮允许后，命令、目录和申请理由相同时不再询问。')

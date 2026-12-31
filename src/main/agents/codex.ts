@@ -6,7 +6,7 @@ import { PRODUCT_NAME } from '@core/brand'
 import { toolDetail } from './toolDetail'
 import { appToolStep, codexCommandStep, stepActivity, thoughtHeadline } from '@core/toolStep'
 import { toolImages } from './toolImages'
-import type { AgentReference, AgentSession, AgentSink } from '@core/agent'
+import { agentOption, type AgentQuestion, type AgentReference, type AgentSession, type AgentSink } from '@core/agent'
 import { cliEnvironment, executablePaths } from './discovery'
 import { codexInput, type Shrink } from './imageInput'
 import { StdioRpc } from './transport'
@@ -146,7 +146,8 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       done.push([answer.step ?? toolId, answer.text.length + shown.length * pictureSize + 1])
       result = {contentItems:[{type:'inputText',text:answer.text}, ...shown.map(data => ({type:'inputImage',imageUrl:'data:image/jpeg;base64,'+data}))],success:answer.success}
     } else if (message.method === 'item/tool/requestUserInput') {
-      const questions = (Array.isArray(p.questions) ? p.questions : []).map((q: any) => ({ id: String(q.id), question: String(q.question), secret: !!q.isSecret, options: Array.isArray(q.options) ? q.options.map((o: any) => String(o.label)) : undefined }))
+      const questions: AgentQuestion[] = (Array.isArray(p.questions) ? p.questions : []).map((q: any) => ({ id: String(q.id), question: String(q.question), ...(typeof q.header === 'string' && q.header && { header: q.header.slice(0, 40) }),
+        secret: !!q.isSecret, other: !!q.isOther || !Array.isArray(q.options) || !q.options.length, options: Array.isArray(q.options) ? q.options.map(agentOption).filter(Boolean) : undefined }))
       const answer = await sink.request({ kind: 'question', title: 'Codex 需要补充信息', detail: '', questions })
       result = { answers: Object.fromEntries(questions.map((q: { id: string }) => [q.id, { answers: answer.approved ? answer.answers?.[q.id] ?? [] : [] }])) }
     } else if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(message.method)) {

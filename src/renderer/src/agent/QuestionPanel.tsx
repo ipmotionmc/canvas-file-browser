@@ -1,0 +1,78 @@
+import { useState } from 'react'
+import { Check } from 'lucide-react'
+import type { AgentAnswer, AgentQuestion, AgentRequest } from '@core/agent'
+import { useT } from '../preferences/i18n'
+import './questionPanel.css'
+
+const OTHER = '\u0000other'
+
+/** What the user has given for one question: the options picked, and their own words where allowed. */
+interface Reply { picked: string[]; own: string }
+const answered = (q: AgentQuestion, r: Reply | undefined) => !!r && (r.picked.some(p => p !== OTHER) || (r.picked.includes(OTHER) || !q.options?.length) && !!r.own.trim())
+const values = (r: Reply) => r.picked.flatMap(p => p === OTHER ? (r.own.trim() ? [r.own.trim()] : []) : [p])
+
+/** An agent's questions, one step at a time: each option with what it means and which one is suggested, an answer of the
+ * user's own where the agent allows it. Claude Code and Codex ask this way, and so does this client before a generation is paid for. */
+export function QuestionPanel({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
+  const tr = useT()
+  const questions = request.questions ?? []
+  const [step, setStep] = useState(0), [replies, setReplies] = useState<Record<string, Reply>>({})
+  const [focus, setFocus] = useState<string>(), [sending, setSending] = useState(false), [error, setError] = useState('')
+  const q = questions[step], reply = q && (replies[q.id] ?? { picked: [], own: '' })
+  const last = step >= questions.length - 1
+  const set = (next: Reply) => setReplies(all => ({ ...all, [q.id]: next }))
+  const respond = async (approved: boolean) => {
+    setSending(true); setError('')
+    const answers = Object.fromEntries(questions.map(item => [item.id, replies[item.id] ? values(replies[item.id]) : []]))
+    try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers } satisfies AgentAnswer) }
+    catch (e) { setError(String(e)); setSending(false) }
+  }
+  const pick = (label: string) => {
+    if (q.multiple) return set({ ...reply, picked: reply.picked.includes(label) ? reply.picked.filter(p => p !== label) : [...reply.picked, label] })
+    set({ ...reply, picked: [label] })
+    // A single choice moves on by itself; the last step waits for the user to submit.
+    if (label !== OTHER && !last) setStep(step + 1)
+  }
+  if (!q) return null
+  const preview = q.options?.find(o => o.label === (focus ?? reply.picked.find(p => p !== OTHER)))?.preview
+  const canOwn = q.other || !q.options?.length
+  return <section className="agent-request agent-ask" role="group" aria-label={tr(request.title)} data-purpose={request.purpose}>
+    <header className="agent-ask-head">
+      <h3>{tr(request.title)}</h3>
+      {questions.length > 1 && <span className="agent-ask-steps" aria-label={tr('进度')}>{questions.map((item, i) =>
+        <button key={item.id} type="button" aria-current={i === step || undefined} data-done={answered(item, replies[item.id]) || undefined}
+          disabled={i > step && !questions.slice(0, i).every(prev => answered(prev, replies[prev.id]))} onClick={() => setStep(i)}>{item.header ?? i + 1}</button>)}</span>}
+    </header>
+    {request.detail && step === 0 && <pre className="agent-ask-detail">{request.detail}</pre>}
+    <div className="agent-ask-question">
+      {q.header && questions.length === 1 && q.header !== request.title && <span className="agent-ask-chip">{q.header}</span>}
+      <p>{q.question}</p>
+      {q.multiple && <small>{tr('可以选多项')}</small>}
+    </div>
+    {!!q.options?.length && <div className="agent-ask-options" role={q.multiple ? 'group' : 'radiogroup'}>
+      {q.options.map((option, i) => {
+        const on = reply.picked.includes(option.label)
+        return <button key={option.label} type="button" role={q.multiple ? 'checkbox' : 'radio'} aria-checked={on} data-on={on || undefined}
+          onClick={() => pick(option.label)} onMouseEnter={() => setFocus(option.label)} onMouseLeave={() => setFocus(undefined)} onFocus={() => setFocus(option.label)} onBlur={() => setFocus(undefined)}>
+          <span className="agent-ask-key">{on ? <Check /> : i + 1}</span>
+          <span className="agent-ask-text"><strong>{option.label}{option.recommended && <em>{tr('推荐')}</em>}</strong>{option.description && <span>{option.description}</span>}</span>
+        </button>
+      })}
+      {canOwn && <button type="button" role={q.multiple ? 'checkbox' : 'radio'} aria-checked={reply.picked.includes(OTHER)} data-on={reply.picked.includes(OTHER) || undefined}
+        onClick={() => pick(OTHER)}><span className="agent-ask-key">{reply.picked.includes(OTHER) ? <Check /> : q.options.length + 1}</span>
+        <span className="agent-ask-text"><strong>{tr('其他')}</strong><span>{tr('自己写')}</span></span></button>}
+    </div>}
+    {preview && <pre className="agent-ask-preview">{preview}</pre>}
+    {canOwn && (!q.options?.length || reply.picked.includes(OTHER)) && <input className="agent-ask-own" autoFocus type={q.secret ? 'password' : 'text'} placeholder={tr('写下你的回答')}
+      value={reply.own} onChange={e => set({ picked: q.options?.length ? (q.multiple ? reply.picked : [OTHER]) : [OTHER], own: e.target.value })}
+      onKeyDown={e => { if (e.key === 'Enter' && answered(q, reply)) { e.preventDefault(); if (last) void respond(true); else setStep(step + 1) } }} />}
+    {error && <p className="agent-request-error">{error}</p>}
+    <div className="agent-request-actions">
+      <button type="button" disabled={sending} onClick={() => void respond(false)}>{tr(request.purpose === 'generation' ? '取消' : '跳过')}</button>
+      {step > 0 && <button type="button" disabled={sending} onClick={() => setStep(step - 1)}>{tr('上一步')}</button>}
+      {last
+        ? <button type="button" className="primary" disabled={sending || !questions.every(item => answered(item, replies[item.id]))} onClick={() => void respond(true)}>{tr('提交')}</button>
+        : <button type="button" className="primary" disabled={!answered(q, reply)} onClick={() => setStep(step + 1)}>{tr('下一步')}</button>}
+    </div>
+  </section>
+}

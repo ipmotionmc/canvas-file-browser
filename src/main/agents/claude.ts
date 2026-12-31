@@ -1,6 +1,6 @@
 import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk'
 import { browserPrompt, browserTools, type AgentBrowser } from './browserTools'
-import type { AgentReference, AgentSession, AgentSink, ToolStep } from '@core/agent'
+import { agentOption, type AgentQuestion, type AgentReference, type AgentSession, type AgentSink, type ToolStep } from '@core/agent'
 import { claudeStep, stepActivity } from '@core/toolStep'
 import { addTokens, noTokens, pictureSize, shareTokens, type ContextItem, type ContextLists, type ContextUse, type ModelTokens } from '@core/usage'
 import { basename } from 'node:path'
@@ -132,7 +132,9 @@ export async function runClaude(executable: string, session: AgentSession, promp
         if (typeof path === 'string' && await scopedPath(session.cwd, path)) return { behavior: 'allow', updatedInput: input }
       }
       if (name === 'AskUserQuestion' && Array.isArray(input.questions)) {
-        const questions = input.questions.map((q: any, index: number) => ({ id: String(index), question: String(q.question), multiple: !!q.multiSelect, options: Array.isArray(q.options) ? q.options.map((o: any) => String(o.label)) : [] }))
+        // Claude Code always lets the person answer in their own words as well.
+        const questions: AgentQuestion[] = input.questions.map((q: any, index: number) => ({ id: String(index), question: String(q.question), ...(typeof q.header === 'string' && q.header && { header: q.header.slice(0, 40) }),
+          multiple: !!q.multiSelect, other: true, options: Array.isArray(q.options) ? q.options.map(agentOption).filter(Boolean) : [] }))
         const response = await sink.request({ kind: 'question', title: 'Claude Code 需要补充信息', detail: '', questions })
         if (!response.approved) return { behavior: 'deny', message: '用户跳过了问题，请根据现有信息继续或在对话里说明限制。' }
         return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(questions.map(q => [q.question, (response.answers?.[q.id] ?? []).join(', ')])) } }
