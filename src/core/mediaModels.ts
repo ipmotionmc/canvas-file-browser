@@ -7,6 +7,8 @@ export interface MediaModel {
   kind: MediaKind
   label: string
   default?: boolean
+  /** Used when the default is not offered. */
+  backup?: boolean
   /** Model name on each gateway. A gateway without an entry does not offer the model. */
   upstream: Partial<Record<'ppio' | 'novita' | 'volcengine', string>>
   /** "auto" leaves the choice to the model. */
@@ -43,9 +45,18 @@ export interface MediaModel {
   fixedDuration?: boolean
 }
 export const mediaModels = catalog.models as MediaModel[]
-export const defaultModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
+export const defaultModel = { image: 'nano-banana-2', video: 'pixverse-v7', audio: 'seed-audio-1.5' } as const
+/** What a job saved without a model was made with: the default until PixVerse V7 took its place. */
+export const legacyModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
 export const AUTO_DURATION = -1
 export const mediaModel = (id: string) => mediaModels.find(m => m.id === id)
+/** The default where the service offers it, else the backup, else whatever it offers. All are offered when it does not say. */
+export function offeredDefault(kind: MediaKind, offered?: string[]): string {
+  const ok = (id: string) => !offered || offered.includes(id)
+  if (ok(defaultModel[kind])) return defaultModel[kind]
+  const own = mediaModels.filter(m => m.kind === kind && ok(m.id))
+  return (own.find(m => m.backup) ?? own[0])?.id ?? defaultModel[kind]
+}
 const of = (kind: MediaKind) => mediaModels.filter(m => m.kind === kind)
 const union = (kind: MediaKind, field: 'ratios' | 'sizes') => [...new Set(of(kind).flatMap(m => m[field]))] as [string, ...string[]]
 export const modelIds = (kind: MediaKind) => of(kind).map(m => m.id) as [string, ...string[]]

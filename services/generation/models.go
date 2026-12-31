@@ -18,6 +18,8 @@ type model struct {
 	Kind       string            `json:"kind"`
 	Label      string            `json:"label"`
 	Default    bool              `json:"default"`
+	// Backup is used when the default is not offered, e.g. without a PixVerse key.
+	Backup bool `json:"backup"`
 	Upstream   map[string]string `json:"upstream"`
 	Ratios     []string          `json:"ratios"`
 	Sizes      []string          `json:"sizes"`
@@ -93,8 +95,18 @@ func (s *service) offered() []string {
 	return ids
 }
 
-// find returns the default model of a kind when the caller names none.
+// find returns the default model of a kind when the caller names none, or its backup, or any offered one.
 func (s *service) find(kind, id string) (model, *Failure) {
+	if id == "" {
+		for _, pick := range []func(model) bool{func(m model) bool { return m.Default }, func(m model) bool { return m.Backup }, func(model) bool { return true }} {
+			for _, m := range models {
+				if m.Kind == kind && pick(m) && s.config.provider(m) != "" {
+					return m, nil
+				}
+			}
+		}
+		return model{}, invalid("当前生成服务未提供此类模型")
+	}
 	for _, m := range models {
 		if m.Kind == kind && (m.ID == id || id == "" && m.Default) {
 			if s.config.provider(m) == "" {

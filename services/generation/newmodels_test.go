@@ -214,3 +214,24 @@ func TestPreferredGateway(t *testing.T) {
 		t.Fatal("a gateway without the model must be refused", err)
 	}
 }
+
+// PixVerse V7 is the default video model where there is a key for it; without one the backup, Seedance 2.0.
+func TestDefaultVideoFollowsKeys(t *testing.T) {
+	without := &service{config: &Config{Keys: map[string]string{"ppio": "k"}}}
+	without.config.Video.Provider = "ppio"
+	if m, bad := without.find("video", ""); bad != nil || m.ID != "seedance-2.0" {
+		t.Fatal(m.ID, bad)
+	}
+	with := &service{config: &Config{Keys: map[string]string{"ppio": "k", "pixverse": "k"}}}
+	with.config.Video.Provider = "ppio"
+	if m, bad := with.find("video", ""); bad != nil || m.ID != "pixverse-v7" {
+		t.Fatal(m.ID, bad)
+	}
+	only := &service{config: &Config{Keys: map[string]string{"volcengine": "k"}, Hidden: []string{"seedance-2.0"}}}
+	if m, bad := only.find("video", ""); bad != nil || m.ID != "seedance-2.6" {
+		t.Fatal("neither offered: the first one that is", m.ID, bad)
+	}
+	if _, bad := (&service{config: &Config{}}).find("video", ""); bad == nil {
+		t.Fatal("nothing offered")
+	}
+}

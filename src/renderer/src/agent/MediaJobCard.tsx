@@ -4,7 +4,7 @@ import { seedHost } from '../sources/runtime'
 import { toast } from '../ui/ops'
 import { CircleAlert, LoaderCircle, RefreshCw, TextQuote } from 'lucide-react'
 import { jobActive, type MediaJobView } from '@core/media'
-import { defaultModel, mediaModel } from '@core/mediaModels'
+import { legacyModel, mediaModel } from '@core/mediaModels'
 import { AgentFileRow } from './AgentFiles'
 import { locateShot, previewAgentFile } from './actions'
 import { mediaPath } from './timeline'
@@ -110,7 +110,7 @@ export function MediaJobRow({
             {pending ? <LoaderCircle className="step-spin" /> : !complete && <CircleAlert />}
             {label && (complete ? label : label + ' · ')}
             {complete
-              ? !label && (mediaModel(job.model ?? '') ?? mediaModel(defaultModel[job.kind])!).label
+              ? !label && (mediaModel(job.model ?? '') ?? mediaModel(legacyModel[job.kind])!).label
               : job.phase || (pending ? tr('生成中') : tr('未完成'))}
             {job.references.length > 0 && ' · ' + job.references.length + ' 项参考'}
           </>

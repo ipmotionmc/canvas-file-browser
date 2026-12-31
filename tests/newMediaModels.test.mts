@@ -44,3 +44,14 @@ test('keys on this computer only run the request shapes written here', () => {
   assert.equal(offered('novita', 'image').includes('nano-banana-2'), true)
   assert.throws(() => upstreamModel('novita', 'gpt-image-2'), /未提供此模型/)
 })
+
+test('PixVerse V7 is the default video model where the service offers it', async () => {
+  const { offeredDefault, legacyModel } = await import('../src/core/mediaModels.ts')
+  assert.equal(offeredDefault('video'), 'pixverse-v7')
+  assert.equal(offeredDefault('video', ['nano-banana-2', 'pixverse-v7', 'seedance-2.0']), 'pixverse-v7')
+  assert.equal(offeredDefault('video', ['nano-banana-2', 'seedance-2.6', 'seedance-2.0']), 'seedance-2.0', 'no PixVerse key: the backup')
+  assert.equal(offeredDefault('video', ['seedance-2.6']), 'seedance-2.6')
+  assert.equal(offeredDefault('image', ['gpt-image-2']), 'gpt-image-2')
+  // Jobs saved without a model were made before the switch.
+  assert.equal(legacyModel.video, 'seedance-2.0')
+})

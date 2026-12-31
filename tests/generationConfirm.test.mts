@@ -58,7 +58,7 @@ test('a request is confirmed once, and not again after "this turn"', async () =>
 test('a shot plan is confirmed as its pictures and videos, a change applying to every shot', () => {
   const plan = { requestId: 'board', shots: [
     { image: { prompt: '开场', outputPath: 's1.png' }, video: { prompt: '镜头一', outputPath: 's1.mp4', durationSeconds: 5 } },
-    { video: { prompt: '镜头二', outputPath: 's2.mp4', durationSeconds: 8, model: 'pixverse-v7' } },
+    { video: { prompt: '镜头二', outputPath: 's2.mp4', durationSeconds: 8, model: 'seedance-2.0' } },
   ] }
   const groups = describePlan(plan)
   assert.deepEqual(groups.map(g => [g.kind, g.count, g.mixed]), [['image', 1, undefined], ['video', 2, ['model', 'durationSeconds']]])

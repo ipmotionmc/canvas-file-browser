@@ -21,7 +21,7 @@ export const imageSchema = z.object({
 }).strict()
 export const videoSchema = z.object({
   ...common,
-  model: z.enum(modelIds('video')).optional().describe('Default seedance-2.0. See media_capabilities for the offered models and their prices. The Seedance 2.5 and 2.6 families run up to 30 seconds, take more references and can edit or extend a clip. pixverse-v7 costs less, runs 3–60 seconds and always needs a fixed duration.'),
+  model: z.enum(modelIds('video')).optional().describe('Default pixverse-v7: lower cost, 3–60 seconds, always a fixed duration, frames mode takes a first frame only. Where the service does not offer it, the default is seedance-2.0. See media_capabilities for the offered models and their prices. The Seedance 2.5 and 2.6 families run up to 30 seconds, take more references and can edit or extend a clip.'),
   mode: z.enum(['text', 'reference', 'frames']).describe('frames: the first image opens the shot, an optional second image ends it (pixverse-v7 takes a first frame only).'),
   aspectRatio: z.enum(modelRatios.video).optional().describe('auto follows the input. Default 16:9. On the 2.5 and 2.6 families, frames mode and editing or extending a clip need auto.'),
   resolution: z.enum(modelSizes.video).optional().describe('Default 720p. Higher resolutions cost more; use them only when the user asks.'),

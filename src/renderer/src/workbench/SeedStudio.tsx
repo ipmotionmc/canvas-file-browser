@@ -1,6 +1,6 @@
 import { Select, inOpenSelect } from '../ui/Select'
 import { Popover } from '../ui/Popover'
-import { AUTO_DURATION, defaultModel, mediaModel } from '@core/mediaModels'
+import { AUTO_DURATION, mediaModel, offeredDefault } from '@core/mediaModels'
 import { ModelButton, SettingsButton, VideoTabs } from './GenerationControls'
 import { availableModels, fit, kindOf, modeOf, parametersOf, ratioLabel, ratioOf, referenceIssue, referenceLimit, rememberedSettings, rememberSettings, seedSpec, settingsOf, type Mode } from './generation'
 import { MediaThumbnail } from './MediaThumbnail'
@@ -500,6 +500,11 @@ export function SeedComposer({ draft, visible, setup }: { draft: SeedDraft; visi
       new Map<string, Entry>(inputs.map((i) => [i.ref.path, i.entry]))
   )
   const capabilities = useCapabilities()
+  // A new draft starts on a model the service offers: PixVerse V7 where it has a key, else its backup.
+  useEffect(() => {
+    const offered = capabilities?.models
+    if (!initial && offered && kind !== 'audio' && !offered.includes(settings.model)) changeSettings({ model: offeredDefault(kind, offered) })
+  }, [capabilities?.models, kind, settings.model])
   const configured = capabilities?.[kind]
   const ready = canSubmit(capabilities, kind, refs, settings.model)
   const accept = mode === 'frames' ? 'image' : kind

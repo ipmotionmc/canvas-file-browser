@@ -3,7 +3,7 @@ import type { VideoInput, MediaReference } from '../contracts'
 import type { ReferenceStore } from '../storage'
 import type { Channel, VideoPoll } from './contracts'
 import { routes, upstreamModel } from './routes'
-import { defaultModel, defaultRatio, mediaModel } from '@core/mediaModels'
+import { defaultRatio, legacyModel, mediaModel } from '@core/mediaModels'
 import { rejectionReason } from './rejection'
 import { z } from 'zod'
 import { MediaError } from '../files'
@@ -32,7 +32,8 @@ export class Seedance {
   ) {}
   async video(input: VideoInput, refs: MediaReference[], progress: (phase: string) => void) {
     const frames = input.mode === 'frames'
-    const id = input.model ?? defaultModel.video
+    // Keys on this computer run Seedance only; the request names its model before it gets here.
+    const id = input.model ?? legacyModel.video
     const model = upstreamModel(this.channel, id)
     const ratio = input.aspectRatio ?? defaultRatio(id, input.mode)
     const content: unknown[] = [{ type: 'text', text: referencePrompt(input.prompt, refs, frames) }]
