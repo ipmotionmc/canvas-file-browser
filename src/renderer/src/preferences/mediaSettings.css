@@ -18,3 +18,5 @@
 .media-editor .media-buttons button[type=submit] {margin-left:auto;color:white;background:var(--ui-solid);padding:8px 16px}
 .media-editor .media-buttons button[type=submit]:hover {filter:brightness(1.08)}
 .media-editor .media-buttons button:hover {background:var(--hover)}
+.media-confirm {margin-top:18px;padding-top:14px;border-top:1px solid var(--edge)}
+.media-confirm-detail {display:block;color:var(--dim);line-height:1.6;margin:5px 0 0;max-width:400px;font-size:12px}

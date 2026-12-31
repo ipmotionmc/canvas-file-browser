@@ -113,11 +113,11 @@ export function switched(g: GenerationGroup, id: string): GenerationGroup {
 
 /** The first card before paying, one step each: whether the prompt is right, since it decides the result most, then which
  * model, where more than one can make it. Changing the prompt ends the card there: nothing is paid, the agent rewrites it. */
-export function choiceQuestions(groups: GenerationGroup[], prices: MediaPrices | undefined, offered?: string[]): { detail: string; questions: AgentQuestion[] } {
+export function choiceQuestions(groups: GenerationGroup[], prices: MediaPrices | undefined, offered?: string[], askPrompt = true): { detail: string; questions: AgentQuestion[] } {
   // The prompt is shown whole, each group under its kind when a plan has pictures and videos.
   const prompt = groups.length > 1 ? groups.map(g => `${names[g.kind]}：\n${g.prompt}`).join('\n\n') : groups[0]?.prompt ?? ''
   const refs = [...new Set(groups.flatMap(g => g.references))]
-  const questions: AgentQuestion[] = [{ id: 'prompt', header: '提示词', question: groups.length > 1 || groups[0]?.count > 1 ? '这些提示词可以吗？' : '提示词这样写可以吗？',
+  const questions: AgentQuestion[] = !askPrompt ? [] : [{ id: 'prompt', header: '提示词', question: groups.length > 1 || groups[0]?.count > 1 ? '这些提示词可以吗？' : '提示词这样写可以吗？',
     options: [{ label: PROMPT_OK, recommended: true, description: '按这个提示词生成' }],
     other: true, otherEnds: true, otherLabel: '改一改', otherHint: '说说哪里要改，智能体改好后会再请你确认', otherPlaceholder: '比如：马换成白马，背景改成雪地' }]
   groups.forEach((g, i) => {
@@ -132,6 +132,7 @@ export function choiceQuestions(groups: GenerationGroup[], prices: MediaPrices |
         return { label: m.label, value: m.id, ...(m.id === g.model && { recommended: true }), description: [spec, price].filter(Boolean).join(' · ') }
       }) })
   })
+  if (!askPrompt) return { detail: '', questions }
   return { detail: (prompt.length > 12000 ? prompt.slice(0, 12000) + '…' : prompt) + (refs.length ? '\n\n参考：' + refs.join('、') : ''), questions }
 }
 
