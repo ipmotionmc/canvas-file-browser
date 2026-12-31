@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { agentOption } from '../src/core/agent.ts'
 import { CANCEL, CONFIRM, CONFIRM_TURN, PROMPT_OK, Confirmations, choiceAnswer, choiceQuestions, costAnswer, costQuestion, describe, describePlan, switched, type ConfirmAnswer, type GenerationGroup } from '../src/main/media/confirm.ts'
 import { MediaService } from '../src/main/media/service.ts'
+import { AgentService } from '../src/main/agents/service.ts'
 import type { GenerationProvider } from '../src/main/media/providers/contracts.ts'
 
 const picture = { requestId: 'p1', prompt: '一匹马', outputPath: 'horse.png' }
@@ -34,6 +35,33 @@ test('only models that can make it are offered; with one, there is no model step
   const q = choiceQuestions(plan, prices, offered)
   assert.deepEqual(q.questions.map(x => x.header), ['提示词', '图片模型', '视频模型'])
   assert.equal(q.detail, '图片：\n开场\n\n视频：\n镜头一')
+})
+
+test('with the prompt step turned off, the card asks only the model, and nothing when there is one model', () => {
+  const off = choiceQuestions([describe('image', picture)], prices, offered, false)
+  assert.deepEqual([off.detail, off.questions.map(q => q.id)], ['', ['model:0']])
+  assert.deepEqual(choiceQuestions([describe('image', { ...picture, aspectRatio: 'auto' })], prices, offered, false).questions, [])
+  assert.deepEqual(choiceAnswer(true, undefined, [describe('image', picture)]), { approved: true, models: [undefined] }, 'straight on to the cost')
+})
+
+test('the prompt step is on until the user turns it off, and stays off after a restart', async t => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'confirm-pref-')))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const make = async () => {
+    const service = new AgentService({ directory: join(root, 'app'), currentRoot: () => undefined, emit: () => {}, detect: async () => [] })
+    await service.initialize()
+    return service
+  }
+  const first = await make()
+  assert.equal(first.promptConfirmation(), true)
+  await first.setAutoApprove(true)
+  await first.setPromptConfirmation(false)
+  await assert.rejects(first.setPromptConfirmation('no' as never), /无效的设置/)
+  await first.dispose()
+  const again = await make()
+  t.after(() => again.dispose())
+  assert.equal(again.promptConfirmation(), false)
+  assert.equal(again.snapshot().autoApprove, true, 'the other preferences are kept')
 })
 
 test('what the first card means: the prompt changed, or the models picked', () => {

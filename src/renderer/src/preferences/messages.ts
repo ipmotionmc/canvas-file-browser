@@ -1330,6 +1330,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "会话已删除": ["Conversation deleted", "會話已刪除"],
   "对话会从客户端和 {cli} 的记录里一起删除，无法恢复。项目里的文件不受影响。": ["The conversation is deleted from the app and from {cli}'s records. This cannot be undone. Files in the project are not affected.", "對話會從客戶端和 {cli} 的記錄裡一起刪除，無法恢復。專案裡的檔案不受影響。"],
   "删除「{title}」吗？": ["Delete “{title}”?", "刪除「{title}」嗎？"],
+  "生成前确认提示词": ["Confirm the prompt before generating", "生成前確認提示詞"],
+  "关闭后不再询问提示词，仍会请你选模型、确认扣费。": ["When off, you are not asked about the prompt; you still pick the model and confirm the cost.", "關閉後不再詢問提示詞，仍會請你選模型、確認扣費。"],
   "请先停止这个会话，再删除": ["Stop this conversation before deleting it", "請先停止這個會話，再刪除"],
   "排队": ["Queue", "排隊"],
   "未回答": ["No answer", "未回答"],

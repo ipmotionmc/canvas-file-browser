@@ -21,15 +21,30 @@ export function MediaPanel() {
     read()
     return window.desktop.mediaSettings.listen(read)
   }, [])
-  if (config?.service) return <div className="setup-line">
+  if (config?.service) return <><div className="setup-line">
     <div className="setup-symbol"><ImagePlay /></div>
     <div className="setup-description">
       <strong>{t(config.service.connected ? '已连接生成服务' : '暂时无法连接生成服务')}</strong>
       <div>{config.service.url}</div>
       <div>{t('密钥由服务端统一管理，此处无需配置。')}</div>
     </div>
-  </div>
-  return config ? <KeyEditor initial={config} /> : <p>{t(failed ? errors.storage : '正在检测…')}</p>
+  </div><PromptConfirmation /></>
+  return config ? <><KeyEditor initial={config} /><PromptConfirmation /></> : <p>{t(failed ? errors.storage : '正在检测…')}</p>
+}
+
+/** Whether a generation first asks if its prompt is right. On by default. */
+function PromptConfirmation() {
+  const t = useT()
+  const [on, set] = useState<boolean>()
+  useEffect(() => { void window.desktop.agent.promptConfirmation().then(set).catch(() => set(true)) }, [])
+  return <label className="pref-row media-confirm">
+    <span>
+      {t('生成前确认提示词')}
+      <span className="media-confirm-detail">{t('关闭后不再询问提示词，仍会请你选模型、确认扣费。')}</span>
+    </span>
+    <input type="checkbox" role="switch" checked={on ?? true} disabled={on === undefined}
+      onChange={e => { const next = e.target.checked; set(next); void window.desktop.agent.setPromptConfirmation(next).catch(() => set(!next)) }} />
+  </label>
 }
 
 function KeyEditor({ initial }: { initial: MediaSettings }) {

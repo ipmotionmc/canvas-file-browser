@@ -117,6 +117,8 @@ export class AgentService {
   /** Web pages and sites approved in a conversation, kept across its turns for this run. */
   /** The app setting: every conversation approves on its own, unless one chose otherwise this run. */
   private autoApprove = false
+  /** Whether a generation first asks if its prompt is right. On unless the user turned it off in the generation settings. */
+  private confirmPrompt = true
   /** Tokens a conversation works within before it is compacted, for each CLI. Without one the CLI decides. */
   private limits: Partial<Record<AgentProvider, number>> = {}
   private active = new Map<string, ActiveRun>()
@@ -140,6 +142,7 @@ export class AgentService {
     try {
       const saved = JSON.parse(await fs.readFile(this.preferences, 'utf8'))
       this.autoApprove = saved?.autoApprove === true
+      this.confirmPrompt = saved?.confirmPrompt !== false
       for (const provider of ['claude', 'codex'] as const) if (validLimit(saved?.contextLimits?.[provider])) this.limits[provider] = saved.contextLimits[provider]
     } catch {}
     const root = this.deps.currentRoot()
@@ -198,7 +201,8 @@ export class AgentService {
     return toolImageFile(session.projectRoot, name)
   }
   private mode(session: AgentSession) { return this.approvalModes.get(session) ?? (this.autoApprove ? 'session' : 'ask') }
-  private async savePreferences(value: { autoApprove: boolean; contextLimits: AgentService['limits'] }) {
+  private async savePreferences(change: Partial<{ autoApprove: boolean; contextLimits: AgentService['limits']; confirmPrompt: boolean }>) {
+    const value = { autoApprove: this.autoApprove, contextLimits: this.limits, confirmPrompt: this.confirmPrompt, ...change }
     const tmp = this.preferences + '.' + randomUUID() + '.tmp'
     await fs.mkdir(this.deps.directory, { recursive: true, mode: 0o700 })
     await fs.writeFile(tmp, JSON.stringify(value), { mode: 0o600 })
@@ -208,13 +212,21 @@ export class AgentService {
   async setAutoApprove(on: boolean) {
     this.mutable()
     if (typeof on !== 'boolean') throw Error('无效的授权设置')
-    await this.savePreferences({ autoApprove: on, contextLimits: this.limits })
+    await this.savePreferences({ autoApprove: on })
     this.autoApprove = on
     this.approvalModes = new WeakMap()
     for (const session of this.sessions.values()) {
       if (on) this.approveWaiting(session)
       this.deps.emit({ type: 'session', session, approvalMode: this.mode(session) })
     }
+  }
+  promptConfirmation() { return this.confirmPrompt }
+  /** The generation settings' switch: off, a generation skips the prompt step and goes on to the model and the cost. */
+  async setPromptConfirmation(on: boolean) {
+    this.mutable()
+    if (typeof on !== 'boolean') throw Error('无效的设置')
+    await this.savePreferences({ confirmPrompt: on })
+    this.confirmPrompt = on
   }
   private approveWaiting(session: AgentSession) {
     const run = this.active.get(session.id)
@@ -523,9 +535,11 @@ export class AgentService {
         confirm: async groups => {
           const caps = this.deps.media?.capabilities()
           // First the prompt and the model, then, with the model known, what it costs: two cards, three steps.
-          const first = choiceQuestions(groups, caps?.prices, caps?.models)
-          const picked = choiceAnswer(...await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail: first.detail, questions: first.questions })
-            .then(a => [a.approved, a.answers] as const), groups)
+          // Without the prompt step and with one model to use, there is nothing to choose: straight to the cost.
+          const first = choiceQuestions(groups, caps?.prices, caps?.models, this.confirmPrompt)
+          const picked = !first.questions.length ? choiceAnswer(true, undefined, groups)
+            : choiceAnswer(...await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail: first.detail, questions: first.questions })
+              .then(a => [a.approved, a.answers] as const), groups)
           if (!picked.approved) return picked
           const chosen = groups.map((g, i) => picked.models?.[i] ? switched(g, picked.models[i]!) : g)
           const balance = await this.deps.mediaBalance?.().catch(() => undefined)
@@ -790,7 +804,7 @@ export class AgentService {
     if (limit !== null && !validLimit(limit)) throw Error('无效的上下文上限')
     const limits = { ...this.limits }
     if (limit) limits[session.provider] = limit; else delete limits[session.provider]
-    await this.savePreferences({ autoApprove: this.autoApprove, contextLimits: limits })
+    await this.savePreferences({ contextLimits: limits })
     this.limits = limits
     await this.look(session, true)
   }
