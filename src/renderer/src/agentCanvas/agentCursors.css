@@ -1,12 +1,21 @@
 .agent-cursors { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:6; }
-.agent-cursor { position:absolute; left:0; top:0; visibility:hidden; transition:opacity .3s; will-change:transform; }
+.agent-cursor { position:absolute; left:0; top:0; visibility:hidden; opacity:0; transition:opacity .25s, visibility 0s .25s; will-change:transform; }
+/* Not visible on its own account: the canvas may be hidden behind a list or a preview. */
+.agent-cursor[data-on] { visibility:inherit; opacity:1; transition:opacity .25s; }
+/* What somebody works on. It breathes while they are at it. */
+.agent-focus { position:absolute; left:0; top:0; box-sizing:border-box; border:2px solid var(--cursor); border-radius:9px; opacity:0; transition:opacity .25s; }
+.agent-focus[data-on] { opacity:.75; }
+.agent-focus[data-on][data-busy] { animation:agent-focus 1.6s ease-in-out infinite; }
+@keyframes agent-focus { 50% { opacity:.3; } }
+[data-motion=reduce] .agent-focus { animation:none !important; }
+@media (prefers-reduced-motion:reduce) { .agent-focus { animation:none !important; } }
 .agent-cursor svg { display:block; fill:var(--cursor); stroke:#fff; stroke-width:1.6; stroke-linejoin:round; filter:drop-shadow(0 1px 2px #0f1b2e4d); }
 .wb .agent-cursor button { position:absolute; left:15px; top:17px; display:flex; align-items:baseline; gap:6px; max-width:210px; height:22px; padding:0 9px; border:0; border-radius:3px 11px 11px 11px;
   background:var(--cursor); color:#fff; font:500 11.5px/22px var(--font-ui); white-space:nowrap; cursor:pointer; pointer-events:auto; box-shadow:0 1px 5px #0f1b2e33; }
 .agent-cursor b { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
 .agent-cursor span { opacity:.85; flex:none; }
 .agent-cursor[data-left] button { left:auto; right:6px; border-radius:11px 3px 11px 11px; }
-.agent-cursor[data-away] { opacity:.72; }
-.agent-cursor[data-leaving] { opacity:0; transition:opacity 1.2s .5s; }
+.agent-cursor[data-on][data-away] { opacity:.72; }
+.agent-cursor[data-leaving], .agent-focus[data-leaving] { opacity:0 !important; transition:opacity .4s; animation:none !important; }
 /* Drawn for an agent. It needs a size, but is never seen. */
 .agent-picture { position:fixed; left:-10000px; top:0; pointer-events:none; }

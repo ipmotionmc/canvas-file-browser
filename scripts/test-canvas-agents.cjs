@@ -147,7 +147,7 @@ async function test(win) {
   await until("document.visibilityState === 'visible'", 'window counts as visible')
   await use('a', 'canvas_edit', { steps: [{ action: 'undo' }] })
   await wait(3000)
-  await run(`window.trail = []; window.track = setInterval(() => { const m = /translate\\(([-\\d.]+)px, ?([-\\d.]+)px/.exec(${cursor('甲')}?.style.transform); if (m) window.trail.push([+m[1], +m[2]]) }, 16)`)
+  await run(`window.trail = []; window.track = setInterval(() => { const c = ${cursor('甲')}, m = c?.hasAttribute('data-on') && /translate\\(([-\\d.]+)px, ?([-\\d.]+)px/.exec(c.style.transform); window.trail.push(m ? [+m[1], +m[2]] : null) }, 16)`)
   const again = use('a', 'canvas_edit', { steps: [{ action: 'arrange', path: '素材', clusters: [['人物-阿宁.png', '人物-船长.png', '人物-老猫.png'], ['场景-灯塔.png', '场景-码头.png', '场景-礁石.png']] }] })
   for (let i = 0; out && i < 9; i++) { writeFileSync(join(out, 'motion-' + i + '.png'), (await web.capturePage(undefined, { stayHidden: true })).toPNG()); await wait(180) }
   assert.ok((await again).ok)
@@ -156,11 +156,57 @@ async function test(win) {
   assert.ok(small.ok, JSON.stringify(small))
   for (let i = 0; out && i < 5; i++) { await wait(130); writeFileSync(join(out, 'size-' + i + '.png'), (await web.capturePage(undefined, { stayHidden: true })).toPNG()) }
   await wait(1500)
-  const trail = await run('clearInterval(window.track), window.trail'), steps = trail.slice(1).map((p, i) => Math.hypot(p[0] - trail[i][0], p[1] - trail[i][1]))
+  const trail = await run('clearInterval(window.track), window.trail'), steps = trail.slice(1).map((p, i) => p && trail[i] ? Math.hypot(p[0] - trail[i][0], p[1] - trail[i][1]) : 0) // It comes and goes in between.
   assert.ok(steps.filter(s => s > .5).length > 60, 'the cursor is on its way for a while: ' + steps.filter(s => s > .5).length)
   assert.ok(Math.max(...steps) < 90, 'and never jumps: ' + Math.max(...steps))
   assert.ok((await use('a', 'canvas_edit', { steps: [{ action: 'undo' }] })).ok)
   await wait(1500)
+
+  // A cursor is where something happens, while it happens. It is sampled here from the outside, as a person would see it.
+  const watchCursor = `(() => { const c = [...document.querySelectorAll('.agent-cursor')].find(c => c.innerText.includes('甲')), s = c && getComputedStyle(c), m = c && /translate\\(([-\\d.]+)px, ?([-\\d.]+)px/.exec(c.style.transform)
+    return { on: !!c && s.visibility === 'visible' && +s.opacity > .2, x: m ? +m[1] : 0, y: m ? +m[2] : 0, text: c?.querySelector('span')?.innerText ?? '', ring: (f => { const b = f && +getComputedStyle(f).opacity > .2 && f.getBoundingClientRect(); return b && b.width ? [b.x, b.y, b.width, b.height] : null })(document.querySelector('.agent-focus[data-on]')) } })()`
+  const sample = async ms => { const seen = [], from = Date.now(); while (Date.now() - from < ms) { seen.push({ t: Date.now() - from, ...await run(watchCursor) }); await wait(40) } return seen }
+  const edit = (id, status, path) => ask('a', { item: { method: status === 'inProgress' ? 'item/started' : 'item/completed', value: { type: 'fileChange', id, status, changes: [{ path, diff: '' }] } } })
+  await until(async () => !(await run(watchCursor)).on, 'the cursor goes once its work is done')
+
+  // A new file: the cursor goes to it as it lands, says so, and leaves while the agent thinks on.
+  const note = join(root, '素材', '人物小传.md')
+  await edit('n1', 'inProgress', note)
+  const watching = sample(7000)
+  const snap = async name => { if (out) writeFileSync(join(out, name + '.png'), (await web.capturePage(undefined, { stayHidden: true })).toPNG()) }
+  await wait(700); await snap('new-1-folder'); writeFileSync(note, '# 人物小传'); await edit('n1', 'completed', note)
+  await wait(1300); await snap('new-2-file')
+  const samples = await watching
+  const visible = samples.filter(s => s.on), last = visible.at(-1)
+  console.log('new file: visible', visible.length ? visible[0].t + '–' + last.t + ' ms' : 'never', [...new Set(visible.map(s => s.text))])
+  assert.ok(visible.length && last.t < 5000, 'it does not stay behind: ' + last?.t)
+  assert.ok(visible.some(s => s.text === '新建') && visible.some(s => s.ring), 'it says and shows what is new')
+  const jump = Math.max(...visible.slice(1).map((s, i) => s.t - visible[i].t < 150 ? Math.hypot(s.x - visible[i].x, s.y - visible[i].y) : 0))
+  assert.ok(jump < 160, 'it glides from the folder to the file: ' + jump)
+  const { picture: found } = await use('a', 'canvas_look', {}), spot = found.pixels.find(([path]) => path === '素材/人物小传.md'), unit = stage.w / found.size[0]
+  assert.ok(spot, 'the new file is on the canvas')
+  assert.ok(last.x > spot[1] * unit - 8 && last.x < (spot[1] + spot[3]) * unit + 8 && last.y > spot[2] * unit - 8 && last.y < (spot[2] + spot[4]) * unit + 8, 'it ended on the file: ' + [last.x, last.y] + ' in ' + spot.slice(1).map(n => n * unit))
+  const around = (ring, [, x, y, w, h], label) => assert.ok(ring && [stage.x + x * unit, stage.y + y * unit, w * unit, h * unit].every((n, i) => Math.abs(ring[i] + (i < 2 ? 5 : -10) - n) < 6), label + ': ' + ring + ' for ' + [stage.x + x * unit, stage.y + y * unit, w * unit, h * unit])
+  around(visible.findLast(s => s.ring).ring, spot, 'the ring is around the new file alone')
+  await until(async () => !(await run(watchCursor)).on, 'gone after looking')
+
+  // One that was there is not new, and after a rename the ring is around the file, not all of its folder.
+  await edit('n2', 'inProgress', note); await wait(700)
+  assert.equal((await run(watchCursor)).text, '修改')
+  // Behind a list or a preview the canvas is hidden, and so is whoever works on it.
+  assert.deepEqual(await run(`(c => { const s = document.querySelector('.canvas-surface'), was = s.style.visibility, at = () => getComputedStyle(c).visibility, before = at(); s.style.visibility = 'hidden'; const behind = at(); s.style.visibility = was; return [before, behind] })(${cursor('甲')})`), ['visible', 'hidden'])
+  await edit('n2', 'completed', note)
+  assert.ok((await use('a', 'canvas_edit', { steps: [{ action: 'rename', path: '素材/人物小传.md', name: '小传.md' }] })).ok)
+  await wait(1100)
+  const renamed = await run(watchCursor), now2 = await use('a', 'canvas_look', {})
+  around(renamed.ring, now2.picture.pixels.find(([path]) => path === '素材/小传.md'), 'the ring after a rename')
+  await until(async () => !(await run(watchCursor)).on, 'gone once more')
+
+  // Nothing on the canvas to point at: no cursor, least of all in the middle of it.
+  await edit('h1', 'inProgress', join(root, '.notes', 'plan.md')); await edit('h1', 'completed', join(root, '.notes', 'plan.md'))
+  await edit('h2', 'inProgress', join(tmp, 'elsewhere.md')); await edit('h2', 'completed', join(tmp, 'elsewhere.md'))
+  assert.ok((await sample(1500)).every(s => !s.on), 'nothing is pointed at that is not there')
+  rmSync(join(root, '素材', '小传.md'))
 
   // A second conversation works at the same time, once on the canvas and once straight on the disk.
   const second = await start('写分镜 乙')
@@ -229,7 +275,8 @@ async function test(win) {
 
   await ask('a', { end: true })
   await until('!' + cursor('甲'), 'cursor leaves with its agent')
-  assert.ok(await run('!!' + cursor('乙')))
+  assert.ok((await use('b', 'canvas_look', { path: '素材', picture: false })).ok)
+  await until(cursor('乙'), 'the other one still comes when it does something')
   // A click on the name opens that conversation.
   await run(cursor('乙') + ".querySelector('button').click()")
   await until("document.querySelector('.agent-panel-heading')?.innerText.includes('写分镜 乙')", 'conversation opens')

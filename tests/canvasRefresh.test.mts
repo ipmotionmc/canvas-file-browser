@@ -55,6 +55,39 @@ function fixture(onSelect: Callbacks['onSelect'] = () => {}, extra: Partial<Call
   }) }
 }
 
+test('a cursor points at what an operation left, at the folder of what is not there yet, and knows a new file from an unread one', async () => {
+  const item = (path: string, kind: 'dir' | 'file' = 'file'): Entry => ({ id: path, path, name: path.split('/').pop()!, kind, ...(kind === 'file' ? { fileType: 'text' as const } : { childCount: 3 }), size: 1, mtime: 1 })
+  const tree: Record<string, Entry[]> = { '/project': [item('/project/A', 'dir'), item('/project/B', 'dir'), item('/project/r.md')], '/project/A': [1, 2, 3].map(n => item(`/project/A/${n}.md`)), '/project/B': [item('/project/B/9.md')] }
+  let paint: (time: number) => void = () => {}
+  const frames = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = callback => { paint = callback; return 1 }
+  const { engine, source } = fixture()
+  try {
+    source.list = async path => tree[path] ?? []
+    engine.workbench = true
+    engine.setRoot(root)
+    assert.equal(engine.lacks(['/project/A/1.md']), false, 'nothing has been read, so nothing is known to be missing')
+    await engine.refreshLoaded()
+    const folder = engine.cursorPlace(['/project/A/1.md'])!
+    assert.deepEqual([folder.on, folder.there], ['/project/A', false])
+    assert.equal(engine.lacks(['/project/A/1.md']), false, 'the folder has not been opened')
+    assert.equal(engine.lacks(['/project/new.md']), true)
+    assert.equal(engine.cursorPlace(['/project/new.md']), null, 'nowhere to point at in the project itself')
+    for (let i = 0; i < 12; i++) { paint(performance.now()); await delay(20) }
+    assert.equal(engine.cursorPlace(['/project/A/1.md'])!.there, true)
+    assert.equal(engine.lacks(['/project/A/4.md']), true)
+    // Renamed, then moved: the old path is announced as well, and must not draw in the folder it was in.
+    tree['/project/A'] = [item('/project/A/1.md'), item('/project/A/2b.md'), item('/project/A/3.md')]
+    await engine.refreshLoaded()
+    assert.deepEqual(engine.cursorPlace(['/project/A/2.md', '/project/A/2b.md']), engine.cursorPlace(['/project/A/2b.md']))
+    tree['/project/A'].pop(); tree['/project/B'].push(item('/project/B/3.md'))
+    await engine.refreshLoaded()
+    assert.equal(engine.cursorPlace(['/project/A/3.md', '/project/B/3.md'])!.on, '/project/B/3.md')
+    // A folder full of files is one thing to point at.
+    assert.equal(engine.cursorPlace(Array.from({ length: 60 }, (_, n) => `/project/A/${n}.md`))!.on, '/project/A')
+  } finally { engine.dispose(); globalThis.requestAnimationFrame = frames }
+})
+
 test('seed art shows status without prompt or parameters and drops labels at overview zoom', () => {
   const labels: string[] = []
   const ctx = new Proxy({
