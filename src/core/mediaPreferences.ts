@@ -1,15 +1,9 @@
 /** How the user wants agents to go about making pictures, videos and audio: what to ask first, which model, how prompts are
  * written. Theirs to change in the generation settings. How the tools work and paying are not part of it.
- * By default everything is asked, one line each, so whoever finds a question too many deletes its line. */
-export const DEFAULT_MEDIA_PREFERENCES = `生成前先问我下面这些，我已经说过的不用再问，尽量一次问完：
-- 用哪个模型：列出能用的模型，说明各自擅长什么、多少积分，并推荐一个
-- 场景和风格：给几个具体的方向让我选
-- 画幅：横版、竖版还是方形
-- 分辨率和质量：说明不同选择的价格
-- 时长：生成视频或音频时再问
-- 声音：生成视频时再问，要不要带声音
-
-上面没列的由你决定，不用问我，但不要擅自用更贵的选项。`
+ * The default is what the tools' descriptions said before the user could change it, one habit a line, to delete or rewrite. */
+export const DEFAULT_MEDIA_PREFERENCES = `除非我在这次对话里已经指定了模型，否则先问我用哪个：列出可用的模型，说明各自擅长什么和价格，并推荐一个。
+如果画幅、风格等其他选择也还没定，放在同一次提问里一起问，不要一个一个问。
+其他参数我未指定时用默认值，不擅自选更贵的分辨率。`
 
 export const MEDIA_PREFERENCES_MAX = 2000
 

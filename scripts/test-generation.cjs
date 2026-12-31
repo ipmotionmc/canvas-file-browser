@@ -78,7 +78,7 @@ async function test(win) {
   await say('画一匹马')
 
   const told = () => readFileSync(join(tmp, 'told.txt'), 'utf8')
-  assert.match(told(), /<生成偏好>\n生成前先问我下面这些[\s\S]*- 用哪个模型/, 'the default preferences')
+  assert.match(told(), /<生成偏好>\n除非我在这次对话里已经指定了模型，否则先问我用哪个/, 'the default preferences')
 
   // The prompt, then the cost. The model is the one the agent named, and is not asked about again.
   tool({ requestId: 'horse-1', prompt, model: 'gpt-image-2', aspectRatio: '16:9', outputPath: '马.png' })
@@ -114,16 +114,16 @@ async function test(win) {
   await until(() => run(`(${box})?.checked===true`), 'the switch, on by default'); await shot('5-switch'); await run(`(${box}).click()`); await until(() => run(`(${box})?.checked===false`), 'off')
   // What the user writes about generating reaches a conversation that is already there, with its next message.
   const wishes = '#media-wishes', foot = "document.querySelector('.media-wishes-foot').innerText"
-  assert.match(await run(`document.querySelector('${wishes}').value`), /^生成前先问我下面这些/)
+  assert.match(await run(`document.querySelector('${wishes}').value`), /^除非我在这次对话里/)
   const restore = "[...document.querySelectorAll('.media-wishes button')].find(b=>b.innerText==='恢复默认')"; assert.ok(await run(`${restore}.disabled`), 'nothing to restore yet'); await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('6-default')
   await type(wishes, '图片默认用 GPT Image 2，横版 16:9。'); await until(async () => /已保存/.test(await run(foot)), 'saved')
   await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('7-wishes')
-  await run(`${restore}.click()`); await until(() => run(`document.querySelector('${wishes}').value.startsWith('生成前先问我下面这些')`), 'back to the default')
+  await run(`${restore}.click()`); await until(() => run(`document.querySelector('${wishes}').value.startsWith('除非我在这次对话里')`), 'back to the default')
   await type(wishes, '图片默认用 GPT Image 2，横版 16:9。')
   // Closed before the pause after typing is over: still kept.
   await run("document.querySelector('.preferences header button').click()")
   await say('再来一张')
-  assert.match(told(), /<生成偏好>\n图片默认用 GPT Image 2，横版 16:9。\n<\/生成偏好>/); assert.ok(!told().includes('生成前先问我下面这些'))
+  assert.match(told(), /<生成偏好>\n图片默认用 GPT Image 2，横版 16:9。\n<\/生成偏好>/); assert.ok(!told().includes('除非我在这次对话里'))
   tool({ requestId: 'horse-4', prompt, aspectRatio: '16:9', outputPath: '马四.png' })
   await until(async () => /将扣 30 积分/.test(await card()), 'the cost first'); assert.ok(!(await card()).includes('草原上'))
   await press('确认，本轮不再询问'); await press('提交')

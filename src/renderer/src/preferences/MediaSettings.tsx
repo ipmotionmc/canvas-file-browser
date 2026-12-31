@@ -70,7 +70,7 @@ function Wishes() {
   return <div className="media-wishes">
     <label htmlFor="media-wishes">{t('生成偏好')}</label>
     <p>{t('Agent 生成图片、视频和音频前会照着这段话做。不想被问的，删掉那一行；也可以写上自己的习惯，比如默认用哪个模型。对所有项目和对话生效，扣费仍会请你确认。')}</p>
-    <textarea id="media-wishes" rows={11} maxLength={MEDIA_PREFERENCES_MAX} disabled={text === undefined} value={custom ? text : text === null ? standard : ''}
+    <textarea id="media-wishes" rows={8} maxLength={MEDIA_PREFERENCES_MAX} disabled={text === undefined} value={custom ? text : text === null ? standard : ''}
       placeholder={t('比如：图片默认用 GPT Image 2，横版 16:9；视频每次先问我用哪个模型。')} onChange={e => change(e.target.value)} onBlur={flush} />
     <div className="media-wishes-foot">
       <span role="status">{state === 'failed' ? t('没有保存，请重试') : state === 'saved' ? t('已保存，下一条消息起生效') : ''}</span>
