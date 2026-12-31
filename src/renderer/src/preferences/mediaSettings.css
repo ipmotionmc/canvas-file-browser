@@ -26,4 +26,5 @@
 .media-wishes textarea:focus {border-color:var(--accent-ink);box-shadow:0 0 0 3px var(--accent-wash)}
 .media-wishes-foot {display:flex;align-items:center;justify-content:space-between;min-height:32px;color:var(--dim);font-size:12px}
 .media-wishes-foot button {background:none;border:0;border-radius:8px;color:var(--dim);font-size:12px;padding:6px 9px}
-.media-wishes-foot button:hover {background:var(--hover);color:var(--ink)}
+.media-wishes-foot button:disabled {opacity:.45}
+.media-wishes-foot button:hover:not(:disabled) {background:var(--hover);color:var(--ink)}
