@@ -44,6 +44,12 @@ test('a new project is a folder where the user wants it, and says which plugin s
   assert.equal(kindOf(kinds, (await again.list()).find((i) => i.path === join(base, '搬走了')))?.title, '多维表格')
 })
 
+test('without a kind it is an ordinary folder', async t => {
+  const { list, documents } = await setup(t), dir = await list.create(documents, '灯塔', '')
+  assert.deepEqual([await fs.readdir(dir), await mark(dir)], [[], undefined])
+  await assert.rejects(list.create(documents, '灯塔', ''), /已有「灯塔」/)
+})
+
 test('one that is chosen first begins with what was chosen', async t => {
   const { list, documents, only } = await setup(t)
   only([...kinds, { key: 'user:tables', plugin: 'tables', kind: 'cloud', title: '云端', create: '云端', pick: true, files: ['*.link'], suffix: '.link' }])

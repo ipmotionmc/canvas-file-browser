@@ -52,7 +52,7 @@ async function test(win) {
   const view = () => run("['conversation','split','workspace'].find(v=>document.querySelector('.wb').classList.contains('view-'+v))")
   const rows = () => run("[...document.querySelectorAll('.project-open')].map(b=>b.title.split('/').at(-1))")
   const open = (name) => click(`([...document.querySelectorAll('.project-open')].find(b=>b.title.split('/').at(-1)===${JSON.stringify(name)}))`)
-  const make = async (kind) => { await click('.open-project'); await click(named('.canvas-menu [role=menuitem]', kind)) }
+  const make = async (kind) => { await click('.open-project'); if (kind !== '新建空白项目') await click('.canvas-menu [data-command^="of:"]'); await click(named('.canvas-menu [role=menuitem]', kind)) }
   let picks = [], saves = []
   dialog.showOpenDialog = async () => { const next = picks.shift(); return next ? { canceled: false, filePaths: [next] } : { canceled: true, filePaths: [] } }
 
@@ -88,7 +88,10 @@ async function test(win) {
   await until(() => run("!!document.querySelector('.open-project-more')"), 'now there is a choice')
   await click('.open-project')
   await until(() => run("!!document.querySelector('.canvas-menu')"), 'menu')
-  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu [role=menuitem]')].map(b=>b.querySelector('span').firstChild.textContent)"), ['选择文件夹', '新建流水账', '打开已有的文件'])
+  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu [role=menuitem]')].map(b=>b.querySelector('span').firstChild.textContent)"), ['新建空白项目', '打开已有的文件夹', '流水账'])
+  await click('.canvas-menu [data-command^="of:"]')
+  await until(() => run("document.querySelectorAll('.canvas-menu').length===2"), 'what the plugin offers')
+  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu')].at(-1).innerText.split('\\n').filter((_,i)=>i%2===0)"), ['新建流水账', '打开已有的文件'])
   await shot('p1-menu')
   await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
 

@@ -401,7 +401,7 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
   projects: {
     /** more: projects known from their conversations. earlier: what the window remembered before the list was kept here. */
     list: (more: string[], earlier: string[]): Promise<import('@core/projects').ProjectItem[]> => ipc.invoke('projects:list', more, earlier),
-    /** Asks where, makes the folder and returns it. kind: plugin/kind. chosen: what was picked for it, with the content of its file. Null when the user thought better of it. */
+    /** Asks where, makes the folder and returns it. kind: plugin/kind, or empty for an ordinary folder. chosen: what was picked for it, with the content of its file. Null when the user thought better of it. */
     create: (kind: string, chosen?: { name: string; content: string }): Promise<string | null> => ipc.invoke('projects:create', kind, chosen),
     /** Asks for a file that is there already. The folder it lies in becomes the project. */
     adopt: (kind: string): Promise<string | null> => ipc.invoke('projects:adopt', kind),

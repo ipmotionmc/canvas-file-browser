@@ -55,9 +55,9 @@ async function test(win) {
   await enable('user:xinghan')
   await until(() => run("window.desktop.plugins.projectKinds().then(k=>k.length===2)"), 'both kinds')
   await click('button', '新建项目')
-  await until(() => run("!!document.querySelector('.canvas-menu')"), 'menu'); await shot('1-menu')
+  await until(() => run("!!document.querySelector('.canvas-menu')"), 'menu'); await run("document.querySelector('.canvas-menu [data-command^=\"of:\"]')?.click()"); await shot('1-menu')
   // A menu goes away when somebody uses another window meanwhile, so it is asked for again.
-  await until(() => run(`(b=>b?(b.click(),true):(document.querySelector('.canvas-menu')||document.querySelector('.open-project').click(),false))(${named('.canvas-menu [role=menuitem]', '选择或新建云端表格')})`), 'cloud')
+  await until(() => run(`(b=>b?(b.click(),true):((document.querySelector('.canvas-menu [data-command^="of:"]')||document.querySelector('.open-project')).click(),false))(${named('.canvas-menu [role=menuitem]', '选择或新建云端表格')})`), 'cloud')
   await until(() => page("[...document.querySelectorAll('button')].some(b=>b.textContent==='登录')"), 'signed out'); await shot('2-signed-out')
 
   // The real page of Xinghan, in the browser.

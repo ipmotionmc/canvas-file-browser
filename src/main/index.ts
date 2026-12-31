@@ -158,7 +158,7 @@ function registerNative(workspace: Workspace) {
   })
   // One window of the system asks for both the name and the place.
   ipcMain.handle('projects:create', async (event, key: string, chosen?: { name: string; content: string }) => {
-    const { projects } = workspace, { title } = projects.kind(key), content = chosen ? String(chosen.content) : undefined
+    const { projects } = workspace, title = key ? projects.kind(key).title : '项目', content = chosen ? String(chosen.content) : undefined
     const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), chosen && projects.named(chosen.name) || '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
     return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key, content)
   })

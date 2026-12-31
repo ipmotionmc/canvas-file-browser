@@ -14,7 +14,7 @@ import { fileMenuShortcut } from './fileMenu'
 import { isMobile } from '../mobile/nav'
 import { host, native } from '../sources/runtime'
 import { MenuSheet } from '../mobile/MenuSheet'
-import { EntryPluginIcon, tintOf } from '../plugins/look'
+import { PluginIcon, tintOf } from '../plugins/look'
 import { usePlugins } from '../plugins/store'
 import './canvasMenu.css'
 
@@ -30,7 +30,7 @@ const icons: Record<string, LucideIcon> = {
   // The menus of buttons and rows. A key that ends in a colon goes for every id that starts with it.
   canvas: Scan, grid: LayoutGrid, list: List, settings: SlidersHorizontal, help: CircleHelp,
   back: ArrowLeft, forward: ArrowRight, origin: Undo2, 'edit-path': PenLine, search: Search, pick: FolderOpen, recent: Clock, notes: StickyNote, 'trash-bin': Trash2,
-  close: X, others: SquareX, right: ArrowRightToLine, left: ArrowLeftToLine, all: CopyX, locate: LocateFixed, browser: Globe,
+  blank: FolderPlus, close: X, others: SquareX, right: ArrowRightToLine, left: ArrowLeftToLine, all: CopyX, locate: LocateFixed, browser: Globe,
   document: FileText, images: ImageIcon, reference: AtSign, directory: FolderOpen, recording: History, history: History, toggle: CircleDot, resume: Play, export: FileOutput,
   'ancestor:': Folder, 'recent:': Folder, 'dir:': Folder, 'tab:': FileText, 'new:': FileText, 'plugin:': FolderPlus, 'chosen:': Cloud, 'open:': FileInput,
 }
@@ -53,9 +53,11 @@ function position(menu: HTMLElement, x: number, y: number, anchor?: DOMRect, abo
   const { offsetWidth: width, offsetHeight: height } = menu
   if (above) y -= height
   if (anchor) {
-    x = anchor.right + 5
-    if (x + width > innerWidth - 6) x = anchor.left - width - 5
-    y = anchor.top - 5
+    // Beside the menu, not over its edge. One with tiles has more room around its lines.
+    const edge = menu.dataset.notes ? 7 : 5, gap = menu.dataset.notes ? edge + 5 : edge
+    x = anchor.right + gap
+    if (x + width > innerWidth - 6) x = anchor.left - width - gap
+    y = anchor.top - edge
   }
   menu.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + 'px'
   menu.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + 'px'
@@ -64,10 +66,11 @@ function position(menu: HTMLElement, x: number, y: number, anchor?: DOMRect, abo
 /** What a menu says about itself in its first line. */
 const heading = ([first, next]: MenuItem[]) => !!first && !('type' in first) && first.enabled === false && !!next && 'type' in next
 
+const noted = (items: MenuItem[]) => items.some(item => 'note' in item && item.note) || undefined
 /** The picture of a line that also says what it does. */
-function MenuTile({ plugin, children }: { plugin?: string; children: ReactNode }) {
+function MenuTile({ plugin, own, children }: { plugin?: string; own: boolean; children: ReactNode }) {
   const info = usePlugins(s => s.list.find(p => p.key === plugin))
-  return <b className="menu-tile" style={plugin ? tintOf(info) : undefined}>{children}</b>
+  return <b className="menu-tile" style={plugin ? tintOf(info) : undefined}>{own && info ? <PluginIcon plugin={info} /> : children}</b>
 }
 
 function CanvasMenu({ items, x, y, mac, desktop, label = '画布操作', popup, above, close }: Options & { close: (id: string | null) => void }) {
@@ -135,7 +138,6 @@ function CanvasMenu({ items, x, y, mac, desktop, label = '画布操作', popup, 
   function rows(list: MenuItem[], nested = false) {
     const marked = !popup || list.some(item => 'id' in item && iconOf(item.id))
     return list.map((item, i) => {
-      if ('type' in item && item.type === 'title') return <p key={i} className="menu-title">{item.plugin && <EntryPluginIcon id={item.plugin} />}<span>{item.label}</span></p>
       if ('type' in item) return popup && i === 1 && heading(list) ? null : <hr key={i} />
       if (popup && !i && heading(list)) return <p key={item.id} title={item.label}>{item.label}</p>
       const label = popup ? item.label.replace(chosen, '') : tr(item.label), check = popup && chosen.test(item.label)
@@ -154,16 +156,16 @@ function CanvasMenu({ items, x, y, mac, desktop, label = '画布操作', popup, 
           }, 150)
         }}
         onClick={event => item.submenu ? open({ command: item, button: event.currentTarget }, true) : close(item.id)}>
-        {item.note ? <MenuTile plugin={item.plugin}>{Mark && <Mark aria-hidden="true" />}</MenuTile> : Mark ? <Mark aria-hidden="true" /> : marked && <i aria-hidden="true" />}<span>{label}{item.note && <small>{item.note}</small>}</span>
+        {item.note ? <MenuTile plugin={item.plugin} own={!!item.submenu}>{Mark && <Mark aria-hidden="true" />}</MenuTile> : Mark ? <Mark aria-hidden="true" /> : marked && <i aria-hidden="true" />}<span>{label}{item.note && <small>{item.note}</small>}</span>
         {item.submenu ? <ChevronRight /> : check ? <Check className="menu-check" aria-label={tr('当前')} /> : item.accelerator && <kbd>{tr(shortcut(item.accelerator, mac))}</kbd>}
       </button>
     })
   }
   return <div className="canvas-menu-layer" onContextMenu={event => event.preventDefault()}
     onPointerDown={event => { if (event.target === event.currentTarget) close(null) }}>
-    <div ref={main} className="canvas-menu" data-popup={popup} data-notes={items.some(item => 'note' in item && item.note) || undefined} role="menu" tabIndex={-1} aria-label={tr(label)}
+    <div ref={main} className="canvas-menu" data-popup={popup} data-notes={noted(items)} role="menu" tabIndex={-1} aria-label={tr(label)}
       onScroll={() => open(null)}>{rows(items)}</div>
-    {branch?.command.submenu && <div className="canvas-menu" data-popup={popup} role="menu" ref={sub} aria-label={tr(branch.command.label)}
+    {branch?.command.submenu && <div className="canvas-menu" data-popup={popup} data-notes={noted(branch.command.submenu)} role="menu" ref={sub} aria-label={tr(branch.command.label)}
       onPointerEnter={cancelHover}>{rows(branch.command.submenu, true)}</div>}
   </div>
 }
