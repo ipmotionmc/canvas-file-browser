@@ -65,7 +65,7 @@ export interface WorkspaceOptions {
   /** Where a new project goes unless the user chooses another place. */
   documents?: string
   /** Address of an opened plugin page, and where our plugins come from: a folder with them, or the list they are installed from. */
-  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
+  plugins: { version?: string; owner?(): string; gone?(key: string): void; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
   /** The folder with the skills that can be installed. */
   skillLibrary?: string
 }
@@ -102,7 +102,7 @@ export class Workspace {
     })
     this.skills = new SkillStore({ userData: options.userData, library: options.skillLibrary, root: () => this.root, broadcast: options.broadcast, trash: options.trash })
     this.plugins = new PluginService({
-      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast, usesProject: (plugin) => this.projects.uses(plugin), used: (path) => void this.projects.opened(path), owner: () => userInfo().username,
+      userData: options.userData, owner: () => userInfo().username, ...options.plugins, root: () => this.root, broadcast: options.broadcast, usesProject: (plugin) => this.projects.uses(plugin), used: (path) => void this.projects.opened(path), 
       tools: async () => {
         const [BOHU_FFMPEG, BOHU_FFPROBE] = await Promise.all([binary('ffmpeg').catch(() => ''), binary('ffprobe').catch(() => '')])
         return { BOHU_FFMPEG, BOHU_FFPROBE }

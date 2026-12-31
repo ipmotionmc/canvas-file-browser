@@ -16,22 +16,28 @@ export const guestName = (name: unknown) => typeof name === 'string' ? name.norm
  */
 export function phoneGuests(directory: string, now: () => number = Date.now) {
   const file = join(directory, 'guests.json')
-  let guests: Saved[] = []
+  /** What is shared, and the code in each link. A code only lets somebody ask. It stays the same, so a link that was sent goes on working. */
+  const shares = new Map<string, string>(), pending = new Map<string, Pending>()
+  let guests: Saved[] = [], owner = ''
   try {
-    guests = (JSON.parse(fs.readFileSync(file, 'utf8')).guests as Saved[]).filter(g => /^[a-f0-9-]{36}$/.test(g.id) && guestName(g.name) && /^[a-f0-9]{64}$/.test(g.hash) && Array.isArray(g.plugins) && now() - g.seenAt < rememberDays * 864e5)
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    owner = guestName(saved.owner)
+    for (const [plugin, code] of Object.entries(saved.shares ?? {})) if (typeof code === 'string' && /^[a-f0-9]{32}$/.test(code)) shares.set(plugin, code)
+    guests = (saved.guests as Saved[]).filter(g => /^[a-f0-9-]{36}$/.test(g.id) && guestName(g.name) && /^[a-f0-9]{64}$/.test(g.hash) && Array.isArray(g.plugins) && now() - g.seenAt < rememberDays * 864e5)
   } catch { /* Nobody yet. */ }
   const save = () => {
     fs.mkdirSync(directory, { recursive: true })
     const temp = file + '.' + randomUUID() + '.tmp'
-    fs.writeFileSync(temp, JSON.stringify({ guests }), { mode: 0o600 })
+    fs.writeFileSync(temp, JSON.stringify({ ...(owner && { owner }), shares: Object.fromEntries(shares), guests }), { mode: 0o600 })
     fs.renameSync(temp, file)
   }
-  /** What is shared right now, and the code in each link. A code only lets somebody ask. */
-  const shares = new Map<string, string>(), pending = new Map<string, Pending>()
   const tidy = () => { for (const [id, p] of pending) if (now() > p.until) pending.delete(id) }
   return {
-    share(plugin: string) { if (!shares.has(plugin)) shares.set(plugin, randomBytes(16).toString('hex')) },
-    unshare(plugin: string) { shares.delete(plugin); for (const [id, p] of pending) if (p.plugin === plugin) pending.delete(id) },
+    /** What colleagues know the user as. Empty until they chose something. */
+    get owner() { return owner },
+    call(name: unknown) { owner = guestName(name); save() },
+    share(plugin: string) { if (!shares.has(plugin)) { shares.set(plugin, randomBytes(16).toString('hex')); save() } },
+    unshare(plugin: string) { if (shares.delete(plugin)) save(); for (const [id, p] of pending) if (p.plugin === plugin) pending.delete(id) },
     shares: () => [...shares].map(([plugin, code]) => ({ plugin, code })),
     ask(given: unknown, name: unknown, address: string, before?: string): Pending | undefined {
       tidy()

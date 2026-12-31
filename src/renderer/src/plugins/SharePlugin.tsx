@@ -25,7 +25,8 @@ function Share({ plugin, done }: { plugin: PluginInfo; done: () => void }) {
     <header><h3 id="share-title">{tr('把「{name}」分享给同事').replace('{name}', name)}</h3><button type="button" aria-label={tr('关闭')} onClick={() => done()}><X /></button></header>
     {!share ? <>
       <p>{tr('同事用电脑或手机的浏览器打开，和你用同一份数据，改动会马上看到。他们只能打开这个插件，看不到你的对话、文件和其他插件。')}</p>
-      <ul className="share-notes"><li>{tr('要在同一个局域网，并且你的电脑开着唐伯虎。')}</li><li>{tr('局域网内的内容没有加密，只在信任的网络里使用，先不要放身份证号这类信息。')}</li><li>{tr('每次启动客户端后要重新打开分享。')}</li></ul>
+      <ul className="share-notes"><li>{tr('要在同一个局域网，并且你的电脑开着唐伯虎。')}</li><li>{tr('局域网内的内容没有加密，只在信任的网络里使用，先不要放身份证号这类信息。')}</li><li>{tr('会一直分享，重启唐伯虎后自动恢复，直到你停止。')}</li></ul>
+      {status && <OwnName name={status.owner} />}
       {status?.error && <p role="alert">{status.error}</p>}
       <footer><button type="button" className="primary" autoFocus disabled={busy} onClick={() => act(api.share(plugin.key, true))}>{tr('开始分享')}</button></footer>
     </> : <>
@@ -35,9 +36,18 @@ function Share({ plugin, done }: { plugin: PluginInfo; done: () => void }) {
         : <p role="alert">{tr('没有找到局域网，请先连接 Wi-Fi 或网线。')}</p>}
       <h4>{tr('可以使用的人')}</h4>
       {people.length ? <ul className="share-people">{people.map((g) => <li key={g.id}><UserRound /><span>{g.name}<small data-on={g.online || undefined}>{g.online ? tr('正在使用') : tr('上次使用') + ' ' + new Date(g.seenAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</small></span><button type="button" disabled={busy} onClick={() => void remove(g.id, g.name)}>{tr('移除')}</button></li>)}</ul> : <p>{tr('还没有同事加入。')}</p>}
+      <OwnName name={status!.owner} />
       <footer><button type="button" className="share-stop" disabled={busy} onClick={() => void stop()}>{tr('停止分享')}</button><button type="button" onClick={() => done()}>{tr('完成')}</button></footer>
     </>}
   </div></dialog>
+}
+
+/** Colleagues see it beside what the user changed. Left empty, it is the name of the account on this computer. */
+function OwnName({ name }: { name: string }) {
+  const tr = useT(), [text, setText] = useState(name)
+  useEffect(() => setText(name), [name])
+  const save = (text: string) => { if (text.trim() !== name) void window.desktop.phone.call(text).then((next) => { keepPhone(next); setText(next.owner) }) }
+  return <label className="share-name"><span>{tr('同事看到的你的名字')}</span><input value={text} maxLength={20} onChange={(e) => setText(e.target.value)} onBlur={(e) => save(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) save(e.currentTarget.value) }} /></label>
 }
 
 /** Anywhere in the client: a colleague opened the link and waits. */

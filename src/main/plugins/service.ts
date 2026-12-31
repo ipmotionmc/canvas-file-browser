@@ -61,6 +61,8 @@ export interface PluginOptions {
   version?: string
   /** What colleagues know the user of this computer as. */
   owner?(): string
+  /** The user removed a plugin. */
+  gone?(key: string): void
   /** A project was chosen to keep the data of a plugin, so it belongs in the list. */
   used?(project: string): void
   /** Where our plugins are installed from. */
@@ -1239,6 +1241,7 @@ export class PluginService {
         this.settle()
         await this.switching
         await this.cloud.remove(plugin.id)
+        this.options.gone?.(key)
         return store.list()
       }
       if (plugin?.scope !== 'user') throw Error('只能删除自己的插件')
@@ -1246,6 +1249,7 @@ export class PluginService {
       if (plugin.state !== 'off') await store.enable(key, false)
       await Promise.all([this.apps.settled(), this.servers.settled()])
       await this.options.trash(plugin.dir)
+      this.options.gone?.(key)
       return store.forget(key)
     })
     // The user agreed to what a waiting version asks for in addition.

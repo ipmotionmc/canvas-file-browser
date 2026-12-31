@@ -17,21 +17,23 @@ export interface PhoneAccessOptions extends Omit<PhoneServerOptions, 'devices' |
   directory: string
   /** Tells the computer's own windows. */
   notify: Broadcast
+  /** What the user is called here, until they choose a name for colleagues. */
+  owner(): string
   /** Keeps the computer awake while a phone is using it. */
   awake?(on: boolean): void
   addresses?: () => string[]
   bind?: string
 }
-/** Off until somebody turns it on or shares a plugin, and off again the next time the application starts. Handlers are collected
+/** Phones are off until somebody turns them on, and off again the next time the application starts. What is shared with colleagues goes on until it is stopped. Handlers are collected
  * from the start, so turning it on later offers the same ones as the windows have. */
 export function phoneAccess(o: PhoneAccessOptions) {
   const devices = phoneDevices(o.directory), guests = phoneGuests(o.directory), handlers = new Map<string, Parameters<Registry['handle']>[1]>()
   const addresses = o.addresses ?? localAddresses
   /** `phones`: the user's own may come in. The server also runs while only plugins are shared. */
-  let phones = false, server: ReturnType<typeof phoneServer> | undefined, port = 0, chosen = '', error: string | undefined, busy: Promise<unknown> = Promise.resolve(), told = ''
+  let phones = false, resumed = false, server: ReturnType<typeof phoneServer> | undefined, port = 0, chosen = '', error: string | undefined, busy: Promise<unknown> = Promise.resolve(), told = ''
   const status = (): PhoneStatus => {
     const all = server ? addresses() : [], address = all.includes(chosen) ? chosen : all[0]
-    return { on: !!server && phones, addresses: all, devices: devices.list(id => server?.online(id) ?? false), requests: server && phones ? devices.requests() : [], ...(error && { error }),
+    return { on: !!server && phones, owner: guests.owner || o.owner(), addresses: all, devices: devices.list(id => server?.online(id) ?? false), requests: server && phones ? devices.requests() : [], ...(error && { error }),
       shares: server ? guests.shares().map(({ plugin, code }) => ({ plugin, ...(address && { link: 'http://' + address + ':' + port + '/#join=' + code }) })) : [], guests: guests.list(id => server?.online('guest:' + id) ?? false), joins: server ? guests.requests() : [],
       ...(address && phones && { address: 'http://' + address + ':' + port, link: 'http://' + address + ':' + port + '/#pair=' + devices.code() }) }
   }
@@ -44,8 +46,8 @@ export function phoneAccess(o: PhoneAccessOptions) {
   }
   const once = <T>(work: () => Promise<T>) => { const next = busy.then(work, work); busy = next.catch(() => {}); return next }
   const stop = async () => { const old = server; server = undefined; devices.forget(); await old?.close() }
-  /** Runs as long as somebody may come in. */
-  const settle = async () => { if (phones || guests.shares().length) return start(); await stop() }
+  /** Runs as long as somebody may come in. A plugin that is switched off or gone is no reason to listen. */
+  const settle = async () => { if (phones || o.shared(guests.shares().map(s => s.plugin)).length) return start(); await stop() }
   const out = (plugin: string) => { for (const guest of guests.list(() => false)) if (guest.plugins.includes(plugin)) server?.drop('guest:' + guest.id) }
   const start = async () => {
     if (server) return
@@ -58,7 +60,15 @@ export function phoneAccess(o: PhoneAccessOptions) {
   const timer = setInterval(() => { if (server) changed() }, 5000); timer.unref()
   return {
     collect: { handle: (channel, handler) => { handlers.set(channel, handler) } } satisfies Registry,
-    broadcast: (channel: string, ...args: unknown[]) => server?.broadcast(channel, ...args),
+    broadcast: (channel: string, ...args: unknown[]) => {
+      server?.broadcast(channel, ...args)
+      if (channel === 'plugins:changed' && resumed && guests.shares().length) void once(settle).then(changed)
+    },
+    /** Once plugins are known: what was shared before is there again. */
+    resume: () => { resumed = true; return guests.shares().length ? once(settle).then(changed) : undefined },
+    owner: () => guests.owner,
+    /** A plugin was removed. Installed again, it is not shared until the user says so. */
+    gone: (plugin: string) => { if (guests.shares().some(s => s.plugin === plugin)) void once(async () => { out(plugin); guests.unshare(plugin); await settle() }).then(changed) },
     /** Before the computer opens another project. */
     settle: async () => server?.settle(),
     status, stop: () => { clearInterval(timer); return once(stop) },
@@ -68,6 +78,7 @@ export function phoneAccess(o: PhoneAccessOptions) {
       handle('phone:status', status)
       handle('phone:enable', (_, on: boolean) => once(async () => { phones = on === true; if (!phones) { devices.forget(); if (guests.shares().length) for (const d of devices.list(() => false)) server?.drop(d.id) } await settle(); if (!server) phones = false }).then(act(() => {})))
       handle('phone:share', (_, plugin: string, on: boolean) => once(async () => { if (on === true) guests.share(String(plugin)); else { out(String(plugin)); guests.unshare(String(plugin)) } await settle(); if (!server) guests.unshare(String(plugin)) }).then(act(() => {})))
+      handle('phone:call', (_, name: string) => act(() => guests.call(name))())
       handle('phone:admit', (_, id: string, allow: boolean) => act(() => guests.answer(String(id), allow === true))())
       handle('phone:dismiss', (_, id: string, plugin?: string) => act(() => { server?.drop('guest:' + String(id)); guests.remove(String(id), typeof plugin === 'string' ? plugin : undefined) })())
       handle('phone:renew', act(() => devices.renew()))

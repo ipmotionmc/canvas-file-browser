@@ -9,6 +9,7 @@ import { PAGE } from './httpHost'
 import { phoneAccess } from './phone/service'
 import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
+import { userInfo } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import type { Caller, Registry } from './host'
 import { Workspace } from './workspace'
@@ -107,7 +108,7 @@ const phonePage = async (path: string) => {
 }
 const phone = phoneAccess({
   directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
-  shared: keys => workspace?.plugins.shared(keys) ?? [],
+  shared: keys => workspace?.plugins.shared(keys) ?? [], owner: () => userInfo().username,
   serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
   forward: { request: (...args) => workspace!.plugins.forward.request(...args), upgrade: (...args) => workspace!.plugins.forward.upgrade(...args) },
   root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,
@@ -253,7 +254,7 @@ async function startWorkspace() {
   const dev = !!process.env.NODE_ENV_ELECTRON_VITE, online = app.isPackaged || dev
   const host = workspace = new Workspace({
     userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
+    plugins: { version, owner: () => phone.owner() || userInfo().username, gone: phone.gone, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
       // Run from the sources it is the same as installed, except that our plugins can be the ones in the repository. Tests name a server of their own.
       offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : online ? offered : [],
       ...(process.env.BOHU_LOCAL_PLUGINS && (dev || !app.isPackaged) ? { builtin: join(__dirname, '../plugins') } : { cloud: online ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }) }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),
@@ -303,6 +304,7 @@ async function startWorkspace() {
   attachUpdates = registerUpdates(release, () => shuttingDown || host.busy)
   ready = true
   createWindow()
+  void phone.resume()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 }
 

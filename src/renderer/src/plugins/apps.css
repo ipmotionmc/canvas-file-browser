@@ -82,6 +82,7 @@
 .plugin-items button>span { flex:0 1 auto; }
 .plugin-items button>i[role=img] { flex:none; width:6px; height:6px; margin-left:auto; border-radius:50%; background:var(--ui-accent,#167c5f); }
 .wb .plugin-items button>svg.plugin-warn { width:14px; margin-left:auto; color:var(--night-warm,#a8481f); }
+.wb .plugin-items button>svg.plugin-shared { width:14px; margin-left:auto; color:var(--ui-accent,#167c5f); }
 .plugin-line:has([aria-current]),.wb .plugin-items button[aria-current],.wb .plugin-items button[aria-current]:hover { background:var(--night-inset,#e8ecef); }
 .plugin-items button[data-off]>:is(span,svg,i,img) { opacity:.62; }
 .wb .plugin-items .plugin-new { color:var(--night-muted,#758190); font-weight:400; }

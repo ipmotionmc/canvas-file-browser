@@ -68,7 +68,7 @@ function Guest() {
   useEffect(() => { if (plugin) document.title = plugin.name }, [plugin?.name])
   if (over) return <div className="guest-empty" role="status"><Puzzle /><h1>{tr('分享已停止')}</h1><p>{tr('已经保存的内容不受影响。主人重新打开分享后，这个页面会自动恢复。')}</p></div>
   if (!list) return <div className="guest-empty"><LoaderCircle className="guest-spin" /></div>
-  if (!plugin) return <div className="guest-empty"><Puzzle /><h1>{tr('现在没有可以打开的内容')}</h1><p>{tr('分享已经停止，或主人还没有重新打开。打开后刷新这个页面就能进入。')}</p><button type="button" onClick={() => location.reload()}>{tr('刷新')}</button></div>
+  if (!plugin) return <div className="guest-empty"><Puzzle /><h1>{tr('现在没有可以打开的内容')}</h1><p>{tr('分享已经停止。主人重新打开后，刷新这个页面就能进入。')}</p><button type="button" onClick={() => location.reload()}>{tr('刷新')}</button></div>
   return <>
     {list.length > 1 && <nav className="guest-tabs">{list.map((p) => <button key={p.key} type="button" aria-current={p === plugin ? 'page' : undefined} style={{ '--tint': p.color } as CSSProperties} onClick={() => choose(p.key)}>{p.name}</button>)}</nav>}
     <Shared key={plugin.key} plugin={plugin} say={(text, bad) => setNote({ text, bad })} />
