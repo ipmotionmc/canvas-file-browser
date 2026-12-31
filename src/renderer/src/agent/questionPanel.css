@@ -30,3 +30,15 @@
 [data-shell=phone] .agent-ask-options button { padding:12px; }
 [data-shell=phone] .agent-ask-text strong { font-size:15px; }
 [data-shell=phone] .agent-ask-text>span, [data-shell=phone] .agent-ask-own { font-size:14px; }
+
+/* What was asked and answered, as a quiet record in the conversation. */
+.agent-answered { margin:12px 0; padding:9px 12px; border:1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius:9px; font:12px/1.55 var(--font-ui); }
+.agent-answered-title { display:flex; align-items:center; gap:6px; margin-bottom:4px; opacity:.7; }
+.agent-answered-title svg { width:13px; height:13px; }
+.agent-answered-title em { margin-left:auto; font-style:normal; font-size:11px; }
+.agent-answered-item { display:flex; flex-direction:column; padding:3px 0; }
+.agent-answered-item + .agent-answered-item { border-top:1px dashed color-mix(in srgb, currentColor 12%, transparent); }
+.agent-answered-q { opacity:.75; overflow-wrap:anywhere; }
+.agent-answered-q b { margin-right:6px; font-weight:600; }
+.agent-answered-a { font-weight:600; overflow-wrap:anywhere; }
+.agent-answered[data-skipped] .agent-answered-title em { opacity:.9; }

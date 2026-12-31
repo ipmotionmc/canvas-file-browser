@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Check } from 'lucide-react'
-import type { AgentAnswer, AgentQuestion, AgentRequest } from '@core/agent'
+import { Check, MessageCircleQuestion } from 'lucide-react'
+import type { AgentAnswer, AgentQuestion, AgentRequest, AnsweredQuestions } from '@core/agent'
 import { useT } from '../preferences/i18n'
 import './questionPanel.css'
 
@@ -75,4 +75,16 @@ export function QuestionPanel({ request, sessionId }: { request: AgentRequest; s
         : <button type="button" className="primary" disabled={!answered(q, reply)} onClick={() => setStep(step + 1)}>{tr('下一步')}</button>}
     </div>
   </section>
+}
+
+/** What was asked and what the user answered, left in the conversation once the card closes. */
+export function AnsweredCard({ answered }: { answered: AnsweredQuestions }) {
+  const tr = useT()
+  return <div className="agent-answered" data-skipped={answered.skipped || undefined}>
+    <div className="agent-answered-title"><MessageCircleQuestion /><span>{tr(answered.title)}</span><em>{tr(answered.skipped ? (answered.purpose === 'generation' ? '已取消' : '已跳过') : '已回答')}</em></div>
+    {answered.questions.map((q, i) => <div className="agent-answered-item" key={i}>
+      <span className="agent-answered-q">{q.header && <b>{q.header}</b>}{q.question}</span>
+      {!answered.skipped && <span className="agent-answered-a">{q.answer.join('、') || tr('未回答')}</span>}
+    </div>)}
+  </div>
 }
