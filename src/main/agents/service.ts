@@ -22,7 +22,7 @@ import { changedFiles, pathWithin, snapshotFiles } from './files'
 import { restingCodex, runCodex, type CodexOptions } from './codex'
 import { restingContext, runClaude } from './claude'
 import type { ContextAnswer, ContextLists, ContextUse } from '@core/usage'
-import { cleanTitle, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
+import { cleanTitle, deleteClaude, deleteCodex, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
 import type { SequenceProgress } from '../media/sequences'
 import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
@@ -66,7 +66,14 @@ interface Dependencies {
   canvas?: CanvasTools
   /** Naming conversations in each CLI's own records. */
   titles?: Partial<Titles>
+  /** Stands in for removing a conversation from its CLI's records. */
+  forget?: Forget
 }
+/** Removes a conversation from its CLI's own records, once it is deleted here. */
+type Forget = (session: AgentSession, executable?: string) => Promise<unknown>
+const forget: Forget = (session, executable) => !session.providerSessionId ? Promise.resolve()
+  : session.provider === 'claude' ? deleteClaude(session.providerSessionId, session.cwd)
+  : executable ? deleteCodex(executable, session.providerSessionId, session.cwd) : Promise.reject(Error('未找到 Codex'))
 interface Titles {
   /** Asks the conversation's CLI for a short name and saves it in that CLI's records. */
   name: (executable: string, session: AgentSession, compatibility: boolean) => Promise<string>
@@ -841,6 +848,25 @@ export class AgentService {
       .finally(() => this.naming.delete(session.id))
   }
   /** The user's own name for a conversation. It replaces any automatic one, here and in the CLI's records. */
+  /** Deletes a conversation for good: here, in its project, and in its CLI's own records. A running one is stopped first by the user.
+   * When the CLI could not forget it, the conversation is still gone here and the reason comes back. */
+  async remove(sessionId: string): Promise<{ cli?: string }> {
+    this.mutable()
+    const session = this.get(sessionId)
+    if (agentBusy(session.status) || this.active.has(sessionId)) throw Error('请先停止这个会话，再删除')
+    if (session.projectRoot !== this.deps.currentRoot()) throw Error('请先切换到会话所属的项目')
+    await this.repository.remove(sessionId)
+    this.sessions.delete(sessionId)
+    this.dirty.delete(sessionId)
+    clearTimeout(this.broadcastTimers.get(sessionId)); this.broadcastTimers.delete(sessionId)
+    const executable = this.installations.find(item => item.provider === session.provider && item.available)?.executable
+    try { await (this.deps.forget ?? forget)(session, executable) }
+    catch (error) {
+      console.warn('未能从 ' + AGENT_LABELS[session.provider] + ' 删除对话记录', error)
+      return { cli: AGENT_LABELS[session.provider] + ' 自己的对话记录没有删掉：' + (error instanceof Error ? error.message : String(error)) }
+    }
+    return {}
+  }
   rename(sessionId: string, value: string) {
     this.mutable()
     const session = this.get(sessionId)
