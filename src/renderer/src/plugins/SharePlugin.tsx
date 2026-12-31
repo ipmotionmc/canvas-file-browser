@@ -15,6 +15,7 @@ export const sharePlugin = (plugin: PluginInfo) => void asked<void>((done) => <S
 /** One plugin for colleagues on the same network: the link, who is in, and the end of it. */
 function Share({ plugin, done }: { plugin: PluginInfo; done: () => void }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), dialog = useRef<HTMLDialogElement>(null), status = usePhone((s) => s.status), [busy, setBusy] = useState(false), [copied, setCopied] = useState(false), api = window.desktop.phone, name = pluginName(plugin, locale)
+  useEffect(() => { dialog.current!.querySelector<HTMLElement>('.primary')?.focus() }, [!!status?.shares.length])
   useEffect(() => { dialog.current!.showModal(); void api.status().then(keepPhone); return api.listen(keepPhone) }, [])
   const act = (work: Promise<PhoneStatus>) => { setBusy(true); void work.then(keepPhone).finally(() => setBusy(false)) }
   const share = status?.shares.find((s) => s.plugin === plugin.key), people = status?.guests.filter((g) => g.plugins.includes(plugin.key)) ?? []

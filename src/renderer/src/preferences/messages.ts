@@ -1732,8 +1732,10 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "现在没有可以打开的内容": ["There is nothing to open right now", "現在沒有可以開啟的內容"],
   "分享已经停止，或主人还没有重新打开。打开后刷新这个页面就能进入。": ["Sharing was stopped, or the owner has not turned it on again. Once it is on, refresh this page to come in.", "分享已經停止，或主人還沒有重新開啟。開啟後重新整理這個頁面就能進入。"],
   "连不上主人的电脑，正在重试…": ["Cannot reach the owner’s computer, trying again…", "連不上主人的電腦，正在重試…"],
+  "分享已停止": ["Sharing was stopped", "分享已停止"],
+  "已经保存的内容不受影响。主人重新打开分享后，这个页面会自动恢复。": ["What was saved is safe. This page comes back by itself once the owner shares it again.", "已經儲存的內容不受影響。主人重新開啟分享後，這個頁面會自動恢復。"],
   "分享给同事": ["Share with colleagues", "分享給同事"],
   "使用其他插件": ["Use other plugins", "使用其他外掛"],
-  "通过它列出的插件，读写你选择的那个项目，和那个插件自己的界面能做的一样。": ["Through the plugins it lists, it reads and changes the project you choose, just as those plugins’ own pages can.", "透過它列出的外掛，讀寫你選擇的那個專案，和那個外掛自己的介面能做的一樣。"],
+  "通过它列出的插件，读写你选择的那个项目，碰不到别的项目。具体能做什么由那个插件决定。": ["Through the plugins it lists, it reads and changes the project you choose and no other. What exactly it can do is up to those plugins.", "透過它列出的外掛，讀寫你選擇的那個專案，碰不到別的專案。具體能做什麼由那個外掛決定。"],
   "读写多维表格里的数据": ["Read and change data in tables", "讀寫多維表格裡的資料"],
 }

@@ -66,7 +66,7 @@ export function phoneAccess(o: PhoneAccessOptions) {
     register({ handle }: Registry) {
       const act = (work: () => unknown) => async () => { await work(); changed(); return status() }
       handle('phone:status', status)
-      handle('phone:enable', (_, on: boolean) => once(async () => { phones = on === true; if (!phones) { devices.forget(); for (const d of devices.list(() => false)) server?.drop(d.id) } await settle(); if (!server) phones = false }).then(act(() => {})))
+      handle('phone:enable', (_, on: boolean) => once(async () => { phones = on === true; if (!phones) { devices.forget(); if (guests.shares().length) for (const d of devices.list(() => false)) server?.drop(d.id) } await settle(); if (!server) phones = false }).then(act(() => {})))
       handle('phone:share', (_, plugin: string, on: boolean) => once(async () => { if (on === true) guests.share(String(plugin)); else { out(String(plugin)); guests.unshare(String(plugin)) } await settle(); if (!server) guests.unshare(String(plugin)) }).then(act(() => {})))
       handle('phone:admit', (_, id: string, allow: boolean) => act(() => guests.answer(String(id), allow === true))())
       handle('phone:dismiss', (_, id: string, plugin?: string) => act(() => { server?.drop('guest:' + String(id)); guests.remove(String(id), typeof plugin === 'string' ? plugin : undefined) })())

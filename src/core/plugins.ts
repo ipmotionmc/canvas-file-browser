@@ -34,7 +34,7 @@ export const permissionPoints = {
   'project:read': { label: permissionLabels['project:read'], about: '不只是打开的那个文件，项目里的其他文件也能读到。' },
   'project:write': { label: permissionLabels['project:write'], about: '可以新建、修改和删除项目里的文件。' },
   network: { label: permissionLabels.network, about: '界面可以连接任何网站，它读到的内容也就可能被发送出去。' },
-  plugins: { label: permissionLabels.plugins, about: '通过它列出的插件，读写你选择的那个项目，和那个插件自己的界面能做的一样。' },
+  plugins: { label: permissionLabels.plugins, about: '通过它列出的插件，读写你选择的那个项目，碰不到别的项目。具体能做什么由那个插件决定。' },
   backend: { label: permissionLabels.backend, about: '界面之外的程序，只能读写获准的文件夹。它总是可以联网，要让插件完全离线，这一项也要关掉。' },
   process: { label: permissionLabels.process, about: '它启动的程序和你有一样的权限，可以读写电脑上的任何文件。只留给完全信任的插件。' },
   agent: { label: permissionLabels.agent, about: '在它的项目里对话时，Agent 会读到它写的使用说明，可以查看和修改其中的内容。' },

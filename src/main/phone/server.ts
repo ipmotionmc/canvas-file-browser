@@ -182,7 +182,7 @@ export function phoneServer(o: PhoneServerOptions) {
         if (req.method !== 'GET' || url.pathname !== '/') return json(res, { error: '这台手机还没有连接，请重新扫码' }, 401)
         const nonce = randomBytes(16).toString('base64')
         res.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`)
-        return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(pairPage(nonce))
+        return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(pairPage(nonce, !!guestPass))
       }
       if (url.pathname.startsWith('/api/')) {
         if (url.pathname === '/api/session' && req.method === 'GET') return json(res, { platform: o.platform, phone: true })
@@ -230,7 +230,7 @@ export function phoneServer(o: PhoneServerOptions) {
     },
     online: (device: string) => [...host.tabs.values()].some(tab => tab.owner === device && tab.connected),
     /** Ends what a phone has open right now, and with it everything that belonged to its pages. */
-    drop(device: string) { for (const tab of [...host.tabs.values()]) if (tab.owner === device) { tab.send('host:reload'); tab.close() } },
+    drop(device: string) { for (const tab of [...host.tabs.values()]) if (tab.owner === device) { tab.send(guestOf(tab) ? 'guest:over' : 'host:reload'); tab.close() } },
     /** The usual port, so that a saved address keeps working, or any other when that one is taken. */
     async listen(preferred: number, address = '0.0.0.0') {
       for (const port of [preferred, 0]) {

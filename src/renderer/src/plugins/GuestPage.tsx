@@ -59,12 +59,14 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
 }
 
 function Guest() {
-  const tr = useT(), [list, setList] = useState<SharedPlugin[]>(), [at, choose] = useState<string>(), [note, setNote] = useState<{ text: string; bad?: boolean }>(), [online, setOnline] = useState(true)
+  const tr = useT(), [list, setList] = useState<SharedPlugin[]>(), [at, choose] = useState<string>(), [note, setNote] = useState<{ text: string; bad?: boolean }>(), [online, setOnline] = useState(true), [over, setOver] = useState(false)
   useEffect(() => { void window.desktop.plugins.shared().then(setList, () => setList([])) }, [])
   useEffect(() => { const on = (event: Event) => setOnline((event as CustomEvent<boolean>).detail); window.addEventListener('bohu:online', on); return () => window.removeEventListener('bohu:online', on) }, [])
+  useEffect(() => { const end = () => setOver(true); window.addEventListener('bohu:over', end); return () => window.removeEventListener('bohu:over', end) }, [])
   useEffect(() => { if (note) { const timer = setTimeout(() => setNote(undefined), 3500); return () => clearTimeout(timer) } }, [note])
   const plugin = list?.find((p) => p.key === at) ?? list?.[0]
   useEffect(() => { if (plugin) document.title = plugin.name }, [plugin?.name])
+  if (over) return <div className="guest-empty" role="status"><Puzzle /><h1>{tr('分享已停止')}</h1><p>{tr('已经保存的内容不受影响。主人重新打开分享后，这个页面会自动恢复。')}</p></div>
   if (!list) return <div className="guest-empty"><LoaderCircle className="guest-spin" /></div>
   if (!plugin) return <div className="guest-empty"><Puzzle /><h1>{tr('现在没有可以打开的内容')}</h1><p>{tr('分享已经停止，或主人还没有重新打开。打开后刷新这个页面就能进入。')}</p><button type="button" onClick={() => location.reload()}>{tr('刷新')}</button></div>
   return <>
