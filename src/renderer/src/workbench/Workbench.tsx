@@ -162,7 +162,7 @@ export function Workbench({
   const setNarrowSide = (list: boolean) => mobile ? usePages.setState({ list }) : setDrawer(list)
   const [query, search] = useState<string | null>(null)
   const side = query !== null || (compact ? narrowSide : wideSide)
-  const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media' | 'canvas'>(false)
+  const [settings, showSettings] = useState<false | 'general' | 'agent' | 'media' | 'canvas' | 'works'>(false)
   const [skillCenter,showSkills]=useState(false)
   const usage = useUsage(s => s.page), usageOpen = useUsage(s => s.open)
   // Each of these pages takes the place of the conversation and the workspace.

@@ -1,8 +1,10 @@
-:root { --use-1:#6a63d8; --use-2:#c2681c; --use-3:#0a8a78; }
-:root[data-theme=dark] { --use-1:#7d77e4; --use-2:#d07a2c; --use-3:#2a9d8f; }
-:is(.usage-card,.usage-page) [data-series] { background:var(--use-1) }
-:is(.usage-card,.usage-page) :is([data-series=claude],[data-series=image]) { background:var(--use-2) }
-:is(.usage-card,.usage-page) [data-series=audio] { background:var(--use-3) }
+/* 青绿山水: azurite, malachite and ochre, chosen apart for light and dark and checked for colour-blind eyes. */
+:root { --use-codex:#2a63b8; --use-claude:#27a583; --use-audio:#c46a26; --use-video:var(--use-codex); --use-image:var(--use-claude);
+  --sky:color-mix(in srgb,var(--use-codex) 11%,var(--ui-panel)); --sky-low:color-mix(in srgb,#e9c98f 13%,var(--ui-panel)); --moon-lit:#fffdf6; --moon-dark:color-mix(in srgb,var(--use-codex) 20%,var(--ui-panel)); --moon-glow:color-mix(in srgb,var(--use-codex) 17%,transparent) }
+:root[data-theme=dark] { --use-codex:#4a86d8; --use-claude:#2fa886; --use-audio:#cf7f3a;
+  --sky:color-mix(in srgb,#16264a 62%,var(--ui-panel)); --sky-low:color-mix(in srgb,#2c4a63 30%,var(--ui-panel)); --moon-lit:#f6ecd2; --moon-dark:color-mix(in srgb,#8fa9d8 17%,var(--sky)); --moon-glow:#f6ecd21c }
+[data-series=codex] { background:var(--use-codex) } [data-series=claude] { background:var(--use-claude) }
+[data-series=video] { background:var(--use-video) } [data-series=image] { background:var(--use-image) } [data-series=audio] { background:var(--use-audio) }
 
 .wb-foot { flex:none; display:flex; align-items:center; gap:6px; margin:0 -12px; padding:9px 12px 0; border-top:1px solid var(--ui-line) }
 .wb .wb-sidebar .wb-foot .open-settings { flex:1; margin:0 }
@@ -24,14 +26,9 @@
   color:var(--ink); background:var(--ui-panel); border:1px solid var(--ui-strongLine); border-radius:14px; box-shadow:0 16px 44px #0003; font-size:12px; outline:none }
 [data-theme=dark] .wb .wb-sidebar .usage-card { background:color-mix(in srgb,var(--ui-panel) 95%,white); box-shadow:0 18px 48px #0009 }
 .usage-card > * + * { margin-top:14px; padding-top:14px; border-top:1px solid var(--ui-line) }
-.wb .wb-sidebar .usage-card small, .usage-main > span { margin:0; font-size:12px; color:var(--ui-muted) }
+.wb .wb-sidebar .usage-card small { margin:0; font-size:12px; color:var(--ui-muted) }
 .usage-card h3 { margin:0; font-size:13px; font-weight:600 }
 .usage-card p, .usage-page .usage-accounts p { margin:0; font-size:12px; line-height:1.6; color:var(--ui-muted) }
-.usage-main { display:grid; gap:9px }
-.usage-main > div:first-of-type { display:flex; align-items:baseline; justify-content:space-between }
-.usage-main strong { font-size:30px; font-weight:600; line-height:1.15; letter-spacing:-.02em }
-.usage-split { display:flex; gap:2px; height:8px }
-.usage-split i { flex:0 1 0; min-width:3px; border-radius:3px }
 .usage-legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--ui-body) }
 .usage-legend span { display:inline-flex; align-items:center; gap:6px }
 .usage-legend i { width:8px; height:8px; border-radius:3px }
@@ -61,51 +58,107 @@
 .usage-made b { font-size:13px; font-weight:600 }
 .wb .wb-sidebar button.usage-more { justify-content:center; padding:9px; border:0; border-radius:9px; background:var(--ui-inset); font-size:13px }
 
-.usage-page main { display:flex; flex-direction:column; gap:24px; padding-top:30px }
-.usage-page main > * { flex:none }
-.usage-page h1 { flex:1; font-size:20px; letter-spacing:0 }
-.usage-head, .usage-chart-head { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
-.usage-page .usage-choice { display:flex; gap:2px; padding:3px; border-radius:10px; background:var(--ui-inset) }
-.usage-page .usage-choice button { padding:5px 13px; border:0; border-radius:7px; background:none; color:var(--ui-muted) }
-.usage-page .usage-choice button[aria-pressed=true] { background:var(--ui-panel); color:var(--ui-ink); box-shadow:0 1px 2px #0002 }
-.usage-page .usage-save { border:1px solid var(--ui-line) }
+/* The scene: what is left in the sky, what was used as the hills below it. */
+.usage-scene { position:relative; border-radius:20px; background:linear-gradient(var(--sky),var(--sky-low) 74%,var(--ui-panel)); overflow:hidden; isolation:isolate }
+.usage-sky { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; padding:30px 34px 0 }
+.usage-hero { min-width:0 }
+.skill-page .usage-hero h1,.usage-hero h2 { margin:0; font:500 14px/1.5 var(--font-ui); letter-spacing:0; color:var(--ui-body) }
+.usage-hero strong { display:block; margin:4px 0 6px; font-size:60px; font-weight:600; line-height:1.08; letter-spacing:-.035em; color:var(--ui-ink) }
+.skill-page .usage-hero p { margin:0; font-size:13px; line-height:1.7; color:var(--ui-body) }
+.usage-hero p svg { width:14px; height:14px; margin-right:6px; vertical-align:-2px }
+.usage-hero p button { margin-left:10px; padding:4px 12px; background:var(--ui-solid); color:#fff }
+.skill-page .usage-hero p button:hover { background:var(--ui-solid); color:#fff; filter:brightness(1.1) }
+.skill-page .usage-hero p.usage-warn,.usage-card .usage-hero p.usage-warn { color:var(--ui-warm) }
+.usage-phase { flex:none; display:grid; justify-items:center; margin:-14px -10px 0 0 }
+.usage-moon { width:158px; height:158px }
+.moon-lit { fill:var(--moon-lit) } .moon-dark { fill:var(--moon-dark) }
+.usage-phase figcaption { display:grid; justify-items:center; margin-top:-10px; font-size:13px; font-weight:500; color:var(--ui-body) }
+.usage-phase figcaption small { font-size:12px; font-weight:400; color:var(--ui-muted) }
+.usage-phase[data-low] figcaption { color:var(--ui-warm) }
+.hills { display:block; width:100%; height:100%; overflow:visible; transform-origin:bottom; animation:hills-rise .9s cubic-bezier(.2,.8,.2,1) }
+.hills path { vector-effect:non-scaling-stroke }
+.hill-fold { fill:none; stroke:var(--ui-panel); stroke-width:1; opacity:.2 }
+.hill-edge { fill:none; stroke:var(--sky-low); stroke-width:2 }
+@keyframes hills-rise { from { transform:scaleY(.02); opacity:0 } }
+@media (prefers-reduced-motion:reduce) { .hills { animation:none } }
+.landscape-view { position:relative; height:200px; margin-top:20px }
+.landscape-peak { position:absolute; translate:-50% -4px; font-size:12px; font-weight:500; white-space:nowrap; color:var(--ui-body); pointer-events:none }
+.landscape-peak[data-side=start] { translate:10px -4px } .landscape-peak[data-side=end] { translate:calc(-100% - 10px) -4px }
+.landscape-mark { position:absolute; z-index:1; inset-block:0; width:0; pointer-events:none }
+.landscape-mark::before { content:''; position:absolute; inset:-12px auto 0 0; width:1px; background:color-mix(in srgb,var(--ui-ink) 45%,transparent) }
+.landscape-mark > i { position:absolute; left:-6.5px; width:10px; height:10px; box-sizing:content-box; margin-bottom:-7px; border:2px solid var(--ui-panel); border-radius:50% }
+.landscape-tip { position:absolute; top:-46px; left:12px; min-width:148px; padding:10px 13px 11px; border-radius:12px; background:var(--ui-panel); color:var(--ui-ink); font-size:12px; box-shadow:0 0 0 1px var(--ui-line),0 10px 30px #0002; font-variant-numeric:tabular-nums }
+[data-theme=dark] .landscape-tip { background:color-mix(in srgb,var(--ui-panel) 92%,white); box-shadow:0 0 0 1px var(--ui-strongLine),0 12px 34px #0007 }
+.landscape-tip[data-side=end] { left:auto; right:12px }
+.landscape-tip strong { display:block; font-size:17px; font-weight:600; line-height:1.35 }
+.landscape-tip > span { color:var(--ui-muted) }
+.skill-page .landscape-tip p { display:flex; align-items:center; gap:7px; margin:5px 0 0; font-size:12px; line-height:1.4; white-space:nowrap; color:var(--ui-body) }
+.landscape-tip p i { width:8px; height:8px; border-radius:3px } .landscape-tip p b { margin-left:auto; padding-left:14px; font-weight:600; color:var(--ui-ink) }
+.landscape-days { position:absolute; inset:0; overflow:hidden }
+.skill-page .landscape-days button { position:absolute; top:0; bottom:0; padding:0; border-radius:0; background:none }
+.skill-page .landscape-days button:is(:hover,[aria-pressed=true]) { background:linear-gradient(transparent,color-mix(in srgb,var(--ui-ink) 9%,transparent)) }
+.usage-page .landscape-days button:focus-visible { outline-offset:-2px }
+.landscape-dates { position:relative; height:38px; font-size:12px; line-height:36px; font-variant-numeric:tabular-nums; color:var(--ui-muted); background:var(--ui-panel) }
+.landscape-dates span { position:absolute; translate:-50% 0; white-space:nowrap } .landscape-dates [data-side=start] { translate:0 0 } .landscape-dates [data-side=end] { translate:-100% 0 }
+.skill-page p.usage-quiet { position:absolute; left:0; right:0; bottom:78px; margin:0; text-align:center; pointer-events:none }
+
+.usage-page main { padding-top:26px }
 .usage-page button:disabled { opacity:.5 }
 .usage-page button:focus-visible { outline:2px solid var(--ui-accent); outline-offset:1px }
-.usage-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:22px 36px; padding:20px 0; border-block:1px solid var(--ui-line) }
-.usage-totals > div:not(.usage-accounts) { display:flex; flex-direction:column; gap:6px }
-.usage-totals span { font-size:13px; color:var(--ui-muted) }
-.usage-totals strong { font-size:32px; font-weight:600; line-height:1.15; letter-spacing:-.02em }
-.usage-totals small { font-size:12px; color:var(--ui-body) }
-.usage-totals .usage-accounts > span { display:flex; justify-content:space-between }
-.usage-totals .usage-accounts small { color:var(--ui-muted) }
-.usage-chart-head output { flex:1 1 220px; text-align:right; font-size:13px; min-height:1.5em; font-variant-numeric:tabular-nums; color:var(--ui-body) }
-.usage-chart { display:grid; grid-template-columns:auto minmax(0,1fr); gap:7px 10px; margin-top:-8px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--ui-muted) }
-.usage-axis { display:flex; flex-direction:column; justify-content:space-between; height:198px; margin:-9px 0; text-align:right; line-height:18px }
-.usage-bars { display:flex; height:180px; background:linear-gradient(var(--ui-line),var(--ui-line)) 0 0/100% 1px no-repeat,linear-gradient(var(--ui-line),var(--ui-line)) 0 50%/100% 1px no-repeat,linear-gradient(var(--ui-strongLine),var(--ui-strongLine)) 0 100%/100% 1px no-repeat }
-.usage-page .usage-bars button { flex:1 1 0; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; padding:0 0 1px; border:0; border-radius:4px 4px 0 0; background:none }
-.usage-page .usage-bars button:is(:hover,[data-on]) { background:color-mix(in srgb,var(--ui-ink) 5%,transparent) }
-.usage-bars i { flex:none; width:58%; max-width:22px }
-.usage-bars i:first-child { border-radius:4px 4px 0 0 }
-.usage-days { grid-column:2; display:flex }
-.usage-days span { flex:1 1 0; min-width:0; display:flex; justify-content:center; white-space:nowrap }
-.usage-tabs { display:flex; gap:18px; border-bottom:1px solid var(--ui-line); margin-bottom:-14px }
-.usage-page .usage-tabs button { padding:8px 2px; border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--ui-muted) }
+.usage-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; margin-top:6px }
+.usage-bar .usage-legend { flex:1 1 200px } .usage-legend b { font-weight:600; color:var(--ui-ink) } .usage-cached { color:var(--ui-muted) }
+.usage-page .usage-choice { display:flex; gap:2px; padding:3px; border-radius:10px; background:var(--ui-inset) }
+.usage-page .usage-choice button { padding:5px 13px; border-radius:7px; background:none; color:var(--ui-muted) }
+.usage-page .usage-choice button[aria-pressed=true] { background:var(--ui-panel); color:var(--ui-ink); box-shadow:0 1px 2px #0002 }
+
+.usage-page .usage-balances { display:flex; flex-wrap:wrap; gap:30px 0; margin:38px 0 44px }
+.usage-page .usage-balances > section { flex:1 1 220px; box-sizing:border-box; padding:0 32px; border-left:1px solid var(--ui-line) }
+.usage-page .usage-balances > section:first-child { padding-left:0; border:0 } .usage-page .usage-balances > section:last-child { padding-right:0 }
+.usage-balances h3 { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:0; font-size:13px; font-weight:600; color:var(--ui-ink) }
+.usage-balances h3 { white-space:nowrap } .usage-balances h3 small { overflow:hidden; text-overflow:ellipsis }
+.usage-balances h3 small,.usage-page .usage-window small { font-size:12px; font-weight:400; color:var(--ui-muted) }
+.usage-balance strong { display:block; margin:8px 0 12px; font-size:30px; font-weight:600; line-height:1.15; letter-spacing:-.02em; color:var(--ui-ink) }
+.usage-balance strong small { font-size:14px; font-weight:400; letter-spacing:0; color:var(--ui-muted) }
+.usage-meter { height:6px; border-radius:3px; background:color-mix(in srgb,var(--use-claude) 20%,var(--ui-panel)); overflow:hidden }
+.usage-meter i { display:block; height:100%; border-radius:3px; background:var(--use-claude) }
+.usage-balance + .usage-balance .usage-meter { background:color-mix(in srgb,var(--use-codex) 18%,var(--ui-panel)) } .usage-balance + .usage-balance .usage-meter i { background:var(--use-codex) }
+.usage-balances .usage-meter[data-low] { background:color-mix(in srgb,var(--ui-warm) 20%,var(--ui-panel)) } .usage-balances .usage-meter[data-low] i { background:var(--ui-warm) }
+.usage-page .usage-balance > p { display:flex; flex-wrap:wrap; align-items:center; gap:0 5px; margin:9px 0 0; font-size:12px; line-height:1.6; color:var(--ui-muted); font-variant-numeric:tabular-nums }
+.usage-balance p em { flex-basis:100%; font-style:normal; color:var(--ui-warm) }
+.usage-page .usage-balance p button { margin:-4px -8px -4px auto; padding:4px 8px; font-size:12px; color:var(--ui-accent) }
+
+.usage-detail-head { display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--ui-line) }
+.usage-tabs { flex:1; display:flex; gap:20px }
+.usage-page .usage-tabs button { margin-bottom:-1px; padding:10px 2px; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--ui-muted) }
 .usage-page .usage-tabs button[aria-pressed=true] { color:var(--ui-ink); border-color:var(--ui-accent) }
-.usage-table { overflow-x:auto }
-.usage-table table { width:100%; min-width:520px; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums }
-.usage-table :is(th,td) { padding:9px 10px; text-align:right; font-weight:400 }
-.usage-table :is(th:first-child,th:last-child) { text-align:left }
-.usage-table thead th { padding-block:6px; font-size:12px; color:var(--ui-muted) }
-.usage-table th:first-child { width:40%; max-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.usage-table th:last-child { width:26% }
-.usage-table tbody :is(th,td) { border-top:1px solid var(--ui-line) }
-.usage-table tbody th span { font-weight:500 }
-.usage-table tbody th small { margin-left:4px; font-size:12px; color:var(--ui-muted) }
-.usage-table td > div { display:grid; grid-template-columns:minmax(0,1fr) 38px; align-items:center; gap:10px }
-.usage-table td i { height:6px; border-radius:3px; background:var(--ui-inset); overflow:hidden }
-.usage-table td b { display:block; height:100%; border-radius:3px; background:color-mix(in srgb,var(--ui-muted) 80%,transparent) }
-.usage-page .usage-table p { padding:16px 10px }
-.usage-page .usage-note { margin:0; font-size:12px }
+.usage-page button.usage-picked { padding:4px 8px 4px 11px; border-radius:20px; background:var(--ui-wash); color:var(--ui-accent) } .usage-picked svg { width:13px; height:13px }
+.usage-page button.usage-save { padding:6px 8px; color:var(--ui-muted) } .usage-save svg { width:15px; height:15px }
+.usage-lines { margin:0; padding:0; list-style:none; font-variant-numeric:tabular-nums }
+.usage-lines li { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto 48px; align-items:baseline; gap:16px; padding:15px 0 16px; font-size:14px; border-bottom:1px solid var(--ui-line) }
+.usage-lines li > i { position:absolute; left:0; bottom:-1px; height:2px; min-width:2px; border-radius:1px; background:var(--use-codex); transition:width .5s cubic-bezier(.2,.8,.2,1) }
+.usage-lines div { display:flex; align-items:baseline; gap:9px; min-width:0 } .usage-lines div b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500 }
+.usage-lines small { flex:none; font-size:12px; color:var(--ui-muted) } .usage-lines span small { margin-right:16px }
+.usage-lines em { font-style:normal; font-size:13px; text-align:right; color:var(--ui-muted) }
+.usage-detail > p { padding-top:16px } .skill-page .usage-detail > p.usage-note { padding-top:12px; margin:0; font-size:12px }
+@container (max-width:860px) {
+  .usage-page .usage-balances > .usage-accounts:not(:first-child) { flex-basis:100%; padding:0; border:0 }
+}
+@container (max-width:640px) {
+  .usage-sky { padding:22px 20px 0 } .usage-hero strong { font-size:44px } .usage-moon { width:112px; height:112px }
+  .usage-page .usage-balances > section { flex-basis:100%; padding:0; border:0 }
+  .usage-lines span small { display:none }
+}
+
+/* The same scene, small, over the sidebar. */
+.usage-card .usage-scene { margin:-16px -16px 0; border-radius:13px 13px 0 0 }
+.usage-card .usage-sky { padding:16px 16px 0; gap:8px } .usage-card .usage-hero h2 { font-size:12px } .usage-card .usage-hero strong { font-size:34px; margin:2px 0 3px }
+.usage-card .usage-hero p { margin:0; font-size:12px; line-height:1.55; color:var(--ui-body) }
+.usage-card .usage-moon { width:88px; height:88px } .usage-card .usage-phase { margin:-10px -8px 0 0 } .usage-card .usage-phase figcaption { margin-top:-7px; font-size:12px }
+.usage-card .usage-sky:last-child { padding-bottom:14px }
+.usage-card .hills { height:64px; margin-top:4px } .usage-span { position:absolute; right:12px; bottom:4px; font-size:11px; color:var(--ui-body); text-shadow:0 0 4px var(--ui-panel),0 0 4px var(--ui-panel) }
+.usage-card .usage-balances { display:grid; grid-template-columns:1fr 1fr; gap:20px } .usage-card > .usage-scene + * { border-top:0 }
+.usage-card .usage-balance h3 small,.usage-card .usage-balance > p { display:none } .usage-card .usage-balance strong { margin:4px 0 9px; font-size:18px } .wb .wb-sidebar .usage-card .usage-balance strong small { font-size:12px }
+
 .low-account { display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 14px 0; font-size:12px; color:var(--ui-warm); font-variant-numeric:tabular-nums }
 .low-account svg { width:13px; height:13px }
 

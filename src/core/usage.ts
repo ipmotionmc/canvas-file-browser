@@ -112,15 +112,18 @@ export function dayOf(at: number) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
 }
 
-export type UsageRange = 'today' | 'week' | 'month'
+export type UsageRange = 'today' | 'week' | 'month' | 'days30' | 'days60'
+/** A stretch that ends today, or one day by its date. */
+export type UsageSpan = UsageRange | `${number}-${string}`
 export type UsageGroup = 'project' | 'model' | 'session'
-export function rangeDays(range: UsageRange, now = Date.now()) {
-  const today = new Date(now), count = range === 'today' ? 1 : range === 'week' ? 7 : today.getDate()
+export function rangeDays(range: UsageSpan, now = Date.now()) {
+  const today = new Date(now), count = { today: 1, week: 7, month: today.getDate(), days30: 30, days60: 60 }[range as UsageRange]
+  if (!count) return [range as string]
   return Array.from({ length: count }, (_, i) => dayOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - count + 1 + i, 12).getTime()))
 }
 
 export interface UsageLine { key: string; name: string; note: string; tokens: number; made: number }
-export function summarizeUsage(report: UsageReport, range: UsageRange, group: UsageGroup, now = Date.now()) {
+export function summarizeUsage(report: UsageReport, range: UsageSpan, group: UsageGroup, now = Date.now()) {
   const days = rangeDays(range, now), within = new Set(days)
   const rows = report.rows.filter((r) => within.has(r.day)), made = report.made.filter((r) => within.has(r.day))
   const total = rows.reduce(addTokens, noTokens())
@@ -160,11 +163,12 @@ export function tokenText(n: number, locale = 'zh-CN') {
   n = Math.round(n)
   const short = (value: number) => value >= 100 ? Math.round(value).toLocaleString('en-US') : String(Math.round(value * 10) / 10)
   if (locale === 'en') return n < 10_000 ? n.toLocaleString('en-US') : n < 1_000_000 ? short(n / 1000) + 'K' : short(n / 1_000_000) + 'M'
+  if (n >= 100_000_000) return String(Math.round(n / 1_000_000) / 100) + (locale === 'zh-TW' ? ' 億' : ' 亿')
   return n < 10_000 ? n.toLocaleString('en-US') : short(n / 10_000) + (locale === 'zh-TW' ? ' 萬' : ' 万')
 }
 
 /** Everything in the range, one line per day, model and conversation. */
-export function usageCsv(report: UsageReport, range: UsageRange, now = Date.now()) {
+export function usageCsv(report: UsageReport, range: UsageSpan, now = Date.now()) {
   const within = new Set(rangeDays(range, now))
   // A title is free text. A spreadsheet must not run it as a formula.
   const cell = (v: string | number) => typeof v === 'number' ? String(v) : '"' + v.replace(/^([=+\-@\t\r])/, "'$1").replaceAll('"', '""') + '"'

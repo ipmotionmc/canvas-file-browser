@@ -4,12 +4,15 @@ import { lowQuota, summarizeUsage, tightest, tokenText, tokens, type AccountUsag
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
 import { native } from '../sources/runtime'
-import { accountText, connected, loadAccounts, loadGeneration, resetText, showUsage, sourceNames, useNow, useUsage, windowName, withoutLimits } from './store'
+import { useBohu } from '../account/store'
+import { Balances, NoBalance, share, useExpiry } from './Balances'
+import { Hills, Moon } from './Landscape'
+import { accountText, connected, leftText, loadAccounts, loadGeneration, plans, resetText, showUsage, sourceNames, useNow, useUsage, windowName, withoutLimits } from './store'
 import './usage.css'
 
 const empty: UsageReport = { rows: [], made: [], context: {} }
 
-export type OpenSettings = (section?: 'agent' | 'media') => void
+export type OpenSettings = (section?: 'agent' | 'media' | 'works') => void
 
 /** A ring for the tightest account limit. Pointing at it tells what was used here, a click shows more. */
 export function UsageEntry({ settings }: { settings: OpenSettings }) {
@@ -42,27 +45,33 @@ function Overview({ report, accounts, now, button, settings }: { settings: OpenS
     window.addEventListener('pointerdown', press, true); window.addEventListener('keydown', key, true); window.addEventListener('blur', blur)
     return () => { window.removeEventListener('pointerdown', press, true); window.removeEventListener('keydown', key, true); window.removeEventListener('blur', blur) }
   }, [])
-  const today = summarizeUsage(report, 'today', 'model', now), month = summarizeUsage(report, 'month', 'model', now)
-  const used = tokens(today.total), made = month.byKind.image + month.byKind.video + month.byKind.audio
-  const sources = (['codex', 'claude'] as const).filter((s) => today.bySource[s])
-  const leave = (section: 'agent' | 'media') => { useUsage.setState({ open: false }); settings(section) }
+  const status = useBohu((s) => s.status), account = status?.signedIn ? status : null, wallet = account?.wallet, own = plans(accounts, !!account), expiry = useExpiry()
+  const today = summarizeUsage(report, 'today', 'model', now), week = summarizeUsage(report, 'week', 'model', now), month = summarizeUsage(report, 'days30', 'model', now)
+  const used = tokens(today.total), made = month.byKind.image + month.byKind.video + month.byKind.audio, low = tightest(own, now)
+  const left = account ? wallet && wallet.granted > 0 ? share(wallet.remaining, wallet.granted) : null : low ? low.left : null
+  const leave = (section: 'agent' | 'media' | 'works') => { useUsage.setState({ open: false }); settings(section) }
   return <div ref={panel} className="usage-card" role="dialog" aria-label={tr('用量')} tabIndex={-1}>
-    <div className="usage-main">
-      <span>{tr('今天在这里用掉的 Token')}</span>
-      <div><strong>{tokenText(used, locale)}</strong><small>{tr('本月')} {tokenText(tokens(month.total), locale)}</small></div>
-      {!!sources.length && <>
-        <div className="usage-split" aria-hidden>{sources.map((s) => <i key={s} data-series={s} style={{ flexGrow: today.bySource[s] }} />)}</div>
-        <div className="usage-legend">{sources.map((s) => <span key={s}><i data-series={s} />{sourceNames[s]} {tokenText(today.bySource[s]!, locale)}</span>)}</div>
-      </>}
+    <div className="usage-scene">
+      <div className="usage-sky">
+        <div className="usage-hero">
+          <h2>{tr(account ? 'Token 还剩' : '今天在这里用掉的 Token')}</h2>
+          <strong>{account ? wallet ? tokenText(wallet.remaining, locale) : '—' : tokenText(used, locale)}</strong>
+          <p>{account && (!wallet || account.gift === 'preparing' || account.gift === 'disabled') ? <NoBalance status={account} /> : account ? <>{tr('今天在这里用了')} {tokenText(used, locale)}</> : <>{tr('近 30 天')} {tokenText(tokens(month.total), locale)}</>}</p>
+          {wallet?.expiring && <p className="usage-warn">{expiry(tokenText(wallet.expiring.amount, locale), wallet.expiring.at)}</p>}
+        </div>
+        {left !== null && <figure className="usage-phase" data-low={left < lowQuota || undefined}><Moon left={left} label={leftText(left, locale)} /><figcaption>{!account && low && <small>{sourceNames[low.provider]}</small>}{left ? leftText(left, locale) : tr('已用完')}</figcaption></figure>}
+      </div>
+      {tokens(week.total) > 0 && <><Hills small days={week.days} series={['codex', 'claude']} /><span className="usage-span">{tr('近 7 天')}</span></>}
     </div>
-    <div className="usage-accounts">
+    {account && (wallet?.media || account.space) && <div className="usage-balances"><Balances status={account} /></div>}
+    {(!account || connected(own)) && <div className="usage-accounts">
       <header><h3>{tr('订阅账号还剩')}</h3><small>{tr('含在别处的使用')}</small>
         <button aria-label={tr('刷新')} title={tr('刷新')} disabled={asking} data-busy={asking || undefined} onClick={() => void loadAccounts(true)}><RefreshCw /></button></header>
-      <Accounts accounts={accounts} now={now} />
-      {!connected(accounts) && <Missing text={withoutLimits(accounts, asked)} action={asked ? '去连接' : undefined} go={() => leave('agent')} />}
-    </div>
-    <div className="usage-made"><h3>{tr('图片视频生成')}</h3>{!made && !generation ? <Missing text="未配置" action={native ? '去配置' : undefined} go={() => leave('media')} />
-      : <><small>{tr('本月')}</small><b>{made} {tr('次')}</b></>}</div>
+      <Accounts accounts={own} now={now} />
+      {!connected(own) && <Missing text={withoutLimits(own, asked)} action={asked ? '去连接' : undefined} go={() => leave('agent')} />}
+    </div>}
+    {!account && <div className="usage-made"><h3>{tr('图片视频生成')}</h3>{!made && !generation ? <Missing text="未配置" action={native ? '去配置' : undefined} go={() => leave('media')} />
+      : <><small>{tr('近 30 天')}</small><b>{made} {tr('次')}</b></>}</div>}
     <button className="usage-more" onClick={() => showUsage(true)}>{tr('查看明细')}</button>
   </div>
 }
