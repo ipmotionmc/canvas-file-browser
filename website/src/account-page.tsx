@@ -4,8 +4,8 @@ import {
   ArrowRight, ChartColumn, Check, Clock3, Download, Gift, LogOut, MonitorSmartphone, PartyPopper, RefreshCw, Wand2,
 } from 'lucide-react'
 import '../../src/brand/favicon'
-import { sizeText } from '../../src/core/works'
 import { ApiError, call, given, initial, tokens, type Grant, type Me } from './account-api'
+import { Space } from './account-space'
 import { SiteFooter, SiteHeader } from './site/Chrome'
 import './site/site.css'
 import './styles/account-page.css'
@@ -172,13 +172,7 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
                 {w.media.expiring ? ` · 其中 ${w.media.expiring.amount.toLocaleString('zh-CN')} 将于 ${day(w.media.expiring.at)}到期` : ''}</small>
             </div>
           )}
-          {me.space && (
-            <div className="ac-media">
-              <span>云盘空间</span>
-              <b>{sizeText(me.space.used)} / {sizeText(me.space.limit)}</b>
-              <small>{me.space.used > me.space.limit ? '已超出上限，删除一些作品后才能再发布' : '存放你分享的作品，删除作品就退回来'}</small>
-            </div>
-          )}
+          {me.space && <Space {...me.space} />}
         </section>
 
         <GiftProgress state={state} welcome={welcome} busy={busy} refresh={refresh} />
