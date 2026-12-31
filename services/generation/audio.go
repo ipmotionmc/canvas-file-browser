@@ -15,8 +15,8 @@ type audioRequest struct {
 	Pitch      int    `json:"pitch"`
 	Subtitles  bool   `json:"subtitles"`
 	promptRefs
-	model      model
-	withVideo  bool // a reference video costs more per minute
+	model     model
+	withVideo bool // a reference video costs more per minute
 }
 
 // audioMinutes is the longest track Seed Audio makes, and what a track is held at.

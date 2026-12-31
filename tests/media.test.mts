@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { approveGenerations } from './approveGenerations.mts'
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ async function setup(t:Parameters<Parameters<typeof test>[1]>[0]) {
 test('media schemas restrict duration, modes and unknown credential fields',()=>{
   assert.equal(videoSchema.safeParse({...image,outputPath:'a.mp4',mode:'text',durationSeconds:5}).success,true)
   for(const durationSeconds of [4,15,-1]) assert.equal(videoSchema.safeParse({...image,outputPath:'a.mp4',mode:'frames',durationSeconds}).success,true)
-  for(const durationSeconds of [3,31,5.5,0]) assert.equal(videoSchema.safeParse({...image,mode:'text',durationSeconds}).success,false)
+  for(const durationSeconds of [2,61,5.5,0]) assert.equal(videoSchema.safeParse({...image,mode:'text',durationSeconds}).success,false)
   const long=videoSchema.parse({...image,outputPath:'a.mp4',mode:'text',durationSeconds:16})
   assert.match(inputIssue('video',long,[])!,/4–15 秒/)
   assert.equal(inputIssue('video',{...long,model:'seedance-2.6'},[]),undefined)
@@ -139,7 +140,7 @@ test('background media finishes in the original agent card after a chat turn end
     sink.tool('poll','media_job_status',result.text,'completed')
     sink.tool('other','mcp__canvas_media__media_generate_video','failed admission','failed')
   }
-  const agent=new AgentService({directory:join(root,'agent'),currentRoot:()=>cwd,media,emit:()=>{},detect:async()=>[{provider:'codex',available:true,executable:'/not-executed'}],runners:{codex:runner,claude:runner}})
+  const agent=new AgentService({directory:join(root,'agent'),currentRoot:()=>cwd,media,emit:approveGenerations(()=>agent),detect:async()=>[{provider:'codex',available:true,executable:'/not-executed'}],runners:{codex:runner,claude:runner}})
   await agent.initialize();const session=await agent.create('codex',cwd)
   try {
     await agent.send({sessionId:session.id,text:'Generate an image',references:[]})

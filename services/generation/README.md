@@ -1,6 +1,6 @@
 # 生成服务
 
-Go 编写的独立后端，统一保管 Nano Banana 2（生图）、Seedance 2.0 / 2.5 / 2.6（生视频）和 Seed Audio 1.5（音乐、音效、配音）的供应商密钥与 R2 配置。客户端、本机浏览器版和 Web 工作台的后端用访问令牌调用它，不接触真实密钥。任务记录、去重、恢复和文件保存仍由调用方负责，本服务不保存生成结果。
+Go 编写的独立后端，统一保管 Nano Banana 2、GPT Image 2（生图）、Seedance 2.0 / 2.5 / 2.6、PixVerse V7（生视频）和 Seed Audio 1.5（音乐、音效、配音）的供应商密钥与 R2 配置。客户端、本机浏览器版和 Web 工作台的后端用访问令牌调用它，不接触真实密钥。任务记录、去重、恢复和文件保存仍由调用方负责，本服务不保存生成结果。
 
 ## 部署
 
@@ -19,20 +19,24 @@ curl http://127.0.0.1:8080/healthz
 
 [models.json](models.json) 是唯一的模型清单，记录每个模型的参数范围和在各供应商的模型 ID。Go 服务、客户端界面和 Agent 工具读取同一份。
 
-| 模型 | PPIO | Novita | 火山方舟 |
-| --- | --- | --- | --- |
-| Nano Banana 2 | ✓ | ✓ | |
+| 模型 | PPIO | Novita | 火山方舟 | PixVerse |
+| --- | --- | --- | --- | --- |
+| Nano Banana 2 | ✓ | ✓ | | |
+| GPT Image 2 | | ✓ | | |
 | Seedance 2.6、2.6 Flash、2.5 Flash | | | ✓ |
 | Seedance 2.5 | ✓ | | ✓ |
 | Seedance 2.0、2.0 Fast | ✓ | ✓ | ✓ |
 | Seedance 2.0 Mini | ✓ | | ✓ |
-| Seed Audio 1.5 | | | ✓ |
+| PixVerse V7 | | | | ✓ |
+| Seed Audio 1.5 | | | ✓ | |
 
-每个模型优先使用 `image.provider` 或 `video.provider`。该供应商没有这个模型或没填密钥时，使用火山方舟，前提是填写了 `volcengine` 密钥。`hidden` 列出的模型不会提供，例如供应商账号还没开通的模型。`only` 可以把某个密钥限定在部分类型，例如 `only: { volcengine: [audio] }` 时火山方舟只用于 Seed Audio，只有火山方舟提供的 Seedance 模型不会出现。选择只取决于配置，请求失败时不会换供应商。`GET /v1/capabilities` 只列出当前配置能用的模型。
+每个模型优先使用 `image.provider` 或 `video.provider`。该供应商没有这个模型或没填密钥时，使用火山方舟，前提是填写了 `volcengine` 密钥；PixVerse V7 用 `pixverse` 密钥。`prefer` 可以为单个模型指定供应商，例如 `image.provider` 是 ppio 时用 `prefer: { gpt-image-2: novita }` 开启 GPT Image 2。`hidden` 列出的模型不会提供，例如供应商账号还没开通的模型。`only` 可以把某个密钥限定在部分类型，例如 `only: { volcengine: [audio] }` 时火山方舟只用于 Seed Audio，只有火山方舟提供的 Seedance 模型不会出现。选择只取决于配置，请求失败时不会换供应商。`GET /v1/capabilities` 只列出当前配置能用的模型。
 
 - PPIO 和 Novita 的参考素材先上传到 R2，再登记到素材库审核。内容相同的素材会复用已审核的编号，编号保存在 `assetCache` 指定的文件里。
 - 火山方舟直接接收图片和音频，视频使用 24 小时有效的 R2 链接，任务结束后删除。服务重启会丢失待删除记录，请在 R2 为 `canvas-media-temporary/` 前缀设置几天后过期的规则。
 - 火山方舟的 Seedance 2.5 和 2.6 需要先在控制台开通。
+- GPT Image 2 走 Novita 的 OpenAI 兼容接口：没有参考图时文生图，有参考图时作为编辑，图片按文件上传。尺寸按面积取：1K 约一百万像素，2K 约四百万，4K 为模型上限，宽高由画幅算出（16 的倍数，长边不超过 3840）。质量分 low、medium、high，价格相差很大。OpenAI 将于 2027-02-10 停用 gpt-image-2，届时换成 Novita 已有的 gpt-image-2.6，只需改 models.json 一行。
+- PixVerse V7 的参考素材先上传到 PixVerse 换取编号，不经过 R2。只有文字时文生视频；首帧模式只接受一张首帧（保留它的画幅，不支持尾帧）；其余为多参考，提示词按附件顺序把素材称为 `@ref1`、`@ref2`。时长 3–60 秒，必须指定。PixVerse 也按参考视频的时长收费，所以带参考视频时多预扣 30 秒，完成后按实际秒数结算。国内账号把 `origins.pixverse` 设为 `https://app-api.pixverseai.cn`，密钥和素材编号只在开通它的站点有效。
 
 ## 调用方配置
 
@@ -73,8 +77,8 @@ NO_PROXY=127.0.0.1,localhost,ppio.com,volces.com,shinghan.com
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /v1/capabilities` | 可用能力：`image`、`video`、`audio`、`references`，以及可用模型 `models` |
-| `POST /v1/images` | multipart：`request` 为 JSON（`prompt`、`model`、`aspectRatio`、`imageSize`、`thinking`、`search`），`reference` 为按顺序的图片 |
+| `GET /v1/capabilities` | 可用能力：`image`、`video`、`audio`、`references`，可用模型 `models`，以及 `prompts: "template"`（见下） |
+| `POST /v1/images` | multipart：`request` 为 JSON（`prompt`、`model`、`aspectRatio`、`imageSize`、`quality`、`thinking`、`search`），`reference` 为按顺序的图片 |
 | `POST /v1/videos` | 同上，JSON 为 `prompt`、`model`、`aspectRatio`、`resolution`、`durationSeconds`（`-1` 为自动）、`generateAudio`、`frames`（参考图作为首帧和尾帧）、`returnLastFrame` |
 | `POST /v1/audio` | 同上，JSON 为 `prompt`、`format`（`mp3` 或 `wav`）、`speechRate`、`loudness`、`pitch`、`subtitles` |
 | `GET /v1/videos/{id}` | `running`、`failed`，或 `succeeded` 与短期下载地址，可能带尾帧地址 `lastFrameUrl` 或失败原因 `reason` |
@@ -84,6 +88,8 @@ NO_PROXY=127.0.0.1,localhost,ppio.com,volces.com,shinghan.com
 - 首尾帧视频的画幅跟随首帧，`aspectRatio` 只能是 `auto`。
 - 编辑或延长参考视频时，在提示词里写明，`aspectRatio` 用 `auto`，编辑时 `durationSeconds` 用 `-1`。
 - 指定了具体画幅时，服务会声明这是参考生视频，避免被识别为编辑后才失败。
+
+提示词里怎么称呼参考素材因模型而异（Seedance 写 `Image 2`，PixVerse 写 `@ref3`）。客户端可以在提示词里用 `⟦n⟧` 标出第 n 个附件，同时传 `template: true` 和按附件顺序的 `notes`（`name`、可选 `purpose`），由本服务按模型的写法展开，新模型不必发客户端新版。不传 `template` 时提示词原样使用。
 
 三个生成接口返回逐行 JSON，空行是心跳。`{"phase"}` 表示进度，最后一行是结果或 `{"error"}`。`kind` 为 `limited` 表示未受理、可稍后再试，`transient` 表示查询失败、可重试，`failed` 不应重试。`uncertain: true` 表示可能已计费，不要自动重新提交。服务从不重发付费请求，也不会切换到另一家供应商。
 

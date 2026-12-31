@@ -114,11 +114,11 @@ func retryAfter(header http.Header) int64 {
 }
 
 type call struct {
-	path       string
-	body       any // nil means GET
+	path string
+	body any // nil means GET
 	// form is a ready multipart body, sent instead of JSON with its content type.
-	form     []byte
-	formType string
+	form       []byte
+	formType   string
 	timeout    time.Duration
 	limit      int64
 	submission bool // billed: an unknown outcome is reported, never repeated

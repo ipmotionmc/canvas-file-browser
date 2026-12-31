@@ -185,3 +185,26 @@ test('the agent is told what the service offers on its first question', async t 
   assert.equal(none.image, false)
   assert.match(none.reason, /登录唐伯虎账号/)
 })
+
+// A service that names references the model's way gets the marked prompt; an older one the prompt as the model reads it.
+test('references are marked only for a service that renders them', async t => {
+  const { cwd, provider, seen, replies } = await setup(t)
+  const path = join(cwd, 'a.png')
+  await fs.writeFile(path, 'picture')
+  const refs = [{ path, relativePath: 'a.png', mime: 'image/png', kind: 'image' as const, bytes: 7, purpose: '人物' }]
+  replies['/v1/images'] = lines({ mime: 'image/png', data: Buffer.from('ok').toString('base64') })
+  const request = () => JSON.parse(/name="request"\r\n\r\n(.*?)\r\n--/s.exec(seen.at(-1)!.body)![1])
+  await provider.refresh()
+  await provider.image({ ...image, prompt: '参考 @a.png 画湖', model: 'gpt-image-2', quality: 'high' }, refs)
+  assert.equal(request().prompt, '参考 Image 1 画湖\n\nAttached reference mapping (in attachment order):\na.png = Image 1 (人物)')
+  assert.equal(request().template, undefined)
+  assert.equal(request().quality, 'high')
+  replies['/v1/capabilities'] = res => res.end(JSON.stringify({ image: true, video: true, references: true, prompts: 'template' }))
+  await provider.refresh()
+  await provider.image({ ...image, prompt: '参考 @a.png 画湖' }, refs)
+  assert.deepEqual([request().prompt, request().template, request().notes], ['参考 ⟦1⟧ 画湖', true, [{ name: 'a.png', purpose: '人物' }]])
+  // Something newer than this client still counts as the old shape.
+  replies['/v1/capabilities'] = res => res.end(JSON.stringify({ image: true, video: true, references: true, prompts: 'something-else' }))
+  await provider.refresh()
+  assert.equal(provider.capabilities().image, true)
+})

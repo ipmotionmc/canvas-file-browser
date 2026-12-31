@@ -35,6 +35,12 @@ export interface MediaModel {
   modes?: ('text' | 'reference' | 'frames')[]
   /** How the prompt names a reference: "Image 2" unless ref ("@ref3"). */
   prompt?: 'ref'
+  /** A video from frames keeps the first frame's shape. */
+  followsFrames?: boolean
+  /** Pictures frames mode takes: a first and a last frame unless 1. */
+  frames?: number
+  /** The length must be given; the model does not choose it. */
+  fixedDuration?: boolean
 }
 export const mediaModels = catalog.models as MediaModel[]
 export const defaultModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
@@ -57,8 +63,9 @@ export const priceKey = (id: string, size: string, quality?: string) => {
 export const ratiosAt = (model: MediaModel, size?: string) => (size && model.ratiosBySize?.[size]) || model.ratios
 export const modeOffered = (model: MediaModel, mode?: string) => !mode || !model.modes || model.modes.includes(mode as never)
 export const maxVideoSeconds = Math.max(...of('video').map(m => m.duration!.max))
+export const minVideoSeconds = Math.min(...of('video').map(m => m.duration!.min))
 /** Used when no shape was chosen. */
-export const defaultRatio = (id: string, mode?: string) => mode === 'frames' && mediaModel(id)?.infersTask ? 'auto' : '16:9'
+export const defaultRatio = (id: string, mode?: string) => mode === 'frames' && (mediaModel(id)?.infersTask || mediaModel(id)?.followsFrames) ? 'auto' : '16:9'
 export const maxReferences = (model: MediaModel) => Object.values(model.references).reduce((a, b) => a + b, 0)
 /** Across every model of a kind, for schemas that are checked per model afterwards. */
 export const mostReferences = { image: Math.max(...of('image').map(maxReferences)), video: Math.max(...of('video').map(maxReferences)) }
@@ -75,7 +82,8 @@ export function modelReferenceIssue(id: string, mode: string | undefined, kinds:
   if (!model) return '不支持此生成模型'
   if (mode === 'text') return kinds.length ? '文生视频不接受参考素材，请改用 reference 模式' : undefined
   if (mode === 'frames') return !kinds.length || kinds.length > 2 || kinds.some(k => k !== 'image')
-    ? '首尾帧模式需要一张首帧图片，可再加一张尾帧图片，不能混用其他素材' : undefined
+    ? '首尾帧模式需要一张首帧图片，可再加一张尾帧图片，不能混用其他素材'
+    : model.frames === 1 && kinds.length > 1 ? model.label + ' 只支持首帧，不支持尾帧' : undefined
   for (const kind of ['image', 'video', 'audio'] as const) {
     const most = model.references[kind]
     if (kinds.filter(k => k === kind).length > most)
@@ -98,6 +106,7 @@ export function modelIssue(id: string, options: { mode?: string; ratio?: string;
   if (quality && !model.qualities?.includes(quality)) return model.qualities?.length ? model.label + ' 不支持质量 ' + quality : model.label + ' 不支持选择质量'
   if (ratio && ratio !== 'auto' && defaultRatio(id, mode) === 'auto') return model.label + ' 的首尾帧视频跟随首帧画幅，请选择自适应'
   if (size && !model.sizes.includes(size)) return model.label + ' 不支持 ' + size
+  if (seconds === AUTO_DURATION && model.fixedDuration) return model.label + ' 需要指定时长，不能由模型自动决定'
   if (seconds !== undefined && seconds !== AUTO_DURATION && model.duration && (seconds < model.duration.min || seconds > model.duration.max))
     return `${model.label} 的时长需为 ${model.duration.min}–${model.duration.max} 秒，或由模型自动决定`
   if ((thinking && !model.thinking) || (search && !model.search)) return model.label + ' 不支持这项参数'

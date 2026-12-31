@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -20,7 +22,7 @@ func TestGPTImageSizes(t *testing.T) {
 			t.Errorf("%s %s: %s %v, want %s", c.ratio, c.size, got, bad, c.want)
 		}
 		var w, h int
-		if _, err := fmtSscan(got, &w, &h); err != nil || w%16 != 0 || h%16 != 0 || w*h > gptImageMaxPixels || w*h < gptImageMinPixels || max(w, h) > gptImageMaxSide {
+		if _, err := fmt.Sscanf(got, "%dx%d", &w, &h); err != nil || w%16 != 0 || h%16 != 0 || w*h > gptImageMaxPixels || w*h < gptImageMinPixels || max(w, h) > gptImageMaxSide {
 			t.Errorf("%s breaks the limits", got)
 		}
 	}
@@ -31,29 +33,8 @@ func TestGPTImageSizes(t *testing.T) {
 	}
 }
 
-func fmtSscan(size string, w, h *int) (int, error) {
-	a, b, _ := strings.Cut(size, "x")
-	var err error
-	if *w, err = atoi(a); err != nil {
-		return 0, err
-	}
-	*h, err = atoi(b)
-	return 2, err
-}
-
-func atoi(s string) (int, error) {
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0, io.ErrUnexpectedEOF
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n, nil
-}
-
 func TestGPTImageGeneratesAndEdits(t *testing.T) {
-	api, up := start(t, nil)
+	api, up := start(t, func(c *Config) { c.Image.Provider = "novita" })
 	var edit struct {
 		fields map[string]string
 		files  []string
@@ -166,7 +147,7 @@ func TestPixVerse(t *testing.T) {
 	}
 	// Done: the length charged is the output plus the reference clips rounded up. Moderation is a failed task.
 	// start() points every gateway at the test server.
-	if state, bad := (&service{config: &Config{Keys: map[string]string{"pixverse": "pv-key"}}, http: http.DefaultClient}).pixversePoll(t.Context(), "7"); bad != nil ||
+	if state, bad := (&service{config: &Config{Keys: map[string]string{"pixverse": "pv-key"}}, http: http.DefaultClient}).pixversePoll(context.Background(), "7"); bad != nil ||
 		state.State != "succeeded" || state.URL != "https://cdn.test/p.mp4" || state.seconds != 10 {
 		t.Fatal(state, bad)
 	}

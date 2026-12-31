@@ -31,7 +31,7 @@ import { mediaModel } from '@core/mediaModels'
 import { generationSettings } from '../media/confirm'
 
 /** One plain object per group, holding only settings with plain values. The media tools check the values. */
-function generationEdits(value: unknown, groups: number) {
+export function generationEdits(value: unknown, groups: number) {
   return Array.isArray(value) && value.length <= groups && value.every(edit => edit === null || edit === undefined ||
     (typeof edit === 'object' && !Array.isArray(edit) && Object.entries(edit).every(([key, v]) =>
       (generationSettings as string[]).includes(key) && ['string', 'number', 'boolean'].includes(typeof v) && String(v).length <= 80)))

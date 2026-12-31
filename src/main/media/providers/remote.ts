@@ -171,7 +171,7 @@ export class RemoteMediaProvider implements GenerationProvider {
   }
   /** Service IDs name their gateway. Tasks submitted before the switch only have it in the job record. */
   async poll(id: string, channel: Channel = 'ppio', signal?: AbortSignal): Promise<VideoPoll> {
-    const task = /^(ppio|novita|volcengine):/.test(id) ? id : channel + ':' + id
+    const task = /^(ppio|novita|volcengine|pixverse):/.test(id) ? id : channel + ':' + id
     const timeout = AbortSignal.timeout(75_000)
     let res: Response, value: unknown
     try {

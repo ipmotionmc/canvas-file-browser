@@ -57,11 +57,11 @@ var models = func() []model {
 	return file.Models
 }()
 
-// gateways is the order in which gateways cover a model the preferred one lacks.
-var gateways = []string{"volcengine", "ppio", "novita", "pixverse"}
+// gateways cover what the configured gateway lacks: Volcengine for the newer Seedance and audio, PixVerse for its own model.
+var gateways = []string{"volcengine", "pixverse"}
 
 // provider names the gateway that serves a model, or "" when none does. A gateway named for the model comes
-// first, then the one configured for its kind, then the others. Only the configuration decides, never the
+// first, then the one configured for its kind, then the ones above. Only the configuration decides, never the
 // outcome of a request.
 func (c *Config) provider(m model) string {
 	if slices.Contains(c.Hidden, m.ID) {

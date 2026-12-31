@@ -287,7 +287,7 @@ export class MediaService {
     const model = { aspectRatio: seed.parameters.aspectRatio, ...(seed.model !== defaultModel[seed.kind] && { model: seed.model }) }
     const input =
       seed.kind === 'image'
-        ? imageSchema.parse({ ...common, ...model, imageSize: seed.parameters.imageSize,
+        ? imageSchema.parse({ ...common, ...model, imageSize: seed.parameters.imageSize, quality: seed.parameters.quality,
             thinking: seed.parameters.thinking, search: seed.parameters.search })
         : videoSchema.parse({
             ...common, ...model,

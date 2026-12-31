@@ -91,7 +91,7 @@ function visualRecipe(input: ImageInput | VideoInput, common: object, aspectRati
           ...common,
           kind: 'image',
           model: input.model ?? defaultModel.image,
-          parameters: { aspectRatio, imageSize: input.imageSize ?? '1K',
+          parameters: { aspectRatio, imageSize: input.imageSize ?? '1K', ...(input.quality && { quality: input.quality }),
             ...(input.thinking && { thinking: true }), ...(input.search && { search: true }) },
         }
   )

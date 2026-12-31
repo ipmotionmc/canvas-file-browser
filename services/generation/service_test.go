@@ -43,6 +43,7 @@ func start(t *testing.T, change func(*Config)) (*httptest.Server, *upstream) {
 		if json.Unmarshal(data, &body) == nil {
 			up.bodies[name] = body
 		}
+		r.Body = io.NopCloser(bytes.NewReader(data)) // read again by respond
 		if up.respond != nil && up.respond(w, r) {
 			return
 		}

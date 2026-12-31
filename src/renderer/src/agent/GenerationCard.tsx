@@ -5,12 +5,11 @@ import { mediaPrice } from '@core/mediaPrice'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { useCapabilities } from '../workbench/MediaPrice'
-import { availableModels, ratioLabel, sizeLabel } from '../workbench/generation'
+import { availableModels, qualityLabel, ratioLabel, sizeLabel } from '../workbench/generation'
 import './generationCard.css'
 
 const kindNames = { image: '图片', video: '视频', audio: '音频' } as const
 const units = { image: '张', video: '段', audio: '段' } as const
-const qualityNames: Record<string, string> = { low: '低', medium: '中', high: '高' }
 
 /** Keep a group valid when its model changes: a shape or size the new model lacks becomes its nearest default. */
 export function fitGroup(g: GenerationGroup): GenerationGroup {
@@ -22,7 +21,7 @@ export function fitGroup(g: GenerationGroup): GenerationGroup {
   const aspectRatio = g.aspectRatio && shapes.includes(g.aspectRatio) ? g.aspectRatio : shapes.includes('16:9') ? '16:9' : shapes[0]
   const d = model.duration
   const durationSeconds = g.kind !== 'video' || !d || g.durationSeconds === undefined ? g.durationSeconds
-    : g.durationSeconds === AUTO_DURATION && g.count === 1 ? AUTO_DURATION : Math.min(d.max, Math.max(d.min, g.durationSeconds === AUTO_DURATION ? 8 : g.durationSeconds))
+    : g.durationSeconds === AUTO_DURATION && g.count === 1 && !model.fixedDuration ? AUTO_DURATION : Math.min(d.max, Math.max(d.min, g.durationSeconds === AUTO_DURATION ? 8 : g.durationSeconds))
   return { ...g, size, aspectRatio, durationSeconds, quality: g.kind === 'image' ? modelQuality(model, model.qualities?.includes(g.quality ?? '') ? g.quality : undefined) : undefined }
 }
 
@@ -65,11 +64,11 @@ function Group({ group, value, change, offered }: { group: GenerationGroup; valu
         <select value={value.size} onChange={e => set({ size: e.target.value })}>{model.sizes.map(s => <option key={s} value={s}>{sizeLabel(s)}</option>)}</select>
       </Field>
       {!!model.qualities?.length && <Field label={tr('质量') + mixed('quality')}>
-        <select value={value.quality} onChange={e => set({ quality: e.target.value })}>{model.qualities.map(q => <option key={q} value={q}>{tr(qualityNames[q] ?? q)}</option>)}</select>
+        <select value={value.quality} onChange={e => set({ quality: e.target.value })}>{model.qualities.map(q => <option key={q} value={q}>{tr(qualityLabel(q))}</option>)}</select>
       </Field>}
       {value.kind === 'video' && model.duration && <Field label={tr('时长') + mixed('durationSeconds')}>
         <select value={value.durationSeconds} onChange={e => set({ durationSeconds: Number(e.target.value) })}>
-          {value.count === 1 && <option value={AUTO_DURATION}>{tr(durationLabel(AUTO_DURATION))}</option>}
+          {value.count === 1 && !model.fixedDuration && <option value={AUTO_DURATION}>{tr(durationLabel(AUTO_DURATION))}</option>}
           {Array.from({ length: model.duration.max - model.duration.min + 1 }, (_, i) => model.duration!.min + i).map(s => <option key={s} value={s}>{s} {tr('秒')}</option>)}
         </select>
       </Field>}

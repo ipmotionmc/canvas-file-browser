@@ -93,8 +93,6 @@ export class Confirmations {
   private answered = new Map<string, { asked: string; final: unknown }>()
   private turns = new Set<string>()
   constructor(private confirm?: Confirm) {}
-  /** Turns already told not to ask again. */
-  quiet(turn: string) { return this.turns.has(turn) }
   async single<T extends Single>(turn: string, kind: MediaKind, input: T, submitted: boolean): Promise<T> {
     if (!this.confirm || kind === 'audio') return input
     const key = JSON.stringify([turn, kind, input.requestId]), asked = JSON.stringify(input)
