@@ -5,6 +5,7 @@ import { jobActive, taskLimit, type ProjectJob } from '@core/media'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { z } from 'zod'
 import { createMediaBridge, type AssemblyContext } from './agentBridge'
+import { Confirmations } from './confirm'
 import { SequenceQueue, SlotsFull } from './sequences'
 import type { AssemblyPlan } from './assemblyPlan'
 import { assemble } from './assembly'
@@ -393,6 +394,10 @@ export class MediaService {
   }
   bridge(scope: MediaScope, progress?: (job: MediaJobView) => void, context?: AssemblyContext): MediaToolBridge {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
+    const confirmations = new Confirmations(context?.confirm)
+    const turn = scope.sessionId + ':' + scope.turnId
+    const ask = async <T extends ImageInput | VideoInput | AudioInput>(kind: MediaKind, input: T) =>
+      this.submit(scope, kind, await confirmations.single(turn, kind, input, this.submitted(scope, input.requestId)))
     return createMediaBridge({
       capabilities: () => this.freshCapabilities(),
       remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video'), audio: this.remaining(scope, 'audio') }),
@@ -403,12 +408,12 @@ export class MediaService {
           () => false
         ),
       assemble: (plan, notify) => this.render(scope, plan, context?.signal ?? this.shutdown.signal, notify),
-      sequence: (input) => this.sequences.enqueue(scope, input, context?.signal),
+      sequence: async (input) => this.sequences.enqueue(scope, await confirmations.plan(turn, input, this.sequences.has(scope, input.requestId)), context?.signal),
       sequenceStatus: ({ requestId, waitSeconds, stop }) =>
         this.sequences.status(scope, requestId, waitSeconds, stop, context?.signal),
-      image: (input) => this.submit(scope, 'image', input),
-      video: (input) => this.submit(scope, 'video', input),
-      audio: (input) => this.submit(scope, 'audio', input),
+      image: (input) => ask('image', input),
+      video: (input) => ask('video', input),
+      audio: (input) => ask('audio', input),
       status: (id, waitSeconds) => this.status(scope, id, waitSeconds),
     })
   }
@@ -516,6 +521,11 @@ export class MediaService {
       })
     this.writes = next
     return next
+  }
+  /** A request ID this conversation turn already sent: asking again only fetches it. */
+  private submitted(scope: MediaScope, requestId: string) {
+    return this.admissions.has(JSON.stringify([scope.sessionId, scope.turnId, requestId])) ||
+      [...this.jobs.values()].some((j) => j.sessionId === scope.sessionId && j.turnId === scope.turnId && j.requestId === requestId)
   }
   private submit(
     scope: MediaScope,

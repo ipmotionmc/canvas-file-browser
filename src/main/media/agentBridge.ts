@@ -24,6 +24,8 @@ import {
 export interface AssemblyContext {
   signal: AbortSignal
   report(id: string, state: 'running' | 'failed' | 'completed', text: string, file?: string): void
+  /** Set when a person is there to check what the agent is about to generate. */
+  confirm?: import('./confirm').Confirm
 }
 
 interface SessionActions {

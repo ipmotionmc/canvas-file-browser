@@ -37,6 +37,7 @@ import { ProjectTasks } from '../workbench/ProjectTasks'
 import { goBack, isMobile, useMobile } from '../mobile/nav'
 import { showCanvas } from '../mobile/pages'
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
+import { GenerationCard } from './GenerationCard'
 import { agentBusy, mentioned, mentionParts, AGENT_LABELS, type AgentAnswer, type AgentReference, type AgentMessage, type AgentRequest, type AgentSession } from '@core/agent'
 import { engine } from '../App'
 import { Icon } from '../ui/Icon'
@@ -434,6 +435,10 @@ function RunningLine({ session, text }: { session: AgentSession; text?: string }
 }
 
 function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
+  if (request.kind === 'generation') return <GenerationCard request={request} sessionId={sessionId} />
+  return <AnswerCard request={request} sessionId={sessionId} />
+}
+function AnswerCard({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
   const tr = useT()
   const [answers, setAnswers] = useState<Record<string, string[]>>({}), [sending, setSending] = useState(false), [error, setError] = useState('')
   const respond = async (approved: boolean, allowForTurn = false) => {

@@ -5,7 +5,7 @@ import type { MediaCapabilities } from '@core/referenceVideo'
 import type { AudioInput, ImageInput, MediaReference, VideoInput } from '../contracts'
 import { MediaError } from '../files'
 import type { Channel, GenerationProvider, VideoPoll } from './contracts'
-import { referencePrompt } from './prompt'
+import { promptTemplate, referencePrompt } from './prompt'
 import { checkReferenceImages } from './referenceImage'
 import { downloadAudio, downloadImage, downloadSubtitles, downloadVideo, SubmissionLimited, TransientReadError } from './transport'
 
@@ -24,7 +24,9 @@ const line = z.union([failure, z.object({ phase: z.string() }), z.object({ id: z
   z.object({ url: z.string().url(), subtitlesUrl: z.string().url().optional() })])
 const capabilities = z.object({ image: z.boolean(), video: z.boolean(), audio: z.boolean().optional(), references: z.boolean(),
   referenceVideo: z.object({ minPixels: z.number(), maxPixels: z.number() }).optional(), models: z.string().array().optional(),
-  prices: z.record(z.string(), z.record(z.string(), z.number())).optional() })
+  prices: z.record(z.string(), z.record(z.string(), z.number())).optional(),
+  /** template: the service names each mentioned reference the model's way. */
+  prompts: z.literal('template').optional().catch(undefined) })
 
 function fail(value: z.infer<typeof failure>): never {
   const { kind, message, uncertain, retryAfterMs = 0, detail } = value.error
@@ -50,6 +52,7 @@ export class RemoteMediaProvider implements GenerationProvider {
   connected = false
   onChange?: () => void
   private caps: MediaCapabilities = { image: false, video: false, references: false }
+  private templates = false
   private checked = 0
   private pending?: Promise<void>
   /** account: paid by the signed-in 唐伯虎 account's media credits, so a missing sign-in says so. */
@@ -78,7 +81,9 @@ export class RemoteMediaProvider implements GenerationProvider {
       const res = await this.send('/v1/capabilities', { signal: AbortSignal.timeout(8000) })
       if (res.status === 401) throw new MediaError(this.account ? '唐伯虎账号登录已失效，请重新登录' : '生成服务访问令牌无效')
       if (!res.ok) throw Error()
-      this.caps = capabilities.parse(await res.json())
+      const { prompts, ...caps } = capabilities.parse(await res.json())
+      this.caps = caps
+      this.templates = prompts === 'template'
       this.connected = true
     } catch (error) {
       this.connected = false
@@ -90,6 +95,10 @@ export class RemoteMediaProvider implements GenerationProvider {
     }
   }
 
+  /** An older service only takes the prompt as the model should read it. */
+  private prompt(prompt: string, refs: MediaReference[], frames = false) {
+    return this.templates ? promptTemplate(prompt, refs) : { prompt: referencePrompt(prompt, refs, frames) }
+  }
   private async generate(path: string, request: object, refs: MediaReference[], progress: (phase: string) => void = () => {}) {
     const form = new FormData()
     form.set('request', JSON.stringify(request))
@@ -134,8 +143,8 @@ export class RemoteMediaProvider implements GenerationProvider {
     throw lost()
   }
   async image(input: ImageInput, refs: MediaReference[]) {
-    const { model, aspectRatio, imageSize, thinking, search } = input
-    const result = await this.generate('/v1/images', { prompt: referencePrompt(input.prompt, refs), model, aspectRatio, imageSize, thinking: thinking || undefined, search: search || undefined }, refs)
+    const { model, aspectRatio, imageSize, quality, thinking, search } = input
+    const result = await this.generate('/v1/images', { ...this.prompt(input.prompt, refs), model, aspectRatio, imageSize, quality, thinking: thinking || undefined, search: search || undefined }, refs)
     if ('url' in result) return this.downloadImage(result.url)
     if (!('data' in result) || !['image/png', 'image/jpeg', 'image/webp'].includes(result.mime)) throw new MediaError('生图响应格式无效', true)
     return { data: Buffer.from(result.data, 'base64'), mime: result.mime }
@@ -144,14 +153,14 @@ export class RemoteMediaProvider implements GenerationProvider {
     // Options are sent only when set, so an older service still accepts ordinary requests.
     const { model, aspectRatio, resolution, durationSeconds, generateAudio, returnLastFrame } = input
     const frames = input.mode === 'frames'
-    const result = await this.generate('/v1/videos', { prompt: referencePrompt(input.prompt, refs, frames), model, aspectRatio, resolution,
+    const result = await this.generate('/v1/videos', { ...this.prompt(input.prompt, refs, frames), model, aspectRatio, resolution,
       durationSeconds, generateAudio, frames: frames || undefined, returnLastFrame: returnLastFrame || undefined }, refs, progress)
     if (!('id' in result)) throw new MediaError('视频提交响应无效；请勿重复提交', true)
     return result.id
   }
   async audio(input: AudioInput, refs: MediaReference[], progress: (phase: string) => void) {
     const { speechRate, loudness, pitch, subtitles, outputPath } = input
-    const result = await this.generate('/v1/audio', { prompt: referencePrompt(input.prompt, refs), format: outputPath.toLowerCase().endsWith('.wav') ? 'wav' : 'mp3',
+    const result = await this.generate('/v1/audio', { ...this.prompt(input.prompt, refs), format: outputPath.toLowerCase().endsWith('.wav') ? 'wav' : 'mp3',
       speechRate, loudness, pitch, subtitles: subtitles || undefined }, refs, progress)
     if (!('url' in result)) throw new MediaError('音频响应格式无效', true)
     progress('正在下载音频')

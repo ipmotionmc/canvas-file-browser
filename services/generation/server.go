@@ -37,7 +37,14 @@ func newService(c *Config) *service {
 }
 
 func (s *service) gateway(provider string) gateway {
-	return gateway{client: s.http, origin: routes[provider].origin, key: s.config.Keys[provider]}
+	g := gateway{client: s.http, origin: routes[provider].origin, key: s.config.Keys[provider]}
+	if origin := s.config.Origins[provider]; origin != "" {
+		g.origin = origin
+	}
+	if provider == "pixverse" {
+		g.headers = pixverseHeaders
+	}
+	return g
 }
 
 type reference struct {
@@ -245,7 +252,9 @@ func (s *service) handler() http.Handler {
 		}
 		video := s.enabled("video")
 		caps := map[string]any{"image": s.enabled("image"), "video": video, "audio": s.enabled("audio"),
-			"references": video && s.config.Storage.ready(), "models": s.offered()}
+			"references": video && s.config.Storage.ready(), "models": s.offered(),
+			// The client may mark the references it mentions and leave naming them to each model (prompt.go).
+			"prompts": "template"}
 		if s.config.Accounts.on() {
 			// In media credits: per picture by size, per second of video by resolution, per minute of audio.
 			prices := map[string]map[string]int64{}

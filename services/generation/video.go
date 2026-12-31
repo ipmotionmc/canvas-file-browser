@@ -17,7 +17,9 @@ type videoRequest struct {
 	GenerateAudio   *bool  `json:"generateAudio"`
 	Frames          bool   `json:"frames"`
 	ReturnLastFrame bool   `json:"returnLastFrame"`
-	model           model
+	promptRefs
+	model     model
+	withClips bool // reference clips, which some models also charge for
 }
 
 func (r *videoRequest) check(s *service, refs []reference) (bad *Failure) {
@@ -34,14 +36,21 @@ func (r *videoRequest) check(s *service, refs []reference) (bad *Failure) {
 	if r.model, bad = s.find("video", r.Model); bad != nil {
 		return bad
 	}
+	follows := r.Frames && (r.model.InfersTask || r.model.FollowsFrames)
 	if r.AspectRatio == "" {
 		r.AspectRatio = "16:9"
-		if r.Frames && r.model.InfersTask {
+		if follows {
 			r.AspectRatio = "auto"
 		}
 	}
-	if r.Frames && r.model.InfersTask && r.AspectRatio != "auto" {
+	if follows && r.AspectRatio != "auto" {
 		return invalid(r.model.Label + " 的首尾帧视频跟随首帧画幅，请选择自适应")
+	}
+	if r.model.API == "pixverse" && !r.Frames && r.AspectRatio == "auto" && len(refs) == 0 {
+		return invalid(r.model.Label + " 的文生视频需要指定画幅")
+	}
+	if r.DurationSeconds == -1 && r.model.FixedDuration {
+		return invalid(r.model.Label + " 需要指定时长，不能由模型自动决定")
 	}
 	if bad = r.model.check(r.AspectRatio, r.Resolution, refs); bad != nil {
 		return bad
@@ -62,6 +71,22 @@ func (r *videoRequest) check(s *service, refs []reference) (bad *Failure) {
 	if r.Frames && (len(refs) == 0 || len(refs) > 2) {
 		return invalid("首尾帧模式需要一张首帧图片，可再加一张尾帧图片")
 	}
+	if r.Frames && r.model.Frames == 1 && len(refs) > 1 {
+		return invalid(r.model.Label + " 只支持首帧，不支持尾帧")
+	}
+	for _, ref := range refs {
+		r.withClips = r.withClips || ref.kind == "video"
+	}
+	mode := map[bool]string{true: "reference", false: "text"}[len(refs) > 0]
+	if r.Frames {
+		mode = "frames"
+	}
+	if !r.model.offers(mode) {
+		return invalid(r.model.Label + " 不支持" + map[string]string{"text": "文生视频", "reference": "参考素材", "frames": "首尾帧"}[mode])
+	}
+	if r.Prompt, bad = r.render(r.model, r.Prompt, refs, r.Frames); bad != nil {
+		return bad
+	}
 	if len(refs) > 0 && visual == 0 && !r.model.InfersTask {
 		return invalid("参考模式至少需要一张图片或一个视频，不能只有音频")
 	}
@@ -69,6 +94,9 @@ func (r *videoRequest) check(s *service, refs []reference) (bad *Failure) {
 }
 
 func (s *service) video(ctx context.Context, r videoRequest, refs []reference, progress func(string)) (any, *Failure) {
+	if r.model.API == "pixverse" {
+		return s.pixverseVideo(ctx, r, refs, progress)
+	}
 	provider := s.config.provider(r.model)
 	var assets, uploaded []string
 	var bad *Failure
@@ -126,7 +154,7 @@ func (s *service) video(ctx context.Context, r videoRequest, refs []reference, p
 	return map[string]string{"id": id}, nil
 }
 
-var taskID = regexp.MustCompile(`^(ppio|novita|volcengine):[\w.-]{1,200}$`)
+var taskID = regexp.MustCompile(`^(ppio|novita|volcengine|pixverse):[\w.-]{1,200}$`)
 
 type videoState struct {
 	State        string `json:"state"`
@@ -155,6 +183,9 @@ func (s *service) poll(ctx context.Context, id string) (videoState, *Failure) {
 		return videoState{}, invalid("视频任务编号无效")
 	}
 	provider, task, _ := strings.Cut(id, ":")
+	if provider == "pixverse" {
+		return s.pixversePoll(ctx, task)
+	}
 	var status struct {
 		Status  string `json:"status"`
 		Content struct {

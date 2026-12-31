@@ -24,6 +24,8 @@ var routes = map[string]route{
 	"ppio":   {"https://api.ppio.com", "/v3/bytedance-cn/metered/contents/generations/tasks", "/v3/synthetic-cn/bytedance/ark"},
 	// Ark itself needs no asset registry: references are embedded or linked.
 	"volcengine": {"https://ark.cn-beijing.volces.com", "/api/v3/contents/generations/tasks", ""},
+	// PixVerse takes references as uploads of its own (pixverse.go). origins.pixverse names its China site.
+	"pixverse": {"https://app-api.pixverse.ai", "", ""},
 }
 
 // Failure is the only error shape callers see. Kind tells the client what it may do:
@@ -51,6 +53,8 @@ type gateway struct {
 	client *http.Client
 	origin string
 	key    string
+	// headers signs a request; Bearer unless the gateway wants its own.
+	headers func(*http.Request, string)
 }
 
 var links = regexp.MustCompile(`https?://[^\s"'\\]+`)
@@ -112,6 +116,9 @@ func retryAfter(header http.Header) int64 {
 type call struct {
 	path       string
 	body       any // nil means GET
+	// form is a ready multipart body, sent instead of JSON with its content type.
+	form     []byte
+	formType string
 	timeout    time.Duration
 	limit      int64
 	submission bool // billed: an unknown outcome is reported, never repeated
@@ -129,10 +136,12 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	method, read := http.MethodPost, c.body == nil
+	method, read := http.MethodPost, c.body == nil && c.form == nil
 	var body io.Reader
 	if read {
 		method = http.MethodGet
+	} else if c.form != nil {
+		body = bytes.NewReader(c.form)
 	} else {
 		data, err := json.Marshal(c.body)
 		if err != nil {
@@ -162,8 +171,15 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 	if err != nil {
 		return failed("请求地址无效")
 	}
-	req.Header.Set("Authorization", "Bearer "+g.key)
+	if g.headers != nil {
+		g.headers(req, g.key)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+g.key)
+	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.form != nil {
+		req.Header.Set("Content-Type", c.formType)
+	}
 	res, err := g.client.Do(req)
 	if err != nil {
 		sendErr = err

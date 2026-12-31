@@ -22,6 +22,10 @@ type Config struct {
 		Provider string `yaml:"provider"`
 	} `yaml:"video"`
 	Keys map[string]string `yaml:"keys"`
+	// Prefer names the gateway for one model when several have it, e.g. gpt-image-2: novita.
+	Prefer map[string]string `yaml:"prefer"`
+	// Origins replaces a gateway's address, e.g. pixverse: https://app-api.pixverseai.cn for a China account.
+	Origins map[string]string `yaml:"origins"`
 	// Only limits a key to some kinds, such as a Volcengine key that pays for audio and nothing else.
 	// A provider not listed serves every kind it has.
 	Only map[string][]string `yaml:"only"`
@@ -95,6 +99,23 @@ func (c *Config) validate() error {
 	for _, id := range c.Hidden {
 		if !slices.ContainsFunc(models, func(m model) bool { return m.ID == id }) {
 			return fmt.Errorf("hidden 里的模型 %s 不存在", id)
+		}
+	}
+	for name, origin := range c.Origins {
+		if _, known := routes[name]; !known {
+			return fmt.Errorf("origins.%s 不是已知的供应商", name)
+		}
+		if !regexp.MustCompile(`^https://[\w.-]+(:\d+)?$`).MatchString(origin) {
+			return fmt.Errorf("origins.%s 须是 https:// 加域名，不带路径", name)
+		}
+	}
+	for id, name := range c.Prefer {
+		i := slices.IndexFunc(models, func(m model) bool { return m.ID == id })
+		if i < 0 {
+			return fmt.Errorf("prefer 里的模型 %s 不存在", id)
+		}
+		if models[i].Upstream[name] == "" {
+			return fmt.Errorf("prefer.%s：%s 不提供这个模型", id, name)
 		}
 	}
 	for name, kinds := range c.Only {

@@ -24,6 +24,17 @@ export interface MediaModel {
   infersTask?: boolean
   thinking?: boolean
   search?: boolean
+  /** The request shape: gemini, gpt-image, seedance, pixverse or seed-audio. */
+  api: 'gemini' | 'gpt-image' | 'seedance' | 'pixverse' | 'seed-audio'
+  /** Shapes per size where they differ from ratios, e.g. GPT Image 2 at 4K. */
+  ratiosBySize?: Record<string, string[]>
+  /** A price tier besides the size. */
+  qualities?: string[]
+  defaultQuality?: string
+  /** Video modes offered; all three when unset. */
+  modes?: ('text' | 'reference' | 'frames')[]
+  /** How the prompt names a reference: "Image 2" unless ref ("@ref3"). */
+  prompt?: 'ref'
 }
 export const mediaModels = catalog.models as MediaModel[]
 export const defaultModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
@@ -34,6 +45,17 @@ const union = (kind: MediaKind, field: 'ratios' | 'sizes') => [...new Set(of(kin
 export const modelIds = (kind: MediaKind) => of(kind).map(m => m.id) as [string, ...string[]]
 export const modelRatios = { image: union('image', 'ratios'), video: union('video', 'ratios') }
 export const modelSizes = { image: union('image', 'sizes'), video: union('video', 'sizes') }
+export const modelQualities = [...new Set(mediaModels.flatMap(m => m.qualities ?? []))] as [string, ...string[]]
+/** The tier used when none was picked, or undefined for a model without tiers. */
+export const modelQuality = (model: MediaModel, asked?: string) => model.qualities?.length ? asked ?? model.defaultQuality ?? model.qualities[0] : undefined
+/** The key of its price: the size, and the tier for a model that has them, e.g. "2K/medium". */
+export const priceKey = (id: string, size: string, quality?: string) => {
+  const tier = modelQuality(mediaModel(id)!, quality)
+  return tier ? size + '/' + tier : size
+}
+/** Shapes the model offers at a size. */
+export const ratiosAt = (model: MediaModel, size?: string) => (size && model.ratiosBySize?.[size]) || model.ratios
+export const modeOffered = (model: MediaModel, mode?: string) => !mode || !model.modes || model.modes.includes(mode as never)
 export const maxVideoSeconds = Math.max(...of('video').map(m => m.duration!.max))
 /** Used when no shape was chosen. */
 export const defaultRatio = (id: string, mode?: string) => mode === 'frames' && mediaModel(id)?.infersTask ? 'auto' : '16:9'
@@ -66,11 +88,14 @@ export function modelReferenceIssue(id: string, mode: string | undefined, kinds:
 export const durationLabel = (seconds: number) => seconds === AUTO_DURATION ? '自动时长' : seconds + ' 秒'
 
 /** The combination is checked per model: the fast variants stop at 720p, for example. */
-export function modelIssue(id: string, options: { mode?: string; ratio?: string; size?: string; seconds?: number; thinking?: boolean; search?: boolean }) {
+export function modelIssue(id: string, options: { mode?: string; ratio?: string; size?: string; seconds?: number; thinking?: boolean; search?: boolean; quality?: string }) {
   const model = mediaModel(id)
   if (!model) return '不支持此生成模型'
-  const { mode, ratio, size, seconds, thinking, search } = options
+  const { mode, ratio, size, seconds, thinking, search, quality } = options
+  if (!modeOffered(model, mode)) return model.label + ' 不支持' + ({ text: '文生视频', reference: '参考素材', frames: '首尾帧' } as Record<string, string>)[mode!]
   if (ratio && !model.ratios.includes(ratio)) return model.label + ' 不支持画幅 ' + ratio
+  if (ratio && size && !ratiosAt(model, size).includes(ratio)) return `${model.label} 的 ${size} 只支持画幅 ${ratiosAt(model, size).join('、')}`
+  if (quality && !model.qualities?.includes(quality)) return model.qualities?.length ? model.label + ' 不支持质量 ' + quality : model.label + ' 不支持选择质量'
   if (ratio && ratio !== 'auto' && defaultRatio(id, mode) === 'auto') return model.label + ' 的首尾帧视频跟随首帧画幅，请选择自适应'
   if (size && !model.sizes.includes(size)) return model.label + ' 不支持 ' + size
   if (seconds !== undefined && seconds !== AUTO_DURATION && model.duration && (seconds < model.duration.min || seconds > model.duration.max))

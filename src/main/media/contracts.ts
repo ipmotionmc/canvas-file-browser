@@ -1,6 +1,6 @@
 import { assemblySchema } from './assemblyPlan'
 import { z } from 'zod'
-import { AUTO_DURATION, defaultModel, maxVideoSeconds, modelIds, modelIssue, modelRatios, modelReferenceIssue, modelSizes, mostReferences, type MediaKind } from '@core/mediaModels'
+import { AUTO_DURATION, defaultModel, maxVideoSeconds, modelIds, modelIssue, modelQualities, modelRatios, modelReferenceIssue, modelSizes, mostReferences, type MediaKind } from '@core/mediaModels'
 export type { MediaState, MediaJobView } from '@core/media'
 
 export const jobLimits = { imageJobsPerTurn: 6, videoJobsPerTurn: 6, audioJobsPerTurn: 6, concurrentJobs: 2 } as const
@@ -15,6 +15,7 @@ export const imageSchema = z.object({
   model: z.enum(modelIds('image')).optional(),
   aspectRatio: z.enum(modelRatios.image).optional().describe('auto lets the model choose. Default 16:9.'),
   imageSize: z.enum(modelSizes.image).optional(),
+  quality: z.enum(modelQualities).optional().describe('Only for models that list qualities in media_capabilities. Price rises steeply with it; use the default unless the user asks.'),
   thinking: z.boolean().optional().describe('Slower, for complex layouts or text in the picture.'),
   search: z.boolean().optional().describe('Ground the picture in web search results. Only when current facts matter.'),
 }).strict()
@@ -62,7 +63,7 @@ export function inputIssue(kind: MediaKind, raw: ImageInput | VideoInput | Audio
   const input = raw as ImageInput | VideoInput
   const id = input.model ?? ('mode' in input ? defaultModel.video : defaultModel.image)
   return modelIssue(id, 'mode' in input ? { mode: input.mode, ratio: input.aspectRatio, size: input.resolution, seconds: input.durationSeconds }
-    : { ratio: input.aspectRatio, size: input.imageSize, thinking: input.thinking, search: input.search }) ??
+    : { ratio: input.aspectRatio, size: input.imageSize, thinking: input.thinking, search: input.search, quality: input.quality }) ??
     modelReferenceIssue(id, 'mode' in input ? input.mode : undefined, references)
 }
 export type ImageInput = z.infer<typeof imageSchema>

@@ -1,0 +1,91 @@
+{
+  "cases": [
+    {
+      "about": "numbered per kind, with what each file is for",
+      "client": "让 @角色/沈砚秋.png 在 @雨夜.mp4 里撑伞走过，配 @雨声.mp3",
+      "template": "让 ⟦1⟧ 在 ⟦2⟧ 里撑伞走过，配 ⟦3⟧",
+      "notes": [
+        {
+          "name": "角色/沈砚秋.png",
+          "purpose": "人物"
+        },
+        {
+          "name": "雨夜.mp4"
+        },
+        {
+          "name": "雨声.mp3"
+        }
+      ],
+      "kinds": [
+        "image",
+        "video",
+        "audio"
+      ],
+      "numbered": "让 Image 1 在 Video 1 里撑伞走过，配 Audio 1\n\nAttached reference mapping (in attachment order):\n角色/沈砚秋.png = Image 1 (人物)\n雨夜.mp4 = Video 1\n雨声.mp3 = Audio 1",
+      "ref": "让 @ref1 在 @ref2 里撑伞走过，配 @ref3"
+    },
+    {
+      "about": "two pictures, one not mentioned",
+      "client": "把 @b.png 的配色用到画面里",
+      "template": "把 ⟦2⟧ 的配色用到画面里",
+      "notes": [
+        {
+          "name": "a.png"
+        },
+        {
+          "name": "b.png"
+        }
+      ],
+      "kinds": [
+        "image",
+        "image"
+      ],
+      "numbered": "把 Image 2 的配色用到画面里\n\nAttached reference mapping (in attachment order):\na.png = Image 1\nb.png = Image 2",
+      "ref": "把 @ref2 的配色用到画面里 @ref1"
+    },
+    {
+      "about": "a mention right before punctuation",
+      "client": "参考@a.png，画一张海报",
+      "template": "参考⟦1⟧，画一张海报",
+      "notes": [
+        {
+          "name": "a.png"
+        }
+      ],
+      "kinds": [
+        "image"
+      ],
+      "numbered": "参考Image 1，画一张海报\n\nAttached reference mapping (in attachment order):\na.png = Image 1",
+      "ref": "参考@ref1 ，画一张海报"
+    },
+    {
+      "about": "first and last frames",
+      "client": "从 @start.png 慢慢推到 @end.png",
+      "template": "从 ⟦1⟧ 慢慢推到 ⟦2⟧",
+      "notes": [
+        {
+          "name": "start.png"
+        },
+        {
+          "name": "end.png"
+        }
+      ],
+      "kinds": [
+        "image",
+        "image"
+      ],
+      "frames": true,
+      "numbered": "从 the first frame 慢慢推到 the last frame\n\nAttached reference mapping (in attachment order):\nstart.png = the first frame\nend.png = the last frame",
+      "ref": "从 the first frame 慢慢推到 the last frame\n\nAttached reference mapping (in attachment order):\nstart.png = the first frame\nend.png = the last frame"
+    },
+    {
+      "about": "no references",
+      "client": "一只白鹭掠过湖面",
+      "template": "一只白鹭掠过湖面",
+      "notes": [],
+      "kinds": [],
+      "numbered": "一只白鹭掠过湖面",
+      "ref": "一只白鹭掠过湖面"
+    }
+  ]
+}
