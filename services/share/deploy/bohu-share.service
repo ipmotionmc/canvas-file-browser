@@ -1,0 +1,19 @@
+[Unit]
+Description=Bohu share: published works
+After=network.target
+
+[Service]
+User=bohu-share
+Group=bohu-share
+EnvironmentFile=/etc/bohu-share/share.env
+ExecStart=/opt/bohu-share/share
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bohu-share
+
+[Install]
+WantedBy=multi-user.target

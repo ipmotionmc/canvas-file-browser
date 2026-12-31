@@ -260,7 +260,7 @@ async function startWorkspace() {
     plugins: { version, owner: () => phone.owner() || userInfo().username, gone: phone.gone, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
       // Run from the sources it is the same as installed, except that our plugins can be the ones in the repository. Tests name a server of their own.
       offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : online ? offered : [],
-      ...(process.env.BOHU_LOCAL_PLUGINS && (dev || !app.isPackaged) ? { builtin: join(__dirname, '../plugins') } : { cloud: online ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }) }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),
+      ...(process.env.BOHU_LOCAL_PLUGINS && (dev || !app.isPackaged) ? { builtin: join(__dirname, '../plugins') } : { cloud: online ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }) }, clipboard: fileClipboard, account: () => bohu.deviceToken(), skillLibrary: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
     notify: (title, body, chosen) => {
       if (!Notification.isSupported()) return

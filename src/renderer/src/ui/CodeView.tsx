@@ -1,6 +1,8 @@
 import { usePreferences } from '../preferences/store'
 import { useT } from '../preferences/i18n'
-import { desktop, host } from '../sources/runtime'
+import { desktop, host, native } from '../sources/runtime'
+import { isPage } from '@core/works'
+import { share } from '../works/share'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import { Compartment } from '@codemirror/state'
@@ -161,7 +163,7 @@ function View({ entry, tab, onTable }: { entry: Entry; tab: boolean; onTable?: (
 
   return (
     <>
-    <div className="reader-tools"><span title={entry.path}>{entry.name}</span>{onTable && <button onClick={onTable}>{tr('表格视图')}</button>}<button onClick={() => tab ? useUi.getState().set({preview:null}) : engine?.closeReader()}><Icon name="back" size={14} />{tr(!hasCanvas(useUi.getState().root?.path) ? '返回' : tab ? '返回目录' : '返回画布')} <kbd>Esc</kbd></button></div>
+    <div className="reader-tools"><span title={entry.path}>{entry.name}</span>{native && isPage(entry) && <button title={tr('发布成链接，别人用浏览器就能打开')} onClick={() => void share(entry)}>{tr('分享')}</button>}{onTable && <button onClick={onTable}>{tr('表格视图')}</button>}<button onClick={() => tab ? useUi.getState().set({preview:null}) : engine?.closeReader()}><Icon name="back" size={14} />{tr(!hasCanvas(useUi.getState().root?.path) ? '返回' : tab ? '返回目录' : '返回画布')} <kbd>Esc</kbd></button></div>
     <div className="codeview" ref={boxRef} style={{ visibility: tab ? 'visible' : 'hidden' }}>
       <div className="cv-host" ref={hostRef} />
       <div className="cv-hint">{note ? note + ' · ' : ''}{MOD}F 搜索 · Esc {hasCanvas(useUi.getState().root?.path) ? '返回画布' : '返回'}</div>

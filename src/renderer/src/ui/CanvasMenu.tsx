@@ -7,7 +7,7 @@ import {
   Upload, ArrowDownToLine, AudioLines, Film, ImageIcon, CornerLeftUp, AtSign, ChevronRight, ClipboardPaste, CodeXml, Copy, Ellipsis, ExternalLink, FilePlus2,
   FileText, FolderOpen, FolderPlus, FolderSearch, GalleryHorizontal, Group, Info, LayoutGrid, Link,
   MessageSquarePlus, Minimize, PenLine, RefreshCw, Scissors, Eye, Table2, Trash2, Ungroup,
-  AlignStartVertical, AlignStartHorizontal, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, X, Captions, type LucideIcon,
+  AlignStartVertical, AlignStartHorizontal, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, X, Captions, Share2, type LucideIcon,
 } from 'lucide-react'
 import type { MenuItem } from '@core/types'
 import { fileMenuShortcut } from './fileMenu'
@@ -20,7 +20,7 @@ const icons: Record<string, LucideIcon> = {
   'move-up': CornerLeftUp, group: FolderPlus, 'clear-selection': X, 'align-left': AlignStartVertical, 'align-top': AlignStartHorizontal,
   'align-horizontal': AlignHorizontalSpaceBetween, 'align-vertical': AlignVerticalSpaceBetween,
   upload: Upload, folder: FolderPlus, 'add:image': ImageIcon, 'add:video': Film, 'add:audio': AudioLines, 'new-file': FilePlus2, mkdir: FolderPlus, 'agent-session': MessageSquarePlus,
-  transcript: Captions, 'agent-reference': AtSign, preview: Eye, enter: FolderOpen, open: ExternalLink, reveal: FolderSearch,
+  share: Share2, transcript: Captions, 'agent-reference': AtSign, preview: Eye, enter: FolderOpen, open: ExternalLink, reveal: FolderSearch,
   'copy-files': Copy, cut: Scissors, paste: ClipboardPaste, 'copy-path': Link, rename: PenLine, trash: Trash2,
   layout: LayoutGrid, arrange: Group, gallery: GalleryHorizontal, compact: Minimize, dissolve: Ungroup,
   details: Info, refresh: RefreshCw, more: Ellipsis, 'new:storyboard': Table2, 'new:csv': Table2,

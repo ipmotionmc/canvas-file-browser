@@ -1,6 +1,6 @@
 import { Select } from '../ui/Select'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Smartphone, Paintbrush, Scan, Sparkles, X, Clapperboard, LifeBuoy } from 'lucide-react'
+import { ChevronLeft, FolderClosed, Keyboard, ImagePlay, CircleArrowDown, Smartphone, Paintbrush, Scan, Sparkles, X, Clapperboard, LifeBuoy, Share2 } from 'lucide-react'
 import { type Preferences } from '@core/preferences'
 import type { Entry } from '@core/types'
 import { samplePath } from '../guide/store'
@@ -19,6 +19,7 @@ import { FfmpegSettings } from './FfmpegSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { Feedback } from './Feedback'
 import { PhoneAccess } from './PhoneAccess'
+import { WorksPanel } from '../works/WorksPanel'
 import { goBack, useBack, useMobile } from '../mobile/nav'
 import './settings.css'
 
@@ -29,6 +30,7 @@ const sections = [
   ['folders', FolderClosed, '文件夹显示'],
   ['agent', Sparkles, 'Agent'],
   ['media', ImagePlay, '生成服务'],
+  ['works', Share2, '我的作品'],
   ['tools', Clapperboard, '视频工具'],
   ['phone', Smartphone, '手机访问'],
   ['keys', Keyboard, '快捷键'],
@@ -102,7 +104,7 @@ export function Settings({ close: leave, start = 'general', guide, onRoot }: { c
           </button>
         </header>
         <nav aria-label={t('设置分类')}>
-          {sections.filter(([id]) => phone ? id === 'general' || id === 'canvas' : native || !['media', 'tools', 'phone', 'updates', 'feedback'].includes(id)).map(([id, Mark, label]) => (
+          {sections.filter(([id]) => phone ? id === 'general' || id === 'canvas' : native || !['media', 'works', 'tools', 'phone', 'updates', 'feedback'].includes(id)).map(([id, Mark, label]) => (
             <button key={id} aria-pressed={id === section} onClick={() => { if (id !== section) void after(() => choose(id)) }}>
               <Mark />
               {t(label)}
@@ -111,6 +113,7 @@ export function Settings({ close: leave, start = 'general', guide, onRoot }: { c
         </nav>
         <section key={section}>
           {section === 'media' && <MediaPanel unsaved={unsaved} />}
+          {section === 'works' && <WorksPanel />}
           {section === 'tools' && <FfmpegSettings />}
           {section === 'phone' && <PhoneAccess />}
           {section === 'updates' && <UpdateSettings />}
