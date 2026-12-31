@@ -47,6 +47,8 @@ export class PluginOffers {
   private lists = new Map<string, Catalog>()
   private arrivals = new Arrivals(() => this.host.changed())
   private problems = new Map<string, string>()
+  /** Versions that are here and wait for a page to close, or for the next start. */
+  private waiting = new Map<string, string>()
   private stop = new AbortController()
   private timer?: NodeJS.Timeout
   private tail: Promise<unknown> = Promise.resolve()
@@ -82,6 +84,12 @@ export class PluginOffers {
     // What a download left behind when the client ended.
     for (const name of await fs.readdir(this.folder)) if (name.startsWith('.')) await fs.rm(join(this.folder, name), { recursive: true, force: true }).catch(() => {})
     for (const { id, publicKey } of this.offered) try { this.lists.set(id, verifyOffer(JSON.parse(await fs.readFile(join(this.folder, id + '.json'), 'utf8')), id, publicKey)) } catch { /* Not fetched yet, or not theirs. */ }
+    // No page is open yet. Somebody who always works in the same project gets the new version now, or never.
+    for (const { id } of this.offered) {
+      const to = this.next(id)
+      try { if (to && this.granted(id, to) && await this.put(id, to)) continue } catch (error) { console.warn('[plugins]', id, to?.version, error instanceof Error ? error.message : error) }
+      await fs.rm(this.ready(id), { recursive: true, force: true }).catch(() => {})
+    }
   }
   /** Shortly after the start, and then every few hours. */
   schedule(every = 6 * 3600_000, first = 20_000) {
@@ -104,13 +112,12 @@ export class PluginOffers {
     this.lists.set(id, next)
     await atomicFile(join(this.folder, id + '.json'), text)
   }
-  /** Brings what is installed up to date. Not under an open page, and never with more rights than the user knows of. */
+  private granted(id: string, to: Release) { const more = this.extra(id, to); return !more.permissions.length && !more.opens.length }
+  /** Brings what is installed up to date. Under an open page it only gets ready, and never with more rights than the user knows of. */
   async settle() {
     for (const { id } of this.offered) {
       const to = this.next(id)
-      if (!to || this.host.busy(id) || this.arrivals.get(id)) continue
-      const more = this.extra(id, to)
-      if (more.permissions.length || more.opens.length) continue
+      if (!to || this.arrivals.get(id) || !this.granted(id, to) || this.waiting.get(id) === to.version && this.host.busy(id)) continue
       await this.fetch(id, to, () => !this.host.busy(id)).catch((error) => { if (!this.stop.signal.aborted) console.warn('[plugins]', id, to.version, error instanceof Error ? error.message : error) })
     }
   }
@@ -131,20 +138,39 @@ export class PluginOffers {
     this.tail = run.catch(() => {})
     return run
   }
+  private ready(id: string) { return join(this.folder, 'ready-' + id) }
+  /** What is in a folder, when it is exactly this version. */
+  private async examine(id: string, to: Release, dir: string) {
+    const found = await contents(dir)
+    if (found.digest !== to.platforms[this.platform].content) throw Error('下载的插件与清单不符')
+    const { manifest, problems } = lintManifest(JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')), (path) => found.files.has(path))
+    if (!manifest || problems.length) throw Error(problems.join('；'))
+    // What the user was shown comes from the list, so it must be all that the plugin asks for.
+    if (manifest.id !== id || manifest.version !== to.version || requiredPermissions(manifest).some((p) => !to.permissions.includes(p)) || opensOf(manifest).some((o) => !to.opens.includes(o))) throw Error('下载的插件与清单不符')
+    return { digest: found.digest, permissions: requiredPermissions(manifest), opens: opensOf(manifest) }
+  }
+  /** Installs what was fetched before. False when it is not there, or not this version. */
+  private async put(id: string, to: Release) {
+    const dir = this.ready(id), release = await this.examine(id, to, dir).catch(() => undefined)
+    if (!release) return false
+    await this.host.place(id, dir, release)
+    this.waiting.delete(id)
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    return true
+  }
   private async bring(id: string, to: Release, wanted: () => boolean) {
+    if (this.waiting.get(id) === to.version && wanted() && await this.put(id, to)) return
     const { origin } = this.offered.find((o) => o.id === id)!, pkg = to.platforms[this.platform], name = randomUUID(), archive = join(this.folder, '.download-' + name), unpacked = join(this.folder, '.unpack-' + name)
     try {
       await fs.mkdir(unpacked, { recursive: true })
       await this.arrivals.fetch(id, origin, { file: `${to.version}-${this.platform}.tgz`, size: pkg.size, sha256: pkg.sha256 }, archive, this.stop.signal)
       await extractTgz(createReadStream(archive), unpacked, id + '/', () => false)
-      const found = await contents(unpacked)
-      if (found.digest !== pkg.content) throw Error('下载的插件与清单不符')
-      const { manifest, problems } = lintManifest(JSON.parse(await fs.readFile(join(unpacked, 'plugin.json'), 'utf8')), (path) => found.files.has(path))
-      if (!manifest || problems.length) throw Error(problems.join('；'))
-      // What the user was shown comes from the list, so it must be all that the plugin asks for.
-      if (manifest.id !== id || manifest.version !== to.version || requiredPermissions(manifest).some((p) => !to.permissions.includes(p)) || opensOf(manifest).some((o) => !to.opens.includes(o))) throw Error('下载的插件与清单不符')
+      const release = await this.examine(id, to, unpacked)
       this.stop.signal.throwIfAborted()
-      if (wanted()) await this.host.place(id, unpacked, { digest: found.digest, permissions: requiredPermissions(manifest), opens: opensOf(manifest) })
+      if (wanted()) { await this.host.place(id, unpacked, release); this.waiting.delete(id); await fs.rm(this.ready(id), { recursive: true, force: true }).catch(() => {}); return }
+      await fs.rm(this.ready(id), { recursive: true, force: true })
+      await fs.rename(unpacked, this.ready(id))
+      this.waiting.set(id, to.version)
     } finally {
       await fs.rm(archive, { force: true }).catch(() => {})
       await fs.rm(unpacked, { recursive: true, force: true }).catch(() => {})
