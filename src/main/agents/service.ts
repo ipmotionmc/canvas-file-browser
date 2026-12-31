@@ -533,7 +533,8 @@ export class AgentService {
         signal,
         // Generating costs the user's credits: before it is paid for, the same question card agents use says what it will cost.
         confirm: async groups => {
-          const caps = this.deps.media?.capabilities()
+          // Asked for first: right after the start the prices are not known yet, and nobody agrees to pay an amount that is not shown.
+          const caps = await this.deps.media?.freshCapabilities()
           // First the prompt and the model, then, with the model known, what it costs: two cards, three steps.
           // Without the prompt step and with one model to use, there is nothing to choose: straight to the cost.
           const first = choiceQuestions(groups, caps?.prices, caps?.models, this.confirmPrompt)
