@@ -148,7 +148,7 @@ async function test(win) {
   await click('.share-dialog button', '开始分享')
   await until(() => page("document.getElementById('where')?.textContent==='数据在 一店账本'", there), 'back by itself')
   // What colleagues call the user. Left empty it is the account of the computer.
-  const own = (text) => run(`(i=>{i.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}));i.blur()})(document.querySelector('.share-name input'))`)
+  const own = (text) => run(`(i=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))})(document.querySelector('.share-name input'))`)
   await own('  陈姐 '); await until(() => run("window.desktop.phone.status().then(s=>s.owner==='陈姐'&&document.querySelector('.share-name input').value==='陈姐')"), 'the name of the user'); await shot('own-name')
   await click('.share-dialog button', '完成')
   await until(() => run("!!document.querySelector('.plugin-items [aria-label=正在分享给同事]')"), 'the mark in the sidebar'); await shot('mark')

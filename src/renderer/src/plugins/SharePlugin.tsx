@@ -46,8 +46,8 @@ function Share({ plugin, done }: { plugin: PluginInfo; done: () => void }) {
 function OwnName({ name }: { name: string }) {
   const tr = useT(), [text, setText] = useState(name)
   useEffect(() => setText(name), [name])
-  const save = () => { if (text.trim() !== name) void window.desktop.phone.call(text).then((next) => { keepPhone(next); setText(next.owner) }) }
-  return <label className="share-name"><span>{tr('同事看到的你的名字')}</span><input value={text} maxLength={20} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }} /></label>
+  const save = (text: string) => { if (text.trim() !== name) void window.desktop.phone.call(text).then((next) => { keepPhone(next); setText(next.owner) }) }
+  return <label className="share-name"><span>{tr('同事看到的你的名字')}</span><input value={text} maxLength={20} onChange={(e) => setText(e.target.value)} onBlur={(e) => save(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) save(e.currentTarget.value) }} /></label>
 }
 
 /** Anywhere in the client: a colleague opened the link and waits. */
