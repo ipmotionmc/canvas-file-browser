@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
+import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -12,11 +13,12 @@ import { PluginService } from '../src/main/plugins/service.ts'
 const state = 'a-state-that-is-long'
 const notes = { id: 'notes', name: '云笔记', version: '0.1.0', api: 1, app: { entry: 'index.html' }, signIn: ['https://notes.test'],
   projects: [{ id: 'book', title: '云端笔记', entry: 'index.html', files: ['*.note'], create: '云端笔记', pick: 'pick.html' }] }
-async function setup(t: TestContext, manifest: object = notes) {
+async function setup(t: TestContext, manifest: object = notes, files: Record<string, string> = {}) {
   const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'plugin-sign-in-'))), userData = join(dir, 'data'), place = join(userData, 'plugins/notes')
   await fs.mkdir(place, { recursive: true })
   await fs.writeFile(join(place, 'plugin.json'), JSON.stringify(manifest))
   for (const page of ['index.html', 'pick.html']) await fs.writeFile(join(place, page), '<script src="bohu.js"></script>')
+  for (const [name, text] of Object.entries(files)) await fs.writeFile(join(place, name), text)
   const handlers = new Map<string, (caller: Caller, ...args: any[]) => any>(), told: { url: string; failed: boolean }[] = [], opened: string[] = []
   const me: Caller = { id: '1', send: (channel, _, link) => { if (channel === 'plugins:browser') told.push(link as any) }, onClose() {} }, browser = { works: true }
   const service = new PluginService({ userData, pages: (token) => 'cfb://plugin-' + token + '/', root: () => null, broadcast() {}, openExternal: async (url) => { opened.push(url); if (!browser.works) throw Error('none') } })
@@ -31,7 +33,7 @@ async function setup(t: TestContext, manifest: object = notes) {
     for (let n = 0; n < 200 && told.length === count; n++) await wait(5)
     return { done, back: decodeURIComponent(/back=([^&]*)/.exec(told.at(-1)?.url ?? '')?.[1] ?? '') }
   }
-  return { call, as, me, page, begin, told, opened, browser }
+  return { call, as, me, page, begin, told, opened, browser, dir }
 }
 const visit = (url: string) => fetch(url, { headers: { Connection: 'close' } })
 
@@ -52,6 +54,9 @@ test('the browser comes back with a code, once, to this computer only', async t 
   assert.match(back, /^http:\/\/127\.0\.0\.1:\d+\/auth-callback$/)
   assert.deepEqual([opened, told[0]!.failed], [[told[0]!.url], false])
   assert.equal((await visit(back + '?state=someone-elses-state&code=bad')).status, 400)
+  // What is no address at all, as no browser would send it.
+  const { hostname, port } = new URL(back)
+  assert.equal(await new Promise((resolve, reject) => request({ hostname, port, path: '//' }, (res) => { res.resume(); resolve(res.statusCode) }).on('error', reject).end()), 400)
   assert.equal((await visit(back.replace('auth-callback', 'other') + '?state=' + state + '&code=bad')).status, 404)
   await call('plugins:signInAgain', page.token)
   assert.equal(opened.length, 2)
@@ -97,4 +102,11 @@ test('the page that chooses has no project and only opens where there is one to 
   assert.deepEqual((await call('plugins:projectKinds')).map((k: any) => [k.kind, k.pick]), [['book', true]])
   await assert.rejects(call('plugins:openPick', 'user:notes', 'nothing'), /未启用/)
   await assert.rejects(as({ id: '3', guest: { id: 'g', name: '小王' }, send() {}, onClose() {} }, 'plugins:openPick', 'user:notes', 'book'), /电脑/)
+})
+
+test('the page that chooses reaches the process of its plugin', async t => {
+  const { call, dir } = await setup(t, { ...notes, main: 'main.mjs' }, { 'main.mjs': 'export default { methods: { hello: () => "here" } }' })
+  assert.ok(dir)
+  const page: PluginPage = await call('plugins:openPick', 'user:notes', 'book')
+  assert.equal(await call('plugins:call', page.token, 'backend.call', ['hello']), 'here')
 })

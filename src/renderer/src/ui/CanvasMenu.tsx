@@ -2,7 +2,7 @@ import { useT } from '../preferences/i18n'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Check, CircleDot, CircleHelp, Clock, Cloud, CopyX, FileInput, FileOutput, Folder, Globe, History, List, LocateFixed, Play, Scan, Search,
+  ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Blocks, Check, CircleDot, CircleHelp, Clock, Cloud, CopyX, FileInput, FileOutput, Folder, Globe, History, List, LocateFixed, Play, Scan, Search,
   SlidersHorizontal, SquareX, StickyNote, Undo2,
   Upload, ArrowDownToLine, AudioLines, Film, ImageIcon, CornerLeftUp, AtSign, ChevronRight, ClipboardPaste, CodeXml, Copy, Ellipsis, ExternalLink, FilePlus2,
   FileText, FolderOpen, FolderPlus, FolderSearch, GalleryHorizontal, Group, Info, LayoutGrid, Link,
@@ -32,7 +32,7 @@ const icons: Record<string, LucideIcon> = {
   back: ArrowLeft, forward: ArrowRight, origin: Undo2, 'edit-path': PenLine, search: Search, pick: FolderOpen, recent: Clock, notes: StickyNote, 'trash-bin': Trash2,
   blank: FolderPlus, close: X, others: SquareX, right: ArrowRightToLine, left: ArrowLeftToLine, all: CopyX, locate: LocateFixed, browser: Globe,
   document: FileText, images: ImageIcon, reference: AtSign, directory: FolderOpen, recording: History, history: History, toggle: CircleDot, resume: Play, export: FileOutput,
-  'ancestor:': Folder, 'recent:': Folder, 'dir:': Folder, 'tab:': FileText, 'new:': FileText, 'plugin:': FolderPlus, 'chosen:': Cloud, 'open:': FileInput,
+  'ancestor:': Folder, 'recent:': Folder, 'dir:': Folder, 'tab:': FileText, 'new:': FileText, 'plugin:': Blocks, 'project:': FolderPlus, 'chosen:': Cloud, 'open:': FileInput,
 }
 /** Recording is a menu of its own and part of another. */
 const iconOf = (id: string): LucideIcon | undefined => icons[id] ?? icons[id.slice(0, id.indexOf(':') + 1)] ?? icons[id.replace(/^rec:/, '')]

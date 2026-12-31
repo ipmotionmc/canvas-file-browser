@@ -36,7 +36,7 @@ export function useProjectKind(path?: string) {
 /** What one plugin offers for a project: something new of each kind, and a file that is there already. */
 function offered(own: ProjectKind[], tr: (text: string) => string): MenuItem[] {
   const files = own.filter((k) => !k.pick)
-  return [...own.map((k) => ({ id: (k.pick ? 'chosen:' : 'plugin:') + kindKey(k), label: k.create!, note: k.about ?? tr(k.pick ? '先选择内容，再选择放在哪里' : '选择名称和位置'), plugin: k.key })),
+  return [...own.map((k) => ({ id: (k.pick ? 'chosen:' : 'project:') + kindKey(k), label: k.create!, note: k.about ?? tr(k.pick ? '先选择内容，再选择放在哪里' : '选择名称和位置'), plugin: k.key })),
     ...files.map((k) => ({ id: 'open:' + kindKey(k), label: files.length > 1 ? tr('打开已有的「{name}」').replace('{name}', k.title) : tr('打开已有的文件'), note: tr('从电脑上选择 {files} 文件').replace('{files}', k.files.map((f) => f.replace(/^\*/, '')).join('、')), plugin: k.key }))]
 }
 /** Every plugin is one line, with what it offers beside it. */

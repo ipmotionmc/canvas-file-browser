@@ -39,6 +39,7 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
             }
             // Where the data lies was chosen at the computer.
             case 'plugins.use': return api.call(token, method, [value])
+            case 'ui.signIn': throw Error('请在电脑上的唐伯虎里登录')
           }
         },
       })

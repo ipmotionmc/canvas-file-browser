@@ -31,7 +31,10 @@ export async function browserReturn({ path, state, wait, done }: { path: string;
     const timer = setTimeout(() => reject(new Error('等待浏览器授权超时，请重新登录')), wait)
     cancel = () => { clearTimeout(timer); reject(new Error('已取消登录')) }
     server.on('request', (req, res) => {
-      const url = new URL(req.url ?? '/', redirect), say = (status: number, title: string, text: string, ok?: boolean) => res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' }).end(page(title, text, ok))
+      // Anybody on this computer can send anything here. What is no address is no answer either.
+      let url: URL
+      try { url = new URL(req.url ?? '/', redirect) } catch { res.writeHead(400, { Connection: 'close' }).end(); return }
+      const say = (status: number, title: string, text: string, ok?: boolean) => res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' }).end(page(title, text, ok))
       if (req.method !== 'GET' || url.pathname !== path) { res.writeHead(404).end(); return }
       // Another page can't finish this sign-in: only the state this app made is answered.
       if (url.searchParams.get('state') !== state) return void say(400, '授权请求不匹配', '请回到唐伯虎客户端重新点击登录。')

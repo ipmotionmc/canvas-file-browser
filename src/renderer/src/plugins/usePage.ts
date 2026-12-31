@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PluginPage } from '@core/plugins'
 import { usePreferences } from '../preferences/store'
 import { connectPage, pageFrame, pageLook, saveBlob, type PageLink } from './bridge'
-import { signIn } from './SignIn'
+import { endSignIn, signIn } from './SignIn'
 import { markDirty, pageOwners, usePlugins } from './store'
 
 export interface PageOptions {
@@ -61,7 +61,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
       link.current?.close()
       link.current = undefined
       frame?.remove()
-      if (token) void window.desktop.plugins.close(token)
+      if (token) { endSignIn(token); void window.desktop.plugins.close(token) }
     }
   }, [plugin, id, attempt])
   useEffect(() => () => markDirty(id, false), [id])

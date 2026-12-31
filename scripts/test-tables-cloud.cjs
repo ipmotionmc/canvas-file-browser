@@ -58,10 +58,10 @@ async function test(win) {
   await until(() => run("!!document.querySelector('.canvas-menu')"), 'menu'); await run("document.querySelector('.canvas-menu [data-command^=\"of:\"]')?.click()"); await shot('1-menu')
   // A menu goes away when somebody uses another window meanwhile, so it is asked for again.
   await until(() => run(`(b=>b?(b.click(),true):((document.querySelector('.canvas-menu [data-command^="of:"]')||document.querySelector('.open-project')).click(),false))(${named('.canvas-menu [role=menuitem]', '选择或新建云端表格')})`), 'cloud')
-  await until(() => page("[...document.querySelectorAll('button')].some(b=>b.textContent==='登录')"), 'signed out'); await shot('2-signed-out')
+  await until(() => page("[...document.querySelectorAll('button')].some(b=>b.textContent==='用浏览器登录')"), 'signed out'); await shot('2-signed-out')
 
   // The real page of Xinghan, in the browser.
-  await click('button', '登录', page)
+  await click('button', '用浏览器登录', page)
   await until(() => run("!!document.querySelector('.login-dialog input')?.value"), 'waiting'); await shot('3-waiting')
   await until(() => site("!!document.querySelector('input[type=password], input[type=email], input')"), 'the website'); await shot('4-website', browser.webContents)
   if (await site("!document.querySelector('input[type=password]')")) await site("[...document.querySelectorAll('button,a')].find(b=>/密码/.test(b.textContent))?.click()")
