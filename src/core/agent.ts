@@ -82,9 +82,30 @@ export interface ToolStep {
 export interface AgentFileChange { path: string; name: string; kind: 'added' | 'modified' | 'deleted' }
 export interface AgentQuestion { id: string; question: string; options?: string[]; secret?: boolean; multiple?: boolean }
 export type ApprovalMode = 'ask' | 'turn' | 'session'
+/** One group of generations to confirm: a single job, or the pictures or videos of a shot plan. */
+export interface GenerationGroup {
+  kind: 'image' | 'video' | 'audio'
+  /** How many jobs share these settings. */
+  count: number
+  prompt: string
+  references: string[]
+  outputPath?: string
+  mode?: 'text' | 'reference' | 'frames'
+  model: string
+  aspectRatio?: string
+  /** Picture size or video resolution. */
+  size?: string
+  quality?: string
+  durationSeconds?: number
+  generateAudio?: boolean
+  /** The shots differ in this setting; changing it sets it for all. */
+  mixed?: GenerationSetting[]
+}
+export type GenerationSetting = 'model' | 'aspectRatio' | 'size' | 'quality' | 'durationSeconds' | 'generateAudio'
+export type GenerationEdit = Partial<Pick<GenerationGroup, GenerationSetting>>
 export interface AgentRequest {
   id: string
-  kind: 'approval' | 'question'
+  kind: 'approval' | 'question' | 'generation'
   title: string
   detail: string
   autoEligible?: boolean
@@ -93,8 +114,12 @@ export interface AgentRequest {
   /** What happens then, in place of "allow". */
   action?: string
   questions?: AgentQuestion[]
+  /** kind generation: what the agent is about to generate, for the user to check and change. */
+  generation?: GenerationGroup[]
 }
-export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
+export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]>
+  /** kind generation: the settings the user changed, per group. */
+  generation?: GenerationEdit[] }
 /** Where a conversation branched off. The source may live in another project or on another computer. */
 export interface SessionOrigin { session: string; message: string; at: number }
 export interface AgentSession {

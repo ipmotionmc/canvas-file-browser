@@ -15,7 +15,10 @@ type imageRequest struct {
 	ImageSize   string `json:"imageSize"`
 	Thinking    bool   `json:"thinking"`
 	Search      bool   `json:"search"`
-	model       model
+	// Quality is the tier of a model that has them, e.g. low, medium or high for GPT Image 2.
+	Quality string `json:"quality"`
+	promptRefs
+	model model
 }
 
 func (r *imageRequest) check(s *service, refs []reference) (bad *Failure) {
@@ -32,6 +35,12 @@ func (r *imageRequest) check(s *service, refs []reference) (bad *Failure) {
 		return bad
 	}
 	if bad = r.model.check(r.AspectRatio, r.ImageSize, refs); bad != nil {
+		return bad
+	}
+	if r.Quality, bad = r.model.quality(r.Quality); bad != nil {
+		return bad
+	}
+	if r.Prompt, bad = r.render(r.model, r.Prompt, refs, false); bad != nil {
 		return bad
 	}
 	if (r.Thinking && !r.model.Thinking) || (r.Search && !r.model.Search) {
@@ -58,6 +67,9 @@ func (r reference) base64() (string, error) {
 }
 
 func (s *service) image(ctx context.Context, r imageRequest, refs []reference) (any, *Failure) {
+	if r.model.API == "gpt-image" {
+		return s.gptImage(ctx, r, refs)
+	}
 	parts := []any{map[string]any{"text": "Generate an image based on the following description. Output only an image.\n\n" + r.Prompt}}
 	for _, ref := range refs {
 		data, err := ref.base64()

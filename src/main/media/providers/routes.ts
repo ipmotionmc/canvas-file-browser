@@ -17,10 +17,11 @@ export const routes = {
   },
 } satisfies Record<Channel, { origin: string; tasks: string; assets: string }>
 
+/** With keys on this computer only the request shapes written here run: Gemini pictures and Seedance videos. */
 export const offered = (channel: Channel, kind: 'image' | 'video') =>
-  mediaModels.filter((m) => m.kind === kind && m.upstream[channel]).map((m) => m.id)
+  mediaModels.filter((m) => m.kind === kind && m.upstream[channel] && (m.api === 'gemini' || m.api === 'seedance')).map((m) => m.id)
 export function upstreamModel(channel: Channel, id: string) {
-  const name = mediaModel(id)?.upstream[channel]
-  if (!name) throw new MediaError('当前供应商未提供此模型，未提交')
+  const model = mediaModel(id), name = model?.upstream[channel]
+  if (!name || !(model.api === 'gemini' || model.api === 'seedance')) throw new MediaError('当前供应商未提供此模型，未提交')
   return name
 }

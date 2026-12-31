@@ -7,6 +7,8 @@ export interface MediaModel {
   kind: MediaKind
   label: string
   default?: boolean
+  /** Used when the default is not offered. */
+  backup?: boolean
   /** Model name on each gateway. A gateway without an entry does not offer the model. */
   upstream: Partial<Record<'ppio' | 'novita' | 'volcengine', string>>
   /** "auto" leaves the choice to the model. */
@@ -24,19 +26,57 @@ export interface MediaModel {
   infersTask?: boolean
   thinking?: boolean
   search?: boolean
+  /** The request shape: gemini, gpt-image, seedance, pixverse or seed-audio. */
+  api: 'gemini' | 'gpt-image' | 'seedance' | 'pixverse' | 'seed-audio'
+  /** Shapes per size where they differ from ratios, e.g. GPT Image 2 at 4K. */
+  ratiosBySize?: Record<string, string[]>
+  /** A price tier besides the size. */
+  qualities?: string[]
+  defaultQuality?: string
+  /** Video modes offered; all three when unset. */
+  modes?: ('text' | 'reference' | 'frames')[]
+  /** How the prompt names a reference: "Image 2" unless ref ("@ref3"). */
+  prompt?: 'ref'
+  /** A video from frames keeps the first frame's shape. */
+  followsFrames?: boolean
+  /** Pictures frames mode takes: a first and a last frame unless 1. */
+  frames?: number
+  /** The length must be given; the model does not choose it. */
+  fixedDuration?: boolean
 }
 export const mediaModels = catalog.models as MediaModel[]
-export const defaultModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
+export const defaultModel = { image: 'nano-banana-2', video: 'pixverse-v7', audio: 'seed-audio-1.5' } as const
+/** What a job saved without a model was made with: the default until PixVerse V7 took its place. */
+export const legacyModel = { image: 'nano-banana-2', video: 'seedance-2.0', audio: 'seed-audio-1.5' } as const
 export const AUTO_DURATION = -1
 export const mediaModel = (id: string) => mediaModels.find(m => m.id === id)
+/** The default where the service offers it, else the backup, else whatever it offers. All are offered when it does not say. */
+export function offeredDefault(kind: MediaKind, offered?: string[]): string {
+  const ok = (id: string) => !offered || offered.includes(id)
+  if (ok(defaultModel[kind])) return defaultModel[kind]
+  const own = mediaModels.filter(m => m.kind === kind && ok(m.id))
+  return (own.find(m => m.backup) ?? own[0])?.id ?? defaultModel[kind]
+}
 const of = (kind: MediaKind) => mediaModels.filter(m => m.kind === kind)
 const union = (kind: MediaKind, field: 'ratios' | 'sizes') => [...new Set(of(kind).flatMap(m => m[field]))] as [string, ...string[]]
 export const modelIds = (kind: MediaKind) => of(kind).map(m => m.id) as [string, ...string[]]
 export const modelRatios = { image: union('image', 'ratios'), video: union('video', 'ratios') }
 export const modelSizes = { image: union('image', 'sizes'), video: union('video', 'sizes') }
+export const modelQualities = [...new Set(mediaModels.flatMap(m => m.qualities ?? []))] as [string, ...string[]]
+/** The tier used when none was picked, or undefined for a model without tiers. */
+export const modelQuality = (model: MediaModel, asked?: string) => model.qualities?.length ? asked ?? model.defaultQuality ?? model.qualities[0] : undefined
+/** The key of its price: the size, and the tier for a model that has them, e.g. "2K/medium". */
+export const priceKey = (id: string, size: string, quality?: string) => {
+  const tier = modelQuality(mediaModel(id)!, quality)
+  return tier ? size + '/' + tier : size
+}
+/** Shapes the model offers at a size. */
+export const ratiosAt = (model: MediaModel, size?: string) => (size && model.ratiosBySize?.[size]) || model.ratios
+export const modeOffered = (model: MediaModel, mode?: string) => !mode || !model.modes || model.modes.includes(mode as never)
 export const maxVideoSeconds = Math.max(...of('video').map(m => m.duration!.max))
+export const minVideoSeconds = Math.min(...of('video').map(m => m.duration!.min))
 /** Used when no shape was chosen. */
-export const defaultRatio = (id: string, mode?: string) => mode === 'frames' && mediaModel(id)?.infersTask ? 'auto' : '16:9'
+export const defaultRatio = (id: string, mode?: string) => mode === 'frames' && (mediaModel(id)?.infersTask || mediaModel(id)?.followsFrames) ? 'auto' : '16:9'
 export const maxReferences = (model: MediaModel) => Object.values(model.references).reduce((a, b) => a + b, 0)
 /** Across every model of a kind, for schemas that are checked per model afterwards. */
 export const mostReferences = { image: Math.max(...of('image').map(maxReferences)), video: Math.max(...of('video').map(maxReferences)) }
@@ -53,7 +93,8 @@ export function modelReferenceIssue(id: string, mode: string | undefined, kinds:
   if (!model) return '不支持此生成模型'
   if (mode === 'text') return kinds.length ? '文生视频不接受参考素材，请改用 reference 模式' : undefined
   if (mode === 'frames') return !kinds.length || kinds.length > 2 || kinds.some(k => k !== 'image')
-    ? '首尾帧模式需要一张首帧图片，可再加一张尾帧图片，不能混用其他素材' : undefined
+    ? '首尾帧模式需要一张首帧图片，可再加一张尾帧图片，不能混用其他素材'
+    : model.frames === 1 && kinds.length > 1 ? model.label + ' 只支持首帧，不支持尾帧' : undefined
   for (const kind of ['image', 'video', 'audio'] as const) {
     const most = model.references[kind]
     if (kinds.filter(k => k === kind).length > most)
@@ -66,13 +107,17 @@ export function modelReferenceIssue(id: string, mode: string | undefined, kinds:
 export const durationLabel = (seconds: number) => seconds === AUTO_DURATION ? '自动时长' : seconds + ' 秒'
 
 /** The combination is checked per model: the fast variants stop at 720p, for example. */
-export function modelIssue(id: string, options: { mode?: string; ratio?: string; size?: string; seconds?: number; thinking?: boolean; search?: boolean }) {
+export function modelIssue(id: string, options: { mode?: string; ratio?: string; size?: string; seconds?: number; thinking?: boolean; search?: boolean; quality?: string }) {
   const model = mediaModel(id)
   if (!model) return '不支持此生成模型'
-  const { mode, ratio, size, seconds, thinking, search } = options
+  const { mode, ratio, size, seconds, thinking, search, quality } = options
+  if (!modeOffered(model, mode)) return model.label + ' 不支持' + ({ text: '文生视频', reference: '参考素材', frames: '首尾帧' } as Record<string, string>)[mode!]
   if (ratio && !model.ratios.includes(ratio)) return model.label + ' 不支持画幅 ' + ratio
+  if (ratio && size && !ratiosAt(model, size).includes(ratio)) return `${model.label} 的 ${size} 只支持画幅 ${ratiosAt(model, size).join('、')}`
+  if (quality && !model.qualities?.includes(quality)) return model.qualities?.length ? model.label + ' 不支持质量 ' + quality : model.label + ' 不支持选择质量'
   if (ratio && ratio !== 'auto' && defaultRatio(id, mode) === 'auto') return model.label + ' 的首尾帧视频跟随首帧画幅，请选择自适应'
   if (size && !model.sizes.includes(size)) return model.label + ' 不支持 ' + size
+  if (seconds === AUTO_DURATION && model.fixedDuration) return model.label + ' 需要指定时长，不能由模型自动决定'
   if (seconds !== undefined && seconds !== AUTO_DURATION && model.duration && (seconds < model.duration.min || seconds > model.duration.max))
     return `${model.label} 的时长需为 ${model.duration.min}–${model.duration.max} 秒，或由模型自动决定`
   if ((thinking && !model.thinking) || (search && !model.search)) return model.label + ' 不支持这项参数'

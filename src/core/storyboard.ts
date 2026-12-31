@@ -1,4 +1,4 @@
-import { defaultModel, mediaModel } from './mediaModels'
+import { mediaModel } from './mediaModels'
 import type { CsvColumn } from './csvTable'
 import { nextSeedName, seedFormat, seedSchema, type Seed } from './seed'
 import { materialDraft, shotDraft, type Material, type ShotDraft, type ShotRow } from './shotDraft'
@@ -21,7 +21,9 @@ export function draftSeed({ kind, text, refs, title, duration, aspectRatio }: Sh
   }
   const unique = [...new Set(pathsForShot.values())]
   const references = unique.map((path) => ({ path, kind: 'image' as const }))
-  if (references.length > mediaModel(defaultModel[kind])!.references.image) throw Error('参考图过多，请减少图片数量')
+  // Tables keep Seedance 2.0 for video: their lengths and references were planned for it.
+  const model = kind === 'image' ? 'nano-banana-2' : 'seedance-2.0'
+  if (references.length > mediaModel(model)!.references.image) throw Error('参考图过多，请减少图片数量')
   let prompt = text.replace(/@「([^」]+)」/g, (_, ref: string) => {
     const path = pathsForShot.get(ref) ?? unique.find((p) => p === ref)
     if (!path) throw Error('请一并选取参考图 ' + ref + ' 或移除引用')
@@ -42,7 +44,7 @@ export function draftSeed({ kind, text, refs, title, duration, aspectRatio }: Sh
     prompt,
     references,
     outputName: base + (kind === 'image' ? '.png' : '.mp4'),
-    model: kind === 'image' ? 'nano-banana-2' : 'seedance-2.0',
+    model,
     parameters:
       kind === 'image'
         ? { imageSize: '2K', aspectRatio }

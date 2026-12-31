@@ -1,4 +1,5 @@
 import { Gateway } from '../src/main/media/providers/transport.ts'
+import { approveGenerations } from './approveGenerations.mts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
@@ -105,7 +106,7 @@ test('multiple shots keep two slots busy, restore provider handles and continue 
   assert.equal(status.completed, 3)
   assert.equal(status.shots[0].image.outputPath, 'frame-1.jpg')
   assert.deepEqual(status.shots[0].video.references, ['frame-1.jpg'])
-  assert.equal((await next.call('media_sequence', plan)).success, true)
+  const repeat = await next.call('media_sequence', plan); assert.equal(repeat.success, true, repeat.text)
   await again.settle()
   assert.deepEqual(
     images.sort(),
@@ -244,7 +245,7 @@ test(
         directory: join(root, 'agent'),
         currentRoot: () => scope.cwd,
         media: service,
-        emit: () => {},
+        emit: approveGenerations(() => agent),
         detect: async () => [{ provider: 'codex', available: true, executable: '/fake' }],
         runners: { codex: runner, claude: runner },
       })
@@ -349,7 +350,7 @@ test('queued sequences reserve their turn budget and can be stopped from their o
     directory: join(root, 'agent'),
     currentRoot: () => scope.cwd,
     media,
-    emit: () => {},
+    emit: approveGenerations(() => agent),
     detect: async () => [{ provider: 'codex', available: true, executable: '/fake' }],
     runners: { codex: runner, claude: runner },
   })

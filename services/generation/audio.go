@@ -14,8 +14,9 @@ type audioRequest struct {
 	Loudness   int    `json:"loudness"`
 	Pitch      int    `json:"pitch"`
 	Subtitles  bool   `json:"subtitles"`
-	model      model
-	withVideo  bool // a reference video costs more per minute
+	promptRefs
+	model     model
+	withVideo bool // a reference video costs more per minute
 }
 
 // audioMinutes is the longest track Seed Audio makes, and what a track is held at.
@@ -42,6 +43,9 @@ func (r *audioRequest) check(s *service, refs []reference) (bad *Failure) {
 		return bad
 	}
 	if bad = r.model.check("", r.Format, refs); bad != nil {
+		return bad
+	}
+	if r.Prompt, bad = r.render(r.model, r.Prompt, refs, false); bad != nil {
 		return bad
 	}
 	if r.SpeechRate < -50 || r.SpeechRate > 100 || r.Loudness < -50 || r.Loudness > 100 || r.Pitch < -12 || r.Pitch > 12 {

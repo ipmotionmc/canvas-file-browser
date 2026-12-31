@@ -23,6 +23,15 @@ keys:
   ppio: ""
   novita: ""
   volcengine: ""
+  pixverse: ""   # PixVerse V7 视频，填写后启用
+
+# 换一个供应商的地址。PixVerse 国内账号用国内站（密钥和素材编号只在开通它的站点有效）：
+# origins:
+#   pixverse: https://app-api.pixverseai.cn
+
+# 同一个模型有多个供应商时，指定其中一个。例如 GPT Image 2 只在 novita 提供，image.provider 不是 novita 时：
+# prefer:
+#   gpt-image-2: novita
 
 # 只让某个密钥用于部分类型，例如火山方舟只付音频：only: { volcengine: [audio] }。不写则不限。
 # only:
@@ -52,7 +61,7 @@ accounts:
   token: ""      # 与官网后端 MEDIA_SERVICE_TOKEN 相同，不少于 32 位
   ledger: /data/charges.json   # 视频任务与扣费的对应关系，重启后仍能结算
 
-# 价格，单位是媒体积分：图片按张（键为尺寸），视频按秒（键为分辨率），
+# 价格，单位是媒体积分：图片按张（键为尺寸，有质量档的模型写成 尺寸/质量，例如 "2K/medium"），视频按秒（键为分辨率），
 # 音频按分钟（键为 text；带参考视频时用 video，火山方舟对它收费更高）。
 # 没有定价的模型或规格不能用唐伯虎账号生成。时长选"自动"的视频先按最长时长预扣，完成后按实际时长结算。
 # 音频先按 6 分钟预扣，完成后按火山方舟返回的实际时长结算，不足 1 积分的部分进为 1 积分。
@@ -61,3 +70,6 @@ prices:
   seedance-2.0: { "480p": 40, "720p": 80, "1080p": 160 }
   seedance-2.0-fast: { "480p": 25, "720p": 50, "1080p": 100 }
   seed-audio-1.5: { "text": 150, "video": 900 }
+  # PixVerse 还按参考视频的时长收费：带参考视频时多预扣 30 秒，完成后按 成片 + 参考视频 的实际秒数结算。
+  pixverse-v7: { "480p": 16, "720p": 32, "1080p": 64, "2k": 120 }
+  gpt-image-2: { "1K/low": 4, "1K/medium": 25, "1K/high": 96, "2K/low": 12, "2K/medium": 96, "2K/high": 380, "4K/low": 22, "4K/medium": 190, "4K/high": 750 }

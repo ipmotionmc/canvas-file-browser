@@ -135,15 +135,16 @@ test('the 2.5 and 2.6 families follow their own limits', () => {
   assert.ok(!video({ resolution: '480p' }, { model }).success)
   assert.ok(!video({ durationSeconds: 31 }, { model }).success)
   // The older models keep theirs.
-  assert.ok(!video({ durationSeconds: 16 }).success)
-  assert.ok(!video({ mode: 'reference' }, { references: pictures.slice(0, 10) }).success)
-  assert.ok(!video({ mode: 'reference' }, { references: [{ path: 'a.mp3', kind: 'audio' }] }).success)
+  const older = 'seedance-2.0'
+  assert.ok(!video({ durationSeconds: 16 }, { model: older }).success)
+  assert.ok(!video({ mode: 'reference' }, { model: older, references: pictures.slice(0, 10) }).success)
+  assert.ok(!video({ mode: 'reference' }, { model: older, references: [{ path: 'a.mp3', kind: 'audio' }] }).success)
   assert.match(modelReferenceIssue('seedance-2.5-flash', 'reference', pictures.map(() => 'image'))!, /最多引用 10 份图片/)
   const file = { path: '', relativePath: 'a.mp4', mime: 'video/mp4', kind: 'video' as const, bytes: 1, duration: 25, width: 4096, height: 2160 }
   const gateway = { minPixels: 407696, maxPixels: 8295044 }
   assert.doesNotThrow(() => validateReferences('video', [file], 'reference', gateway, model))
-  assert.throws(() => validateReferences('video', [file], 'reference', gateway), /2–15 秒/)
-  assert.throws(() => validateReferences('video', [{ ...file, duration: 10 }], 'reference', gateway), /过高/)
+  assert.throws(() => validateReferences('video', [file], 'reference', gateway, older), /2–15 秒/)
+  assert.throws(() => validateReferences('video', [{ ...file, duration: 10 }], 'reference', gateway, older), /过高/)
   assert.doesNotThrow(() => validateReferences('audio', [{ ...file, width: 1920, height: 1080 }]))
   assert.throws(() => validateReferences('audio', [{ ...file, width: 2560, height: 1440 }]), /过高/)
   assert.throws(() => validateReferences('video', [file, file], 'reference', gateway, model), /总时长不超过 30 秒/)

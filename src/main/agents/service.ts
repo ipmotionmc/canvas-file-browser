@@ -28,6 +28,14 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
+import { generationSettings } from '../media/confirm'
+
+/** One plain object per group, holding only settings with plain values. The media tools check the values. */
+export function generationEdits(value: unknown, groups: number) {
+  return Array.isArray(value) && value.length <= groups && value.every(edit => edit === null || edit === undefined ||
+    (typeof edit === 'object' && !Array.isArray(edit) && Object.entries(edit).every(([key, v]) =>
+      (generationSettings as string[]).includes(key) && ['string', 'number', 'boolean'].includes(typeof v) && String(v).length <= 80)))
+}
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
 interface Dependencies {
@@ -483,7 +491,7 @@ export class AgentService {
             return Promise.resolve({ approved: true })
           const id = randomUUID()
           session.requests.push({ ...request, id })
-          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : '等待你补充信息'; delete session.activityKind;
+          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : request.kind === 'generation' ? '等待你确认生成参数' : '等待你补充信息'; delete session.activityKind;
           const answer = new Promise<AgentAnswer>(resolve => run.answers.set(id, resolve))
           this.publish(session, true)
           return answer
@@ -506,6 +514,8 @@ export class AgentService {
       }, {once:true})
       const media = this.deps.media?.bridge(scope, undefined, {
         signal,
+        // Generating costs the user's credits: they check the model, shape, size and length first.
+        confirm: generation => sink.request({ kind: 'generation', title: '确认生成', detail: '', generation }),
         report: (id, state, text, path) => {
           if (signal.aborted) return
           if (state === 'failed') assemblyError = text
@@ -628,8 +638,10 @@ export class AgentService {
     if (!resolve || !run || typeof answer?.approved !== 'boolean') throw new Error('这条请求已结束')
     const request = session.requests.find(request => request.id === requestId)!
     if (answer.allowForTurn && (answer.allowForTurn !== true || !answer.approved ||
-        session.provider !== 'codex' || request.kind !== 'approval' || !request.turnApproval))
+        !(request.kind === 'generation' || (session.provider === 'codex' && request.kind === 'approval' && request.turnApproval))))
       throw new Error('这条请求不支持本轮授权')
+    if (answer.approved && request.kind === 'generation' && answer.generation !== undefined && !generationEdits(answer.generation, request.generation?.length ?? 0))
+      throw new Error('生成参数无效，请重新选择')
     if (answer.approved && request.kind === 'question') {
       for (const question of request.questions ?? []) {
         const values = answer.answers?.[question.id]

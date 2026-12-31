@@ -1,4 +1,4 @@
-import { defaultModel, mediaModels } from '@core/mediaModels'
+import { mediaModels, offeredDefault } from '@core/mediaModels'
 import { randomUUID } from 'node:crypto'
 import { assemblySchema, type AssemblyPlan } from './assemblyPlan'
 import type { AssemblyResult } from './assembly'
@@ -24,6 +24,8 @@ import {
 export interface AssemblyContext {
   signal: AbortSignal
   report(id: string, state: 'running' | 'failed' | 'completed', text: string, file?: string): void
+  /** Set when a person is there to check what the agent is about to generate. */
+  confirm?: import('./confirm').Confirm
 }
 
 interface SessionActions {
@@ -60,7 +62,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
             ...capabilities,
             assembly: await actions.assemblyAvailable(),
             models: mediaModels.filter((m) => !capabilities.models || capabilities.models.includes(m.id))
-              .map(({ upstream: _, ...model }) => ({ ...model, default: model.id === defaultModel[model.kind] })),
+              .map(({ upstream: _, ...model }) => ({ ...model, default: model.id === offeredDefault(model.kind, capabilities.models) })),
             videoLimits: {
               modes: ['text', 'reference', 'frames'],
               referenceImage: referenceImageLimits,

@@ -1,10 +1,11 @@
-import { defaultModel, mediaModel, type MediaKind } from '@core/mediaModels'
+import { legacyModel, mediaModel, offeredDefault, type MediaKind } from '@core/mediaModels'
 import { randomUUID, createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { jobActive, taskLimit, type ProjectJob } from '@core/media'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { z } from 'zod'
 import { createMediaBridge, type AssemblyContext } from './agentBridge'
+import { Confirmations } from './confirm'
 import { SequenceQueue, SlotsFull } from './sequences'
 import type { AssemblyPlan } from './assemblyPlan'
 import { assemble } from './assembly'
@@ -14,6 +15,7 @@ import { channelSchema, legacyVideoChannel, type Channel, type GenerationProvide
 import {
   jobLimits,
   imageSchema,
+  sequenceSchema,
   videoSchema,
   audioSchema,
   inputIssue,
@@ -96,7 +98,7 @@ export class MediaService {
   /** Finished results, for counting. */
   *produced() {
     for (const { state, kind, model, createdAt, cwd, sessionId, linkedSessionId } of this.jobs.values())
-      if (state === 'succeeded') yield { kind, model: model ?? defaultModel[kind], at: createdAt, cwd, session: linkedSessionId ?? sessionId }
+      if (state === 'succeeded') yield { kind, model: model ?? legacyModel[kind], at: createdAt, cwd, session: linkedSessionId ?? sessionId }
   }
   async initialize() {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
@@ -283,10 +285,11 @@ export class MediaService {
         'audio', audioSchema.parse({ ...common, speechRate, loudness, pitch, subtitles }), { seed, path }
       )
     }
-    const model = { aspectRatio: seed.parameters.aspectRatio, ...(seed.model !== defaultModel[seed.kind] && { model: seed.model }) }
+    // Always named: what the service takes for the default depends on what it offers.
+    const model = { aspectRatio: seed.parameters.aspectRatio, model: seed.model }
     const input =
       seed.kind === 'image'
-        ? imageSchema.parse({ ...common, ...model, imageSize: seed.parameters.imageSize,
+        ? imageSchema.parse({ ...common, ...model, imageSize: seed.parameters.imageSize, quality: seed.parameters.quality,
             thinking: seed.parameters.thinking, search: seed.parameters.search })
         : videoSchema.parse({
             ...common, ...model,
@@ -393,6 +396,12 @@ export class MediaService {
   }
   bridge(scope: MediaScope, progress?: (job: MediaJobView) => void, context?: AssemblyContext): MediaToolBridge {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
+    const confirmations = new Confirmations(context?.confirm)
+    const turn = scope.sessionId + ':' + scope.turnId
+    const ask = async <T extends ImageInput | VideoInput | AudioInput>(kind: MediaKind, input: T) => {
+      const named = this.named(kind, input)
+      return this.submit(scope, kind, await confirmations.single(turn, kind, named, this.submitted(scope, named.requestId)))
+    }
     return createMediaBridge({
       capabilities: () => this.freshCapabilities(),
       remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video'), audio: this.remaining(scope, 'audio') }),
@@ -403,12 +412,16 @@ export class MediaService {
           () => false
         ),
       assemble: (plan, notify) => this.render(scope, plan, context?.signal ?? this.shutdown.signal, notify),
-      sequence: (input) => this.sequences.enqueue(scope, input, context?.signal),
+      sequence: async (input) => {
+        // Through the schema again, so a plan read back from disk compares equal key for key.
+        const named = sequenceSchema.parse({ ...input, shots: input.shots.map(s => ({ ...s, video: this.named('video', s.video), ...(s.image && { image: this.named('image', s.image) }) })) })
+        return this.sequences.enqueue(scope, await confirmations.plan(turn, named, this.sequences.has(scope, input.requestId)), context?.signal)
+      },
       sequenceStatus: ({ requestId, waitSeconds, stop }) =>
         this.sequences.status(scope, requestId, waitSeconds, stop, context?.signal),
-      image: (input) => this.submit(scope, 'image', input),
-      video: (input) => this.submit(scope, 'video', input),
-      audio: (input) => this.submit(scope, 'audio', input),
+      image: (input) => ask('image', input),
+      video: (input) => ask('video', input),
+      audio: (input) => ask('audio', input),
       status: (id, waitSeconds) => this.status(scope, id, waitSeconds),
     })
   }
@@ -517,6 +530,16 @@ export class MediaService {
     this.writes = next
     return next
   }
+  /** The model is named before anything else sees the request: the default where the service offers it, else one it does. */
+  private named<T extends object>(kind: MediaKind, input: T): T {
+    if (kind === 'audio' || ('model' in input && input.model)) return input
+    return { ...input, model: offeredDefault(kind, this.provider.capabilities().models) }
+  }
+  /** A request ID this conversation turn already sent: asking again only fetches it. */
+  private submitted(scope: MediaScope, requestId: string) {
+    return this.admissions.has(JSON.stringify([scope.sessionId, scope.turnId, requestId])) ||
+      [...this.jobs.values()].some((j) => j.sessionId === scope.sessionId && j.turnId === scope.turnId && j.requestId === requestId)
+  }
   private submit(
     scope: MediaScope,
     kind: MediaKind,
@@ -555,7 +578,7 @@ export class MediaService {
     const refs = await referencesFor(cwd, draft ? '' : input.prompt, input.references)
     const issue = inputIssue(kind, input, refs.map((r) => r.kind))
     if (issue) throw new MediaError(issue)
-    const model = ('model' in input && input.model) || defaultModel[kind]
+    const model = ('model' in input && input.model) || offeredDefault(kind, this.provider.capabilities().models)
     if (caps.models && !caps.models.includes(model)) throw new MediaError((mediaModel(model)?.label ?? model) + ' 未在当前生成服务启用')
     validateReferences(kind, refs, 'mode' in input ? input.mode : undefined, caps.referenceVideo, model)
     if (kind === 'video' && refs.length && !caps.references) throw new MediaError('参考视频的素材上传服务尚未配置')

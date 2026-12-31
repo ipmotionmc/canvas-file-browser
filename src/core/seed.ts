@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { MediaJobView } from './media'
 import type { Entry } from './types'
-import { AUTO_DURATION, audioReferenceIssue, defaultModel, durationLabel, modelIds, modelIssue, maxVideoSeconds, modelRatios, modelReferenceIssue, modelSizes, mostReferences } from './mediaModels'
+import { AUTO_DURATION, audioReferenceIssue, defaultModel, durationLabel, modelIds, modelIssue, maxVideoSeconds, minVideoSeconds, modelQualities, modelRatios, modelReferenceIssue, modelSizes, mostReferences, priceKey } from './mediaModels'
 import type { MediaWork } from './mediaPrice'
 
 export const seedSuffix = '.seed.json'
@@ -67,6 +67,7 @@ export const seedSchema = z
       parameters: z.strictObject({
         aspectRatio: z.enum(modelRatios.image),
         imageSize: z.enum(modelSizes.image),
+        quality: z.enum(modelQualities).optional(),
         thinking: z.literal(true).optional(),
         search: z.literal(true).optional(),
       }),
@@ -81,7 +82,7 @@ export const seedSchema = z
         resolution: z.enum(modelSizes.video),
         // frames: the first reference opens the shot, an optional second one ends it.
         mode: z.enum(['text', 'reference', 'frames']),
-        durationSeconds: z.union([z.literal(AUTO_DURATION), z.number().int().min(4).max(maxVideoSeconds)]),
+        durationSeconds: z.union([z.literal(AUTO_DURATION), z.number().int().min(minVideoSeconds).max(maxVideoSeconds)]),
         generateAudio: z.boolean(),
         returnLastFrame: z.literal(true).optional(),
       }),
@@ -112,7 +113,7 @@ export const seedSchema = z
     /\.(mp3|wav)$/i.test(s.outputName) && !audioReferenceIssue(s.references.map((r) => r.kind))))
   .refine((s) => s.kind === 'audio' || !modelIssue(s.model, {
     ratio: s.parameters.aspectRatio,
-    ...(s.kind === 'image' ? { size: s.parameters.imageSize, thinking: s.parameters.thinking, search: s.parameters.search }
+    ...(s.kind === 'image' ? { size: s.parameters.imageSize, quality: s.parameters.quality, thinking: s.parameters.thinking, search: s.parameters.search }
       : { mode: s.parameters.mode, size: s.parameters.resolution, seconds: s.parameters.durationSeconds }),
   }))
 export type Seed = z.infer<typeof seedSchema>
@@ -232,7 +233,7 @@ export function draftContent(current: Seed, expected: Seed, next: Seed, file?: s
   if (new TextEncoder().encode(content).length > seedLimit) throw Error('提示词不能超过 128 KiB')
   return content
 }
-export const seedWork = (s: Seed): MediaWork => s.kind === 'image' ? { model: s.model, size: s.parameters.imageSize }
+export const seedWork = (s: Seed): MediaWork => s.kind === 'image' ? { model: s.model, size: priceKey(s.model, s.parameters.imageSize, s.parameters.quality) }
   : s.kind === 'video' ? { model: s.model, size: s.parameters.resolution, seconds: s.parameters.durationSeconds }
   : { model: s.model, size: s.references.some((r) => r.kind === 'video') ? 'video' : 'text' }
 export interface SeedCard {

@@ -4,7 +4,7 @@ import { AUTO_DURATION, durationLabel, mediaModel, type MediaModel } from '@core
 import type { SeedRef } from '@core/seed'
 import { useT } from '../preferences/i18n'
 import { Popover } from '../ui/Popover'
-import { kindOf, ratioLabel, ratioOf, sizeLabel, ratiosOf, referenceIssue, type Mode, type Settings } from './generation'
+import { kindOf, qualityLabel, ratioLabel, ratioOf, sizeLabel, ratiosOf, referenceIssue, type Mode, type Settings } from './generation'
 import './generation.css'
 
 const tabs = { video: '参考生成', frames: '首尾帧' } as const
@@ -57,10 +57,10 @@ export function SettingsButton({ mode, locked, settings, open, toggle, change: s
   const tr = useT()
   const button = useRef<HTMLButtonElement>(null)
   const model = mediaModel(settings.model)!, kind = kindOf(mode)
-  const ratio = ratioOf(mode, settings), ratios = ratiosOf(mode, model)
+  const ratio = ratioOf(mode, settings), ratios = ratiosOf(mode, model, settings.size)
   const tuned = [settings.speechRate, settings.pitch, settings.loudness].some(Boolean)
   const summary = kind === 'audio' ? [settings.size.toUpperCase(), tuned ? tr('已调音') : '', settings.subtitles ? tr('字幕') : '']
-    : [tr(ratioLabel(ratio)), sizeLabel(settings.size), kind === 'video' ? seconds(tr, settings.seconds) : '', settings.thinking ? tr('深度思考') : '', settings.search ? tr('联网搜索') : '']
+    : [tr(ratioLabel(ratio)), sizeLabel(settings.size), kind === 'image' && settings.quality ? tr(qualityLabel(settings.quality)) : '', kind === 'video' ? seconds(tr, settings.seconds) : '', settings.thinking ? tr('深度思考') : '', settings.search ? tr('联网搜索') : '']
   const lastSeconds = useRef(settings.seconds > 0 ? settings.seconds : 8)
   if (settings.seconds > 0) lastSeconds.current = settings.seconds
   return <>
@@ -80,12 +80,16 @@ export function SettingsButton({ mode, locked, settings, open, toggle, change: s
         <Chips label={tr('尺寸')} value={settings.size} choose={size => set({ size })}
           options={model.sizes.map(value => ({ value, label: kind === 'audio' ? value.toUpperCase() : sizeLabel(value) }))} />
       </Section>}
+      {kind === 'image' && !!model.qualities?.length && <Section label={tr('质量')}>
+        <Chips label={tr('质量')} value={settings.quality} choose={quality => set({ quality })}
+          options={model.qualities.map(value => ({ value, label: tr(qualityLabel(value)) }))} />
+      </Section>}
       {model.duration && <Section label={tr('时长')} value={seconds(tr, settings.seconds)}>
         <div className="gen-duration">
           <Slider label={tr('时长')} min={model.duration.min} max={model.duration.max} value={lastSeconds.current} text={durationLabel(settings.seconds)}
             disabled={settings.seconds === AUTO_DURATION} change={value => set({ seconds: value })} />
-          <button type="button" className="gen-auto" aria-pressed={settings.seconds === AUTO_DURATION} title={tr('由模型决定合适的时长')}
-            onClick={() => set({ seconds: settings.seconds === AUTO_DURATION ? lastSeconds.current : AUTO_DURATION })}>{tr('自动')}</button>
+          {!model.fixedDuration && <button type="button" className="gen-auto" aria-pressed={settings.seconds === AUTO_DURATION} title={tr('由模型决定合适的时长')}
+            onClick={() => set({ seconds: settings.seconds === AUTO_DURATION ? lastSeconds.current : AUTO_DURATION })}>{tr('自动')}</button>}
         </div>
       </Section>}
       {kind === 'audio' && <>
@@ -113,6 +117,9 @@ const captions: Record<string, string> = {
   'seedance-2.0': '画质优先 · 15 秒 · 4K',
   'seedance-2.0-fast': '速度更快 · 15 秒 · 720p',
   'seedance-2.0-mini': '费用更低 · 15 秒 · 720p',
+  'pixverse-v7': '费用更低 · 60 秒 · 2K',
+  'gpt-image-2': '擅长文字和版式 · 可选质量',
+  'nano-banana-2': '速度快 · 4K',
 }
 export function ModelButton({ models, value, open, issue, toggle, choose }: { models: MediaModel[]; issue: (id: string) => string | undefined; value: string; open: boolean; toggle: (open: boolean) => void; choose: (id: string) => void }) {
   const tr = useT()

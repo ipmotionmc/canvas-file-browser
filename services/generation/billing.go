@@ -49,9 +49,21 @@ type bill struct {
 
 type billed interface{ bill() bill }
 
-func (r *imageRequest) bill() bill { return bill{kind: "image", model: r.model, size: r.ImageSize} }
+// A model with quality tiers prices each size per tier, e.g. "2K/medium".
+func (r *imageRequest) bill() bill {
+	size := r.ImageSize
+	if r.Quality != "" {
+		size += "/" + r.Quality
+	}
+	return bill{kind: "image", model: r.model, size: size}
+}
 func (r *videoRequest) bill() bill {
-	return bill{kind: "video", model: r.model, size: r.Resolution, seconds: r.DurationSeconds}
+	b := bill{kind: "video", model: r.model, size: r.Resolution, seconds: r.DurationSeconds}
+	// PixVerse charges reference clips' length too. It is known when done, so the most they may add is held.
+	if r.model.API == "pixverse" && r.withClips && b.seconds > 0 {
+		b.seconds += r.model.ClipSeconds
+	}
+	return b
 }
 func (r *audioRequest) bill() bill {
 	if r.withVideo {

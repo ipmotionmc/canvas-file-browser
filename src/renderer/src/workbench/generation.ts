@@ -1,4 +1,4 @@
-import { audioReferenceIssue, AUTO_DURATION, defaultModel, defaultRatio, durationLabel, maxReferences, mediaModel, mediaModels, type MediaKind, type MediaModel } from '@core/mediaModels'
+import { audioReferenceIssue, AUTO_DURATION, defaultModel, defaultRatio, durationLabel, maxReferences, mediaModel, mediaModels, modelQuality, ratiosAt, type MediaKind, type MediaModel } from '@core/mediaModels'
 import type { Seed, SeedRef } from '@core/seed'
 
 /** What the user is making. First and last frames are a way to make a video, so they get their own tab. */
@@ -11,6 +11,8 @@ export interface Settings {
   model: string
   ratio: string
   size: string
+  /** The tier of a model that has them, else empty. */
+  quality: string
   seconds: number
   sound: boolean
   lastFrame: boolean
@@ -22,7 +24,7 @@ export interface Settings {
   subtitles: boolean
 }
 const defaults: Record<MediaKind, Settings> = Object.fromEntries((['image', 'video', 'audio'] as const).map(kind => [kind, {
-  model: defaultModel[kind], ratio: '16:9', size: { image: '2K', video: '720p', audio: 'mp3' }[kind], seconds: 8, sound: true, lastFrame: false,
+  model: defaultModel[kind], ratio: '16:9', size: { image: '2K', video: '720p', audio: 'mp3' }[kind], quality: '', seconds: 8, sound: true, lastFrame: false,
   thinking: false, search: false, speechRate: 0, pitch: 0, loudness: 0, subtitles: false,
 }])) as Record<MediaKind, Settings>
 
@@ -31,11 +33,15 @@ export function fit(settings: Settings): Settings {
   const model = mediaModel(settings.model)
   if (!model) return settings
   const { duration } = model
+  const size = model.sizes.includes(settings.size) ? settings.size : model.sizes.includes(defaults[model.kind].size) ? defaults[model.kind].size : model.sizes[0]
+  const shapes = ratiosAt(model, size)
+  const seconds = settings.seconds === AUTO_DURATION && model.fixedDuration ? 8 : settings.seconds
   return {
     ...settings,
-    ratio: !model.ratios.length || model.ratios.includes(settings.ratio) ? settings.ratio : '16:9',
-    size: model.sizes.includes(settings.size) ? settings.size : defaults[model.kind].size,
-    seconds: !duration || settings.seconds === AUTO_DURATION ? settings.seconds : Math.min(duration.max, Math.max(duration.min, Math.round(settings.seconds) || duration.min)),
+    ratio: !shapes.length || shapes.includes(settings.ratio) ? settings.ratio : shapes.includes('16:9') ? '16:9' : shapes[0],
+    size,
+    quality: modelQuality(model, model.qualities?.includes(settings.quality) ? settings.quality : undefined) ?? '',
+    seconds: !duration || seconds === AUTO_DURATION ? seconds : Math.min(duration.max, Math.max(duration.min, Math.round(seconds) || duration.min)),
     thinking: settings.thinking && !!model.thinking,
     search: settings.search && !!model.search,
   }
@@ -61,8 +67,8 @@ export function rememberSettings(settings: Record<MediaKind, Settings>) {
 }
 export function settingsOf(seed: Seed, base: Settings): Settings {
   if (seed.kind === 'image') {
-    const { aspectRatio: ratio, imageSize: size, thinking, search } = seed.parameters
-    return { ...base, model: seed.model, ratio, size, thinking: !!thinking, search: !!search }
+    const { aspectRatio: ratio, imageSize: size, quality, thinking, search } = seed.parameters
+    return fit({ ...base, model: seed.model, ratio, size, quality: quality ?? '', thinking: !!thinking, search: !!search })
   }
   if (seed.kind === 'video') {
     const { aspectRatio: ratio, resolution: size, durationSeconds: seconds, generateAudio: sound, returnLastFrame } = seed.parameters
@@ -73,24 +79,26 @@ export function settingsOf(seed: Seed, base: Settings): Settings {
 }
 
 /** Some models copy the first frame's shape, so there is nothing to choose. The saved choice is kept for other modes. */
-export const ratiosOf = (mode: Mode, model: MediaModel) => defaultRatio(model.id, mode) === 'auto' ? ['auto'] : model.ratios
+export const ratiosOf = (mode: Mode, model: MediaModel, size?: string) => defaultRatio(model.id, mode) === 'auto' ? ['auto'] : ratiosAt(model, size)
 export function ratioOf(mode: Mode, s: Settings) {
-  const model = mediaModel(s.model), ratios = model ? ratiosOf(mode, model) : []
+  const model = mediaModel(s.model), ratios = model ? ratiosOf(mode, model, s.size) : []
   return !ratios.length || ratios.includes(s.ratio) ? s.ratio : ratios[0]
 }
 export function parametersOf(mode: Mode, s: Settings, refs: number) {
-  if (mode === 'image') return { aspectRatio: s.ratio, imageSize: s.size, ...(s.thinking && { thinking: true }), ...(s.search && { search: true }) }
+  if (mode === 'image') return { aspectRatio: ratioOf(mode, s), imageSize: s.size, ...(s.quality && mediaModel(s.model)?.qualities?.includes(s.quality) && { quality: s.quality }),
+    ...(s.thinking && { thinking: true }), ...(s.search && { search: true }) }
   if (mode === 'audio') return { ...(s.speechRate && { speechRate: s.speechRate }), ...(s.pitch && { pitch: s.pitch }),
     ...(s.loudness && { loudness: s.loudness }), ...(s.subtitles && { subtitles: true }) }
   return { mode: mode === 'frames' ? 'frames' : refs ? 'reference' : 'text', aspectRatio: ratioOf(mode, s), durationSeconds: s.seconds,
     resolution: s.size, generateAudio: s.sound, ...(s.lastFrame && { returnLastFrame: true }) }
 }
 
-export const sizeLabel = (size: string) => size === '4k' ? '4K' : size
+export const sizeLabel = (size: string) => size === '4k' || size === '2k' ? size.toUpperCase() : size
+export const qualityLabel = (quality: string) => ({ low: '低质量', medium: '中质量', high: '高质量' } as Record<string, string>)[quality] ?? quality
 export const ratioLabel = (ratio: string) => ratio === 'auto' ? '自适应' : ratio
 /** One line for the settings button, recipes and history. */
 export function seedSpec(seed: Seed): string[] {
-  if (seed.kind === 'image') return [ratioLabel(seed.parameters.aspectRatio), seed.parameters.imageSize, seed.parameters.thinking ? '深度思考' : '', seed.parameters.search ? '联网搜索' : ''].filter(Boolean)
+  if (seed.kind === 'image') return [ratioLabel(seed.parameters.aspectRatio), seed.parameters.imageSize, seed.parameters.quality ? qualityLabel(seed.parameters.quality) : '', seed.parameters.thinking ? '深度思考' : '', seed.parameters.search ? '联网搜索' : ''].filter(Boolean)
   if (seed.kind === 'video') return [seed.parameters.mode === 'frames' ? '首尾帧' : '', ratioLabel(seed.parameters.aspectRatio), sizeLabel(seed.parameters.resolution), durationLabel(seed.parameters.durationSeconds),
     seed.parameters.generateAudio ? '含声音' : '无声'].filter(Boolean)
   return [seed.parameters.durationSeconds ? seed.parameters.durationSeconds + ' 秒' : seed.outputName.split('.').at(-1)!.toUpperCase()]
