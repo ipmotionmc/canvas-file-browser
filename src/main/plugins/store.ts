@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { newer } from '@core/macRelease'
-import { isLook, lintManifest, lookLimits, may, opensOf, permissionPoints, platformNames, pointsOf, pluginId, requiredPermissions, serverTargets, type LookKind, type PluginInfo, type PluginManifest, type PluginPermission, type PluginPoint, type PluginScope, type ServerTarget } from '@core/plugins'
+import { addsOf, isLook, lintManifest, lookLimits, may, opensOf, permissionPoints, platformNames, pointsOf, pluginId, requiredPermissions, serverTargets, type LookKind, type PluginInfo, type PluginManifest, type PluginPermission, type PluginPoint, type PluginScope, type ServerTarget } from '@core/plugins'
 import { freeName } from '../localSource'
 import { atomicFile } from '../projectStorage'
 
@@ -27,6 +27,8 @@ const savedMore = z.object({
   sources: z.string().array().default([]),
   grants: z.record(z.string(), z.object({
     opens: z.string().array().optional(),
+    /** The points of other plugins it may add to. */
+    adds: z.string().array().optional(),
     /** The folder with its data. Another plugin with the same id has another one. */
     data: z.string().regex(/^[\w.-]+$/).optional(),
     /** The user lets every change run at once while it is written, also with the right to start programs. */
@@ -188,12 +190,12 @@ export class PluginStore {
       if (allowed && permissions.length && !this.more.grants[key]?.opens) { this.more.grants[key] = { ...this.more.grants[key], data: base.data, opens }; this.adopted = true }
       const more = this.more.grants[key]
       // Agreed to before it was written down: then the content was the same, or it was made here to open them.
-      const reach = opens.every((o) => !more?.opens || more.opens.includes(o)) || scope === 'project' && !permissions.length
+      const reach = opens.every((o) => !more?.opens || more.opens.includes(o)) || scope === 'project' && !permissions.length, adds = addsOf(manifest).every((a) => more?.adds?.includes(a))
       // A plugin being written here changes all the time. More permissions, more files it opens, and changed code that
       // may start programs still need an answer: an agent writes that code without being asked about each line.
       const same = allowed?.digest === digest || !!allowed?.dev && (!permissions.includes('process') || !!more?.auto)
       const state = scope === 'builtin' ? this.state.disabled.includes(key) ? 'off' as const : 'on' as const
-        : !allowed ? 'off' as const : permissions.every((p) => allowed.permissions.includes(p)) && reach && same ? 'on' as const : 'changed' as const
+        : !allowed ? 'off' as const : permissions.every((p) => allowed.permissions.includes(p)) && reach && adds && same ? 'on' as const : 'changed' as const
       return { ...base, digest, manifest, permissions, opens, state, problems: [], dev: !!source || allowed?.dev }
     } catch (error) { return { ...base, state: 'invalid', problems: [(error as Error).message] } }
   }
@@ -296,7 +298,7 @@ export class PluginStore {
       if (plugin.scope === 'builtin') this.state.disabled = [...this.state.disabled.filter((k) => k !== key), ...(on ? [] : [key])]
       else {
         // Its data stays its own while it is off.
-        this.more.grants[key] = { ...this.more.grants[key], data: plugin.data, ...(on && { opens: plugin.opens, auto: !!plugin.dev && !!auto }) }
+        this.more.grants[key] = { ...this.more.grants[key], data: plugin.data, ...(on && { opens: plugin.opens, adds: addsOf(plugin.manifest!), auto: !!plugin.dev && !!auto }) }
         if (on) this.state.enabled[key] = { permissions: plugin.permissions, digest: plugin.digest, ...(plugin.dev && { dev: true }) }
         else delete this.state.enabled[key]
       }
@@ -413,13 +415,13 @@ export class PluginStore {
     await this.scan()
     const plugin = this.plugins.get(key)
     if (!plugin?.source || plugin.state !== 'on') throw Error('开发版能正常运行后才能安装')
-    return this.put(plugin.id, key, plugin.dir, plugin)
+    return this.put(plugin.id, key, plugin.dir, { ...plugin, adds: addsOf(plugin.manifest!) })
   }
   /**
    * A copy of exactly these files becomes the installed plugin, with the rights the user agreed to for them.
    * @param from where it comes from. Installed from there again, it finds the data it had.
    */
-  put(id: string, from: string, dir: string, { digest, permissions, opens, denied = [] }: { digest: string; permissions: PluginPermission[]; opens: string[]; denied?: PluginPoint[] }) {
+  put(id: string, from: string, dir: string, { digest, permissions, opens, adds = [], denied = [] }: { digest: string; permissions: PluginPermission[]; opens: string[]; adds?: string[]; denied?: PluginPoint[] }) {
     return this.queue(async () => {
       const fresh = join(this.own, '.new-' + randomUUID()), old = join(this.own, '.old-' + randomUUID()), to = join(this.own, id), target = 'user:' + id
       try {
@@ -432,7 +434,7 @@ export class PluginStore {
         if (!before && kept) { delete this.more.kept[from]; await fs.rename(join(this.userData, 'plugin-data', kept), join(this.userData, 'plugin-data', 'user.' + id)).catch(() => {}) }
         // One that is switched off stays off through an update.
         const off = had && this.more.grants[target]?.from === from && !this.state.enabled[target] && from.startsWith('offer:')
-        this.more.grants[target] = { data: before ?? 'user.' + id, opens, from, denied: [...new Set([...this.denied(target), ...denied])] }
+        this.more.grants[target] = { data: before ?? 'user.' + id, opens, adds, from, denied: [...new Set([...this.denied(target), ...denied])] }
         if (!off) this.state.enabled[target] = { permissions, digest }
         await this.save()
       } finally { for (const dir of [fresh, old]) await fs.rm(dir, { recursive: true, force: true }).catch(() => {}) }

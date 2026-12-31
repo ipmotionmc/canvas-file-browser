@@ -1839,4 +1839,5 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "启用「{name}」吗？": ["Turn on “{name}”?", "要啟用「{name}」嗎？"],
   "它已经安装，现在停用着。": ["It is installed and turned off.", "它已經安裝，現在停用著。"],
   "退出铺满": ["Leave full window", "退出鋪滿"],
+  "其他插件给它添加的内容也能用，但有自己界面的插件不会一起分享。": ["What other plugins add to it works for them as well, except for plugins with a page of their own.", "其他外掛給它加入的內容也能用，但有自己介面的外掛不會一起分享。"],
 }

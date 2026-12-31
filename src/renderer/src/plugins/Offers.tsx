@@ -45,14 +45,14 @@ export const Arriving = ({ progress }: { progress: PluginProgress }) => <UpdateP
 
 /** All that it will be able to do, and only then the button. For a new version, what it wants in addition. */
 export function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done?: () => void; cancel?: () => void }) {
-  const tr = useT(), checked = useOffers((s) => s.checked), [error, fail] = useState(''), { asks } = offer, permissions = asks?.permissions ?? offer.permissions ?? [], opens = asks?.opens ?? offer.opens ?? []
+  const tr = useT(), checked = useOffers((s) => s.checked), [error, fail] = useState(''), { asks } = offer, permissions = asks?.permissions ?? offer.permissions ?? [], opens = asks?.opens ?? offer.opens ?? [], adds = asks?.extends ?? offer.extends ?? []
   if (offer.unavailable === 'offline' && !checked) return <p role="status">{tr('正在读取…')}</p>
   if (offer.unavailable) return <p role="status">{tr(offer.pending && offer.unavailable === 'offline' ? '你之前用过它，连上网络后会自动装好' : why[offer.unavailable])}</p>
-  const points = (Object.keys(permissionPoints) as PluginPoint[]).filter((p) => p === 'files' ? opens.length : permissions.includes(p as never)), failed = error || offer.problem
+  const points = (Object.keys(permissionPoints) as PluginPoint[]).filter((p) => p === 'files' ? opens.length : p === 'extends' ? adds.length : permissions.includes(p as never)), failed = error || offer.problem
   const install = async () => {
     fail('')
     try {
-      await window.desktop.plugins.installOffer(offer.id, { version: offer.version!, permissions: offer.permissions!, opens: offer.opens! })
+      await window.desktop.plugins.installOffer(offer.id, { version: offer.version!, permissions: offer.permissions!, opens: offer.opens!, extends: offer.extends })
       await refreshPlugins()
       done?.()
     } catch (e) { fail((e instanceof Error ? e.message : String(e)).replace(/^.*?Error: /, '')) }
@@ -60,7 +60,7 @@ export function InstallOffer({ offer, done, cancel }: { offer: PluginOffer; done
   if (offer.progress) return <Arriving progress={offer.progress} />
   return <div className="offer-consent">
     <h3>{tr(asks ? '新版本还需要这些权限' : '它会获得这些权限')}</h3>
-    <ul className="plugin-permissions">{points.map((point) => <PointRow key={point} point={point} text={point === 'files' ? tr('查看和修改项目里的这些文件') + '：' + opens.join('、') : point === 'extends' ? pointNames(offer.extends ?? [], tr) : undefined} />)}</ul>
+    <ul className="plugin-permissions">{points.map((point) => <PointRow key={point} point={point} text={point === 'files' ? tr('查看和修改项目里的这些文件') + '：' + opens.join('、') : point === 'extends' ? pointNames(adds, tr) : undefined} />)}</ul>
     {failed && <p role="alert">{failed}</p>}
     <footer>{cancel && <button type="button" onClick={cancel}>{tr('取消')}</button>}
       <button type="button" className="primary" onClick={() => void install()}><Download />{tr(failed ? '重试' : asks ? '同意并更新' : '安装') + ' · ' + sizeText(offer.size ?? 0)}</button></footer>

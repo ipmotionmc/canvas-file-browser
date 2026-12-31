@@ -30,7 +30,10 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
             case 'ui.toast': return say(value, kind === 'bad')
             case 'ui.dirty': dirty = value; return
             case 'ui.copy': return window.desktop.copyText(value)
-            case 'ui.browse': return void window.open(value, '_blank', 'noopener')
+            case 'ui.browse':
+              // An address can carry content out, so this is as much as using the network.
+              if (!page.online) throw Error('插件没有访问网络的权限')
+              return void window.open(value, '_blank', 'noopener')
             case 'ui.download': return saveBlob(value, kind)
             case 'ui.export': {
               const response = await fetch(page.base + 'file/' + String(value).split('/').map(encodeURIComponent).join('/'))

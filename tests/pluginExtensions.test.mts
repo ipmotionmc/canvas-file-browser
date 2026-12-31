@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { guestChannels, phoneChannels } from '../src/core/phone.ts'
 import { lintManifest, pointsOf, type ExtensionState, type PluginExtension, type PluginInfo, type PluginPage } from '../src/core/plugins.ts'
+import { dataProblem, formatProblem } from '../src/core/dataFormat.ts'
 import type { Caller } from '../src/main/host.ts'
 import { PluginService } from '../src/main/plugins/service.ts'
 
@@ -86,7 +87,7 @@ test('a page of an extension has an address inside the page around it, and right
   assert.ok(!frames.includes(page.token), 'the extension does not learn the address around it')
   const policy = (await get(page.base + 'ui/index.html')).headers.get('Content-Security-Policy')!, own = (await get(at + 'ui/index.html')).headers
   assert.ok(policy.includes(`frame-src ${page.base} ${frames};`))
-  assert.ok(own.get('Content-Security-Policy')!.includes(`connect-src ${at} `) && !own.get('Content-Security-Policy')!.includes(frames + ' '))
+  assert.ok(!own.get('Content-Security-Policy')!.includes(frames + ' '))
   assert.equal(own.get('Referrer-Policy'), 'no-referrer')
   assert.equal(await (await get(at + 'ui/own.txt')).text(), 'own of board')
   // Only there: not by itself, not under another page, and the one around it is not in there either.
@@ -96,6 +97,13 @@ test('a page of an extension has an address inside the page around it, and right
   assert.equal(await told(page.base, 'secret'), '')
   assert.equal((await get(at + 'ui/bohu.js', { 'sec-fetch-dest': 'empty' })).status, 403)
   const secret = await told(at, 'secret'), me: PluginPage = await call('plugins:inside', page.token, secret)
+  // Its files are behind the secret as well, so knowing where it is shown is not enough.
+  await call('plugins:call', inner.id, 'files.write', ['private.txt', 'mine'])
+  assert.equal((await get(at + 'file/private.txt')).status, 404)
+  const kept = frames + secret + '/'
+  assert.equal(await (await get(kept + 'file/private.txt')).text(), 'mine')
+  assert.equal((await get(kept + 'ui/own.txt')).status, 404)
+  assert.ok(own.get('Content-Security-Policy')!.includes(`connect-src ${at} ${kept} `))
   assert.deepEqual([me.token, me.key, me.inside, me.app], [inner.id, 'user:board', true, true])
   await assert.rejects(call('plugins:inside', second.token, secret), /失效/)
   await assert.rejects(call('plugins:inside', page.token, inner.id), /失效/)
@@ -124,10 +132,50 @@ test('a page of an extension has an address inside the page around it, and right
 test('switching an extension off ends its pages, and too many at once are refused', async t => {
   const { call, get, told } = await setup(t, [table, board])
   const page: PluginPage = await call('plugins:openApp', 'user:grid'), open = () => call('plugins:call', page.token, 'extensions.open', ['user:board field board', 'editor'])
-  const all = await Promise.all(Array.from({ length: 24 }, open)), frames = await told(page.base, 'frames')
+  const asked = await Promise.allSettled(Array.from({ length: 60 }, open)), all = asked.flatMap((a) => a.status === 'fulfilled' ? [a.value] : []), frames = await told(page.base, 'frames')
+  assert.equal(all.length, 24)
   await assert.rejects(open(), /太多/)
   await call('plugins:enable', 'user:board', false)
   assert.equal((await get(frames + all[0].id + '/ui/own.txt')).status, 404)
   assert.equal((await get(page.base + 'ui/own.txt')).status, 200, 'the page around them stays')
   await assert.rejects(open(), /停用或卸载/)
+})
+
+test('a plugin that may use the network shows no websites beside extensions, and a colleague gets no private data', async t => {
+  const { call, ask, get, told } = await setup(t, [{ ...table, permissions: ['network'] }, board, { ...board, id: 'diary', name: '日记', app: { entry: 'index.html' } }])
+  const page: PluginPage = await call('plugins:openApp', 'user:grid'), policy = (await get(page.base + 'ui/index.html')).headers.get('Content-Security-Policy')!
+  assert.match(policy, /connect-src [^;]* https:/)
+  assert.doesNotMatch(/frame-src ([^;]*)/.exec(policy)![1], /https:/)
+  assert.equal(page.online, true)
+  const names = async (c: ReturnType<typeof ask>, p: PluginPage) => (await c('plugins:call', p.token, 'extensions.list', ['field'])).map((e: PluginExtension) => e.plugin.id)
+  assert.deepEqual(await names(call, page), ['board', 'diary'])
+  const guest = ask({ id: '9', guest: { id: 'g', name: '小王' }, send() {}, onClose() {} } as Caller), there: PluginPage = await guest('plugins:openApp', 'user:grid')
+  assert.deepEqual(await names(guest, there), ['board'])
+  await assert.rejects(guest('plugins:call', there.token, 'extensions.open', ['user:diary field board', 'editor']), /停用或卸载/)
+  assert.ok(await told(there.base, 'frames'))
+})
+
+test('a new target asks again', async t => {
+  const { call, write, agree } = await setup(t, [table, board]), find = async (): Promise<PluginInfo> => (await call('plugins:list')).find((p: PluginInfo) => p.id === 'board')
+  assert.equal((await find()).state, 'on')
+  // As it is for one that is written here, where changed code alone does not ask.
+  await call('plugins:enable', 'user:board', false); await agree()
+  await write({ ...board, extends: [add(), add({ point: 'other/field' })] })
+  assert.equal((await find()).state, 'changed')
+})
+
+test('a format is only what can be checked quickly, and says where something does not fit', () => {
+  assert.equal(formatProblem(format), undefined)
+  for (const [bad, why] of [[{ type: 'string', pattern: '(a+)+$' }, /不支持 pattern/], [{ $ref: '#' }, /不支持 \$ref/], [{ properties: { a: { if: {} } } }, /a：不支持 if/], [{ type: 'text' }, /type 的写法不对/], ['x', /对象/]] as const) assert.match(formatProblem(bad)!, why)
+  let deep: any = {}; for (let n = 0; n < 20; n++) deep = { properties: { a: deep } }
+  assert.match(formatProblem(deep)!, /嵌套太深/)
+  const check = (f: any, v: unknown) => dataProblem(f, v)
+  assert.equal(check(format, { type: 'x', base: 'text', more: 1 }), undefined)
+  assert.equal(check({ required: ['name'] }, {}), 'data.name：没有填写')
+  assert.equal(check({ properties: { list: { type: 'array', maxItems: 2, items: { type: 'integer', minimum: 1 } } } }, { list: [1, 0] }), 'data.list.1：超出范围')
+  assert.equal(check({ additionalProperties: false, properties: { a: {} } }, { b: 1 }), 'data.b：不认识')
+  assert.equal(check({ additionalProperties: { type: 'string' } }, { b: 1 }), 'data.b：需要是文字')
+  assert.equal(check({ anyOf: [{ type: 'string' }, { type: 'object' }] }, {}), undefined)
+  assert.equal(check({ anyOf: [{ type: 'string' }, { type: 'number' }] }, {}), 'data：需要是文字')
+  assert.equal(check({ const: 'text' }, 'x'), 'data：只能是 "text"')
 })

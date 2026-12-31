@@ -2,7 +2,7 @@ import { createReadStream, promises as fs } from 'node:fs'
 import { randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { lintManifest, opensOf, permissionLabels, requiredPermissions, type PluginOffer, type PluginPermission } from '@core/plugins'
+import { addsOf, lintManifest, opensOf, permissionLabels, requiredPermissions, type PluginOffer, type PluginPermission } from '@core/plugins'
 import { newer } from '@core/macRelease'
 import { atomicFile } from '../projectStorage'
 import { extractTgz } from '../runtime/tar'
@@ -19,6 +19,8 @@ export interface Offered { id: string; name: string; about: string; color: strin
 const version = z.string().max(20).regex(/^\d+\.\d+\.\d+$/), digest = z.string().regex(/^[a-f0-9]{64}$/)
 const release = z.object({
   version, app: version, permissions: z.string().max(40).array().max(20), opens: z.string().max(200).array().max(100),
+  /** The points of other plugins it adds to. */
+  extends: z.string().max(100).array().max(64).default([]),
   /** `any` for one without programs of a system. */
   platforms: z.record(z.string().regex(/^([a-z0-9]+-[a-z0-9]+|any)$/), z.object({ size: z.number().int().min(1).max(MAX_ARCHIVE), sha256: digest, content: digest })),
 })
@@ -37,10 +39,10 @@ export function verifyOffer(value: unknown, id: string, publicKey: string): Cata
 
 /** What is installed under this id, and how a new version gets there. */
 export interface OfferHost {
-  installed(id: string): { version?: string; /** It came from here, so it is kept up to date from here. */ ours: boolean; permissions: string[]; opens: string[] } | undefined
+  installed(id: string): { version?: string; /** It came from here, so it is kept up to date from here. */ ours: boolean; permissions: string[]; opens: string[]; extends: string[] } | undefined
   /** A page of it is open and may hold work. */
   busy(id: string): boolean
-  place(id: string, dir: string, release: { digest: string; permissions: PluginPermission[]; opens: string[] }): Promise<void>
+  place(id: string, dir: string, release: { digest: string; permissions: PluginPermission[]; opens: string[]; adds: string[] }): Promise<void>
   changed(): void
 }
 
@@ -67,16 +69,16 @@ export class PluginOffers {
   }
   private extra(id: string, to: Release) {
     const here = this.host.installed(id)
-    return { permissions: to.permissions.filter((p) => !here?.permissions.includes(p)), opens: to.opens.filter((o) => !here?.opens.includes(o)) }
+    return { permissions: to.permissions.filter((p) => !here?.permissions.includes(p)), opens: to.opens.filter((o) => !here?.opens.includes(o)), extends: to.extends.filter((e) => !here?.extends.includes(e)) }
   }
   list(): PluginOffer[] {
     return this.offered.map(({ id, name, about, color, icon, extends: adds }) => {
       const here = this.host.installed(id), to = this.best(id), next = this.next(id), more = next && this.extra(id, next), known = this.lists.get(id)
       return {
         id, name, about, color, ...(icon && { icon }), ...(adds && { extends: adds }), installed: !!here, progress: this.arrivals.get(id), problem: this.problems.get(id),
-        ...(to ? { version: to.version, size: this.package(to)!.size, permissions: to.permissions, opens: to.opens }
+        ...(to ? { version: to.version, size: this.package(to)!.size, permissions: to.permissions, opens: to.opens, ...(to.extends.length && { extends: to.extends }) }
           : { unavailable: !known ? 'offline' as const : known.releases.some((r) => newer(r.app, this.app)) ? 'update' as const : 'platform' as const }),
-        ...(more && (more.permissions.length || more.opens.length) && { asks: { version: next.version, ...more } }),
+        ...(more && (more.permissions.length || more.opens.length || more.extends.length) && { asks: { version: next.version, ...more } }),
       }
     })
   }
@@ -114,7 +116,7 @@ export class PluginOffers {
     this.lists.set(id, next)
     await atomicFile(join(this.folder, id + '.json'), text)
   }
-  private granted(id: string, to: Release) { const more = this.extra(id, to); return !more.permissions.length && !more.opens.length }
+  private granted(id: string, to: Release) { const more = this.extra(id, to); return !more.permissions.length && !more.opens.length && !more.extends.length }
   /** Brings what is installed up to date. Under an open page it only gets ready, and never with more rights than the user knows of. */
   async settle() {
     for (const { id } of this.offered) {
@@ -148,8 +150,8 @@ export class PluginOffers {
     const { manifest, problems } = lintManifest(JSON.parse(await fs.readFile(join(dir, 'plugin.json'), 'utf8')), (path) => found.files.has(path))
     if (!manifest || problems.length) throw Error(problems.join('；'))
     // What the user was shown comes from the list, so it must be all that the plugin asks for.
-    if (manifest.id !== id || manifest.version !== to.version || requiredPermissions(manifest).some((p) => !to.permissions.includes(p)) || opensOf(manifest).some((o) => !to.opens.includes(o))) throw Error('下载的插件与清单不符')
-    return { digest: found.digest, permissions: requiredPermissions(manifest), opens: opensOf(manifest) }
+    if (manifest.id !== id || manifest.version !== to.version || requiredPermissions(manifest).some((p) => !to.permissions.includes(p)) || opensOf(manifest).some((o) => !to.opens.includes(o)) || addsOf(manifest).some((a) => !to.extends.includes(a))) throw Error('下载的插件与清单不符')
+    return { digest: found.digest, permissions: requiredPermissions(manifest), opens: opensOf(manifest), adds: addsOf(manifest) }
   }
   /** Installs what was fetched before. False when it is not there, or not this version. */
   private async put(id: string, to: Release) {

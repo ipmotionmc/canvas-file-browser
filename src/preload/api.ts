@@ -308,7 +308,7 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     /** Plugins that can be installed from their makers' lists. */
     offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
     /** seen: what the user was shown and agreed to. */
-    installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
+    installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[]; extends?: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
     /** Looks for newer versions now. */
     checkOffers: (): Promise<void> => ipc.invoke('plugins:checkOffers'),
     onOffers: (listener: () => void) => {

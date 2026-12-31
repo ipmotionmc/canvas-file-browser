@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { z } from 'zod'
+import { dataProblem, formatProblem, type DataFormat } from '@core/dataFormat'
 import type { ExtensionState, PluginExtension, PluginManifest } from '@core/plugins'
 import type { ActivePlugin } from './store'
 
@@ -17,7 +17,7 @@ export const official = (plugin: Pick<ActivePlugin, 'scope' | 'id' | 'from'>) =>
  * registered, so nothing can be left behind when a plugin is switched off, updated or removed.
  */
 export class PluginExtensions {
-  private schemas = new Map<string, Promise<z.ZodType | undefined>>()
+  private schemas = new Map<string, Promise<DataFormat | null>>()
   constructor(private host: {
     /** Everything that runs, one for each id. */
     active(wanted?: (plugin: ActivePlugin) => boolean): ActivePlugin[]
@@ -35,8 +35,12 @@ export class PluginExtensions {
     if (!file) return
     const id = plugin.digest + ' ' + file, known = this.schemas.get(id)
     if (known) return known
-    const made = this.host.dir(plugin).then((dir) => fs.readFile(join(dir, file), 'utf8')).then((text) => z.fromJSONSchema(JSON.parse(text)))
-      .catch((error) => { this.host.failed(plugin, '扩展点 ' + point.id + ' 的数据格式不能使用：' + (error as Error).message); return z.never() as z.ZodType })
+    const made = this.host.dir(plugin).then((dir) => fs.readFile(join(dir, file), 'utf8')).then((text) => {
+      if (text.length > 64 * 1024) throw Error('超过 64 KB')
+      const format = JSON.parse(text), problem = formatProblem(format)
+      if (problem) throw Error(problem)
+      return format as DataFormat
+    }).catch((error) => { this.host.failed(plugin, '扩展点 ' + point.id + ' 的数据格式不能使用：' + (error as Error).message); return null })
     this.schemas.set(id, made)
     if (this.schemas.size > 100) this.schemas.delete(this.schemas.keys().next().value!)
     return made
@@ -44,9 +48,8 @@ export class PluginExtensions {
   private async fault(provider: ActivePlugin, point: Point, addition: Addition): Promise<Pick<ExtensionState, 'state' | 'problem'>> {
     if (addition.version !== point.version) return { state: 'version', problem: addition.version < point.version ? '是为旧版本写的，需要更新这个插件' : '需要更新「' + provider.manifest.name + '」' }
     if (addition.pages && !point.pages) return { state: 'invalid', problem: '这个扩展点不接受界面' }
-    const parsed = await (await this.schema(provider, point))?.safeParseAsync(addition.data ?? {})
-    if (parsed && !parsed.success) return { state: 'invalid', problem: parsed.error.issues.slice(0, 3).map((i) => ['data', ...i.path].join('.') + '：' + i.message).join('；') }
-    return { state: 'on' }
+    const format = await this.schema(provider, point), problem = format === null ? '「' + provider.manifest.name + '」写的数据格式不能使用' : format && dataProblem(format, addition.data ?? {})
+    return problem ? { state: 'invalid', problem } : { state: 'on' }
   }
 
   /** What a page of `provider` finds at one of its points. Those that can be told apart from everybody else come first. */

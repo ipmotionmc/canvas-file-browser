@@ -53,6 +53,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
         if (!parsed.success || !handlers.ui) throw Error(method + ' 的参数无效')
         value = await handlers.ui(method, parsed.data)
       } else value = await window.desktop.plugins.call(page.token, method, args)
+      if (method === 'extensions.close' && inside.has(String(args[0]))) { inside.get(String(args[0]))!.close(); inside.delete(String(args[0])) }
       to()?.postMessage({ id, value: value ?? null })
     } catch (error) {
       // Electron puts its own prefix before the message of a rejected call.

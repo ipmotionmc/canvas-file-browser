@@ -60,7 +60,8 @@ export const usable = (list: PluginRelease[], app: string) =>
   list.filter((r): r is UsableRelease => !newer(r.app, app) && r.permissions.every((p) => Object.hasOwn(permissionLabels, p)))
 
 /** What the user was shown before a plugin is installed. Anything else is not. */
-export interface Shown { version: string; permissions: string[]; opens: string[] }
+export interface Shown { version: string; permissions: string[]; opens: string[]; extends?: string[] }
 export function expect(to: Shown, seen: Shown) {
+  if (to.extends?.some((e) => !seen?.extends?.includes(e))) throw Error('插件刚刚有了新版本，请重新确认权限')
   if (seen?.version !== to.version || !to.permissions.every((p) => seen.permissions?.includes(p)) || !to.opens.every((o) => seen.opens?.includes(o))) throw Error('插件刚刚有了新版本，请重新确认权限')
 }

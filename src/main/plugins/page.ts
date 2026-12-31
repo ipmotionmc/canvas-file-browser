@@ -6,11 +6,13 @@ export const pageLibrary = `(() => {
   const calls = ${JSON.stringify(Object.keys(pluginCalls))}
   const missed = new Map(), listeners = new Map(), waiting = new Map(), queue = []
   const root = document.documentElement, params = new URLSearchParams(location.search)
-  const base = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
+  const near = new URL('../file/', location.href.slice(0, location.href.indexOf('/ui/') + 4)).href
   const program = "", others = "", frames = "", secret = "", rest = path => String(path ?? '').replace(/^\\/+/, ''), place = path => {
     if (!program) throw Error('插件没有本机程序，或者它的权限已在「插件」里关闭')
     return program + rest(path)
   }
+  // Inside a page of another plugin its files are at an address that only it knows.
+  const base = secret ? near.replace(/[^/]+\\/file\\/$/, secret + '/file/') : near
   let port, next = 0, finish, look, me = { id: 'owner', name: '', owner: true }
   const first = new Set(${JSON.stringify(firstTokens)}), sheet = document.createElement('style')
   const paint = value => {
@@ -139,7 +141,9 @@ export const pageLibrary = `(() => {
     }
     addEventListener('message', greet)
     return { id, url, on: both.on, send: both.send,
-      /** Only made for whoever asks for it. Others show the address in a frame of their own. */
+      /** For a page that makes its frames itself. */
+      attach(own) { frame = own; if (own.src !== url) own.src = url; return own },
+      /** Only made for whoever asks for it. */
       get frame() {
         if (!frame) { frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock'); frame.setAttribute('allow', 'autoplay; fullscreen; clipboard-write'); frame.src = url }
         return frame
@@ -181,13 +185,14 @@ export const pageLibrary = `(() => {
       for (const listener of listeners.get(data.event) || []) listener(data.value)
   }
   // Opened by itself in a browser while it is written: the same calls, answered over the address it came from.
-  if (parent === window || params.has('direct')) {
+  if (!secret && (parent === window || params.has('direct'))) {
+    api.extensions.open = async () => { throw Error('扩展的界面请在唐伯虎里打开') }
     let unsaved = false
     const own = location.href.slice(0, location.href.indexOf('/ui/') + 1)
     const send = body => fetch(own + 'call', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json())
     const ui = {
       'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
-      'ui.dirty': on => { unsaved = on }, 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
+      'ui.dirty': on => { unsaved = on }, 'ui.expand': () => {}, 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
       'ui.export': path => { const link = document.createElement('a'); link.href = api.url(path); link.download = path.split('/').pop(); link.click() },
       'ui.download': (blob, name) => { const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000) },
     }

@@ -25,13 +25,13 @@ for (const id of ids) {
 const publicKey = execFileSync('node', ['--experimental-transform-types', '--import', './tests/register.mjs', '--input-type=module', '-e', `
   import { createHash, generateKeyPairSync, sign } from 'node:crypto'
   import { readFileSync, writeFileSync } from 'node:fs'
-  const { pack } = await import('./scripts/release/pluginPackage.mjs'), { contents } = await import('./src/main/plugins/store.ts'), { requiredPermissions, opensOf, lintManifest } = await import('./src/core/plugins.ts')
+  const { pack } = await import('./scripts/release/pluginPackage.mjs'), { contents } = await import('./src/main/plugins/store.ts'), { addsOf, requiredPermissions, opensOf, lintManifest } = await import('./src/core/plugins.ts')
   const [cdn, platform, ...ids] = process.argv.slice(1), { publicKey, privateKey } = generateKeyPairSync('ed25519')
   for (const id of ids) {
     const at = cdn + '/' + id, dir = at + '/' + id, { digest, files } = await contents(dir), { manifest, problems } = lintManifest(JSON.parse(readFileSync(dir + '/plugin.json', 'utf8')), (path) => files.has(path)), data = pack(dir, id), on = id === 'xinghan' ? platform : 'any'
     if (!manifest || problems.length) throw Error(id + ' ' + problems.join())
     writeFileSync(at + '/' + manifest.version + '-' + on + '.tgz', data)
-    const list = { kind: 'bohu-plugin', id, serial: 1, releases: [{ version: manifest.version, app: '0.1.0', permissions: requiredPermissions(manifest), opens: opensOf(manifest), platforms: { [on]: { size: data.length, sha256: createHash('sha256').update(data).digest('hex'), content: digest } } }] }
+    const list = { kind: 'bohu-plugin', id, serial: 1, releases: [{ version: manifest.version, app: '0.1.0', permissions: requiredPermissions(manifest), opens: opensOf(manifest), extends: addsOf(manifest), platforms: { [on]: { size: data.length, sha256: createHash('sha256').update(data).digest('hex'), content: digest } } }] }
     writeFileSync(at + '/index.json', JSON.stringify({ ...list, signature: sign(null, Buffer.from(JSON.stringify(list)), privateKey).toString('base64') }))
   }
   process.stdout.write(publicKey.export({ type: 'spki', format: 'pem' }))`, cdn, platform, ...ids], { cwd: join(__dirname, '..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
@@ -158,15 +158,23 @@ async function test() {
   // Switched off: the cell keeps its words, and opening it offers to turn it on again.
   const enable = (on) => run(`window.desktop.plugins.list().then(l=>{const p=l.find(p=>p.key==='user:${ids[1]}');return window.desktop.plugins.enable(p.key,${on},p.permissions,{opens:p.opens})}).then(()=>1)`)
   const back = async () => { await click(run, "([...document.querySelectorAll('.wb-tab-row [role=tab]')].find(t=>t.innerText.trim()==='表格 1'))"); await wait(1200) }
-  await enable(false); await back(); await wait(600); await shot('off')
+  // While somebody is drawing: what is open can still be saved.
+  await back(); await open(4, canvas); await rectangle(); await drag(box.map(([x, y]) => [x + 80, y + 60])); await wait(400)
+  await enable(false); await wait(1500)
+  assert.match(await table("document.querySelector('[data-testid=plugin-modal-status]').innerText"), /未保存/)
+  await save(); assert.equal((await row())['画板'], '2 个图形')
+  await wait(600); await shot('off')
   await tap(985, 140, 2)
   await until(() => run("document.querySelector('.confirm-dialog')?.innerText.includes('启用「画板」吗')"), 'turn on again'); await shot('turn-on')
+  // Not now: the drawing is not shown as text that could be broken.
+  await click(run, named('.confirm-dialog button', '取消')); await wait(700); assert.ok(await table("!document.querySelector('[data-plugin-modal]')"))
+  await tap(985, 140, 2); await until(() => run("!!document.querySelector('.confirm-dialog')"), 'asked again')
   await click(run, '.confirm-dialog .confirm-go')
   await until(() => ext(canvas), 'and it opens'); await click(table, '[data-testid=plugin-modal-close]')
   // Removed: the same with installing.
   require('electron').shell.trashItem = async (path) => rmSync(path, { recursive: true })
   await run(`window.desktop.plugins.remove('user:${ids[1]}').then(()=>1)`); await wait(1200)
-  assert.equal((await row())['画板'], '1 个图形')
+  assert.equal((await row())['画板'], '2 个图形')
   await tap(985, 140, 2)
   await until(() => run("!!document.querySelector('.use-dialog .offer-consent')"), 'offered again'); await click(run, '.use-dialog button.primary')
   await until(() => ext(canvas), 'and it opens again', 500); await wait(1000); await shot('reinstalled')
@@ -189,10 +197,10 @@ async function test() {
   await until(() => on(outer(there), "(document.body?.innerText ?? '').trim().length>20"), 'the table on the phone', 600); await wait(2500)
   const phoneShot = async (name) => { if (process.env.BOHU_TEST_SHOT) writeFileSync(join(process.env.BOHU_TEST_SHOT, `tables-${theme}-phone-${name}.png`), (await there.capturePage(undefined, { stayHidden: true })).toPNG()) }
   await phoneShot('list')
-  assert.match(await on(outer(there), 'document.body.innerText'), /1 个图形/)
+  assert.match(await on(outer(there), 'document.body.innerText'), /2 个图形/)
   assert.doesNotMatch(await on(outer(there), 'document.body.innerText'), /"summary"/)
   const touch = async (x, y, type = 'mousePressed') => there.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
-  await on(outer(there), "([...document.querySelectorAll('*')].filter(e=>!e.childElementCount&&e.innerText?.includes('1 个图形')).at(-1).click(),1)")
+  await on(outer(there), "([...document.querySelectorAll('*')].filter(e=>!e.childElementCount&&e.innerText?.includes('2 个图形')).at(-1).click(),1)")
   await until(() => on(outer(there), "!!document.querySelector('[data-testid=drawer-plugin-field-edit]')"), 'the row on the phone'); await wait(800); await phoneShot('row')
   await on(outer(there), "(document.querySelector('[data-testid=drawer-plugin-field-edit]').click(),1)")
   await until(() => on(inner(there), canvas), 'the whiteboard on the phone'); await wait(2500); await phoneShot('editor')
@@ -205,7 +213,7 @@ async function test() {
   await touch(...path[0]); for (const p of path.slice(1)) { await touch(...p, 'mouseMoved'); await wait(30) } await touch(...path.at(-1), 'mouseReleased'); await wait(700); await phoneShot('drawn')
   await on(outer(there), "([...document.querySelectorAll('[data-plugin-modal] button')].find(b=>b.innerText.trim()==='保存').click(),1)")
   await until(() => on(outer(there), "!document.querySelector('[data-plugin-modal]')"), 'saved on the phone')
-  await until(async () => (await row())['画板'] === '2 个图形', 'and it is on the computer')
+  await until(async () => (await row())['画板'] === '3 个图形', 'and it is on the computer')
   const odd = [...new Set(said)].filter((s) => !/esm\.sh|ResizeObserver|Electron Security Warning/.test(s))
   assert.deepEqual(odd, [])
   // To open the same project in the other editions of Xinghan.

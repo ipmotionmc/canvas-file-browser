@@ -258,7 +258,7 @@ export interface PluginOffer {
   progress?: PluginProgress
   problem?: string
   /** A newer version that wants more than the user agreed to. */
-  asks?: { version: string; permissions: PluginPermission[]; opens: string[] }
+  asks?: { version: string; permissions: PluginPermission[]; opens: string[]; extends: string[] }
 }
 /** An opened page. The address works until the page is closed. */
 /** Who has a page open: the user of this computer, also on a phone of theirs, or a colleague a plugin was shared with. */
@@ -271,7 +271,7 @@ export interface PluginExtension { key: string; plugin: { id: string; name: stri
 export interface PluginExtensionOffer { id: string; name: string; about: string; color: string; icon?: string; /** It is here and switched off. */ off?: true }
 /** For the user: what one extension adds where, or why it does not. */
 export interface ExtensionState { plugin: string; name: string; point: string; id: string; title?: string; /** Name of the plugin it is for, and of the point in it. */ to: { id: string; name: string; point: string; gives?: string }; state: 'on' | 'missing' | 'off' | 'version' | 'invalid'; problem?: string }
-export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true; /** It chooses what a new project is about. */ pick?: true; /** It is shown inside a page of another plugin. */ inside?: true }
+export interface PluginPage { me?: PluginUser; token: string; base: string; page: string; key: string; view: string; title: string; readonly: boolean; folder: boolean; bare?: boolean; origin?: boolean; name: string; path?: string; version: string; app?: true; /** It shows the open project, in place of the canvas. */ project?: true; /** It chooses what a new project is about. */ pick?: true; /** It is shown inside a page of another plugin. */ inside?: true; /** It may use the network, and so open websites. */ online?: true }
 /** What the browser came back with. `redirect` is the address it came to, which the website wants to see again. */
 export interface PluginSignIn { code: string; state: string; redirect: string }
 /** What an enabled plugin can open as a project of its own. */
@@ -284,6 +284,9 @@ export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [.
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
 export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
+
+/** The points of other plugins it adds something to. Agreed to like a permission. */
+export const addsOf = (m: PluginManifest) => [...new Set(m.extends?.map((e) => e.point))]
 
 /** The points a plugin asks for. Files and messages need no line in its manifest, since they follow from what it is. */
 export function pointsOf(m?: PluginManifest): PluginPoint[] {
@@ -434,7 +437,7 @@ export const pluginCalls = {
     doc: 'use(id, { choose }?) → { name, project, url(path), socket(path) }。使用另一个插件的程序，要在 plugin.json 的 uses 里写上它的编号。第一次会请用户选择或新建一个项目来放数据，之后记住；choose 为 true 时重新选。url 和 socket 与 bohu.server 用法相同，能请求什么见那个插件的接口说明。' },
   'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official }, id, title, version, data, pages }]。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
   'extensions.open': { app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40)]),
-    doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者自己建 iframe 指向 url。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
+    doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, attach(iframe), send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者把自己建的 iframe 交给 attach。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
   'extensions.close': { app: true, args: z.tuple([z.string().max(100)]), doc: 'extensions.close(id)。由 open 返回的 close 调用，一般不直接使用。' },
   'extensions.offers': { app: true, args: z.tuple([pluginId]), doc: 'extensions.offers(扩展点编号) → [{ id, name, about, color, icon?, off? }]。可以为这个扩展点安装的官方插件，off 表示装了但停用着。' },
   'extensions.install': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.install(id) → true | false。请用户安装或启用 extensions.offers 里的一个插件，用户看过权限后决定。只能在电脑上使用。' },

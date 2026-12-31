@@ -29,7 +29,7 @@ async function setup(t: TestContext) {
     releases = [{ version, app: more.app ?? '0.1.0', permissions: [], opens: [], platforms: { [platform]: { size: data.length, sha256: sha256(data), content: (await contents(dir)).digest } }, ...more.listed }, ...releases]
   }
   let here: ReturnType<OfferHost['installed']>, open = false
-  const placed: string[] = [], host: OfferHost = { installed: () => here, busy: () => open, changed: () => {}, place: async (_, dir, r) => { const version = await fs.readFile(join(dir, 'index.html'), 'utf8'); placed.push(version); here = { version, ours: true, permissions: r.permissions, opens: r.opens } } }
+  const placed: string[] = [], host: OfferHost = { installed: () => here, busy: () => open, changed: () => {}, place: async (_, dir, r) => { const version = await fs.readFile(join(dir, 'index.html'), 'utf8'); placed.push(version); here = { version, ours: true, permissions: r.permissions, opens: r.opens, extends: r.adds } } }
   const args: ConstructorParameters<typeof PluginOffers> = [join(base, 'offers'), [{ id: 'grid', name: '表', about: '', color: '#000000', origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, publicKey }], '0.2.0', host, 'test-x64'], offers = new PluginOffers(...args)
   await offers.start()
   t.after(() => offers.dispose())
@@ -61,7 +61,7 @@ test('it stays up to date by itself, but not under an open page and not with mor
   busy(false); await offers.settle()
   assert.deepEqual(placed, ['1.0.0', '1.1.0'])
   await add('1.2.0', { manifest: { permissions: ['network'] }, listed: { permissions: ['network'] } }); publish(); await offers.refresh()
-  assert.deepEqual([placed.at(-1), offers.list()[0].asks], ['1.1.0', { version: '1.2.0', permissions: ['network'], opens: [] }])
+  assert.deepEqual([placed.at(-1), offers.list()[0].asks], ['1.1.0', { version: '1.2.0', permissions: ['network'], opens: [], extends: [] }])
   await offers.install('grid', { version: '1.2.0', permissions: ['network'], opens: [] })
   assert.deepEqual([placed.at(-1), offers.list()[0].asks], ['1.2.0', undefined])
   // Taken back: the one before returns.
@@ -127,4 +127,18 @@ test('it says when a newer application or another computer is needed', async t =
   assert.equal(offers.list()[0].unavailable, 'platform')
   await add('1.1.0', { app: '9.0.0' }); publish(); await offers.refresh()
   assert.equal(offers.list()[0].unavailable, 'update')
+})
+
+test('what it adds to other plugins is agreed to like a permission', async t => {
+  const { offers, add, publish, placed } = await setup(t), extend = (point: string) => ({ point, version: 1, id: 'board' })
+  const one = { permissions: ['extends'], extends: ['table/field'] }
+  // Left out of the list, it cannot be shown to anybody, so it is not installed.
+  await add('0.9.0', { manifest: { extends: [extend('table/field')] }, listed: { permissions: ['extends'] } }); publish(); await offers.refresh()
+  await assert.rejects(offers.install('grid', { version: '0.9.0', permissions: ['extends'], opens: [] }), /与清单不符/)
+  await add('1.0.0', { manifest: { extends: [extend('table/field')] }, listed: one }); publish(); await offers.refresh()
+  assert.deepEqual(offers.list()[0].extends, ['table/field'])
+  await assert.rejects(offers.install('grid', { version: '1.0.0', permissions: ['extends'], opens: [] }), /重新确认/)
+  await offers.install('grid', { version: '1.0.0', permissions: ['extends'], opens: [], extends: ['table/field'] })
+  await add('1.1.0', { manifest: { extends: [extend('table/field'), extend('mail/send')] }, listed: { permissions: ['extends'], extends: ['table/field', 'mail/send'] } }); publish(); await offers.refresh()
+  assert.deepEqual([placed, offers.list()[0].asks], [['1.0.0'], { version: '1.1.0', permissions: [], opens: [], extends: ['mail/send'] }])
 })

@@ -2,7 +2,7 @@ import { useT } from '../preferences/i18n'
 import { Sparkles, X } from 'lucide-react'
 import { referenceEntry } from '../agent/actions'
 import { desktop, host } from '../sources/runtime'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { undoAgent } from './ops'
 import { useUi } from './store'
 import { engine } from '../App'
@@ -24,9 +24,12 @@ export function Toast({ onUndo }: { onUndo: () => void }) {
     const t = setTimeout(() => { if (useUi.getState().toast?.id === toast.id) set({ toast: null }) }, toast.goto || toast.action || toast.undo || toast.batches ? 8000 : 5000)
     return () => clearTimeout(t)
   }, [toast, set])
+  const box = useRef<HTMLDivElement>(null)
+  // A page can cover the window, and what is said then has to be above it.
+  useEffect(() => { if (toast && document.querySelector('.plugin-frame[popover]')) { box.current!.popover = 'manual'; box.current!.showPopover() } }, [toast])
   if (!toast) return null
   return (
-    <div className={'toast ' + (toast.kind ?? '')} role="status" key={toast.id}>
+    <div ref={box} className={'toast ' + (toast.kind ?? '')} role="status" key={toast.id}>
       <span title={toast.text}>{toast.text}</span>
       {desktop && selected?.kind === 'dir' && selected.path === toast.goto && !renaming &&
         <button className="toast-agent" type="button" title="将文件夹引用到对话" onClick={() => referenceEntry(selected)}>
