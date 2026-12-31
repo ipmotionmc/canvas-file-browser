@@ -197,7 +197,8 @@ export async function runClaude(executable: string, session: AgentSession, promp
             const input = claudeToolInput(name, block.input)
             const step = claudeStep(name, block.input)
             tools.set(block.id, { name, title, input, step })
-            if (isBrowserTool(name)) continue
+            // A question shows as its card, then as the answered record in the conversation, not as a raw tool step.
+            if (isBrowserTool(name) || name === 'AskUserQuestion') continue
             sink.tool(block.id, title, input, 'running', {
               paths: block.input?.file_path ? [block.input.file_path] : [],
               command: name === 'Bash' ? block.input?.command : undefined
@@ -211,7 +212,7 @@ export async function runClaude(executable: string, session: AgentSession, promp
         const tool = tools.get(block.tool_use_id)
         const output = claudeToolOutput(block.content), pictures = toolImages(block.content)
         if (!data.parent_tool_use_id) results.set(isBrowserTool(tool?.name) ? steps.shift() ?? block.tool_use_id : block.tool_use_id, output.length + pictures.length * pictureSize + 1)
-        if (isBrowserTool(tool?.name)) continue
+        if (isBrowserTool(tool?.name) || tool?.name === 'AskUserQuestion') continue
         const step = tool?.step && (tool.input && output ? { ...tool.step, outputAt: tool.input.length + 2 } : tool.step)
         sink.tool(block.tool_use_id, tool?.title ?? '工具结果', [tool?.input, output].filter(Boolean).join('\n\n'), block.is_error ? 'failed' : 'completed', undefined, pictures, step)
       }

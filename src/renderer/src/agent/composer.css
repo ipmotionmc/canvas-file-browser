@@ -110,6 +110,11 @@
   margin-left:0; border:none;
 }
 .wb .agent-tools .agent-send.stop:hover:not(:disabled) { color:#be4336; background:#d8544115; }
+/* Once something is written while it runs, stop steps aside for sending and queueing. */
+.wb .agent-tools button.agent-stop-mini { min-width:26px; height:26px; margin-left:4px; }
+.wb .agent-tools .agent-stop-mini span { width:8px; height:8px; border-radius:2px; background:currentColor; }
+.wb .agent-tools button.agent-stop-mini:hover:not(:disabled) { color:#be4336; background:#d8544115; }
+.wb .agent-tools button.agent-queue { padding:0 8px; color:var(--night-text,#39424c); }
 @container (max-width: 330px) {
   .wb .agent-tools:has(.stop) .agent-run .agent-run-effort { display:none; }
 }

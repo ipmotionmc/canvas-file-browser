@@ -9,7 +9,7 @@ import { CANVAS_INSTRUCTIONS, canvasTool, type CanvasTools } from '../canvas/too
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
-import { agentBusy, effortValue, findModel, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, type ProjectChange, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
+import { answeredQuestions, answeredText, agentBusy, effortValue, findModel, retryableMessage, codexWriterConflict, type RetryStrategy, type AgentRetry, AGENT_LABELS, type AgentReference, type ApprovalMode, type AgentAnswer, type AgentEvent, type AgentInstallation, type AgentMessage, type AgentModel, type AgentProvider, type AgentSendInput, type AgentSession, type AgentSink, type FollowUp, type QueuedPrompt, type ProjectChange, plainTitle, UNTITLED, type Steer, SteerClosedError } from '@core/agent'
 import { detectAgents } from './discovery'
 import { listModels } from './models'
 import { hostedTools, withTools, type HostedTools } from './hostedTools'
@@ -646,6 +646,9 @@ export class AgentService {
     }
     run.answers.delete(requestId)
     session.requests = session.requests.filter(request => request.id !== requestId)
+    // The card goes; what was asked and answered stays in the conversation.
+    const answered = answeredQuestions(request, answer)
+    if (answered) session.messages.push({ id: randomUUID(), role: 'notice', text: answeredText(answered), answered, at: Date.now() })
     session.status = session.requests.length ? 'waiting' : 'running'
     session.activity = session.requests.length ? '等待你确认操作' : '正在继续任务'; delete session.activityKind;
     this.publish(session, true)
