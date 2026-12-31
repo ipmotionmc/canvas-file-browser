@@ -61,6 +61,8 @@ bohu-share limit <用户编号> 5120     # 单独设置容量（MB），填「�
 | `QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY`、`QINIU_BUCKET`、`QINIU_DOWNLOAD_URL` | 空 | 一起填或都不填。空间设为私有，下载地址是绑定在空间上的 CDN 域名 |
 | `QINIU_UP_URL`、`QINIU_RS_URL` | 华东 | 空间所在地区的上传和管理地址 |
 
+七牛空间选私有，CDN 域名的缓存时间设为 1 小时、保留所有参数：文件缓存在 CDN 后可能不再核对链接是否过期，缓存越久，过期的链接就越可能还打得开。
+
 七牛的文件域名要允许跨域（`Access-Control-Allow-Origin: *`），否则网页里用脚本读取的图片和模型会加载失败。
 
 ## 第一次部署
@@ -69,7 +71,7 @@ bohu-share limit <用户编号> 5120     # 单独设置容量（MB），填「�
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o share .
 ```
 
-1. 解析 `share.shinghan.com` 到公网服务器，在宝塔申请证书，nginx 配置用 [deploy/nginx.conf](deploy/nginx.conf)。
+1. 解析 `share.shinghan.com` 到公网服务器，申请证书（这个域名不是宝塔里的站点，宝塔不会自动续签，服务器上由 `renew-share-cert.timer` 每天检查），nginx 配置用 [deploy/nginx.conf](deploy/nginx.conf)。
 2. 建用户 `bohu-share` 和目录 `/opt/bohu-share`、`/etc/bohu-share`、`/var/lib/bohu-share`（属于 bohu-share，0700）。
 3. `/etc/bohu-share/share.env` 写入 `DATA_DIR=/var/lib/bohu-share` 和 `PUBLIC_URL=https://share.shinghan.com`，权限 `root:bohu-share 640`。
 4. 有七牛权限的人自己运行 `bash services/share/deploy/set-keys.sh <空间名> <文件域名>` 写入密钥。
