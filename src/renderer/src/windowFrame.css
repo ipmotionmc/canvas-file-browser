@@ -15,8 +15,8 @@
   [data-frame=windows] .wb-tab-row::before { content:""; position:absolute; inset:-45px 0 auto; height:45px; -webkit-app-region:drag; }
 }
 /* There are no buttons on the left, so the one for the sidebar stays in the corner, open or closed. */
-[data-frame=windows] .wb .wb-head { flex-direction:row-reverse; justify-content:flex-end; }
-[data-frame=windows] .wb .wb-head button { padding:7px; margin-left:2px; }
+[data-frame=windows] .wb .wb-head { flex-direction:row-reverse; justify-content:flex-start; }
+[data-frame=windows] .wb .wb-head button:last-child { margin:0 auto 0 2px; }
 [data-frame=windows] .wb .wb-reopen { left:14px; }
 
 .window-controls { position:fixed; z-index:2147483647; top:0; right:0; display:flex; height:45px; color:var(--window-symbols); -webkit-app-region:no-drag; }

@@ -247,6 +247,7 @@ export function Sidebar({
             <PanelRight />
           </button>
         )}
+        {!mobile && query === null && <button className="open-search" title={tr('搜索会话') + ' · ' + (mac ? '⌘K' : 'Ctrl+K')} aria-label={tr('搜索会话')} onClick={() => search('')}><Search /></button>}
         {mobile ? <button className="phone-new" title={tr('新建会话')} aria-label={tr('新建会话')} onClick={() => void choose(null)}><SquarePen /></button>
           : <button title={tr('收起侧边栏')} onClick={hide}>
           <PanelLeft />
@@ -259,10 +260,10 @@ export function Sidebar({
         {desktop && !native ? tr('打开项目') : tr('新建项目')}{native && choices && <ChevronDown className="open-project-more" />}</button>}
       {!mobile && <button onClick={onSkills}><Blocks/>{tr('技能中心')}</button>}
       {desktop && !mobile && <SidebarPlugins opened={() => { if (window.innerWidth <= 850) hide() }} />}
-      {query === null ? (
+      {query === null ? mobile && (
         <button className="open-search" onClick={() => search('')}>
           <Search />
-          {tr('搜索会话')}<small>{mac ? '⌘ K' : 'Ctrl K'}</small>
+          {tr('搜索会话')}
         </button>
       ) : (
         <div className="wb-search">

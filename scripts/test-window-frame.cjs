@@ -64,7 +64,7 @@ async function test(win) {
   await until(() => run("!!document.querySelector('.plugin-line')"), 'client')
   await run("document.querySelector('.guide-close,.guide button[aria-label=关闭]')?.click()")
   await run("window.desktop.plugins.list().then(l=>{const p=l.find(p=>p.key==='user:notes');return window.desktop.plugins.enable(p.key,true,p.permissions,{opens:p.opens})}).then(()=>1)")
-  assert.match(await run("document.querySelector('.open-search small').innerText"), /^Ctrl/)
+  assert.match(await run("document.querySelector('.open-search').title"), /Ctrl\+K/)
   await clear('three-columns')
   // The button for the sidebar does not move when it is used.
   const place = (at) => run(`(r=>[Math.round(r.left),Math.round(r.top+r.height/2)])(document.querySelector(${JSON.stringify(at)}).getBoundingClientRect())`)
