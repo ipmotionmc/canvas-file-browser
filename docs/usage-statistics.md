@@ -1,6 +1,6 @@
 # 使用统计
 
-客户端匿名上报使用次数，下载由官网后端计数，都存在官网后端，在官网后台 `https://www.shinghan.com/canvas/admin/` 查看。不经过 Google，也不进额度中心。
+客户端匿名上报使用次数，下载由官网后端计数，都存在官网后端，在官网后台 `https://www.shinghan.com/canvas/admin/` 查看。不进额度中心，也不发给第三方。
 
 ```
 客户端 ──> /canvas/api/device/reports ──┐
@@ -8,7 +8,7 @@
 下载按钮 ──> /canvas/api/download/… ────┘
 ```
 
-官网本身的访问量另用 Google Analytics。
+官网的访问量不统计。
 
 ## 谁能看
 
