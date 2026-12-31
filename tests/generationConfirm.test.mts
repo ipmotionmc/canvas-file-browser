@@ -4,44 +4,27 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { agentOption } from '../src/core/agent.ts'
-import { CANCEL, CONFIRM, CONFIRM_TURN, PROMPT_OK, Confirmations, choiceAnswer, choiceQuestions, costAnswer, costQuestion, describe, describePlan, switched, type ConfirmAnswer, type GenerationGroup } from '../src/main/media/confirm.ts'
+import { CANCEL, CONFIRM, CONFIRM_TURN, PROMPT_OK, Confirmations, costAnswer, costQuestion, describe, describePlan, promptAnswer, promptQuestion, type ConfirmAnswer, type GenerationGroup } from '../src/main/media/confirm.ts'
+import { descriptions } from '../src/main/media/contracts.ts'
 import { MediaService } from '../src/main/media/service.ts'
 import { AgentService } from '../src/main/agents/service.ts'
 import type { GenerationProvider } from '../src/main/media/providers/contracts.ts'
 
 const picture = { requestId: 'p1', prompt: '一匹马', outputPath: 'horse.png' }
 const prices = { 'nano-banana-2': { '1K': 30, '2K': 50 }, 'gpt-image-2': { '1K/medium': 25, '2K/medium': 96, '2K/high': 380 }, 'pixverse-v7': { '720p': 32 }, 'seedance-2.0': { '720p': 80 } }
-const offered = ['nano-banana-2', 'gpt-image-2', 'seedance-2.0', 'pixverse-v7', 'seed-audio-1.5']
 
-test('first the prompt, then the model: each a step of its own', () => {
-  const { detail, questions } = choiceQuestions([describe('image', { ...picture, references: ['素材/马.jpg'] })], prices, offered)
+test('the prompt is asked about, and the model is not: that is settled between the user and the agent', () => {
+  const { detail, question } = promptQuestion([describe('image', { ...picture, references: ['素材/马.jpg'] })])
   assert.equal(detail, '一匹马\n\n参考：素材/马.jpg')
-  assert.deepEqual(questions.map(q => [q.id, q.header]), [['prompt', '提示词'], ['model:0', '模型']])
-  const [prompt, model] = questions
-  assert.deepEqual([prompt.question, prompt.options!.map(o => o.label), prompt.otherLabel, prompt.otherEnds], ['提示词这样写可以吗？', [PROMPT_OK], '改一改', true])
-  // Each model with what it would cost here; the agent's choice is the suggestion.
-  assert.deepEqual(model.options!.map(o => [o.label, o.value, !!o.recommended, o.description]),
-    [['Nano Banana 2', 'nano-banana-2', true, '1K · 30 积分'], ['GPT Image 2', 'gpt-image-2', false, '1K · 中质量 · 25 积分']])
-})
-
-test('only models that can make it are offered; with one, there is no model step', () => {
-  // An auto shape: GPT Image 2 has none, so only Nano Banana 2 is left and nothing is asked.
-  assert.deepEqual(choiceQuestions([describe('image', { ...picture, aspectRatio: 'auto' })], prices, offered).questions.map(q => q.id), ['prompt'])
-  // 40 seconds only PixVerse makes.
-  const long = describe('video', { requestId: 'v', prompt: '奔跑', outputPath: 'run.mp4', mode: 'text', durationSeconds: 40, model: 'pixverse-v7' })
-  assert.deepEqual(choiceQuestions([long], prices, offered).questions.map(q => q.id), ['prompt'])
-  // A plan asks for its pictures' and its videos' models apart.
+  assert.deepEqual([question.question, question.options!.map(o => o.label), question.otherLabel, question.otherEnds], ['提示词这样写可以吗？', [PROMPT_OK], '改一改', true])
   const plan = describePlan({ requestId: 'p', shots: [{ image: { prompt: '开场', outputPath: 'k.png' }, video: { prompt: '镜头一', outputPath: 's.mp4', durationSeconds: 5 } }] })
-  const q = choiceQuestions(plan, prices, offered)
-  assert.deepEqual(q.questions.map(x => x.header), ['提示词', '图片模型', '视频模型'])
-  assert.equal(q.detail, '图片：\n开场\n\n视频：\n镜头一')
-})
-
-test('with the prompt step turned off, the card asks only the model, and nothing when there is one model', () => {
-  const off = choiceQuestions([describe('image', picture)], prices, offered, false)
-  assert.deepEqual([off.detail, off.questions.map(q => q.id)], ['', ['model:0']])
-  assert.deepEqual(choiceQuestions([describe('image', { ...picture, aspectRatio: 'auto' })], prices, offered, false).questions, [])
-  assert.deepEqual(choiceAnswer(true, undefined, [describe('image', picture)]), { approved: true, models: [undefined] }, 'straight on to the cost')
+  assert.equal(promptQuestion(plan).detail, '图片：\n开场\n\n视频：\n镜头一')
+  assert.equal(promptQuestion(plan).question.question, '这些提示词可以吗？')
+  assert.deepEqual(promptAnswer(true, ['马换成白马']), { approved: false, note: '马换成白马' })
+  assert.deepEqual(promptAnswer(true, [PROMPT_OK]), { approved: true })
+  assert.deepEqual(promptAnswer(false, undefined), { approved: false })
+  // So the agent has to ask, for everything that lets the user choose.
+  for (const name of ['media_generate_image', 'media_generate_video', 'media_sequence'] as const) assert.match(descriptions[name], /first ask them which/)
 })
 
 test('the prompt step is on until the user turns it off, and stays off after a restart', async t => {
@@ -64,17 +47,8 @@ test('the prompt step is on until the user turns it off, and stays off after a r
   assert.equal(again.snapshot().autoApprove, true, 'the other preferences are kept')
 })
 
-test('what the first card means: the prompt changed, or the models picked', () => {
-  const groups = [describe('image', picture)]
-  assert.deepEqual(choiceAnswer(true, { prompt: ['马换成白马'] }, groups), { approved: false, note: '马换成白马' })
-  assert.deepEqual(choiceAnswer(true, { prompt: [PROMPT_OK], 'model:0': ['gpt-image-2'] }, groups), { approved: true, models: ['gpt-image-2'] })
-  assert.deepEqual(choiceAnswer(true, { prompt: [PROMPT_OK] }, groups), { approved: true, models: [undefined] })
-  assert.deepEqual(choiceAnswer(false, undefined, groups), { approved: false })
-})
-
-test('the cost is asked last, for the model picked, with the balance before and after', () => {
-  const chosen = switched(describe('image', { ...picture, imageSize: '2K' }), 'gpt-image-2')
-  assert.deepEqual([chosen.model, chosen.size, chosen.quality], ['gpt-image-2', '2K', 'medium'])
+test('the cost is asked last, for the model the agent named, with the balance before and after', () => {
+  const chosen = describe('image', { ...picture, imageSize: '2K', model: 'gpt-image-2' })
   const q = costQuestion([chosen], prices, 1200)
   assert.equal(q.header, '扣费')
   assert.equal(q.question, '将扣 96 积分，余额 1,200 → 1,104 积分。确认生成吗？')
@@ -91,22 +65,13 @@ test('the cost is asked last, for the model picked, with the balance before and 
   assert.deepEqual(costAnswer(true, [CANCEL]), { approved: false })
 })
 
-test('the model picked is what is sent, at the size and tier it takes; the prompt, shape and length stay the agent\'s', async () => {
-  let answer: ConfirmAnswer = { approved: true, models: ['gpt-image-2'] }
+test('one request is asked about once, a refusal carries the user\'s words, and "this turn" covers the rest', async () => {
+  let answer: ConfirmAnswer = { approved: true }
   const asked: GenerationGroup[][] = []
   const c = new Confirmations(async groups => { asked.push(groups); return answer })
-  const sent = await c.single('t', 'image', { ...picture, imageSize: '512' }, false)
-  assert.deepEqual(sent, { ...picture, model: 'gpt-image-2', imageSize: '1K', quality: 'medium' }, '512 is not a GPT Image 2 size: the usual 1K')
-  assert.deepEqual(await c.single('t', 'image', { ...picture, imageSize: '512' }, false), sent, 'asked again: what was confirmed')
-  assert.equal(asked.length, 1)
-  answer = { approved: true, models: ['gpt-image-2'] }
-  await assert.rejects(c.single('t', 'image', { ...picture, requestId: 'p2', aspectRatio: 'auto' }, false), /所选模型做不了这次生成/)
-  answer = { approved: true, models: [undefined, 'pixverse-v7'] }
-  const plan = { requestId: 'board', shots: [{ image: { prompt: '开场', outputPath: 's1.png' }, video: { prompt: '镜头一', outputPath: 's1.mp4', durationSeconds: 5 } },
-    { video: { prompt: '镜头二', outputPath: 's2.mp4', durationSeconds: 8, model: 'seedance-2.0' } }] }
-  const planned = await c.plan('t', plan, false)
-  assert.deepEqual(planned.shots.map(s => [s.video.model, s.video.durationSeconds]), [['pixverse-v7', 5], ['pixverse-v7', 8]])
-  assert.deepEqual(planned.shots[0].image, plan.shots[0].image)
+  await c.single('t', 'image', picture, false)
+  await c.single('t', 'image', picture, false)
+  assert.equal(asked.length, 1, 'repeated by the agent: already confirmed')
   answer = { approved: false, note: '换成竖版' }
   await assert.rejects(c.single('t', 'image', { ...picture, requestId: 'p3' }, false), /用户取消了这次生成，未提交，未扣费。用户说：「换成竖版」/)
   answer = { approved: true, allowForTurn: true }

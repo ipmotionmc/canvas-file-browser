@@ -77,53 +77,49 @@ async function test(win) {
   const prompt = '草原上一匹棕色的马，清晨的逆光，长焦，浅景深。' + '远处有雪山和薄雾，马鬃被风吹起。'.repeat(12)
   await say('画一匹马')
 
-  // Three steps, one question each. Another model is chosen on the way, and that one is paid for.
-  tool({ requestId: 'horse-1', prompt, aspectRatio: '16:9', outputPath: '马.png' })
+  // The prompt, then the cost. The model is the one the agent named, and is not asked about again.
+  tool({ requestId: 'horse-1', prompt, model: 'gpt-image-2', aspectRatio: '16:9', outputPath: '马.png' })
   await until(async () => (await card()).includes('提示词这样写可以吗'), 'the prompt'); assert.ok(!(await card()).includes('积分'), 'no price beside the prompt'); await shot('1-prompt')
   await press('展开全文'); assert.ok(await run("document.querySelector('.agent-ask-detail p').innerText.endsWith('马鬃被风吹起。')"), 'all of it can be read')
-  await press('可以')
-  await until(async () => (await card()).includes('用哪个模型'), 'the model'); await shot('2-model')
-  assert.match(await card(), /Nano Banana 2[\s\S]*30 积分[\s\S]*GPT Image 2[\s\S]*25 积分/)
-  assert.equal(requests.length, 0)
-  await press('GPT Image 2'); await press('提交')
-  await until(async () => /将扣 25 积分/.test(await card()), 'the cost'); await shot('3-cost')
+  assert.ok(!(await card()).includes('模型')); await press('可以'); await press('提交')
+  await until(async () => /将扣 25 积分/.test(await card()), 'the cost'); await shot('2-cost')
   assert.equal(requests.length, 0, 'nothing is sent before the last answer')
   await press('确认生成'); await press('提交')
   assert.match(await result(), /gpt-image-2|success/)
   await until(() => requests.length === 1, 'sent'); assert.match(requests[0].body, /gpt-image-2/)
   await until(() => existsSync(join(root, '马.png')), 'the picture')
-  await until(() => run("document.querySelectorAll('.agent-answered').length===2"), 'what was asked stays in the conversation'); await shot('4-answered')
+  await until(() => run("document.querySelectorAll('.agent-answered').length===2"), 'what was asked stays in the conversation'); await shot('3-answered')
 
   // Words of the user's own go back to the agent, and nothing is paid.
   tool({ requestId: 'horse-2', prompt, aspectRatio: '16:9', outputPath: '马二.png' })
   await until(async () => (await card()).includes('提示词这样写可以吗'), 'the prompt again')
-  await press('改一改'); await type('.agent-ask-own', '马换成白马'); await shot('5-change'); await press('提交')
+  await press('改一改'); await type('.agent-ask-own', '马换成白马'); await shot('4-change'); await press('提交')
   assert.match(await result(), /马换成白马/); assert.equal(requests.length, 1)
 
   // Cancelled at the last step.
   tool({ requestId: 'horse-3', prompt, aspectRatio: '16:9', outputPath: '马三.png' })
-  await press('可以'); await press('Nano Banana 2'); await press('提交')
-  await until(async () => /将扣 30 积分/.test(await card()), 'the other cost'); await press('取消'); await press('提交')
+  await press('可以'); await press('提交')
+  await until(async () => /将扣 30 积分/.test(await card()), 'the cost of the usual model'); await press('取消'); await press('提交')
   assert.match(await result(), /未扣费/); assert.equal(requests.length, 1); assert.ok(!existsSync(join(root, '马三.png')))
   await finish('先到这里。')
 
-  // Without the step for the prompt it begins with the model.
+  // Without the step for the prompt only the cost is asked.
   await run("document.querySelector('.open-settings').click()")
   await until(() => run("!!document.querySelector('.preferences')"), 'settings')
   await run("[...document.querySelectorAll('.preferences nav button,.preferences [role=tab]')].find(b=>/生成服务/.test(b.innerText)).click()")
   const box = "[...document.querySelectorAll('.preferences label')].find(l=>l.innerText.includes('生成前确认提示词'))?.querySelector('input')"
-  await until(() => run(`(${box})?.checked===true`), 'the switch, on by default'); await shot('6-switch'); await run(`(${box}).click()`); await until(() => run(`(${box})?.checked===false`), 'off')
+  await until(() => run(`(${box})?.checked===true`), 'the switch, on by default'); await shot('5-switch'); await run(`(${box}).click()`); await until(() => run(`(${box})?.checked===false`), 'off')
   await run("document.querySelector('.preferences header button').click()")
   await say('再来一张')
   tool({ requestId: 'horse-4', prompt, aspectRatio: '16:9', outputPath: '马四.png' })
-  await until(async () => (await card()).includes('用哪个模型'), 'the model first'); assert.ok(!(await card()).includes('草原上'))
-  await press('Nano Banana 2'); await press('提交'); await press('确认，本轮不再询问'); await press('提交')
+  await until(async () => /将扣 30 积分/.test(await card()), 'the cost first'); assert.ok(!(await card()).includes('草原上'))
+  await press('确认，本轮不再询问'); await press('提交')
   await result(); await until(() => requests.length === 2, 'sent as well')
   // Agreed for this turn: the next one is not asked about.
   tool({ requestId: 'horse-5', prompt, aspectRatio: '16:9', outputPath: '马五.png' })
   await result(); await until(() => requests.length === 3, 'without asking'); assert.equal(await card(), '')
   await finish('都好了。')
-  console.log('PASS prompt, model, cost, another model, answers kept, changed, cancelled, switched off, for this turn')
+  console.log('PASS prompt, cost, the agent\'s model, answers kept, changed, cancelled, switched off, for this turn')
 }
 const fail = async (error) => { console.error('FAIL at: ' + step, error); const w = BrowserWindow.getAllWindows()[0]; if (process.env.BOHU_TEST_SHOT && w) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'pay-failed.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
 setTimeout(() => void fail(Error('Test timed out')), 150_000)
