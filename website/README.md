@@ -24,6 +24,18 @@ npm run website:preview
 - `?case=<案例 ID>` 打开首页并停在这个作品上，和以前分享出去的链接一致。`?embed=1`、`?replay=`、`?download=` 的行为不变。
 - 下载按钮的版本、大小、日期和 SHA-256 来自 `mac-release.json`、`windows-release.json`，页面打开时会再读一次站点上的同名文件，发现新版本就换成新版本。
 
+## 访问统计
+
+`src/analytics.ts` 用 Google Analytics 统计各页的访问，以及下载按钮的点击（事件 `download_click`，带 `installer_platform` 和 `installer_version`）。
+
+- 只统计 `https://www.shinghan.com/canvas/` 下的页面。本地开发、别处的副本和嵌在其他网页里的播放器都不统计。`MEASUREMENT_ID` 留空时不加载任何脚本。
+- 脚本在页面加载完成后才请求。连不上 Google 时，页面和下载照常使用。
+- 发出的网址只保留 `utm_*` 和作品的 `case`。客户端登录时账户页的网址带有电脑名和授权参数，账户页的标题带有昵称，这些都不会发出。
+- 不开启 Google signals 和广告功能。开启后数据会改发到 `analytics.google.com`，国内连不上。
+- 下载量以服务器记录为准：`npm run downloads:stats`。点击数会漏掉连不上 Google 或装了拦截插件的访客。
+
+检查事件时，用 `VITE_GA_DEBUG=1 npm run website:dev` 打开页面，在 Google Analytics 的「管理 → DebugView」里查看。
+
 ## 部署到 www.shinghan.com/canvas/
 
 线上的案例回放是单独构建后上传的，不在仓库里，所以不要整站覆盖。`website/live-cases.json` 记录线上有哪些作品，`--mode live` 用它构建首页，不带任何回放文件。

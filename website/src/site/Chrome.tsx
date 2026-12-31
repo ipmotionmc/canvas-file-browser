@@ -45,6 +45,7 @@ export function SiteFooter({ root }: { root: Root }) {
         <a href={root + 'download/#changelog'}>更新日志</a>
         <a href={root + 'account/'}>我的账户</a>
       </nav>
+      <small>本站用 Google Analytics 统计访问和下载次数，不会提供你的账号信息。</small>
     </footer>
   )
 }

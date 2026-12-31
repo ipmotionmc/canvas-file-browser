@@ -83,6 +83,7 @@ a.cta.line:hover, button.cta.line:not(:disabled):hover { background: var(--deep)
 }
 .site-footer strong { font: 400 22px/1.2 var(--display); color: #fff; }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-left: auto; }
+.site-footer small { width: 100%; font-size: 12px; opacity: .75; }
 .site-footer a { color: inherit; text-decoration: none; }
 .site-footer a:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
 

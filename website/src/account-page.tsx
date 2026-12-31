@@ -6,6 +6,7 @@ import {
 import '../../src/brand/favicon'
 import { ApiError, call, initial, tokens, type Grant, type Me } from './account-api'
 import { SiteFooter, SiteHeader } from './site/Chrome'
+import { countVisit } from './analytics'
 import './site/site.css'
 import './styles/account-page.css'
 
@@ -269,6 +270,7 @@ function Celebration({ gifts, onClose }: { gifts: Grant[]; onClose: () => void }
   )
 }
 
+countVisit('account')
 createRoot(document.getElementById('root')!).render(<Page />)
 
 // ---------------------------------------------------------------- authorize the desktop client

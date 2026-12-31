@@ -6,6 +6,7 @@ import { changelogIndex, noteItems, type ChangelogEntry } from '@core/updates'
 import changelogDates from '../../docs/releases/index.json'
 import { useRelease, type Platform, type Release } from './release'
 import { Account } from './account'
+import { countDownload, countVisit } from './analytics'
 import { SiteFooter, SiteHeader } from './site/Chrome'
 import workspace from './site/media/app-ws.webp'
 import '../../src/brand/favicon'
@@ -49,6 +50,7 @@ function Installer({ platform, main = false, onRelease }: { platform: Platform; 
   const release = useRelease(platform, '../', onRelease)
   const name = apple ? 'macOS' : 'Windows'
   function countClick() {
+    countDownload(platform, release.version)
     // An optional same-origin signal. The normal download works even if this fails.
     void fetch('../' + platform + '-release.json?download-click=' + release.version, {
       cache: 'no-store', keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -123,4 +125,5 @@ function Downloads() {
     <SiteFooter root="../" />
   </div>
 }
+countVisit('download')
 createRoot(document.getElementById('root')!).render(<Downloads />)

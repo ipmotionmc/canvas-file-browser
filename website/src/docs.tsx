@@ -1,11 +1,13 @@
 import { createRoot } from 'react-dom/client'
 import { Account } from './account'
+import { countVisit } from './analytics'
 import { SiteFooter, SiteHeader } from './site/Chrome'
 import '../../src/brand/favicon'
 import './site/site.css'
 import './styles/account.css'
 import './styles/docs.css'
 
+countVisit('docs')
 // The text is in the page already, so it can be read without scripts. See scripts/siteDocs.ts.
 const footer = document.getElementById('footer')!, root = footer.dataset.root as '../' | '../../'
 createRoot(document.getElementById('header')!).render(<SiteHeader root={root} here="docs"><Account /></SiteHeader>)
