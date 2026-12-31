@@ -1,10 +1,16 @@
-/* What the agent is about to generate and what it costs. Read only; the prompt opens on click. */
+/* What the agent is about to generate and what it costs. The model, size and tier may be picked; the rest is the agent's. */
 .gen-confirm-group { padding:10px 0; border-top:1px solid color-mix(in srgb, currentColor 14%, transparent); }
 .gen-confirm-group:first-of-type { border-top:0; padding-top:0; }
 .gen-confirm-head { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; font-size:12px; }
 .gen-confirm-head strong { font-weight:600; }
 .gen-confirm-price { margin-left:auto; font-weight:600; font-variant-numeric:tabular-nums; }
-.gen-confirm-spec { margin:0 0 6px; font-size:12px; font-weight:500; overflow-wrap:anywhere; }
+.gen-confirm-picks { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 8px; }
+.gen-confirm-picks select { min-height:26px; max-width:100%; padding:0 6px; border:1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius:6px;
+  background:transparent; color:inherit; font:500 12px var(--font-ui); }
+.gen-confirm-picks select:disabled { opacity:.75; }
+.gen-confirm-picks select option { color:#222; }
+.gen-confirm-fixed { font-size:12px; opacity:.8; }
+[data-shell=phone] .gen-confirm-picks select { min-height:38px; font-size:15px; }
 .gen-confirm-prompt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; width:100%; padding:0; border:0; background:none;
   color:inherit; font:12px/1.6 var(--font-ui); text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; cursor:pointer; opacity:.9; }
 .gen-confirm-prompt[data-open] { -webkit-line-clamp:unset; max-height:220px; overflow:auto; }
