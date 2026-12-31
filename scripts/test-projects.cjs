@@ -46,13 +46,13 @@ async function test(win) {
   const until = async (work, note) => { step = note; for (let n = 0; n < 240; n++) { if (await Promise.race([Promise.resolve().then(work).catch(() => false), wait(3000)])) return; await wait(50) } throw Error('Timeout: ' + note + '\n' + await run('document.body.innerText.slice(0,1500)')) }
   const shot = async (name, from = web) => { if (process.env.BOHU_TEST_SHOT) { await wait(600); writeFileSync(join(process.env.BOHU_TEST_SHOT, name + '.png'), (await from.capturePage(undefined, { stayHidden: true })).toPNG()) } }
   const click = async (selector) => { const e = selector.startsWith('(') ? selector : `document.querySelector(${JSON.stringify(selector)})`; await until(() => run(`!!(${e})`), step + ', then ' + selector); await run(`(${e}).click()`) }
-  const named = (scope, text) => `([...document.querySelectorAll(${JSON.stringify(scope)})].find(b=>b.innerText.trim()===${JSON.stringify(text)}||b.getAttribute('aria-label')===${JSON.stringify(text)}))`
+  const named = (scope, text) => `([...document.querySelectorAll(${JSON.stringify(scope)})].find(b=>b.innerText.trim().split("\\n")[0]===${JSON.stringify(text)}||b.getAttribute('aria-label')===${JSON.stringify(text)}))`
   const fill = (selector, text) => run(`((e)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(selector)}))`)
   const inside = async (code, contents = web) => { for (const f of contents.mainFrame.framesInSubtree) if (f !== contents.mainFrame && /\/ui\//.test(f.url)) { const v = await Promise.race([f.executeJavaScript(code).catch(() => undefined), wait(800)]); if (v) return v } }
   const view = () => run("['conversation','split','workspace'].find(v=>document.querySelector('.wb').classList.contains('view-'+v))")
   const rows = () => run("[...document.querySelectorAll('.project-open')].map(b=>b.title.split('/').at(-1))")
   const open = (name) => click(`([...document.querySelectorAll('.project-open')].find(b=>b.title.split('/').at(-1)===${JSON.stringify(name)}))`)
-  const make = async (kind) => { await click('.open-project'); await click(named('.canvas-menu [role=menuitem]', kind)) }
+  const make = async (kind) => { await click('.open-project'); if (kind !== '新建空白项目') await click('.canvas-menu [data-command^="of:"]'); await click(named('.canvas-menu [role=menuitem]', kind)) }
   let picks = [], saves = []
   dialog.showOpenDialog = async () => { const next = picks.shift(); return next ? { canceled: false, filePaths: [next] } : { canceled: true, filePaths: [] } }
 
@@ -88,17 +88,20 @@ async function test(win) {
   await until(() => run("!!document.querySelector('.open-project-more')"), 'now there is a choice')
   await click('.open-project')
   await until(() => run("!!document.querySelector('.canvas-menu')"), 'menu')
-  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu [role=menuitem]')].map(b=>b.textContent)"), ['文件夹', '流水账', '打开已有的「流水账」'])
+  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu [role=menuitem]')].map(b=>b.querySelector('span').firstChild.textContent)"), ['新建空白项目', '打开已有的文件夹', '流水账'])
+  await click('.canvas-menu [data-command^="of:"]')
+  await until(() => run("document.querySelectorAll('.canvas-menu').length===2"), 'what the plugin offers')
+  assert.deepEqual(await run("[...document.querySelectorAll('.canvas-menu')].at(-1).innerText.split('\\n').filter((_,i)=>i%2===0)"), ['新建流水账', '打开已有的文件'])
   await shot('p1-menu')
   await run("document.querySelector('.canvas-menu-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
 
   // One of the plugin: one window asks for its name and place, and its page is the project.
   saves = [null, join(place, '海岛日记'), join(place, '拍摄流水')]
-  await make('流水账'); await wait(200)
+  await make('新建流水账'); await wait(200)
   assert.equal((await rows())[0], '海岛日记', 'nothing happens when the window is closed')
-  await make('流水账')
+  await make('新建流水账')
   await until(() => run("document.body.innerText.includes('已有「海岛日记」')"), 'told that the name is taken')
-  await make('流水账')
+  await make('新建流水账')
   await until(() => inside("document.querySelector('h1').textContent==='拍摄流水'"), 'page')
   assert.deepEqual(JSON.parse(readFileSync(join(place, '拍摄流水/.bohu/project.json'), 'utf8')), { version: 1, plugin: 'flow', kind: 'book', file: '拍摄流水.ledger' })
   assert.equal(await view(), usual, 'the conversation stays the way it was')
@@ -152,7 +155,7 @@ async function test(win) {
   // A file from somewhere else.
   mkdirSync(join(tmp, '旧账')); writeFileSync(join(tmp, '旧账/去年.ledger'), '车费 12\n')
   picks = [join(tmp, '旧账/去年.ledger')]
-  await make('打开已有的「流水账」')
+  await make('打开已有的文件')
   await until(() => inside("document.querySelector('h2').textContent==='车费 12'"), 'opened from its file, with the first thing in it')
 
   // Still listed after a start, although none of them has a conversation.

@@ -6,7 +6,7 @@ import { Code, usePhone, keepPhone } from '../preferences/PhoneAccess'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { confirmed } from '../ui/confirm'
-import { asked } from './UsePlugin'
+import { asked } from './asked'
 import { pluginName, usePlugins } from './store'
 import './share.css'
 

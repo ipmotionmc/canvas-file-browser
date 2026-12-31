@@ -269,6 +269,18 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     /** For a colleague: the plugins they were let in to. */
     shared: (): Promise<import('@core/phone').SharedPlugin[]> => ipc.invoke('plugins:shared'),
     openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
+    /** The page in which the user chooses what a new project is about. */
+    openPick: (key: string, kind: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openPick', key, kind),
+    /** For a page that signs in to a website of its plugin. It is over once the browser comes back, or the user gave up. */
+    signIn: (token: string, request: { url: string; state: string }): Promise<import('@core/plugins').PluginSignIn> => ipc.invoke('plugins:signIn', token, request),
+    signInAgain: (token: string): Promise<void> => ipc.invoke('plugins:signInAgain', token),
+    cancelSignIn: (token: string): Promise<void> => ipc.invoke('plugins:cancelSignIn', token),
+    /** Where the browser was sent, and whether that failed. */
+    onBrowser: (listener: (token: string, link: { url: string; failed: boolean }) => void) => {
+      const handler = (_event: unknown, token: string, link: { url: string; failed: boolean }) => listener(token, link)
+      ipc.on('plugins:browser', handler)
+      return () => { ipc.removeListener('plugins:browser', handler) }
+    },
     /** Plugins that can be installed from their makers' lists. */
     offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
     /** seen: what the user was shown and agreed to. */
@@ -398,8 +410,8 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
   projects: {
     /** more: projects known from their conversations. earlier: what the window remembered before the list was kept here. */
     list: (more: string[], earlier: string[]): Promise<import('@core/projects').ProjectItem[]> => ipc.invoke('projects:list', more, earlier),
-    /** Asks where, makes the folder and returns it. kind: plugin/kind. Null when the user thought better of it. */
-    create: (kind: string): Promise<string | null> => ipc.invoke('projects:create', kind),
+    /** Asks where, makes the folder and returns it. kind: plugin/kind, or empty for an ordinary folder. chosen: what was picked for it, with the content of its file. Null when the user thought better of it. */
+    create: (kind: string, chosen?: { name: string; content: string }): Promise<string | null> => ipc.invoke('projects:create', kind, chosen),
     /** Asks for a file that is there already. The folder it lies in becomes the project. */
     adopt: (kind: string): Promise<string | null> => ipc.invoke('projects:adopt', kind),
     /** From the list only. */

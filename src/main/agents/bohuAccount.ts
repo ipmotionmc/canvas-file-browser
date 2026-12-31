@@ -1,11 +1,11 @@
 import { promises as fs } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { BohuLogin, BohuStatus } from '@core/bohuAccount'
 import { grantsFrom } from '@core/bohuAccount'
 import type { Broadcast, Registry } from '../host'
+import { browserReturn } from '../browserReturn'
 import type { SecretStore } from '../media/settings'
 
 // Signing in to the 唐伯虎 account makes Codex run on that account's own
@@ -34,7 +34,7 @@ class BohuAccount {
   private credential: Credential | null = null
   private last: BohuStatus = { signedIn: false }
   private open?: (url: string) => Promise<void>
-  private waiting?: { server: Server; cancel: () => void; url?: string }
+  private waiting?: { cancel: () => void; url?: string }
 
   /** Only the desktop app signs in: the browser edition has no safe place for the token. */
   async configure(userData: string, vault: SecretStore, broadcast: Broadcast, open?: (url: string) => Promise<void>) {
@@ -126,45 +126,20 @@ class BohuAccount {
     const verifier = randomBytes(48).toString('base64url')
     const challenge = createHash('sha256').update(verifier).digest('base64url')
     const state = randomBytes(18).toString('base64url')
-    const server = createServer()
-    await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
-    const port = (server.address() as { port: number }).port
-    const redirect = `http://127.0.0.1:${port}/callback`
-    let cancel!: () => void
-    const code = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('等待浏览器授权超时，请重新登录')), LOGIN_WAIT)
-      cancel = () => { clearTimeout(timer); reject(new Error('已取消登录')) }
-      server.on('request', (req, res) => {
-        const url = new URL(req.url ?? '/', redirect)
-        if (req.method !== 'GET' || url.pathname !== '/callback') { res.writeHead(404).end(); return }
-        // Another page can't finish this sign-in: only the state this app made is answered.
-        if (url.searchParams.get('state') !== state) { res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' }).end(page('授权请求不匹配', '请回到唐伯虎客户端重新点击登录。')); return }
-        clearTimeout(timer)
-        const error = url.searchParams.get('error'), got = url.searchParams.get('code')
-        if (error || !got) {
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page('已取消登录', '可以关闭这个页面，回到唐伯虎客户端。'))
-          reject(new Error('已在浏览器中取消登录'))
-          return
-        }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page('已登录唐伯虎客户端', '可以关闭这个页面，回到客户端继续创作。', true))
-        resolve(got)
-      })
-    })
-    code.catch(() => {}) // awaited below; a cancel before that point mustn't go unhandled
-    this.waiting = { server, cancel }
+    const back = await browserReturn({ path: '/callback', state, wait: LOGIN_WAIT, done: { title: '已登录唐伯虎客户端', text: '可以关闭这个页面，回到客户端继续创作。' } }), { redirect } = back
+    const waiting: NonNullable<BohuAccount['waiting']> = this.waiting = { cancel: back.cancel }
     try {
       const url = new URL(process.env.CANVAS_ACCOUNT_PAGE || PAGE)
       url.search = new URLSearchParams({ client: 'desktop', redirect_uri: redirect, state, code_challenge: challenge, device_name: hostname().slice(0, 60) || '桌面客户端' }).toString()
-      this.waiting.url = url.href
+      waiting.url = url.href
       // Not awaited: a browser that hangs, or none at all, must not keep someone from opening the address by hand.
       void this.show()
-      const got = await code
-      const out = await this.call<{ token: string }>('POST', '/device/token', { code: got, code_verifier: verifier, redirect_uri: redirect }, null)
+      const { code } = await back.answer
+      const out = await this.call<{ token: string }>('POST', '/device/token', { code, code_verifier: verifier, redirect_uri: redirect }, null)
       await this.save(out.token)
       return await this.status(true)
     } finally {
-      if (this.waiting?.server === server) this.waiting = undefined
-      server.close()
+      if (this.waiting === waiting) this.waiting = undefined
     }
   }
 
@@ -250,13 +225,3 @@ class BohuAccount {
 }
 
 export const bohu = new BohuAccount()
-
-/** What the browser shows after coming back to this app. */
-function page(title: string, text: string, ok = false) {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 唐伯虎</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f9f8;color:#172925;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
-main{width:min(88%,420px);padding:34px 30px;border-radius:24px;background:#fff;box-shadow:0 0 0 1px #e1e7e6,0 18px 50px #17292514;text-align:center}
-i{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 14px;border-radius:18px;font-style:normal;font-size:26px;background:${ok ? '#e7f5f0' : '#f1f4f3'};color:${ok ? '#0b715b' : '#6b7a78'}}
-h1{margin:0 0 6px;font-size:21px}p{margin:0;color:#6b7a78}</style></head>
-<body><main><i>${ok ? '✓' : '!'}</i><h1>${title}</h1><p>${text}</p></main></body></html>`
-}

@@ -46,3 +46,11 @@ test('what the Keychain kept is read through it once, then kept with the own key
   assert.equal(again.credentials.novita, 'example-key-1')
   assert.equal(kc.asked.n, 1, 'the Keychain is not asked a second time')
 })
+
+test('each plugin gets a key of its own, the same after a restart', t => {
+  const dir = temp(t), vault = new FileVault(dir), key = vault.derive('plugin a')
+  assert.match(key, /^[0-9a-f]{64}$/)
+  assert.equal(new FileVault(dir).derive('plugin a'), key)
+  assert.notEqual(vault.derive('plugin b'), key)
+  assert.notEqual(new FileVault(temp(t)).derive('plugin a'), key)
+})

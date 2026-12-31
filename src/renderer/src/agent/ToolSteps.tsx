@@ -13,7 +13,9 @@ const count = (tr: Tr, template: string, n: number) => tr(template).replace('{n}
 
 function title(step: AgentMessage) {
   if (sequenceLookupMiss(step)) return '未找到已有分镜计划'
-  if (step.title === 'media_capabilities') return '检查生成能力'
+  const name = step.title?.replace(/^mcp__canvas_media__/, '')
+  if (name === 'media_capabilities') return '检查生成能力'
+  if (name === 'media_transcribe') return '语音转文字'
   return step.title || '工具调用'
 }
 
