@@ -188,7 +188,7 @@ const dialog = await bohu.extensions.dialog(list[0].key, 'editor', {
 dialog.set({ status: '未保存', actions: [{ id: 'save', label: '保存', primary: true }] })
 ```
 
-关闭前要问一句，用 `await bohu.ui.confirm({ title, detail, action, stay })`。
+关闭前要问一句，用 `await bohu.ui.confirm({ title, detail, action, stay })`。只是改一段文字时，用 `await bohu.ui.editText({ title, text })`，返回保存的文字，没有保存是 `null`。
 
 ## 后台程序
 

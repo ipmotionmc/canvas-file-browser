@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dialogOptions, dialogSize, dialogState, mayPass } from '../src/core/pluginDialog.ts'
+import { dialogOptions, dialogSize, dialogState, mayPass, textOptions } from '../src/core/pluginDialog.ts'
 
 test('a dialog keeps its size in the usual window, grows with a large one and leaves room in a small one', () => {
   const board = { width: 1120, height: 680 }
@@ -20,4 +20,8 @@ test('the title bar takes a few short buttons and nothing else', () => {
   for (const bad of [{ tone: 'loud' }, { actions: Array(5).fill({ id: 'a', label: 'a' }) }, { actions: [{ id: 'a', label: 'x'.repeat(21) }] }, { html: '<b>' }]) assert.equal(dialogState.safeParse(bad).success, false, JSON.stringify(bad))
   assert.equal(dialogOptions.safeParse({}).success, false)
   assert.equal(dialogOptions.safeParse({ title: '画板', url: 'https://example.com' }).success, false)
+})
+test('a text is edited with a title, and nothing else can be asked for', () => {
+  assert.equal(textOptions.safeParse({ title: 'JSON', text: '', note: '缺少插件', width: 640, height: 460 }).success, true)
+  for (const bad of [{ text: 'a' }, { title: 'a' }, { title: 'a', text: 'a', query: {} }]) assert.equal(textOptions.safeParse(bad).success, false, JSON.stringify(bad))
 })

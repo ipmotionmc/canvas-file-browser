@@ -193,6 +193,19 @@ async function test() {
   await tap(985, 140, 2); await until(() => run("!!document.querySelector('.confirm-dialog')"), 'asked again')
   await click(run, '.confirm-dialog .confirm-go')
   await until(() => ext(canvas), 'and it opens'); await close()
+  // One that is only text can be edited without its extension, in the same dialog.
+  const json = (on) => run(`window.desktop.plugins.list().then(l=>{const p=l.find(p=>p.key==='user:${ids[5]}');return window.desktop.plugins.enable(p.key,${on},p.permissions,{opens:p.opens})}).then(()=>1)`), plain = async () => {
+    await tap(1585, 140, 2); await click(run, named('.confirm-dialog button', '取消')); await until(() => run("!!document.querySelector('.plugin-dialog textarea')"), 'as text')
+    const off = await run("(r=>[r.x+r.width/2-innerWidth/2,r.y+r.height/2-innerHeight/2])(document.querySelector('.plugin-dialog').getBoundingClientRect())"); assert.ok(off.every((n) => Math.abs(n) < 1)); assert.ok(await table("!document.querySelector('[data-plugin-modal]')"))
+  }
+  await wait(500); await json(false); await wait(1200); await plain(); await wait(300); await shot('text')
+  assert.match(await run("document.querySelector('.plugin-dialog>header').innerText"), /JSON[\s\S]*缺少插件「JSON」/)
+  assert.equal(await run("document.activeElement.value"), await run("document.querySelector('.plugin-dialog textarea').value"), 'one can type at once')
+  await key('End', 35); await type(' '); await until(async () => /未保存/.test(await status()), 'text changed'); await shot('text-changed')
+  await click(run, '.plugin-dialog-close'); await click(run, '.confirm-dialog button'); await wait(200)
+  await run("(e=>{e.select()})(document.querySelector('.plugin-dialog textarea'))"); await type('{"灯塔":2}'); await wait(200); await save()
+  assert.deepEqual(JSON.parse((await row()).JSON), { 灯塔: 2 })
+  await plain(); await run("document.querySelector('.plugin-dialog').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))"); await until(gone, 'nothing to ask'); await json(true); await wait(800)
   // Removed: the same with installing.
   require('electron').shell.trashItem = async (path) => rmSync(path, { recursive: true })
   await run(`window.desktop.plugins.remove('user:${ids[1]}').then(()=>1)`); await wait(1200)

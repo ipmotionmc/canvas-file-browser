@@ -207,7 +207,7 @@ export const pageLibrary = `(() => {
     const send = body => fetch(own + 'call', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json())
     const ui = {
       'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
-      'ui.dirty': on => { unsaved = on }, 'ui.confirm': q => confirm(q.title + (q.detail ? '\\n\\n' + q.detail : '')), 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
+      'ui.dirty': on => { unsaved = on }, 'ui.editText': q => q.readonly ? (alert(q.text), null) : prompt(q.title, q.text), 'ui.confirm': q => confirm(q.title + (q.detail ? '\\n\\n' + q.detail : '')), 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
       'ui.export': path => { const link = document.createElement('a'); link.href = api.url(path); link.download = path.split('/').pop(); link.click() },
       'ui.download': (blob, name) => { const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000) },
     }

@@ -50,7 +50,7 @@ function Shared({ plugin, say }: { plugin: SharedPlugin; say: (text: string, bad
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
       place.current!.append(frame)
       const events = api.onEvent((target, name, value) => { if (target === token) link.send(name, value); else link.pass(target, name, value) }), look = usePreferences.subscribe(() => link.send('look', pageLook()))
-      const changed = api.onChange((keys) => { if (keys.includes(plugin.key) && (!dirty || confirm(tr('插件已更新，重新载入会丢失没有保存的修改。现在载入吗？')))) again((n) => n + 1) })
+      const changed = api.onChange((keys) => { if (keys.includes(plugin.key) && (!dirty && !link.busy() || confirm(tr('插件已更新，重新载入会丢失没有保存的修改。现在载入吗？')))) again((n) => n + 1) })
       end = () => { events(); look(); changed(); link.close(); frame.remove() }
     }, (error) => { if (!closed) setState(words(error)) })
     const leave = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault() }

@@ -1,6 +1,6 @@
 import type { Download } from './updates'
 import { z } from 'zod'
-import { dialogOptions, dialogState } from './pluginDialog'
+import { dialogOptions, dialogState, textOptions } from './pluginDialog'
 import { lookTokens } from './pluginLook'
 import type { Locale } from './preferences'
 
@@ -450,6 +450,8 @@ export const pluginCalls = {
   'ui.toast': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
   'ui.confirm': { ui: true, app: true, args: z.tuple([z.strictObject({ title: z.string().min(1).max(200), detail: z.string().max(2000).optional(), action: z.string().min(1).max(20), stay: z.string().min(1).max(20).optional(), safe: z.boolean().optional() })]),
     doc: 'ui.confirm({ title, detail?, action, stay?, safe? }) → true | false。请用户决定一件事，窗口中间会出现一个提问。action 是继续的按钮，stay 代替「取消」，safe 表示继续不会丢东西。' },
+  'ui.editText': { ui: true, app: true, args: z.tuple([textOptions]),
+    doc: 'ui.editText({ title, text, note?, readonly?, width?, height? }) → 保存的文字 | null。在整个应用窗口的正中编辑一段纯文本，保存、取消和没有保存时的提问都由唐伯虎负责，null 表示没有保存。' },
   'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
   'ui.copy': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
   'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },

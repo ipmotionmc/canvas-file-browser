@@ -53,7 +53,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     const look = usePreferences.subscribe(() => link.current?.send('look', pageLook()))
     const changed = window.desktop.plugins.onChange((keys) => {
       if (!keys.includes(plugin)) return
-      if (usePlugins.getState().dirty.has(id)) setOutdated(true); else again((n) => n + 1)
+      if (usePlugins.getState().dirty.has(id) || link.current?.busy()) setOutdated(true); else again((n) => n + 1)
     })
     return () => {
       closed = true

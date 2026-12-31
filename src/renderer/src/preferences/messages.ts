@@ -1838,6 +1838,11 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "其他插件给它添加的内容。打开它时一起可用。": ["What other plugins add to it. It is there whenever this one is open.", "其他外掛給它加入的內容。開啟它時一起可用。"],
   "启用「{name}」吗？": ["Turn on “{name}”?", "要啟用「{name}」嗎？"],
   "它已经安装，现在停用着。": ["It is installed and turned off.", "它已經安裝，現在停用著。"],
+  "未保存": ["Unsaved", "未儲存"],
+  "只读": ["Read only", "唯讀"],
+  "有未保存的更改": ["Unsaved changes", "有未儲存的變更"],
+  "确定放弃这些更改吗？": ["Discard these changes?", "確定放棄這些變更嗎？"],
+  "放弃更改": ["Discard", "放棄變更"],
   "铺满窗口": ["Fill the window", "鋪滿視窗"],
   "其他插件给它添加的内容也能用，但有自己界面的插件不会一起分享。": ["What other plugins add to it works for them as well, except for plugins with a page of their own.", "其他外掛給它加入的內容也能用，但有自己介面的外掛不會一起分享。"],
 }

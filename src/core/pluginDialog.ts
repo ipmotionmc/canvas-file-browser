@@ -16,6 +16,10 @@ export const dialogState = z.strictObject({
 })
 export type DialogState = z.infer<typeof dialogState>
 
+/** A text the user edits there. `note` is shown until something is changed. */
+export const textOptions = dialogOptions.pick({ title: true, width: true, height: true }).extend({ text: z.string().max(4 * 1024 * 1024), note: z.string().max(60).optional(), readonly: z.boolean().optional() })
+export type TextOptions = z.infer<typeof textOptions>
+
 /** Sizes are meant for a window of 1440 by 900. A larger one shows it larger, a smaller one keeps some room around it. */
 export function dialogSize({ width = 720, height = 520 }: Pick<DialogOptions, 'width' | 'height'>, windowWidth: number, windowHeight: number) {
   const scale = Math.max(1, Math.min(1.6, windowWidth / 1440, windowHeight / 900))
