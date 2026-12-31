@@ -1,5 +1,4 @@
 import test from 'node:test'
-import { approveGenerations } from './approveGenerations.mts'
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -143,7 +142,7 @@ test('background media finishes in the original agent card after a chat turn end
     sink.tool('poll','media_job_status',result.text,'completed')
     sink.tool('other','mcp__canvas_media__media_generate_video','failed admission','failed')
   }
-  const agent=new AgentService({directory:join(root,'agent'),currentRoot:()=>cwd,media,emit:approveGenerations(()=>agent),detect:async()=>[{provider:'codex',available:true,executable:'/not-executed'}],runners:{codex:runner,claude:runner}})
+  const agent=new AgentService({directory:join(root,'agent'),currentRoot:()=>cwd,media,emit:()=>{},detect:async()=>[{provider:'codex',available:true,executable:'/not-executed'}],runners:{codex:runner,claude:runner}})
   await agent.initialize();const session=await agent.create('codex',cwd)
   try {
     await agent.send({sessionId:session.id,text:'Generate an image',references:[]})

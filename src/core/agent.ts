@@ -74,6 +74,7 @@ export interface AgentMessage {
 export interface AnsweredQuestions {
   title: string
   skipped?: boolean
+  /** In records of older versions, which asked before a generation themselves. */
   purpose?: 'generation'
   questions: { question: string; header?: string; answer: string[] }[]
 }
@@ -102,12 +103,11 @@ export function asyncQuestions(raw: unknown): AgentQuestion[] {
 export const askReply = (questions: AgentQuestion[], answers: Record<string, string[]>) =>
   questions.map(q => `${q.header ?? q.question}：${(answers[q.id] ?? []).join('、')}`).join('\n')
 /** The record of a closed question card, or nothing when the request was no question. */
-export function answeredQuestions(request: Pick<AgentRequest, 'kind' | 'title' | 'questions' | 'purpose'>, answer: AgentAnswer): AnsweredQuestions | undefined {
+export function answeredQuestions(request: Pick<AgentRequest, 'kind' | 'title' | 'questions'>, answer: AgentAnswer): AnsweredQuestions | undefined {
   if (request.kind !== 'question' || !request.questions?.length) return
   return {
-    title: request.title, ...(!answer.approved && { skipped: true }), ...(request.purpose && { purpose: request.purpose }),
-    // Steps after one the user ended the card with were never asked.
-    questions: request.questions.filter(q => !answer.approved || !answer.answers || q.id in answer.answers).map(q => ({ question: q.question, ...(q.header && { header: q.header }),
+    title: request.title, ...(!answer.approved && { skipped: true }),
+    questions: request.questions.map(q => ({ question: q.question, ...(q.header && { header: q.header }),
       // A secret is never written into the conversation.
       // An option answers with its value; the record shows it as the user saw it.
       answer: !answer.approved ? [] : q.secret ? ['••••••'] : (answer.answers?.[q.id] ?? []).map(a => (q.options?.find(o => o.value === a)?.label ?? a).slice(0, 2000)).slice(0, 20) })),
@@ -144,12 +144,6 @@ export interface AgentQuestion {
   multiple?: boolean
   /** The user may write an answer of their own instead of picking one. */
   other?: boolean
-  /** How that choice reads, where 其他 / 自己写 says too little, and what its field suggests writing. */
-  otherLabel?: string
-  otherHint?: string
-  otherPlaceholder?: string
-  /** An answer of the user's own here ends the card: the steps after it are not asked. */
-  otherEnds?: boolean
 }
 export type ApprovalMode = 'ask' | 'turn' | 'session'
 const recommended = /\s*[(（]\s*(recommended|推荐)\s*[)）]\s*$/i
@@ -173,8 +167,6 @@ export interface AgentRequest {
   /** What happens then, in place of "allow". */
   action?: string
   questions?: AgentQuestion[]
-  /** Asked by this client rather than by the agent: before a generation is paid for. */
-  purpose?: 'generation'
 }
 export interface AgentAnswer { approved: boolean; allowForTurn?: boolean; answers?: Record<string, string[]> }
 /** Where a conversation branched off. The source may live in another project or on another computer. */

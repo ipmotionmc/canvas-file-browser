@@ -1,6 +1,6 @@
 // npm run build && node_modules/.bin/electron scripts/test-generation.cjs
-// What the user is asked before a generation is paid for, in the client: the prompt and the cost. The agent and the
-// generation service are stand-ins, nothing is paid. BOHU_TEST_SHOT=<folder> keeps pictures, BOHU_TEST_THEME=dark.
+// What agents are told about generating, and what the user can change of it in the settings. The client asks nothing itself
+// before a generation. The agent and the generation service are stand-ins, nothing is paid. BOHU_TEST_SHOT=<folder> keeps pictures, BOHU_TEST_THEME=dark.
 const { app, nativeTheme, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
 const { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } = require('node:fs')
@@ -62,7 +62,6 @@ async function test(win) {
   const until = async (work, note, tries = 400) => { step = note; for (let n = 0; n < tries; n++) { if (await Promise.resolve().then(work).catch(() => false)) return; await wait(50) } throw Error('Timeout: ' + note + '\n' + await run('document.body.innerText.slice(0,1500)')) }
   const shot = async (name) => { if (process.env.BOHU_TEST_SHOT) { await wait(600); writeFileSync(join(process.env.BOHU_TEST_SHOT, `pay-${process.env.BOHU_TEST_THEME || 'light'}-${name}.png`), (await web.capturePage(undefined, { stayHidden: true })).toPNG()) } }
   const card = () => run("document.querySelector('.agent-ask')?.innerText ?? ''")
-  const press = async (text) => { const at = `[...document.querySelectorAll('.agent-ask button')].find(b=>(b.querySelector('strong')?.firstChild?.textContent??b.innerText).trim()===${JSON.stringify(text)}&&!b.disabled)`; await until(() => run(`!!(${at})`), 'button ' + text); await run(`(${at}).click()`); await wait(80) }
   const type = (at, text) => run(`(e=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector(${JSON.stringify(at)}))`)
   const tool = (args) => { rmSync(join(tmp, 'answer'), { force: true }); writeFileSync(join(tmp, '.ask'), JSON.stringify({ tool: 'media_generate_image', args })); renameSync(join(tmp, '.ask'), join(tmp, 'ask')) }
   const result = async () => { await until(() => existsSync(join(tmp, 'answer')), 'the agent hears back'); return readFileSync(join(tmp, 'answer'), 'utf8') }
@@ -80,59 +79,31 @@ async function test(win) {
   const told = () => readFileSync(join(tmp, 'told.txt'), 'utf8')
   assert.match(told(), /<生成偏好>\n除非我在这次对话里已经指定了模型，否则先问我用哪个/, 'the default preferences')
 
-  // The prompt, then the cost. The model is the one the agent named, and is not asked about again.
+  // The agent asks what there is to ask. Once it calls, the picture is made: no card of the client's own comes in between.
   tool({ requestId: 'horse-1', prompt, model: 'gpt-image-2', aspectRatio: '16:9', outputPath: '马.png' })
-  await until(async () => (await card()).includes('提示词这样写可以吗'), 'the prompt'); assert.ok(!(await card()).includes('积分'), 'no price beside the prompt'); await shot('1-prompt')
-  await press('展开全文'); assert.ok(await run("document.querySelector('.agent-ask-detail p').innerText.endsWith('马鬃被风吹起。')"), 'all of it can be read')
-  assert.ok(!(await card()).includes('模型')); await press('可以'); await press('提交')
-  await until(async () => /将扣 25 积分/.test(await card()), 'the cost'); await shot('2-cost')
-  assert.equal(requests.length, 0, 'nothing is sent before the last answer')
-  await press('确认生成'); await press('提交')
-  assert.match(await result(), /gpt-image-2|success/)
+  assert.match(await result(), /gpt-image-2|success/); assert.equal(await card(), '')
   await until(() => requests.length === 1, 'sent'); assert.match(requests[0].body, /gpt-image-2/)
-  await until(() => existsSync(join(root, '马.png')), 'the picture')
-  await until(() => run("document.querySelectorAll('.agent-answered').length===2"), 'what was asked stays in the conversation'); await shot('3-answered')
-
-  // Words of the user's own go back to the agent, and nothing is paid.
-  tool({ requestId: 'horse-2', prompt, aspectRatio: '16:9', outputPath: '马二.png' })
-  await until(async () => (await card()).includes('提示词这样写可以吗'), 'the prompt again')
-  await press('改一改'); await type('.agent-ask-own', '马换成白马'); await shot('4-change'); await press('提交')
-  assert.match(await result(), /马换成白马/); assert.equal(requests.length, 1)
-
-  // Cancelled at the last step.
-  tool({ requestId: 'horse-3', prompt, aspectRatio: '16:9', outputPath: '马三.png' })
-  await press('可以'); await press('提交')
-  await until(async () => /将扣 30 积分/.test(await card()), 'the cost of the usual model'); await press('取消'); await press('提交')
-  assert.match(await result(), /未扣费/); assert.equal(requests.length, 1); assert.ok(!existsSync(join(root, '马三.png')))
+  await until(() => existsSync(join(root, '马.png')), 'the picture'); await shot('1-made')
   await finish('先到这里。')
 
-  // Without the step for the prompt only the cost is asked.
   await run("document.querySelector('.open-settings').click()")
   await until(() => run("!!document.querySelector('.preferences')"), 'settings')
   await run("[...document.querySelectorAll('.preferences nav button,.preferences [role=tab]')].find(b=>/生成服务/.test(b.innerText)).click()")
-  const box = "[...document.querySelectorAll('.preferences label')].find(l=>l.innerText.includes('生成前确认提示词'))?.querySelector('input')"
-  await until(() => run(`(${box})?.checked===true`), 'the switch, on by default'); await shot('5-switch'); await run(`(${box}).click()`); await until(() => run(`(${box})?.checked===false`), 'off')
+  await until(() => run("!!document.querySelector('#media-wishes')?.value"), 'the preferences'); assert.ok(!(await run("document.querySelector('.preferences').innerText")).includes('生成前确认提示词'))
   // What the user writes about generating reaches a conversation that is already there, with its next message.
   const wishes = '#media-wishes', foot = "document.querySelector('.media-wishes-foot').innerText"
   assert.match(await run(`document.querySelector('${wishes}').value`), /^除非我在这次对话里/)
-  const restore = "[...document.querySelectorAll('.media-wishes button')].find(b=>b.innerText==='恢复默认')"; assert.ok(await run(`${restore}.disabled`), 'nothing to restore yet'); await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('6-default')
+  const restore = "[...document.querySelectorAll('.media-wishes button')].find(b=>b.innerText==='恢复默认')"; assert.ok(await run(`${restore}.disabled`), 'nothing to restore yet'); await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('2-default')
   await type(wishes, '图片默认用 GPT Image 2，横版 16:9。'); await until(async () => /已保存/.test(await run(foot)), 'saved')
-  await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('7-wishes')
+  await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('3-wishes')
   await run(`${restore}.click()`); await until(() => run(`document.querySelector('${wishes}').value.startsWith('除非我在这次对话里')`), 'back to the default')
   await type(wishes, '图片默认用 GPT Image 2，横版 16:9。')
   // Closed before the pause after typing is over: still kept.
   await run("document.querySelector('.preferences header button').click()")
   await say('再来一张')
   assert.match(told(), /<生成偏好>\n图片默认用 GPT Image 2，横版 16:9。\n<\/生成偏好>/); assert.ok(!told().includes('除非我在这次对话里'))
-  tool({ requestId: 'horse-4', prompt, aspectRatio: '16:9', outputPath: '马四.png' })
-  await until(async () => /将扣 30 积分/.test(await card()), 'the cost first'); assert.ok(!(await card()).includes('草原上'))
-  await press('确认，本轮不再询问'); await press('提交')
-  await result(); await until(() => requests.length === 2, 'sent as well')
-  // Agreed for this turn: the next one is not asked about.
-  tool({ requestId: 'horse-5', prompt, aspectRatio: '16:9', outputPath: '马五.png' })
-  await result(); await until(() => requests.length === 3, 'without asking'); assert.equal(await card(), '')
   await finish('都好了。')
-  console.log('PASS prompt, cost, the agent\'s model, answers kept, changed, cancelled, switched off, for this turn, preferences for generating')
+  console.log('PASS made without a card, default preferences, changed, restored, kept when closed, told to the same conversation')
 }
 const fail = async (error) => { console.error('FAIL at: ' + step, error); const w = BrowserWindow.getAllWindows()[0]; if (process.env.BOHU_TEST_SHOT && w) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'pay-failed.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
 setTimeout(() => void fail(Error('Test timed out')), 150_000)

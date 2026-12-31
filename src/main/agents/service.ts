@@ -28,8 +28,7 @@ import type { MediaService } from '../media/service'
 import { MEDIA_INSTRUCTIONS, type MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
-import { costAnswer, costQuestion, promptAnswer, promptQuestion } from '../media/confirm'
-import { DEFAULT_MEDIA_PREFERENCES, MEDIA_PREFERENCES_MAX, mediaPreferences } from '@core/mediaPreferences'
+import { ASK_PROMPT, DEFAULT_MEDIA_PREFERENCES, MEDIA_PREFERENCES_MAX, mediaPreferences } from '@core/mediaPreferences'
 
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
@@ -118,8 +117,6 @@ export class AgentService {
   /** Web pages and sites approved in a conversation, kept across its turns for this run. */
   /** The app setting: every conversation approves on its own, unless one chose otherwise this run. */
   private autoApprove = false
-  /** Whether a generation first asks if its prompt is right. On unless the user turned it off in the generation settings. */
-  private confirmPrompt = true
   /** What the user wrote about generating, in the generation settings. Unset, the default counts; empty, there is none. */
   private mediaWishes?: string
   /** Tokens a conversation works within before it is compacted, for each CLI. Without one the CLI decides. */
@@ -145,8 +142,9 @@ export class AgentService {
     try {
       const saved = JSON.parse(await fs.readFile(this.preferences, 'utf8'))
       this.autoApprove = saved?.autoApprove === true
-      this.confirmPrompt = saved?.confirmPrompt !== false
       if (typeof saved?.mediaPreferences === 'string') this.mediaWishes = saved.mediaPreferences.slice(0, MEDIA_PREFERENCES_MAX)
+      // Until 0.1.13 a switch said whether the prompt is shown first. Whoever turned it off keeps it so.
+      else if (saved?.confirmPrompt === false) this.mediaWishes = DEFAULT_MEDIA_PREFERENCES.replace(ASK_PROMPT + '\n', '')
       for (const provider of ['claude', 'codex'] as const) if (validLimit(saved?.contextLimits?.[provider])) this.limits[provider] = saved.contextLimits[provider]
     } catch {}
     const root = this.deps.currentRoot()
@@ -205,8 +203,8 @@ export class AgentService {
     return toolImageFile(session.projectRoot, name)
   }
   private mode(session: AgentSession) { return this.approvalModes.get(session) ?? (this.autoApprove ? 'session' : 'ask') }
-  private async savePreferences(change: Partial<{ autoApprove: boolean; contextLimits: AgentService['limits']; confirmPrompt: boolean; mediaPreferences: string | undefined }>) {
-    const value = { autoApprove: this.autoApprove, contextLimits: this.limits, confirmPrompt: this.confirmPrompt, mediaPreferences: this.mediaWishes, ...change }
+  private async savePreferences(change: Partial<{ autoApprove: boolean; contextLimits: AgentService['limits']; mediaPreferences: string | undefined }>) {
+    const value = { autoApprove: this.autoApprove, contextLimits: this.limits, mediaPreferences: this.mediaWishes, ...change }
     const tmp = this.preferences + '.' + randomUUID() + '.tmp'
     await fs.mkdir(this.deps.directory, { recursive: true, mode: 0o700 })
     await fs.writeFile(tmp, JSON.stringify(value), { mode: 0o600 })
@@ -223,14 +221,6 @@ export class AgentService {
       if (on) this.approveWaiting(session)
       this.deps.emit({ type: 'session', session, approvalMode: this.mode(session) })
     }
-  }
-  promptConfirmation() { return this.confirmPrompt }
-  /** The generation settings' switch: off, a generation skips the prompt step and goes on to the cost. */
-  async setPromptConfirmation(on: boolean) {
-    this.mutable()
-    if (typeof on !== 'boolean') throw Error('无效的设置')
-    await this.savePreferences({ confirmPrompt: on })
-    this.confirmPrompt = on
   }
   /** Null while the user has not changed the default. */
   mediaPreferences() { return this.mediaWishes ?? null }
@@ -521,7 +511,7 @@ export class AgentService {
             return Promise.resolve({ approved: true })
           const id = randomUUID()
           session.requests.push({ ...request, id })
-          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : request.purpose === 'generation' ? '等待你确认生成' : '等待你补充信息'; delete session.activityKind;
+          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : '等待你补充信息'; delete session.activityKind;
           const answer = new Promise<AgentAnswer>(resolve => run.answers.set(id, resolve))
           this.publish(session, true)
           return answer
@@ -544,22 +534,8 @@ export class AgentService {
       }, {once:true})
       const media = this.deps.media?.bridge(scope, undefined, {
         signal,
-        // Generating costs the user's credits: before it is paid for, the same question card agents use says what it will cost.
-        confirm: async groups => {
-          // Asked for first: right after the start the prices are not known yet, and nobody agrees to pay an amount that is not shown.
-          const caps = await this.deps.media?.freshCapabilities()
-          // First the prompt, unless the user turned that off, then what it costs. The model is the agent's, as agreed with the user.
-          if (this.confirmPrompt) {
-            const { detail, question } = promptQuestion(groups)
-            const said = await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail, questions: [question] })
-            const answer = promptAnswer(said.approved, said.answers?.[question.id])
-            if (!answer.approved) return answer
-          }
-          const balance = await this.deps.mediaBalance?.().catch(() => undefined)
-          const cost = costQuestion(groups, caps?.prices, balance)
-          const paid = await sink.request({ kind: 'question', purpose: 'generation', title: '确认扣费', detail: '', questions: [cost] })
-          return costAnswer(paid.approved, paid.answers?.[cost.id])
-        },
+        // The agent tells the user what a generation costs, and what is left after.
+        balance: this.deps.mediaBalance,
         report: (id, state, text, path) => {
           if (signal.aborted) return
           if (state === 'failed') assemblyError = text
@@ -715,8 +691,6 @@ export class AgentService {
       for (const question of request.questions ?? []) {
         const values = answer.answers?.[question.id]
         if (!Array.isArray(values) || !values.length || values.some(value => typeof value !== 'string' || !value.trim() || value.length > 10000)) throw new Error('请回答每一个问题后再提交')
-        // An answer of the user's own where it ends the card: the steps after it were not asked.
-        if (question.otherEnds && values.some(v => !question.options?.some(o => (o.value ?? o.label) === v))) break
       }
     }
     run.answers.delete(requestId)

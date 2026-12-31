@@ -173,7 +173,6 @@ export class SequenceQueue {
     return count
   }
   /** Whether this turn already planned under the request ID. */
-  has(scope: MediaScope, requestId: string) { return !!this.find(scope, requestId) }
   enqueue(scope: MediaScope, input: SequenceInput, signal?: AbortSignal) {
     const result = this.admissions.then(async () => {
       const existing = this.find(scope, input.requestId)

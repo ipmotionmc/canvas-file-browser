@@ -5,7 +5,6 @@ import { jobActive, taskLimit, type ProjectJob } from '@core/media'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { z } from 'zod'
 import { createMediaBridge, type AssemblyContext } from './agentBridge'
-import { Confirmations } from './confirm'
 import { SequenceQueue, SlotsFull } from './sequences'
 import type { AssemblyPlan } from './assemblyPlan'
 import { assemble } from './assembly'
@@ -396,15 +395,14 @@ export class MediaService {
   }
   bridge(scope: MediaScope, progress?: (job: MediaJobView) => void, context?: AssemblyContext): MediaToolBridge {
     if (progress) this.listeners.set(scope.sessionId, new Set([progress]))
-    const confirmations = new Confirmations(context?.confirm)
-    const turn = scope.sessionId + ':' + scope.turnId
-    const ask = async <T extends ImageInput | VideoInput | AudioInput>(kind: MediaKind, input: T) => {
-      const named = this.named(kind, input)
-      await confirmations.single(turn, kind, named, this.submitted(scope, named.requestId))
-      return this.submit(scope, kind, named)
-    }
+    const make = (kind: MediaKind, input: ImageInput | VideoInput | AudioInput) => this.submit(scope, kind, this.named(kind, input))
     return createMediaBridge({
-      capabilities: () => this.freshCapabilities(),
+      capabilities: async () => {
+        const caps = await this.freshCapabilities()
+        // What the account has left, for a service that is paid with it.
+        const balance = caps.prices && await context?.balance?.().catch(() => undefined)
+        return { ...caps, ...(balance !== undefined && { balance }) }
+      },
       remaining: () => ({ images: this.remaining(scope, 'image'), videos: this.remaining(scope, 'video'), audio: this.remaining(scope, 'audio') }),
       report: context?.report,
       assemblyAvailable: () =>
@@ -416,14 +414,13 @@ export class MediaService {
       sequence: async (input) => {
         // Through the schema again, so a plan read back from disk compares equal key for key.
         const named = sequenceSchema.parse({ ...input, shots: input.shots.map(s => ({ ...s, video: this.named('video', s.video), ...(s.image && { image: this.named('image', s.image) }) })) })
-        await confirmations.plan(turn, named, this.sequences.has(scope, input.requestId))
         return this.sequences.enqueue(scope, named, context?.signal)
       },
       sequenceStatus: ({ requestId, waitSeconds, stop }) =>
         this.sequences.status(scope, requestId, waitSeconds, stop, context?.signal),
-      image: (input) => ask('image', input),
-      video: (input) => ask('video', input),
-      audio: (input) => ask('audio', input),
+      image: (input) => make('image', input),
+      video: (input) => make('video', input),
+      audio: (input) => make('audio', input),
       status: (id, waitSeconds) => this.status(scope, id, waitSeconds),
     })
   }
@@ -536,11 +533,6 @@ export class MediaService {
   private named<T extends object>(kind: MediaKind, input: T): T {
     if (kind === 'audio' || ('model' in input && input.model)) return input
     return { ...input, model: offeredDefault(kind, this.provider.capabilities().models) }
-  }
-  /** A request ID this conversation turn already sent: asking again only fetches it. */
-  private submitted(scope: MediaScope, requestId: string) {
-    return this.admissions.has(JSON.stringify([scope.sessionId, scope.turnId, requestId])) ||
-      [...this.jobs.values()].some((j) => j.sessionId === scope.sessionId && j.turnId === scope.turnId && j.requestId === requestId)
   }
   private submit(
     scope: MediaScope,

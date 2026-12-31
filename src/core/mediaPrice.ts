@@ -14,17 +14,3 @@ export function mediaPrice(prices: MediaPrices | undefined, kind: MediaKind, { m
   if (kind === 'audio') return { rate, per: 'minute' }
   return { rate, per: 'second', ...(seconds && seconds !== AUTO_DURATION && seconds > 0 && { total: rate * seconds }) }
 }
-
-/** What several jobs cost together: exact when every job's price and length are known, else the rate they are charged at,
- * and nothing where the service names no price. A job's size is priced with its tier where its model has them. */
-export function groupCost(prices: MediaPrices | undefined, group: { kind: MediaKind; jobs: { model: string; size: string; quality?: string; seconds?: number }[] }):
-  { total: number } | { rate: number; per: MediaPrice['per'] } | undefined {
-  let total = 0
-  for (const job of group.jobs) {
-    const price = mediaPrice(prices, group.kind, { model: job.model, size: group.kind === 'audio' ? job.size : priceKey(job.model, job.size, job.quality), seconds: job.seconds })
-    if (!price) return undefined
-    if (price.total === undefined) return { rate: price.rate, per: price.per }
-    total += price.total
-  }
-  return { total }
-}

@@ -73,8 +73,6 @@ export async function registerAgentIpc({ handle }: Registry, service: AgentServi
   handle('agent:stop', (_, sessionId: string) => { service.stop(sessionId) })
   handle('agent:remove', (_, sessionId: string) => service.remove(sessionId))
   handle('agent:autoApprove', (_, on: boolean) => service.setAutoApprove(on))
-  handle('agent:promptConfirmation', () => service.promptConfirmation())
-  handle('agent:setPromptConfirmation', (_, on: boolean) => service.setPromptConfirmation(on))
   handle('agent:mediaPreferences', () => service.mediaPreferences())
   handle('agent:setMediaPreferences', (_, text: string | null) => service.setMediaPreferences(text))
   handle('agent:approvalMode', (_, sessionId: string, mode: ApprovalMode) => {

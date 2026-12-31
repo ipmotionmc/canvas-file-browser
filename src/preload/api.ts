@@ -157,8 +157,6 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     setContextLimit: (sessionId: string, limit: number | null): Promise<void> => ipc.invoke('agent:contextLimit', sessionId, limit),
     setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipc.invoke('agent:approvalMode', sessionId, mode),
     setAutoApprove: (on: boolean): Promise<void> => ipc.invoke('agent:autoApprove', on),
-    promptConfirmation: (): Promise<boolean> => ipc.invoke('agent:promptConfirmation'),
-    setPromptConfirmation: (on: boolean): Promise<void> => ipc.invoke('agent:setPromptConfirmation', on),
     /** What the user wrote about generating; null while it is the default. */
     mediaPreferences: (): Promise<string | null> => ipc.invoke('agent:mediaPreferences'),
     setMediaPreferences: (text: string | null): Promise<void> => ipc.invoke('agent:setMediaPreferences', text),

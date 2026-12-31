@@ -24,8 +24,8 @@ import {
 export interface AssemblyContext {
   signal: AbortSignal
   report(id: string, state: 'running' | 'failed' | 'completed', text: string, file?: string): void
-  /** Set when a person is there to check what the agent is about to generate. */
-  confirm?: import('./confirm').Confirm
+  /** Media credits left, when signed in. */
+  balance?: () => Promise<number | undefined>
 }
 
 interface SessionActions {
@@ -33,7 +33,7 @@ interface SessionActions {
   remaining(): { images: number; videos: number; audio: number }
   assemblyAvailable(): Promise<boolean>
   report?: AssemblyContext['report']
-  capabilities(): (import('@core/referenceVideo').MediaCapabilities & { reason?: string }) | Promise<import('@core/referenceVideo').MediaCapabilities & { reason?: string }>
+  capabilities(): (import('@core/referenceVideo').MediaCapabilities & { reason?: string; balance?: number }) | Promise<import('@core/referenceVideo').MediaCapabilities & { reason?: string; balance?: number }>
   sequence(input: SequenceInput): Promise<unknown>
   sequenceStatus(input: z.infer<typeof schemas.media_sequence_status>): Promise<unknown>
   image(input: ImageInput): Promise<MediaJobView>
