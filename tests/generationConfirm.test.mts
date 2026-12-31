@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { agentOption } from '../src/core/agent.ts'
 import { CANCEL, CONFIRM, CONFIRM_TURN, PROMPT_OK, Confirmations, costAnswer, costQuestion, describe, describePlan, promptAnswer, promptQuestion, type ConfirmAnswer, type GenerationGroup } from '../src/main/media/confirm.ts'
 import { descriptions } from '../src/main/media/contracts.ts'
+import { mediaPreferences, MEDIA_PREFERENCES_MAX } from '../src/core/mediaPreferences.ts'
 import { MediaService } from '../src/main/media/service.ts'
 import { AgentService } from '../src/main/agents/service.ts'
 import type { GenerationProvider } from '../src/main/media/providers/contracts.ts'
@@ -23,8 +24,8 @@ test('the prompt is asked about, and the model is not: that is settled between t
   assert.deepEqual(promptAnswer(true, ['马换成白马']), { approved: false, note: '马换成白马' })
   assert.deepEqual(promptAnswer(true, [PROMPT_OK]), { approved: true })
   assert.deepEqual(promptAnswer(false, undefined), { approved: false })
-  // So the agent has to ask, for everything that lets the user choose.
-  for (const name of ['media_generate_image', 'media_generate_video', 'media_sequence'] as const) assert.match(descriptions[name], /first ask them which/)
+  // Whether the agent asks follows the user's preferences, not the tools' descriptions, which Codex keeps for good.
+  for (const name of ['media_generate_image', 'media_generate_video', 'media_sequence'] as const) assert.match(descriptions[name], /preferences for generating/)
 })
 
 test('the prompt step is on until the user turns it off, and stays off after a restart', async t => {
@@ -40,11 +41,24 @@ test('the prompt step is on until the user turns it off, and stays off after a r
   await first.setAutoApprove(true)
   await first.setPromptConfirmation(false)
   await assert.rejects(first.setPromptConfirmation('no' as never), /无效的设置/)
+  assert.equal(first.mediaPreferences(), null, 'the default until changed')
+  await first.setMediaPreferences('图片默认用 GPT Image 2')
+  await assert.rejects(first.setMediaPreferences('长'.repeat(MEDIA_PREFERENCES_MAX + 1)), /无效的设置/)
   await first.dispose()
   const again = await make()
   t.after(() => again.dispose())
   assert.equal(again.promptConfirmation(), false)
+  assert.equal(again.mediaPreferences(), '图片默认用 GPT Image 2')
+  await again.setMediaPreferences('')
+  assert.equal(again.mediaPreferences(), '', 'emptied is not the default')
+  await again.setMediaPreferences(null)
+  assert.equal(again.mediaPreferences(), null)
   assert.equal(again.snapshot().autoApprove, true, 'the other preferences are kept')
+})
+
+test('preferences follow the fixed instructions, and there is nothing when the user emptied them', () => {
+  assert.match(mediaPreferences(' 每次都先问我用哪个模型 '), /以偏好为准[\s\S]*<生成偏好>\n每次都先问我用哪个模型\n<\/生成偏好>$/)
+  assert.equal(mediaPreferences(' \n'), '')
 })
 
 test('the cost is asked last, for the model the agent named, with the balance before and after', () => {

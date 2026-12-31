@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ImagePlay, LockKeyhole } from 'lucide-react'
 import type { MediaChannel, MediaKeyPatch, MediaSettings } from '@core/mediaSettings'
+import { DEFAULT_MEDIA_PREFERENCES, MEDIA_PREFERENCES_MAX } from '@core/mediaPreferences'
 import { Select } from '../ui/Select'
 import { useT } from './i18n'
 import './mediaSettings.css'
@@ -28,8 +29,8 @@ export function MediaPanel() {
       <div>{config.service.url}</div>
       <div>{t('密钥由服务端统一管理，此处无需配置。')}</div>
     </div>
-  </div><PromptConfirmation /></>
-  return config ? <><KeyEditor initial={config} /><PromptConfirmation /></> : <p>{t(failed ? errors.storage : '正在检测…')}</p>
+  </div><PromptConfirmation /><Wishes /></>
+  return config ? <><KeyEditor initial={config} /><PromptConfirmation /><Wishes /></> : <p>{t(failed ? errors.storage : '正在检测…')}</p>
 }
 
 /** Whether a generation first asks if its prompt is right. On by default. */
@@ -45,6 +46,37 @@ function PromptConfirmation() {
     <input type="checkbox" role="switch" checked={on ?? true} disabled={on === undefined}
       onChange={e => { const next = e.target.checked; set(next); void window.desktop.agent.setPromptConfirmation(next).catch(() => set(!next)) }} />
   </label>
+}
+
+/** What agents are told about how the user likes to generate. Saved a moment after typing, like the switches here. */
+function Wishes() {
+  const t = useT()
+  const [text, set] = useState<string | null>()
+  const [state, tell] = useState<'saved' | 'failed'>()
+  const pending = useRef<string | null>(undefined), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const flush = () => {
+    clearTimeout(timer.current)
+    if (pending.current === undefined) return
+    const next = pending.current
+    pending.current = undefined
+    window.desktop.agent.setMediaPreferences(next).then(() => tell('saved'), () => tell('failed'))
+  }
+  const change = (next: string | null) => { set(next); tell(undefined); pending.current = next; clearTimeout(timer.current); timer.current = setTimeout(flush, 600) }
+  useEffect(() => {
+    void window.desktop.agent.mediaPreferences().then(set).catch(() => tell('failed'))
+    return flush
+  }, [])
+  const standard = t(DEFAULT_MEDIA_PREFERENCES), custom = typeof text === 'string'
+  return <div className="media-wishes">
+    <label htmlFor="media-wishes">{t('生成偏好')}</label>
+    <p>{t('告诉 Agent 你习惯怎么生成：默认用哪个模型、哪些要先问你、提示词怎么写。对所有项目和对话生效，扣费仍会请你确认。')}</p>
+    <textarea id="media-wishes" rows={6} maxLength={MEDIA_PREFERENCES_MAX} disabled={text === undefined} value={custom ? text : text === null ? standard : ''}
+      placeholder={t('比如：图片默认用 GPT Image 2，横版 16:9；视频每次先问我用哪个模型。')} onChange={e => change(e.target.value)} onBlur={flush} />
+    <div className="media-wishes-foot">
+      <span role="status">{state === 'failed' ? t('没有保存，请重试') : state === 'saved' ? t('已保存，下一条消息起生效') : ''}</span>
+      {custom && text !== standard && <button type="button" onClick={() => { change(null); flush() }}>{t('恢复默认')}</button>}
+    </div>
+  </div>
 }
 
 function KeyEditor({ initial }: { initial: MediaSettings }) {

@@ -20,3 +20,10 @@
 .media-editor .media-buttons button:hover {background:var(--hover)}
 .media-confirm {margin-top:18px;padding-top:14px;border-top:1px solid var(--edge)}
 .media-confirm-detail {display:block;color:var(--dim);line-height:1.6;margin:5px 0 0;max-width:400px;font-size:12px}
+.media-wishes {margin-top:18px;padding-top:14px;border-top:1px solid var(--edge)}
+.media-wishes p {color:var(--dim);font-size:12px;line-height:1.6;margin:5px 0 10px}
+.media-wishes textarea {display:block;box-sizing:border-box;width:100%;resize:vertical;min-height:120px;padding:10px 12px;color:var(--ink);background:var(--soft);border:1px solid var(--edge);border-radius:10px;font:13px/1.7 var(--font-ui);outline:none}
+.media-wishes textarea:focus {border-color:var(--accent-ink);box-shadow:0 0 0 3px var(--accent-wash)}
+.media-wishes-foot {display:flex;align-items:center;justify-content:space-between;min-height:32px;color:var(--dim);font-size:12px}
+.media-wishes-foot button {background:none;border:0;border-radius:8px;color:var(--dim);font-size:12px;padding:6px 9px}
+.media-wishes-foot button:hover {background:var(--hover);color:var(--ink)}

@@ -1,5 +1,5 @@
 // npm run build && node_modules/.bin/electron scripts/test-generation.cjs
-// What the user is asked before a generation is paid for, in the client: the prompt, the model, the cost. The agent and the
+// What the user is asked before a generation is paid for, in the client: the prompt and the cost. The agent and the
 // generation service are stand-ins, nothing is paid. BOHU_TEST_SHOT=<folder> keeps pictures, BOHU_TEST_THEME=dark.
 const { app, nativeTheme, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
@@ -36,7 +36,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('close', (
   const m = JSON.parse(line)
   if (m.method === undefined) return waiting.get(m.id)?.(m.result)
   if (m.id === undefined) return
-  if (m.method === 'thread/start' || m.method === 'thread/resume') { tools ||= !!m.params.dynamicTools?.length || m.method === 'thread/resume'; if (m.params.threadId) threadId = m.params.threadId; if (m.params.dynamicTools?.length) put('thread.json', JSON.stringify(m.params)); return send({ id: m.id, result: { thread: { id: threadId }, model: 'test' } }) }
+  if (m.method === 'thread/start' || m.method === 'thread/resume') { if (m.params.dynamicTools?.length || m.method === 'thread/resume') put('told.txt', m.params.developerInstructions); tools ||= !!m.params.dynamicTools?.length || m.method === 'thread/resume'; if (m.params.threadId) threadId = m.params.threadId; if (m.params.dynamicTools?.length) put('thread.json', JSON.stringify(m.params)); return send({ id: m.id, result: { thread: { id: threadId }, model: 'test' } }) }
   if (m.method !== 'turn/start') return send({ id: m.id, result: { data: [] } })
   send({ id: m.id, result: { turn: { id: 'u1' } } })
   let said = '一匹马'
@@ -77,6 +77,9 @@ async function test(win) {
   const prompt = '草原上一匹棕色的马，清晨的逆光，长焦，浅景深。' + '远处有雪山和薄雾，马鬃被风吹起。'.repeat(12)
   await say('画一匹马')
 
+  const told = () => readFileSync(join(tmp, 'told.txt'), 'utf8')
+  assert.match(told(), /<生成偏好>\n没指定模型时直接用默认模型/, 'the default preferences')
+
   // The prompt, then the cost. The model is the one the agent named, and is not asked about again.
   tool({ requestId: 'horse-1', prompt, model: 'gpt-image-2', aspectRatio: '16:9', outputPath: '马.png' })
   await until(async () => (await card()).includes('提示词这样写可以吗'), 'the prompt'); assert.ok(!(await card()).includes('积分'), 'no price beside the prompt'); await shot('1-prompt')
@@ -109,8 +112,17 @@ async function test(win) {
   await run("[...document.querySelectorAll('.preferences nav button,.preferences [role=tab]')].find(b=>/生成服务/.test(b.innerText)).click()")
   const box = "[...document.querySelectorAll('.preferences label')].find(l=>l.innerText.includes('生成前确认提示词'))?.querySelector('input')"
   await until(() => run(`(${box})?.checked===true`), 'the switch, on by default'); await shot('5-switch'); await run(`(${box}).click()`); await until(() => run(`(${box})?.checked===false`), 'off')
+  // What the user writes about generating reaches a conversation that is already there, with its next message.
+  const wishes = '#media-wishes', foot = "document.querySelector('.media-wishes-foot').innerText"
+  assert.match(await run(`document.querySelector('${wishes}').value`), /^没指定模型时/); assert.ok(!(await run(foot)).includes('恢复默认'))
+  await type(wishes, '图片默认用 GPT Image 2，横版 16:9。'); await until(async () => /已保存/.test(await run(foot)), 'saved')
+  await run(`document.querySelector('${wishes}').scrollIntoView({ block: 'center' })`); await shot('6-wishes')
+  await run("[...document.querySelectorAll('.media-wishes button')].find(b=>b.innerText==='恢复默认').click()"); await until(() => run(`document.querySelector('${wishes}').value.startsWith('没指定模型时')`), 'back to the default')
+  await type(wishes, '图片默认用 GPT Image 2，横版 16:9。')
+  // Closed before the pause after typing is over: still kept.
   await run("document.querySelector('.preferences header button').click()")
   await say('再来一张')
+  assert.match(told(), /<生成偏好>\n图片默认用 GPT Image 2，横版 16:9。\n<\/生成偏好>/); assert.ok(!told().includes('没指定模型时'))
   tool({ requestId: 'horse-4', prompt, aspectRatio: '16:9', outputPath: '马四.png' })
   await until(async () => /将扣 30 积分/.test(await card()), 'the cost first'); assert.ok(!(await card()).includes('草原上'))
   await press('确认，本轮不再询问'); await press('提交')
@@ -119,7 +131,7 @@ async function test(win) {
   tool({ requestId: 'horse-5', prompt, aspectRatio: '16:9', outputPath: '马五.png' })
   await result(); await until(() => requests.length === 3, 'without asking'); assert.equal(await card(), '')
   await finish('都好了。')
-  console.log('PASS prompt, cost, the agent\'s model, answers kept, changed, cancelled, switched off, for this turn')
+  console.log('PASS prompt, cost, the agent\'s model, answers kept, changed, cancelled, switched off, for this turn, preferences for generating')
 }
 const fail = async (error) => { console.error('FAIL at: ' + step, error); const w = BrowserWindow.getAllWindows()[0]; if (process.env.BOHU_TEST_SHOT && w) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'pay-failed.png'), (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
 setTimeout(() => void fail(Error('Test timed out')), 150_000)

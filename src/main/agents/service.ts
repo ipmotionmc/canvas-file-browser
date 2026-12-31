@@ -25,10 +25,11 @@ import type { ContextAnswer, ContextLists, ContextUse } from '@core/usage'
 import { cleanTitle, deleteClaude, deleteCodex, nameClaudeSession, nameCodexThread, renameClaude, renameCodex, TITLE_LIMIT } from './titles'
 import type { SequenceProgress } from '../media/sequences'
 import type { MediaService } from '../media/service'
-import type { MediaToolBridge } from '../media/contracts'
+import { MEDIA_INSTRUCTIONS, type MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
 import { costAnswer, costQuestion, promptAnswer, promptQuestion } from '../media/confirm'
+import { DEFAULT_MEDIA_PREFERENCES, MEDIA_PREFERENCES_MAX, mediaPreferences } from '@core/mediaPreferences'
 
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
@@ -119,6 +120,8 @@ export class AgentService {
   private autoApprove = false
   /** Whether a generation first asks if its prompt is right. On unless the user turned it off in the generation settings. */
   private confirmPrompt = true
+  /** What the user wrote about generating, in the generation settings. Unset, the default counts; empty, there is none. */
+  private mediaWishes?: string
   /** Tokens a conversation works within before it is compacted, for each CLI. Without one the CLI decides. */
   private limits: Partial<Record<AgentProvider, number>> = {}
   private active = new Map<string, ActiveRun>()
@@ -143,6 +146,7 @@ export class AgentService {
       const saved = JSON.parse(await fs.readFile(this.preferences, 'utf8'))
       this.autoApprove = saved?.autoApprove === true
       this.confirmPrompt = saved?.confirmPrompt !== false
+      if (typeof saved?.mediaPreferences === 'string') this.mediaWishes = saved.mediaPreferences.slice(0, MEDIA_PREFERENCES_MAX)
       for (const provider of ['claude', 'codex'] as const) if (validLimit(saved?.contextLimits?.[provider])) this.limits[provider] = saved.contextLimits[provider]
     } catch {}
     const root = this.deps.currentRoot()
@@ -201,8 +205,8 @@ export class AgentService {
     return toolImageFile(session.projectRoot, name)
   }
   private mode(session: AgentSession) { return this.approvalModes.get(session) ?? (this.autoApprove ? 'session' : 'ask') }
-  private async savePreferences(change: Partial<{ autoApprove: boolean; contextLimits: AgentService['limits']; confirmPrompt: boolean }>) {
-    const value = { autoApprove: this.autoApprove, contextLimits: this.limits, confirmPrompt: this.confirmPrompt, ...change }
+  private async savePreferences(change: Partial<{ autoApprove: boolean; contextLimits: AgentService['limits']; confirmPrompt: boolean; mediaPreferences: string | undefined }>) {
+    const value = { autoApprove: this.autoApprove, contextLimits: this.limits, confirmPrompt: this.confirmPrompt, mediaPreferences: this.mediaWishes, ...change }
     const tmp = this.preferences + '.' + randomUUID() + '.tmp'
     await fs.mkdir(this.deps.directory, { recursive: true, mode: 0o700 })
     await fs.writeFile(tmp, JSON.stringify(value), { mode: 0o600 })
@@ -221,12 +225,21 @@ export class AgentService {
     }
   }
   promptConfirmation() { return this.confirmPrompt }
-  /** The generation settings' switch: off, a generation skips the prompt step and goes on to the model and the cost. */
+  /** The generation settings' switch: off, a generation skips the prompt step and goes on to the cost. */
   async setPromptConfirmation(on: boolean) {
     this.mutable()
     if (typeof on !== 'boolean') throw Error('无效的设置')
     await this.savePreferences({ confirmPrompt: on })
     this.confirmPrompt = on
+  }
+  /** Null while the user has not changed the default. */
+  mediaPreferences() { return this.mediaWishes ?? null }
+  /** Counts from the next message on, in every conversation. Null goes back to the default. */
+  async setMediaPreferences(text: string | null) {
+    this.mutable()
+    if (text !== null && (typeof text !== 'string' || text.length > MEDIA_PREFERENCES_MAX)) throw Error('无效的设置')
+    await this.savePreferences({ mediaPreferences: text ?? undefined })
+    this.mediaWishes = text ?? undefined
   }
   private approveWaiting(session: AgentSession) {
     const run = this.active.get(session.id)
@@ -556,6 +569,7 @@ export class AgentService {
           if (session.status === 'running') sink.activity(state === 'running' ? text : '正在核对剪辑结果')
         },
       })
+      if (media) media.instructions = MEDIA_INSTRUCTIONS + mediaPreferences(this.mediaWishes ?? DEFAULT_MEDIA_PREFERENCES)
       // A plugin is written with its own tools instead of the ones for creative work.
       const building = this.deps.plugins?.(session.cwd)
       const canvas = !building && !project && this.deps.canvas?.tools({ session, signal, report: (id, { title = '', text, state, image }) => {

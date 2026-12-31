@@ -159,6 +159,9 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     setAutoApprove: (on: boolean): Promise<void> => ipc.invoke('agent:autoApprove', on),
     promptConfirmation: (): Promise<boolean> => ipc.invoke('agent:promptConfirmation'),
     setPromptConfirmation: (on: boolean): Promise<void> => ipc.invoke('agent:setPromptConfirmation', on),
+    /** What the user wrote about generating; null while it is the default. */
+    mediaPreferences: (): Promise<string | null> => ipc.invoke('agent:mediaPreferences'),
+    setMediaPreferences: (text: string | null): Promise<void> => ipc.invoke('agent:setMediaPreferences', text),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipc.invoke('agent:answer', sessionId, requestId, answer),
     remove: (sessionId: string): Promise<{ cli?: string }> => ipc.invoke('agent:remove', sessionId),
     answerAsk: (sessionId: string, messageId: string, answers: Record<string, string[]> | null): Promise<void> => ipc.invoke('agent:answerAsk', sessionId, messageId, answers),
