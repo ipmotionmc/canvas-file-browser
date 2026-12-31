@@ -898,7 +898,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "查看和修改 SRT 字幕，检查时间重叠和语速。": ["View and edit SRT subtitles, with checks for overlaps and reading speed.", "檢視和修改 SRT 字幕，檢查時間重疊和語速。"],
   "直接显示 HTML 的样子，可切换电脑、平板和手机宽度。默认不联网，需要时可以允许。": ["Shows HTML the way it looks, as wide as a computer, tablet or phone. Offline unless you allow it.", "直接顯示 HTML 的樣子，可切換電腦、平板和手機寬度。預設不連網，需要時可以允許。"],
   "还不支持这台电脑的系统": ["Not available for this computer yet", "還不支援這台電腦的系統"],
-  "多维表格": ["Tables", "多維表格"],
+  "星汉多维表格": ["Xinghan Tables", "星漢多維表格"],
   "像数据库一样管理内容的表格：多种字段、视图、筛选、公式和关联。": ["Tables that work like a database: many kinds of fields, views, filters, formulas and links.", "像資料庫一樣管理內容的表格：多種欄位、檢視、篩選、公式和關聯。"],
   "打开已有的「{name}」": ["Open an existing “{name}”", "開啟已有的「{name}」"],
   "访问网络": ["Use the network", "存取網路"],

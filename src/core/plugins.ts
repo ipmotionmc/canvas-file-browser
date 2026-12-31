@@ -601,7 +601,7 @@ bohu.css 里的规则优先级为零，自己写的样式总会生效。用户�
 
 页面用 bohu.server.url(路径) 和 bohu.server.socket(路径) 取得地址，引入 bohu.js 后立刻可用，手机上也一样。支持任意方法、流式响应、Range、大文件上传、EventSource 和 WebSocket。程序没有运行时返回 503 和 { "error": 原因 }，提示后允许重试。
 
-"projects": [{ "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格" }]
+"projects": [{ "id": "base", "title": "星汉多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建星汉多维表格" }]
 
 一个项目是一个文件夹，打开后由这个页面占满工作区。files 是主文件的名称，create 出现在新建菜单里，主文件可能还不存在。target 是 { name, folder: true }，files.* 的路径相对于项目文件夹。这样的项目没有目录和画布。
 
