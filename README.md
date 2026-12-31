@@ -62,7 +62,7 @@ npm run web   # 构建并在浏览器中打开，只监听 127.0.0.1:8790
 
 生图和生视频可以接入独立的[生成服务](services/generation/README.md)，由服务端保管供应商密钥，客户端无需逐台配置。
 
-做好的网页、视频和图片可以发布成链接，由[作品分享服务](services/share/README.md)存放和展示。
+做好的网页、视频和图片可以发布成链接，由官网后端的[作品分享](services/site/works/README.md)展示。
 
 先在终端安装并登录 Codex 或 Claude Code，再启动客户端。程序从 PATH、常见安装位置和 nvm/fnm 中发现 CLI；不会执行 shell 配置文件，也不要求在界面填写 API Key。未检测到时，可安装完成后点击「重新检测」。每次会话固定使用一个 Agent 和工作目录；新建会话可以更换。
 

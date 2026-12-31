@@ -48,9 +48,9 @@ export function WorksPanel() {
   return (
     <div className="works">
       <div className="works-usage" data-full={share > .9 || undefined}>
-        <span>{t('已用')} <b>{sizeText(usage.used)}</b> / {sizeText(usage.limit)}</span>
+        <span>{t('云盘空间')} · {t('已用')} <b>{sizeText(usage.used)}</b> / {sizeText(usage.limit)}</span>
         <small>{t('单个文件最大')} {sizeText(usage.fileLimit)}</small>
-        <progress max={1} value={share} aria-label={t('分享容量')} />
+        <progress max={1} value={share} aria-label={t('云盘空间')} />
       </div>
       {said ? <p className="works-said" role={said.bad ? 'alert' : 'status'}>{said.text}</p> : intro}
       {works.length > 0 && <ul>

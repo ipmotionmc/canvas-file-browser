@@ -58,14 +58,6 @@ func main() {
 	if service != "" && len(service) < 32 {
 		log.Fatal("MEDIA_SERVICE_TOKEN must be at least 32 characters")
 	}
-	var share *Share
-	if file := os.Getenv("SHARE_ADMIN_TOKEN_FILE"); file != "" {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			log.Fatalf("SHARE_ADMIN_TOKEN_FILE: %v", err)
-		}
-		share = &Share{Base: strings.TrimRight(env("SHARE_URL", "http://127.0.0.1:8791"), "/"), Token: strings.TrimSpace(string(raw)), Client: &http.Client{Timeout: 15 * time.Second}}
-	}
 	store, err := openStore(filepath.Join(dataDir, "site.sqlite"))
 	if err != nil {
 		log.Fatal(err)
@@ -78,7 +70,6 @@ func main() {
 	srv := &Server{
 		Store:        store,
 		Stats:        counts,
-		Share:        share,
 		Quota:        &Quota{Base: strings.TrimRight(env("QC_URL", "http://127.0.0.1:28787"), "/"), Secret: secret, Client: &http.Client{}},
 		Prefix:       strings.TrimRight(env("PREFIX", "/canvas/api"), "/"),
 		CookiePath:   env("COOKIE_PATH", "/canvas/"),
@@ -89,6 +80,29 @@ func main() {
 	h := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	published, shared, err := openWorks(dataDir, people{srv})
+	if err != nil {
+		// Signing in and paying go on without it.
+		log.Printf("works are off: %v", err)
+	}
+	if published != nil {
+		srv.Works = published
+		go func() {
+			if err := shared.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("works are off: %v", err)
+			}
+		}()
+		go func() {
+			for {
+				published.Sweep(ctx)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(10 * time.Minute):
+				}
+			}
+		}()
+	}
 	if counts != nil {
 		go func() {
 			tick := time.NewTicker(6 * time.Hour)
@@ -109,6 +123,9 @@ func main() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		if shared != nil {
+			shared.Shutdown(c)
+		}
 		h.Shutdown(c)
 	}()
 	log.Printf("site backend on http://%s%s (quota center %s)", addr, srv.Prefix, srv.Quota.Base)

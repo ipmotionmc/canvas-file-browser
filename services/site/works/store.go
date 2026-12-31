@@ -1,4 +1,4 @@
-package main
+package works
 
 import (
 	"crypto/rand"
@@ -11,11 +11,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Store knows who published what. The files themselves are in Storage, one blob per content and user:
+// Store knows who published what, in a file apart from the website's accounts. The files themselves are in Storage, one blob per content and user:
 // updating a page uploads only what changed.
 type Store struct {
 	db    *sql.DB
-	Limit int64 // what a person may publish in total, unless they have a limit of their own
+	Limit int64 // what a person may publish in total while the quota center has never been heard about them
 }
 
 type Work struct {
@@ -62,7 +62,7 @@ type Upload struct {
 var errFull = errors.New("over the limit")
 var errDisabled = errors.New("disabled")
 
-func openStore(file string) (*Store, error) {
+func Open(file string, limit int64) (*Store, error) {
 	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate", file))
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func openStore(file string) (*Store, error) {
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  limit_bytes INTEGER,
+  limit_bytes INTEGER, -- as the quota center last said
   blocked TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS works (
@@ -131,7 +131,53 @@ CREATE TABLE IF NOT EXISTS reports (
   contact TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );`)
-	return &Store{db: db}, err
+	if err != nil {
+		return nil, err
+	}
+	// What the quota center was last told, so that a report that failed is made again. NULL: nothing yet.
+	var n int
+	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'told_bytes'").Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		if _, err := db.Exec("ALTER TABLE users ADD COLUMN told_bytes INTEGER"); err != nil {
+			return nil, err
+		}
+	}
+	return &Store{db: db, Limit: limit}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// Allow remembers a person's limit, for when the quota center does not answer.
+func (s *Store) Allow(user string, bytes int64) error {
+	_, err := s.db.Exec("UPDATE users SET limit_bytes = ? WHERE id = ?", bytes, user)
+	return err
+}
+
+// Untold are the people whose space changed since the quota center was told, with what they use now.
+func (s *Store) Untold() (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT u.id, COALESCE((SELECT SUM(bytes) FROM works WHERE user_id = u.id), 0) AS used FROM users u
+		WHERE u.told_bytes IS NOT COALESCE((SELECT SUM(bytes) FROM works WHERE user_id = u.id), 0) LIMIT 500`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var used int64
+		if err := rows.Scan(&id, &used); err != nil {
+			return nil, err
+		}
+		out[id] = used
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Told(user string, bytes int64) error {
+	_, err := s.db.Exec("UPDATE users SET told_bytes = ? WHERE id = ?", bytes, user)
+	return err
 }
 
 func now() int64 { return time.Now().UnixMilli() }

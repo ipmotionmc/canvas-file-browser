@@ -165,8 +165,8 @@ class BohuAccount {
     if (!this.token) return { signedIn: false }
     if (!fresh && this.last.user && Date.now() - (this.last.at ?? 0) < 30_000) return this.last
     try {
-      const me = await this.call<{ user: BohuStatus['user']; wallet: BohuStatus['wallet']; gift: { state: BohuStatus['gift'] }; records?: unknown }>('GET', '/device/me')
-      const status: BohuStatus = { signedIn: true, user: me.user, wallet: me.wallet, gift: me.gift.state, grants: grantsFrom(me.records), at: Date.now() }
+      const me = await this.call<{ user: BohuStatus['user']; wallet: BohuStatus['wallet']; space?: BohuStatus['space']; gift: { state: BohuStatus['gift'] }; records?: unknown }>('GET', '/device/me?units=space')
+      const status: BohuStatus = { signedIn: true, user: me.user, wallet: me.wallet, space: me.space ?? null, gift: me.gift.state, grants: grantsFrom(me.records), at: Date.now() }
       this.publish(status)
       return status
     } catch (error) {

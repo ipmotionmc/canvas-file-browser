@@ -1,4 +1,4 @@
-package main
+package works
 
 import (
 	"bytes"
@@ -42,7 +42,8 @@ type Storage interface {
 
 var errMissing = errors.New("the file has not arrived")
 
-func storageFromEnv(dir string) (Storage, error) {
+// StorageFromEnv is 七牛 when it is configured, else a folder on this machine.
+func StorageFromEnv(dir string) (Storage, error) {
 	q := &Qiniu{
 		AccessKey: os.Getenv("QINIU_ACCESS_KEY"), SecretKey: os.Getenv("QINIU_SECRET_KEY"), Bucket: os.Getenv("QINIU_BUCKET"),
 		Up: env("QINIU_UP_URL", "https://up-z0.qiniup.com"), RS: env("QINIU_RS_URL", "https://rs-z0.qiniuapi.com"),
@@ -202,4 +203,11 @@ func (q *Qiniu) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("七牛 returned %d for a file", res.StatusCode)
 	}
 	return res.Body, nil
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
 }

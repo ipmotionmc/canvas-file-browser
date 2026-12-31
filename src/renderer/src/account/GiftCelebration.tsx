@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { giftStyle, type BohuGrant } from '@core/bohuAccount'
 import { tokenText } from '@core/usage'
+import { sizeText } from '@core/works'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { grantAmount } from './grantText'
@@ -38,7 +39,7 @@ export function GiftCelebration({ gifts, close, review }: { gifts: BohuGrant[]; 
   // Keep keyboard focus inside once the seal is gone, without the ring a click would not show.
   useEffect(() => { if (opened) dialog.current?.querySelector<HTMLButtonElement>('.gift-take')?.focus({ focusVisible: false } as FocusOptions) }, [opened])
   const sum = (unit: BohuGrant['unit']) => gifts.reduce((n, g) => n + (g.unit === unit ? Math.max(0, g.amount) : 0), 0)
-  const tokens = sum('token'), media = sum('media')
+  const tokens = sum('token'), media = sum('media'), space = sum('space')
   const expiring = gifts.flatMap((g) => g.expiresAt ? [g.expiresAt] : []).sort((a, b) => a - b)[0]
   const day = (ms: number) => new Date(ms).toLocaleDateString(locale)
   const single = gifts.length === 1 ? gifts[0] : undefined
@@ -68,8 +69,11 @@ export function GiftCelebration({ gifts, close, review }: { gifts: BohuGrant[]; 
           {media > 0 && (tokens > 0
             ? <p className="gift-extra">+ {media.toLocaleString(locale)} {t('媒体积分')}</p>
             : <strong className="gift-amount">{media.toLocaleString(locale)}<small>{t('媒体积分')}</small></strong>)}
-          {(tokens > 0 || media > 0) && <p className="gift-use">
-            {[tokens > 0 && t('和 Agent 对话用 Token'), media > 0 && t('生图、生视频用媒体积分')].filter(Boolean).join(' · ')}
+          {space > 0 && (tokens > 0 || media > 0
+            ? <p className="gift-extra">+ {sizeText(space * (1 << 20))} {t('云盘空间')}</p>
+            : <strong className="gift-amount">{sizeText(space * (1 << 20))}<small>{t('云盘空间')}</small></strong>)}
+          {(tokens > 0 || media > 0 || space > 0) && <p className="gift-use">
+            {[tokens > 0 && t('和 Agent 对话用 Token'), media > 0 && t('生图、生视频用媒体积分'), space > 0 && t('分享作品用云盘空间')].filter(Boolean).join(' · ')}
           </p>}
           {!single && <ul className="gift-list">
             {gifts.map((g) => <li key={g.id}><span>{g.title}</span><b>{grantAmount(g, locale, t)}</b></li>)}

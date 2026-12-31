@@ -9,16 +9,25 @@ import (
 	"strings"
 
 	"bohu/site/stats"
+	"bohu/site/works"
 )
 
 const usage = `usage: site                              serve
        site admin list                   who may open the admin page
        site admin add|remove <email>     a user of this website
-       site stats downloads <counts.json>  bring in what download-stats.py counted; may be repeated`
+       site stats downloads <counts.json>  bring in what download-stats.py counted; may be repeated
+` + works.Help
 
 // command runs one of the above against the data folder, beside a running service or without one.
 func command(dataDir string, args []string) error {
 	switch {
+	case len(args) > 1 && args[0] == "works":
+		store, err := worksStore(dataDir)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		return works.Command(store, shareURL(), args[1:], os.Stdout)
 	case len(args) == 2 && args[0] == "admin" && args[1] == "list":
 		store, err := openStore(filepath.Join(dataDir, "site.sqlite"))
 		if err != nil {

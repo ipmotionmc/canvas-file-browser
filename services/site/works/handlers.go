@@ -1,4 +1,4 @@
-package main
+package works
 
 import (
 	"context"
@@ -24,10 +24,8 @@ type Server struct {
 	Files     Storage
 	Public    string // where this service is reached, e.g. https://share.shinghan.com
 	FileLimit int64
-	Accounts  *Accounts
-	// AdminToken is the website backend's, for its admin page. Empty turns those routes off.
-	AdminToken string
-	limits     limiter
+	People    People
+	limits    limiter
 }
 
 // place is where a work is opened, on this host.
@@ -43,8 +41,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /_/v1/uploads/{id}/files/{sha}", s.signedIn(s.receive))
 	mux.HandleFunc("POST /_/v1/uploads/{id}/finish", s.signedIn(s.finishUpload))
 	mux.HandleFunc("DELETE /_/v1/uploads/{id}", s.signedIn(s.cancelUpload))
-	mux.HandleFunc("GET /_/admin/overview", s.operator(s.adminOverview))
-	mux.HandleFunc("POST /_/admin/change", s.operator(s.adminChange))
 	mux.HandleFunc("GET /_/page.js", s.pageScript)
 	mux.HandleFunc("GET /_/report", s.reportForm)
 	mux.HandleFunc("POST /_/report", s.report)
@@ -82,14 +78,13 @@ func (s *Server) signedIn(next handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		account, err := s.Accounts.Of(r.Context(), strings.TrimSpace(token))
-		if errors.Is(err, errSignedOut) {
+		account, err := s.People.Of(strings.TrimSpace(token))
+		if errors.Is(err, ErrSignedOut) {
 			fail(w, 401, "unauthorized", "请在客户端重新登录唐伯虎账号")
 			return
 		}
 		if err != nil {
-			log.Printf("account: %v", err)
-			fail(w, 502, "upstream", "暂时无法核对账号，请稍后再试")
+			broken(w, "account", err)
 			return
 		}
 		blocked, err := s.Store.Seen(account.ID, account.Name)
@@ -98,8 +93,8 @@ func (s *Server) signedIn(next handler) http.HandlerFunc {
 			return
 		}
 		// Someone who may not publish any more can still see and delete what is there.
-		if (blocked != "" || account.Suspended) && r.Method != http.MethodGet && r.Method != http.MethodDelete {
-			fail(w, 403, "blocked", "这个账号不能发布作品："+first(blocked, "账户已暂停使用")+"。如有疑问请联系我们")
+		if blocked != "" && r.Method != http.MethodGet && r.Method != http.MethodDelete {
+			refuse(w, blocked)
 			return
 		}
 		next(w, r, account)
@@ -107,11 +102,22 @@ func (s *Server) signedIn(next handler) http.HandlerFunc {
 	}
 }
 
-func first(a, b string) string {
-	if a != "" {
-		return a
+func refuse(w http.ResponseWriter, why string) {
+	fail(w, 403, "blocked", "这个账号不能发布作品："+why+"。如有疑问请联系我们")
+}
+
+// space asks the quota center how much a person may publish. Without an answer the last one holds, so
+// that people can go on publishing.
+func (s *Server) space(ctx context.Context, user string) error {
+	limit, err := s.People.Space(ctx, user)
+	if err == nil {
+		return s.Store.Allow(user, limit)
 	}
-	return b
+	if errors.Is(err, ErrSuspended) {
+		return err
+	}
+	log.Printf("space of %s: %v", user, err)
+	return nil
 }
 
 func size(n int64) string {
@@ -136,6 +142,10 @@ func (s *Server) usage(user string) (Usage, error) {
 }
 
 func (s *Server) listWorks(w http.ResponseWriter, r *http.Request, a Account) {
+	if err := s.space(r.Context(), a.ID); err != nil && !errors.Is(err, ErrSuspended) {
+		broken(w, "space", err)
+		return
+	}
 	works, err := s.Store.Works(a.ID)
 	if err != nil {
 		broken(w, "works", err)
@@ -162,7 +172,7 @@ func (s *Server) deleteWork(w http.ResponseWriter, r *http.Request, a Account) {
 		fail(w, 404, "not_found", "没有这个作品，可能已经删除")
 		return
 	}
-	go s.sweep(context.Background())
+	go s.Sweep(context.Background())
 	usage, err := s.usage(a.ID)
 	if err != nil {
 		broken(w, "usage", err)
@@ -202,6 +212,13 @@ func (s *Server) beginUpload(w http.ResponseWriter, r *http.Request, a Account) 
 	}
 	if !s.limits.allow("begin:"+a.ID, 120, time.Hour) {
 		fail(w, 429, "too_many_requests", "发布太频繁，请稍后再试")
+		return
+	}
+	if err := s.space(r.Context(), a.ID); errors.Is(err, ErrSuspended) {
+		refuse(w, "账户已暂停使用")
+		return
+	} else if err != nil {
+		broken(w, "space", err)
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
@@ -253,7 +270,7 @@ func (s *Server) refused(w http.ResponseWriter, a Account, up *Upload, err error
 	case errors.Is(err, errFull):
 		u, _ := s.usage(a.ID)
 		reply(w, 413, map[string]any{"error": map[string]any{"code": "quota_exceeded",
-			"message": fmt.Sprintf("分享容量不够：这个作品有 %s，已用 %s，一共 %s。可以在「我的作品」里删除旧作品腾出空间", size(up.Bytes), size(u.Used), size(u.Limit))}, "usage": u})
+			"message": fmt.Sprintf("云盘空间不够：这个作品有 %s，已用 %s，一共 %s。可以在「我的作品」里删除旧作品腾出空间", size(up.Bytes), size(u.Used), size(u.Limit))}, "usage": u})
 	case errors.Is(err, errDisabled):
 		fail(w, 403, "disabled", "这个作品已被停用，不能更新。如有疑问请联系我们")
 	case errors.Is(err, sql.ErrNoRows):
@@ -358,7 +375,7 @@ func (s *Server) finishUpload(w http.ResponseWriter, r *http.Request, a Account)
 	if s.refused(w, a, up, err) {
 		return
 	}
-	go s.sweep(context.Background())
+	go s.Sweep(context.Background())
 	work, err := s.Store.Work(id)
 	if err != nil {
 		broken(w, "work", err)
@@ -403,12 +420,14 @@ func (s *Server) cancelUpload(w http.ResponseWriter, r *http.Request, a Account)
 		broken(w, "cancel", err)
 		return
 	}
-	go s.sweep(context.Background())
+	go s.Sweep(context.Background())
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
-// sweep deletes the files nothing refers to. What the storage refuses is tried again later.
-func (s *Server) sweep(ctx context.Context) {
+// Sweep deletes the files nothing refers to and tells the quota center how much space people use. What
+// fails is tried again later.
+func (s *Server) Sweep(ctx context.Context) {
+	s.tell(ctx)
 	keys, err := s.Store.Unused()
 	if err != nil {
 		log.Printf("sweep: %v", err)
@@ -422,6 +441,23 @@ func (s *Server) sweep(ctx context.Context) {
 		if err := s.Store.Gone(key); err != nil {
 			log.Printf("sweep: %v", err)
 			return
+		}
+	}
+}
+
+func (s *Server) tell(ctx context.Context) {
+	people, err := s.Store.Untold()
+	if err != nil {
+		log.Printf("tell: %v", err)
+		return
+	}
+	for user, used := range people {
+		if err := s.People.Used(ctx, user, used); err != nil {
+			log.Printf("tell the quota center about %s: %v", user, err)
+			continue
+		}
+		if err := s.Store.Told(user, used); err != nil {
+			log.Printf("tell: %v", err)
 		}
 	}
 }

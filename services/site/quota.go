@@ -25,6 +25,8 @@ type Wallet struct {
 	Remaining int64 `json:"remaining"`
 	// Media is the media credits for pictures, videos and audio, apart from the tokens.
 	Media MediaWallet `json:"media"`
+	// Space is how much a user may publish, in megabytes. nil from a quota center that does not know of it.
+	Space *SpaceWallet `json:"space,omitempty"`
 	// Expiring is the soonest part of the tokens that will expire.
 	Expiring *Expiring `json:"expiring"`
 }
@@ -32,6 +34,10 @@ type Wallet struct {
 type Expiring struct {
 	Amount int64 `json:"amount"`
 	At     int64 `json:"at"`
+}
+
+type SpaceWallet struct {
+	Limit int64 `json:"limit"`
 }
 
 type MediaWallet struct {
@@ -51,7 +57,7 @@ type Account struct {
 type Grant struct {
 	ID        string `json:"id"`
 	Amount    int64  `json:"amount"`
-	Unit      string `json:"unit"` // token or media
+	Unit      string `json:"unit"` // token, media or space
 	Kind      string `json:"kind"`
 	Title     string `json:"title"`
 	Note      string `json:"note"`
@@ -202,6 +208,11 @@ func (q *Quota) Settle(ctx context.Context, charge string, amount *int64) (*Char
 	var c Charge
 	err := q.call(ctx, http.MethodPost, "/api/v1/media/charges/"+url.PathEscape(charge)+"/settle", map[string]any{"amount": amount}, &c)
 	return &c, err
+}
+
+// ReportSpace tells how much of their space someone uses. It is not spent: deleting gives it back.
+func (q *Quota) ReportSpace(ctx context.Context, account string, bytes int64) error {
+	return q.call(ctx, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(account)+"/space", map[string]any{"used_bytes": bytes}, nil)
 }
 
 // Release gives a held charge back.

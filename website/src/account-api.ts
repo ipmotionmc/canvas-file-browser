@@ -1,10 +1,12 @@
 // The site's own backend (services/site). It holds the quota center's app
 // secret; the browser only sees this user's balance and gifts.
+import { sizeText } from '../../src/core/works'
+
 export const API = '/canvas/api'
 export const ACCOUNT_PAGE = '/canvas/account/'
 
 export type GiftState = 'preparing' | 'new' | 'received' | 'disabled' | 'unavailable'
-export interface Grant { id: string; amount: number; unit?: 'token' | 'media'; kind: string; title: string; note: string; created_at: number; read_at: number | null; expires_at?: number | null; expired?: boolean }
+export interface Grant { id: string; amount: number; unit?: 'token' | 'media' | 'space'; kind: string; title: string; note: string; created_at: number; read_at: number | null; expires_at?: number | null; expired?: boolean }
 export interface Expiring { amount: number; at: number }
 export interface Me {
   user: { id: string; email: string; name: string; created_at: number }
@@ -12,6 +14,8 @@ export interface Me {
   admin?: boolean
   /** Tokens for the language models; media credits for pictures, videos and audio, counted apart. */
   wallet: { granted: number; used: number; remaining: number; expiring?: Expiring | null; media?: { granted: number; held: number; spent: number; available: number; expiring?: Expiring | null } } | null
+  /** What published works take up and may take up, in bytes. null where nothing can be published. */
+  space?: { used: number; limit: number } | null
   gift: { state: GiftState; unread: Grant[] }
   records: Grant[]
 }
@@ -44,5 +48,9 @@ export function tokens(n: number) {
   if (Math.abs(n) >= 1e4) return trim(n / 1e4, Math.abs(n) >= 1e6 ? 1 : 2) + ' 万'
   return n.toLocaleString('zh-CN')
 }
+
+/** What a gift gives, in its own unit. Space is granted in megabytes. */
+export const given = (n: number, unit: Grant['unit']): [amount: string, name: string] => unit === 'media' ? [n.toLocaleString('zh-CN'), '媒体积分']
+  : unit === 'space' ? [(n < 0 ? '-' : '') + sizeText(Math.abs(n) * (1 << 20)), '云盘空间'] : [tokens(n), 'Token']
 
 export const initial = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '我'

@@ -1,12 +1,14 @@
-package main
+package works
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,37 +24,63 @@ const anna, ben = "bd_" + "a", "bd_" + "b"
 
 func token(who string) string { return who + strings.Repeat("0", 67-len(who)) }
 
+// world is what the website tells the works about people.
+type world struct {
+	mu     sync.Mutex
+	limits map[string]int64
+	err    error
+	used   map[string]int64
+}
+
+func (w *world) Of(t string) (Account, error) {
+	switch t {
+	case token(anna):
+		return Account{"u_anna", "安娜"}, nil
+	case token(ben):
+		return Account{"u_ben", "本"}, nil
+	case token("bd_c"):
+		return Account{"u_cut", "停"}, nil
+	}
+	return Account{}, ErrSignedOut
+}
+func (w *world) Space(_ context.Context, user string) (int64, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if user == "u_cut" {
+		return 0, ErrSuspended
+	}
+	if n, ok := w.limits[user]; ok && w.err == nil {
+		return n, nil
+	}
+	return 1000, w.err
+}
+func (w *world) Used(_ context.Context, user string, bytes int64) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.err == nil {
+		w.used[user] = bytes
+	}
+	return w.err
+}
+
 type rig struct {
 	t     *testing.T
 	srv   *Server
 	http  *httptest.Server
 	files string
+	world *world
 }
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Header.Get("Authorization") {
-		case "Bearer " + token(anna):
-			io.WriteString(w, `{"user":{"id":"u_anna","name":"安娜"},"gift":{"state":"received"}}`)
-		case "Bearer " + token(ben):
-			io.WriteString(w, `{"user":{"id":"u_ben","name":"本"},"gift":{"state":"received"}}`)
-		case "Bearer " + token("bd_c"):
-			io.WriteString(w, `{"user":{"id":"u_cut","name":"停"},"gift":{"state":"disabled"}}`)
-		default:
-			w.WriteHeader(401)
-		}
-	}))
-	t.Cleanup(site.Close)
 	dir := t.TempDir()
-	store, err := openStore(filepath.Join(dir, "share.sqlite"))
+	store, err := Open(filepath.Join(dir, "works.sqlite"), 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
-	store.Limit = 1000
-	r := &rig{t: t, files: filepath.Join(dir, "files")}
-	r.srv = &Server{Store: store, Files: Disk(r.files), FileLimit: 600, Accounts: &Accounts{Base: site.URL}}
+	t.Cleanup(func() { store.Close() })
+	r := &rig{t: t, files: filepath.Join(dir, "files"), world: &world{limits: map[string]int64{}, used: map[string]int64{}}}
+	r.srv = &Server{Store: store, Files: Disk(r.files), FileLimit: 600, People: r.world}
 	r.http = httptest.NewServer(r.srv.Handler())
 	r.srv.Public = r.http.URL
 	t.Cleanup(r.http.Close)
@@ -176,7 +204,7 @@ func TestPublishUpdateDelete(t *testing.T) {
 	if res.StatusCode != 200 || !strings.HasPrefix(body, "<script") || !strings.Contains(body, "第二版") {
 		t.Fatal(res.Status, body)
 	}
-	r.srv.sweep(context.Background())
+	r.srv.Sweep(context.Background())
 	if n := r.onDisk(); n != 3 {
 		t.Fatal("the replaced page should be gone:", n)
 	}
@@ -191,7 +219,7 @@ func TestPublishUpdateDelete(t *testing.T) {
 	if status != 200 || out["usage"].(map[string]any)["used"] != 0.0 {
 		t.Fatal(status, out)
 	}
-	r.srv.sweep(context.Background())
+	r.srv.Sweep(context.Background())
 	if res, _ := get(t, link); res.StatusCode != 404 || r.onDisk() != 0 {
 		t.Fatal(res.Status, r.onDisk())
 	}
@@ -214,9 +242,7 @@ func TestCapacity(t *testing.T) {
 	if status, _ := r.begin(ben, "", "", map[string]string{"b.mp4": "b"}); status != 200 {
 		t.Fatal("everyone has a limit of their own")
 	}
-	if err := admin(r.srv.Store, "", []string{"limit", "u_anna", "1"}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	r.world.limits["u_anna"] = 1 << 20
 	r.publish(anna, "", "", map[string]string{"d.mp4": strings.Repeat("d", 500)})
 	_, list := r.call(anna, "GET", "/_/v1/works", nil)
 	if u := list["usage"].(map[string]any); u["used"] != 1500.0 || u["limit"] != float64(1<<20) || len(list["works"].([]any)) != 2 {
@@ -284,7 +310,7 @@ func TestWhoMayPublish(t *testing.T) {
 	id, link := work["id"].(string), work["url"].(string)
 	run := func(args ...string) {
 		t.Helper()
-		if err := admin(r.srv.Store, "", args, io.Discard); err != nil {
+		if err := Command(r.srv.Store, "", args, io.Discard); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -312,7 +338,7 @@ func TestWhoMayPublish(t *testing.T) {
 	if res, _ := get(t, link); res.StatusCode != 200 {
 		t.Fatal(res.Status)
 	}
-	if err := admin(r.srv.Store, "", []string{"disable", "nothing", "x"}, io.Discard); err == nil {
+	if err := Command(r.srv.Store, "", []string{"disable", "nothing", "x"}, io.Discard); err == nil {
 		t.Fatal("a wrong number must be told")
 	}
 
@@ -321,7 +347,7 @@ func TestWhoMayPublish(t *testing.T) {
 		t.Fatal(res.Status, err)
 	}
 	var out bytes.Buffer
-	if err := admin(r.srv.Store, "https://s", []string{"reports"}, &out); err != nil || !strings.Contains(out.String(), "https://s/artifact/"+id) || strings.Contains(out.String(), "\x1b") {
+	if err := Command(r.srv.Store, "https://s", []string{"reports"}, &out); err != nil || !strings.Contains(out.String(), "https://s/artifact/"+id) || strings.Contains(out.String(), "\x1b") {
 		t.Fatal(out.String(), err)
 	}
 }
@@ -330,36 +356,80 @@ func TestAdminPage(t *testing.T) {
 	r := newRig(t)
 	work, _ := r.publish(anna, "", "", map[string]string{"a.txt": "xyz"})
 	id := work["id"].(string)
-	ask := func(token, method, path, body string) (int, map[string]any) {
-		req, _ := http.NewRequest(method, r.http.URL+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
-		res, err := http.DefaultClient.Do(req)
+	var no Refusal
+	for _, wrong := range [][3]string{{"disable", id, " "}, {"disable", "nothing", "x"}, {"limit", "u_anna", "5"}} {
+		if err := r.srv.Store.Change(wrong[0], wrong[1], wrong[2]); !errors.As(err, &no) {
+			t.Fatal(wrong, err)
+		}
+	}
+	if err := r.srv.Store.Change("disable", id, "侵权"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.srv.Store.Overview(r.http.URL)
+	if err != nil || len(out.Users) != 1 || len(out.Works) != 1 {
+		t.Fatal(out, err)
+	}
+	if u, w := out.Users[0], out.Works[0]; u.Used != 3 || u.Limit != 1000 || u.Works != 1 || w.Disabled != "侵权" || w.Name != "安娜" || w.URL != work["url"] {
+		t.Fatal(u, w)
+	}
+}
+
+func TestTheQuotaCenterHearsWhatIsUsed(t *testing.T) {
+	r := newRig(t)
+	work, _ := r.publish(anna, "", "", map[string]string{"a.txt": "xyz"})
+	ctx := context.Background()
+	r.srv.Sweep(ctx)
+	if r.world.used["u_anna"] != 3 {
+		t.Fatal(r.world.used)
+	}
+	// It is away: the last limit holds, and it is told later.
+	r.world.limits["u_anna"] = 5
+	r.call(anna, "GET", "/_/v1/works", nil)
+	r.world.mu.Lock()
+	r.world.err = errors.New("away")
+	r.world.mu.Unlock()
+	if status, out := r.begin(anna, "", "", map[string]string{"b.txt": "123"}); status != 413 {
+		t.Fatal(status, out)
+	}
+	if status, _ := r.call(anna, "DELETE", "/_/v1/works/"+work["id"].(string), nil); status != 200 {
+		t.Fatal(status)
+	}
+	if status, out := r.begin(anna, "", "", map[string]string{"b.txt": "123"}); status != 200 {
+		t.Fatal(status, out)
+	}
+	r.srv.Sweep(ctx)
+	if left, _ := r.srv.Store.Untold(); left["u_anna"] != 0 || len(left) != 1 {
+		t.Fatal(left)
+	}
+	r.world.mu.Lock()
+	r.world.err = nil
+	r.world.mu.Unlock()
+	r.srv.Sweep(ctx)
+	r.world.mu.Lock()
+	defer r.world.mu.Unlock()
+	if used, told := r.world.used["u_anna"]; !told || used != 0 {
+		t.Fatal(r.world.used)
+	}
+}
+
+// The file the share service kept before it became part of the website.
+func TestAnOlderFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "works.sqlite")
+	old, _ := sql.Open("sqlite", file)
+	if _, err := old.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, limit_bytes INTEGER, blocked TEXT NOT NULL DEFAULT '');
+		INSERT INTO users(id, name) VALUES ('u_1', '林')`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	for range 2 {
+		s, err := Open(file, 7)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer res.Body.Close()
-		var out map[string]any
-		json.NewDecoder(res.Body).Decode(&out)
-		return res.StatusCode, out
-	}
-	if status, _ := ask("", "GET", "/_/admin/overview", ""); status != 401 {
-		t.Fatal("without a token the routes are off", status)
-	}
-	r.srv.AdminToken = strings.Repeat("t", 32)
-	if status, _ := ask(token(anna), "GET", "/_/admin/overview", ""); status != 401 {
-		t.Fatal(status)
-	}
-	if status, out := ask(r.srv.AdminToken, "POST", "/_/admin/change", `{"action":"limit","id":"u_anna","value":"5"}`); status != 200 {
-		t.Fatal(status, out)
-	}
-	if status, _ := ask(r.srv.AdminToken, "POST", "/_/admin/change", `{"action":"disable","id":"`+id+`","value":" "}`); status != 422 {
-		t.Fatal("a reason is needed", status)
-	}
-	ask(r.srv.AdminToken, "POST", "/_/admin/change", `{"action":"disable","id":"`+id+`","value":"侵权"}`)
-	_, out := ask(r.srv.AdminToken, "GET", "/_/admin/overview", "")
-	user, shown := out["users"].([]any)[0].(map[string]any), out["works"].([]any)[0].(map[string]any)
-	if user["used"] != 3.0 || user["limit"] != float64(5<<20) || user["works"] != 1.0 || shown["disabled"] != "侵权" || shown["name"] != "安娜" || shown["url"] != work["url"] {
-		t.Fatal(out)
+		if u, err := s.Usage("u_1"); err != nil || u.Limit != 7 {
+			t.Fatal(u, err)
+		}
+		s.Close()
 	}
 }
 
@@ -448,12 +518,12 @@ func TestAbandonedUploadsAreCleared(t *testing.T) {
 	r := newRig(t)
 	_, out := r.begin(anna, "", "", map[string]string{"a.txt": "hello"})
 	r.call(anna, "PUT", strings.TrimPrefix(out["missing"].([]any)[0].(map[string]any)["url"].(string), r.http.URL), []byte("hello"))
-	r.srv.sweep(context.Background())
+	r.srv.Sweep(context.Background())
 	if r.onDisk() != 1 {
 		t.Fatal("an upload under way keeps its files")
 	}
 	r.srv.Store.db.Exec("UPDATE uploads SET expires_at = 1")
-	r.srv.sweep(context.Background())
+	r.srv.Sweep(context.Background())
 	if r.onDisk() != 0 {
 		t.Fatal("files nobody published stay behind")
 	}
@@ -552,7 +622,7 @@ func TestQiniu(t *testing.T) {
 		t.Fatal("a signed link must not get into the log:", err)
 	}
 	r.call(anna, "DELETE", "/_/v1/works/"+done["work"].(map[string]any)["id"].(string), nil)
-	r.srv.sweep(context.Background())
+	r.srv.Sweep(context.Background())
 	lock.Lock()
 	defer lock.Unlock()
 	if len(kept) != 0 {

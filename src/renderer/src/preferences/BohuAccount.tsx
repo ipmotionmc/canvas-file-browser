@@ -4,6 +4,7 @@ import { GRANT_KINDS, type BohuGrant } from '@core/bohuAccount'
 import { freshGrants, markSeen, useGiftsSeen } from '../account/gifts'
 import { grantAmount } from '../account/grantText'
 import { tokenText } from '@core/usage'
+import { sizeText } from '@core/works'
 import { useT } from './i18n'
 import { usePreferences } from './store'
 import { native } from '../sources/runtime'
@@ -50,6 +51,7 @@ function Card() {
                     <span><b>{tokenText(w.remaining, locale)}</b> Token {t('可用')} <small>{t('对话')} · {t('累计获得')} {tokenText(w.granted, locale)}</small></span>
                     {w.expiring && <span data-warn>{tokenText(w.expiring.amount, locale)} Token {t('将于')} {new Date(w.expiring.at).toLocaleDateString(locale)} {t('到期')}</span>}
                     {w.media && <span><b>{w.media.available.toLocaleString(locale)}</b> {t('媒体积分可用')} <small>{t('生图、生视频')}{w.media.held > 0 && <> · {t('预扣中')} {w.media.held.toLocaleString(locale)}</>}</small></span>}
+                    {status.space && <span data-warn={status.space.used > status.space.limit || undefined}><b>{sizeText(status.space.used)}</b> / {sizeText(status.space.limit)} {t('云盘空间')} <small>{t('分享的作品')}</small></span>}
                     {w.media?.expiring && <span data-warn>{w.media.expiring.amount.toLocaleString(locale)} {t('媒体积分')} {t('将于')} {new Date(w.media.expiring.at).toLocaleDateString(locale)} {t('到期')}</span>}
                   </>
                   : <span>{t('暂时读不到余额')}</span>}

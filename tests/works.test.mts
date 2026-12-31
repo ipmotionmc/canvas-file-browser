@@ -85,7 +85,7 @@ async function service(t: TestContext, { direct = false, hold }: { direct?: bool
       if (url === '/_/v1/uploads') {
         const input = JSON.parse(body.toString()), id = 'up' + uploads.size, bytes = input.files.reduce((n: number, f: any) => n + f.size, 0)
         if (input.work && !works.has(input.work)) return reply(404, { error: { code: 'not_found', message: '要更新的作品不存在，可能已经删除' } })
-        if (bytes > 1000) return reply(413, { error: { code: 'quota_exceeded', message: '分享容量不够' } })
+        if (bytes > 1000) return reply(413, { error: { code: 'quota_exceeded', message: '云盘空间不够' } })
         uploads.set(id, { ...input, bytes })
         const missing = [...new Set<string>(input.files.map((f: any) => f.sha256))].filter(s => !blobs.has(s))
         return reply(200, { upload: id, missing: missing.map(sha256 => direct ? { sha256, ext: '', type: 'video/mp4', url: base + '/storage', fields: { key: sha256, token: 'x' } } : { sha256, ext: '', type: '', url: base + '/_/v1/uploads/' + id + '/files/' + sha256 }) })
@@ -156,7 +156,7 @@ test('people are told why nothing was published', async t => {
   await service(t)
   const root = await project(t, { 'a.mp4': 'x'.repeat(1001) })
   await assert.rejects((await client(t, root, null)).works.publish(root, 'a.mp4'), /请先登录/)
-  await assert.rejects((await client(t, root)).works.publish(root, 'a.mp4'), /容量不够/)
+  await assert.rejects((await client(t, root)).works.publish(root, 'a.mp4'), /空间不够/)
 })
 
 test('an agent waits for a long upload by asking again, and it is published once', async t => {
