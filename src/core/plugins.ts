@@ -82,7 +82,7 @@ const view = z.strictObject({
 /** Only on this computer may it be without encryption, for trying things out. */
 const site = z.string().max(200).regex(/^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/127\.0\.0\.1:\d+)$/, '填写网站地址，例如 https://www.example.com')
 const named = z.strictObject({ name: z.string().min(1).max(40).optional(), description: z.string().max(200).optional() })
-const projectWords = z.strictObject({ title: z.string().min(1).max(40).optional(), create: z.string().min(1).max(40).optional(), tabs: z.string().min(1).max(40).optional(), examples: z.string().min(1).max(120).array().max(3).optional() })
+const projectWords = z.strictObject({ title: z.string().min(1).max(40).optional(), create: z.string().min(1).max(40).optional(), about: z.string().min(1).max(80).optional(), tabs: z.string().min(1).max(40).optional(), examples: z.string().min(1).max(120).array().max(3).optional() })
 export const pluginManifest = z.strictObject({
   id: pluginId,
   name: z.string().min(1).max(40),
@@ -117,6 +117,8 @@ export const pluginManifest = z.strictObject({
     files: glob.array().min(1).max(20),
     /** Offers "new". Without it only what is there already can be opened. */
     create: z.string().min(1).max(20).optional(),
+    /** Below that, in a few words: where it is kept, or what is needed for it. */
+    about: z.string().min(1).max(40).optional(),
     /** What a new one is about is chosen in this page first, such as something that is in the cloud already. Its place on the disk comes after that. */
     pick: inside.regex(/\.html$/, '选择页需为 .html 文件').optional(),
     /** Its page has several things in it, and each opens in a tab of the workspace. This is the name of the first tab, with all of them. */
@@ -235,7 +237,7 @@ export interface PluginPage { me?: PluginUser; token: string; base: string; page
 /** What the browser came back with. `redirect` is the address it came to, which the website wants to see again. */
 export interface PluginSignIn { code: string; state: string; redirect: string }
 /** What an enabled plugin can open as a project of its own. */
-export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; /** It is chosen in a page first. */ pick?: true; files: string[]; suffix?: string; /** Name of the tab with everything in it. */ tabs?: string; examples?: string[]; locales?: Partial<Record<Locale, { title?: string; create?: string; tabs?: string; examples?: string[] }>> }
+export interface ProjectKind { key: string; plugin: string; kind: string; title: string; create?: string; about?: string; /** It is chosen in a page first. */ pick?: true; files: string[]; suffix?: string; /** Name of the tab with everything in it. */ tabs?: string; examples?: string[]; locales?: Partial<Record<Locale, { title?: string; create?: string; about?: string; tabs?: string; examples?: string[] }>> }
 /** One of the things in a plugin's project. */
 export interface ProjectTab { id: string; name: string }
 /** What the user has in front of them there, for the next message. With a label it is shown above the composer. */

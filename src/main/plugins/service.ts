@@ -439,7 +439,7 @@ export class PluginService {
   /** What a folder can be instead of an ordinary project, one plugin for each kind. */
   private showing() { return this.store?.active((p) => !!p.manifest.projects) ?? [] }
   projectKinds(): ProjectKind[] {
-    return this.showing().flatMap(({ key, id, manifest }) => manifest.projects!.map((p) => ({ key, plugin: id, kind: p.id, title: p.title, create: p.create, files: p.files, suffix: createSuffix(p), ...(p.pick && { pick: true as const }), ...(p.tabs && { tabs: p.tabs }), ...(p.agent?.examples && { examples: p.agent.examples }), ...(p.locales && { locales: p.locales }) })))
+    return this.showing().flatMap(({ key, id, manifest }) => manifest.projects!.map((p) => ({ key, plugin: id, kind: p.id, title: p.title, create: p.create, ...(p.about && { about: p.about }), files: p.files, suffix: createSuffix(p), ...(p.pick && { pick: true as const }), ...(p.tabs && { tabs: p.tabs }), ...(p.agent?.examples && { examples: p.agent.examples }), ...(p.locales && { locales: p.locales }) })))
   }
   /** The page for the project that is open. It ends with the project, like the views of its files do. */
   async openProject(caller: Caller | undefined, { phone = false }: { phone?: boolean } = {}): Promise<PluginOpen> {

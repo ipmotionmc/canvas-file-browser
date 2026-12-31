@@ -96,7 +96,7 @@ async function test(win) {
   await click(named('.plugin-center header button', '关闭'))
   const from = Date.now()
   await click('.open-project')
-  await click(named('.canvas-menu [role=menuitem]', '星汉多维表格'))
+  await click('.canvas-menu [data-command="plugin:xinghan/base"]')
   await until(() => existsSync(join(tmp, '拍摄排期/拍摄排期.shing')), 'file')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'table', 600)
   console.log('from the click to the table:', Date.now() - from, 'ms')
@@ -201,7 +201,7 @@ async function test(win) {
   // A second project in the same program, which cannot be reached from the first.
   saves = [join(tmp, '报价')]
   await click('.open-project')
-  await click(named('.canvas-menu [role=menuitem]', '星汉多维表格'))
+  await click('.canvas-menu [data-command="plugin:xinghan/base"]')
   await until(() => existsSync(join(tmp, '报价/报价.shing')), 'second file')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'second table', 600)
   assert.equal(programs().length, 1, 'one program for all')

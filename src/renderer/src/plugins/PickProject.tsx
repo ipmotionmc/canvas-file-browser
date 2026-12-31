@@ -6,7 +6,7 @@ import { usePreferences } from '../preferences/store'
 import { kindKey } from '../projects/kinds'
 import { ownAction } from './AppLayer'
 import { asked } from './asked'
-import { tintOf } from './look'
+import { PluginIcon, tintOf } from './look'
 import { PageNotes, PagePlace } from './PluginLayer'
 import { usePlugins } from './store'
 import { usePage } from './usePage'
@@ -26,7 +26,7 @@ function Pick({ kind, done }: { kind: ProjectKind; done: (path: string | null) =
   useEffect(() => { dialog.current!.showModal() }, [])
   const title = kind.locales?.[locale]?.title ?? kind.title
   return <dialog ref={dialog} className="wb-dialog pick-dialog" aria-labelledby="pick-title" style={tintOf(plugin)} onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); done(null) }}>
-    <header><h3 id="pick-title">{title}</h3><button type="button" aria-label={tr('关闭')} onClick={() => done(null)}><X /></button></header>
+    <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><h3 id="pick-title">{title}</h3><button type="button" aria-label={tr('关闭')} onClick={() => done(null)}><X /></button></header>
     <div className="plugin-app-main"><PageNotes page={page} /><PagePlace place={place} page={page} /></div>
   </dialog>
 }

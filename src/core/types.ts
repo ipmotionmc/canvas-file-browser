@@ -83,7 +83,7 @@ export type ImageWrite = { name: string; data: string }
 export type SaveImagesResult = { ok: true; paths: string[] } | { ok: false; error: string }
 
 /** 右键菜单项：渲染进程描述，主进程用原生菜单弹出，返回被点的 id */
-export type MenuItem = { id: string; label: string; enabled?: boolean; accelerator?: string; submenu?: MenuItem[] } | { type: 'separator' }
+export type MenuItem = { id: string; label: string; enabled?: boolean; accelerator?: string; submenu?: MenuItem[]; /** What it does, below its name. */ note?: string; /** A plugin whose colour it takes. */ plugin?: string } | { type: 'separator' } | { type: 'title'; label: string; /** Whose the next lines are. Its picture stands before the name. */ plugin?: string }
 
 export interface FileClipboardState { count: number; mode: 'copy' | 'cut' }
 export interface PasteResult {

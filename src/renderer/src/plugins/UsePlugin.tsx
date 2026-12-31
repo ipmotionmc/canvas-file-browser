@@ -27,7 +27,7 @@ function Choose({ plugin, id, loan, done }: { plugin: PluginInfo; id: string; lo
       <h3 id="use-title">{tr('「{plugin}」的数据放在哪里？').replace('{plugin}', pluginName(plugin, locale))}</h3>
       <p>{tr('它用「{name}」保存数据，只能读写你选的这个项目。每个使用它的人看到的是同一份。').replace('{name}', name)}</p>
       <ul>
-        {making.map((kind, i) => <li key={'new:' + kind.kind}><button type="button" autoFocus={!i} onClick={() => void from(makeProject(kind))}>{kind.pick ? <Cloud /> : <FolderPlus />}<span><strong>{kind.pick ? kind.locales?.[locale]?.title ?? kind.title : tr('新建一个')}</strong><small>{tr(kind.pick ? '先选择内容，再选择放在哪里' : '选择名称和位置')}</small></span></button></li>)}
+        {making.map((kind, i) => <li key={'new:' + kind.kind}><button type="button" autoFocus={!i} onClick={() => void from(makeProject(kind))}>{kind.pick ? <Cloud /> : <FolderPlus />}<span><strong>{making.length > 1 ? kind.locales?.[locale]?.create ?? kind.create : tr('新建一个')}</strong><small>{tr(kind.pick ? '先选择内容，再选择放在哪里' : '选择名称和位置')}</small></span></button></li>)}
         {items?.map((item) => <li key={item.path}><button type="button" title={item.path} onClick={() => done(item.path)}>{lender ? <PluginIcon plugin={lender} /> : <FileSearch />}<span><strong>{last(item.path).at(-1)}</strong><small>{last(item.path).slice(-3, -1).join(' / ')}</small></span></button></li>)}
         {loan.kinds.filter((k) => !k.pick).map((kind) => <li key={kind.kind}><button type="button" onClick={() => void from(window.desktop.projects.adopt(kind.plugin + '/' + kind.kind))}><FileSearch /><span><strong>{tr('打开已有的文件')}</strong><small>{kind.files.join('、')}</small></span></button></li>)}
       </ul>

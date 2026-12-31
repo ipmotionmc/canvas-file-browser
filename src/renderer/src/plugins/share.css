@@ -1,8 +1,10 @@
 /* A page of a plugin that says what a new project is about. */
 .wb-dialog.pick-dialog { flex-direction:column; width:min(520px,92vw); height:min(560px,82vh); padding:0; overflow:hidden; }
 .wb-dialog.pick-dialog[open] { display:flex; }
-.pick-dialog header { display:flex; align-items:center; justify-content:space-between; flex:none; padding:14px 14px 10px 22px; }
-.pick-dialog h3 { margin:0; font-size:16px; }
+.wb-dialog.pick-dialog { border-radius:18px; }
+.pick-dialog header { display:flex; align-items:center; gap:11px; flex:none; padding:16px 16px 12px 22px; }
+.pick-dialog header .plugin-mark { width:26px; height:26px; }
+.pick-dialog h3 { flex:1; margin:0; font-size:16px; }
 .pick-dialog header button { display:grid; place-items:center; width:30px; height:30px; min-width:0; min-height:0; padding:0; border:0; border-radius:8px; background:none; color:var(--dim); cursor:pointer; }
 .pick-dialog header button:hover { background:var(--ui-hover,#e4eaef); }
 .pick-dialog header button svg { width:16px; height:16px; }

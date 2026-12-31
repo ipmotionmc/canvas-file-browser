@@ -20,6 +20,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "地址只能在这台电脑上打开，10 分钟内有效。": ["The address only works on this computer, for 10 minutes.", "地址只能在這台電腦上開啟，10 分鐘內有效。"],
   "复制失败，地址已选中，请按键盘复制。": ["Could not copy. The address is selected, use the keyboard to copy it.", "複製失敗，地址已選取，請按鍵盤複製。"],
   "在浏览器中登录「{name}」": ["Sign in to “{name}” in the browser", "在瀏覽器中登入「{name}」"],
+  "从电脑上选择 {files} 文件": ["Choose a {files} file on this computer", "從電腦上選擇 {files} 檔案"],
+  "新的或已有的都可以，用画布整理": ["New or existing, arranged on a canvas", "新的或已有的都可以，用畫布整理"],
   "先选择内容，再选择放在哪里": ["Choose what it is about, then where it goes", "先選擇內容，再選擇放在哪裡"],
   "在浏览器里登录它的网站": ["Sign in to its website in the browser", "在瀏覽器裡登入它的網站"],
   "打开系统的浏览器，登录插件写明的网站。密码只在那个网站上填写，插件拿到的是登录凭证，用它读写你在那里的内容。": ["Opens the system browser to sign in to the website the plugin names. Your password is entered only there. The plugin receives a sign-in token and uses it to read and change what you have there.", "開啟系統的瀏覽器，登入外掛寫明的網站。密碼只在那個網站上填寫，外掛拿到的是登入憑證，用它讀寫你在那裡的內容。"],
