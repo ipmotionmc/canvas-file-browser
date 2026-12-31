@@ -85,6 +85,9 @@ async function rowMenu(event: React.MouseEvent, title: string, label: string, it
   finally { delete row.dataset.menu }
 }
 
+/** Of the computer in front of the user. */
+const mac = native ? host.platform === 'darwin' : navigator.platform.includes('Mac')
+
 function SessionLine({ session, active, choose }: {
   session: ThreadResult
   active: boolean
@@ -259,7 +262,7 @@ export function Sidebar({
       {query === null ? (
         <button className="open-search" onClick={() => search('')}>
           <Search />
-          {tr('搜索会话')}<small>⌘ K</small>
+          {tr('搜索会话')}<small>{mac ? '⌘ K' : 'Ctrl K'}</small>
         </button>
       ) : (
         <div className="wb-search">
@@ -313,9 +316,9 @@ export function Sidebar({
         {desktop && native ? <>
           <AccountEntry open={() => onSettings('agent')} />
           <UsageEntry settings={onSettings} />
-          <button className="open-settings icon-only" aria-label={tr('设置')} title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/></button>
+          <button className="open-settings icon-only" aria-label={tr('设置')} title={tr('设置') + ' · ' + (mac ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/></button>
         </> : <>
-          <button className="open-settings" title={tr('设置') + ' · ' + (navigator.platform.includes('Mac') ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
+          <button className="open-settings" title={tr('设置') + ' · ' + (mac ? '⌘ ,' : 'Ctrl+,')} onClick={() => onSettings()} aria-haspopup="dialog"><Settings2/>{tr('设置')}</button>
           {desktop && !phone && <UsageEntry settings={onSettings} />}
         </>}
       </div>}

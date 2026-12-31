@@ -1,0 +1,25 @@
+/* On Windows the system draws three buttons over the end of the top row, see windowFrame.ts. Whatever reaches the upper
+   right corner keeps clear of them. */
+[data-frame=windows] .wb .wb-tab-row { padding-right:calc(10px + var(--window-controls)); }
+/* These end with a button that closes the page. It must not be mistaken for the one that closes the window. */
+[data-frame=windows] .wb .plugin-app>header:not(.phone-bar),
+[data-frame=windows] .wb.view-conversation .wb-conversation :is(.agent-panel-heading,.wb-heading) { padding-right:calc(18px + var(--window-controls)); }
+[data-frame=windows] .wb .skill-page header { padding-right:calc(24px + var(--window-controls)); }
+[data-frame=windows] .wb .welcome-top { padding-right:calc(12px + var(--window-controls)); }
+[data-frame=windows] .shot-viewer header { padding:0 calc(10px + var(--window-controls)) 0 20px; }
+/* The tools in the row shrink by the room that is left for them, not by the width of the column. Where even that is too
+   little the row goes below the buttons. */
+[data-frame=windows] .wb-tab-row { container-type:inline-size; }
+@container (max-width:460px) {
+  [data-frame=windows] .wb .wb-tab-row { position:relative; margin-top:45px; padding-right:6px; }
+  [data-frame=windows] .wb-tab-row::before { content:""; position:absolute; inset:-45px 0 auto; height:45px; -webkit-app-region:drag; }
+}
+/* There are no buttons on the left, so the one for the sidebar stays in the corner, open or closed. */
+[data-frame=windows] .wb .wb-head { flex-direction:row-reverse; justify-content:flex-end; }
+[data-frame=windows] .wb .wb-head button { padding:7px; margin-left:2px; }
+[data-frame=windows] .wb .wb-reopen { left:14px; }
+
+.window-controls { position:fixed; z-index:2147483647; top:0; right:0; display:flex; height:45px; color:var(--window-symbols); -webkit-app-region:no-drag; }
+.window-controls button { display:grid; place-items:center; width:46px; border:0; padding:0; background:none; color:inherit; }
+.window-controls button:hover { background:color-mix(in srgb,var(--ui-ink) 10%,transparent); }
+.window-controls button[data-button=close]:hover { background:#c42b1c; color:#fff; }

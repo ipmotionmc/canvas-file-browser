@@ -15,6 +15,18 @@
 
 `src/renderer/src/sources/runtime.ts` 在入口选择宿主。`DirectorySource` 将数据提供给 `FileCanvas`。画布和目录视图共用文件右键菜单，按点击位置与宿主能力组织命令。预览和文件操作交给当前宿主执行。录制回放网站保留只读 `ReplaySource` 和原有主题。
 
+## 顶部一行和 Windows
+
+macOS 和 Windows 都没有单独的标题栏，最上面一行就是窗口的拖动区。Windows 在右上角画三个系统按钮（`titleBarOverlay`），颜色跟随主题。`src/renderer/src/windowFrame.ts` 把它们占的宽度写进 `--window-controls`，到达右上角的页头都要让出这段宽度，样式在 `windowFrame.css`。工作区太窄时，工具栏移到按钮下面一行。
+
+在 Mac 上看 Windows 的样子，不用安装：
+
+```sh
+BOHU_FRAME=windows npm run dev
+```
+
+三个按钮由页面自己画，可以点，快捷键也按 Windows 显示。这个开关只在从源码运行时有效。新增页面后运行 `node_modules/.bin/electron scripts/test-window-frame.cjs`，它逐页检查有没有东西被按钮盖住。发布时 CI 在真实的 Windows 上再跑一遍，并保存屏幕截图。
+
 ## 从 iPlex 导出到本地画布
 
 桌面端在内置浏览器打开 `https://app.ipvise.ai/project/<项目 UUID>`，按网页提示登录。项目页的地址栏下方有两个入口。

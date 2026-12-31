@@ -16,9 +16,16 @@ export interface Transport {
   removeListener(channel: string, listener: (event: unknown, ...args: any[]) => void): void
 }
 /** electron: the client's window. browser: the browser edition on this computer. phone: a phone the client let in. */
-export interface HostInfo { platform: string; shell: 'electron' | 'browser' | 'phone'; assets: string; filePath?: (file: File) => string }
+/** The system's three buttons lie over the top row of the page. */
+export interface WindowFrame {
+  /** Shown on another system than Windows, for working on it. The page draws the buttons itself. */
+  pretend: boolean
+  symbols(color: string): void
+  press(button: 'minimize' | 'maximize' | 'close'): void
+}
+export interface HostInfo { frame?: WindowFrame; platform: string; shell: 'electron' | 'browser' | 'phone'; assets: string; filePath?: (file: File) => string }
 
-export function createDesktopApi(ipc: Transport, { platform, shell, assets, filePath }: HostInfo) {
+export function createDesktopApi(ipc: Transport, { platform, frame, shell, assets, filePath }: HostInfo) {
   return {
   updates: {
     mounted: () => ipc.send('updates:mounted'),
@@ -444,6 +451,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
   reveal: (path: string): Promise<void> => ipc.invoke('fs:reveal', path),
   open: (path: string): Promise<string> => ipc.invoke('fs:open', path),
   platform,
+  /** Only on Windows. */
+  frame,
   /** Actions that need a native window are hidden in the browser edition. */
   shell,
   /** Prefix for project files and saved tool pictures. */

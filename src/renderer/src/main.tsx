@@ -18,7 +18,9 @@ import { CloudLogin } from './workbench/Cloud'
 
 import { installPreferences } from './preferences/store'
 import './preferences/theme.css'
+import { installWindowFrame } from './windowFrame'
 
 const disposePreferences = installPreferences()
+installWindowFrame()
 if (import.meta.hot) import.meta.hot.dispose(disposePreferences)
 createRoot(document.getElementById('root')!).render(native ? <DesktopStart><App /></DesktopStart> : desktop ? <App /> : <CloudLogin><App /></CloudLogin>)
