@@ -5,6 +5,7 @@ import { type Preferences } from '@core/preferences'
 import type { Entry } from '@core/types'
 import { samplePath } from '../guide/store'
 import { openProjectPath, toast } from '../ui/ops'
+import { answered } from '../ui/confirm'
 import { useAgent } from '../agent/store'
 import { desktop, native, host, phone } from '../sources/runtime'
 import { changePreferences, usePreferences } from './store'
@@ -13,7 +14,7 @@ import { FolderSettings } from './FolderSettings'
 import { AppearanceSettings, CanvasColor } from './AppearanceSettings'
 import { BohuAccount } from './BohuAccount'
 import { CodexConnection } from './CodexConnection'
-import { MediaPanel } from './MediaSettings'
+import { MediaPanel, type Unsaved } from './MediaSettings'
 import { FfmpegSettings } from './FfmpegSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { Feedback } from './Feedback'
@@ -36,13 +37,25 @@ const sections = [
 ] as const
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences]
 
-export function Settings({ close, start = 'general', guide, onRoot }: { close: () => void; start?: (typeof sections)[number][0]; guide: () => void; onRoot: (entry: Entry) => void }) {
+export function Settings({ close: leave, start = 'general', guide, onRoot }: { close: () => void; start?: (typeof sections)[number][0]; guide: () => void; onRoot: (entry: Entry) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [section, choose] = useState<(typeof sections)[number][0]>(start)
   const { settings, temporary, locale } = usePreferences()
   const provider = useAgent((s) => s.provider)
   const t = useT()
   const mobile = useMobile()
+  const unsaved = useRef<Unsaved>(null)
+  /** Goes on, unless there are changes the person would rather keep. */
+  const after = async (go: () => void) => {
+    if (unsaved.current) {
+      const answer = await answered({ title: t('要保存生成偏好的修改吗？'), detail: t('不保存的话，仍按上次保存的内容生效。'), action: t('不保存'), better: t('保存'), stay: t('继续编辑') })
+      // Not saved after all: the settings stay, and say so.
+      if (!answer || answer === 'better' && !await unsaved.current?.()) return
+      unsaved.current = null
+    }
+    go()
+  }
+  const close = () => void after(leave)
   useBack(mobile, close)
   const mod = host.platform === 'darwin' ? '⌘' : 'Ctrl + '
   useEffect(() => {
@@ -72,7 +85,9 @@ export function Settings({ close, start = 'general', guide, onRoot }: { close: (
       ref={dialog}
       className="preferences"
       aria-labelledby="pref-title"
-      onCancel={close}
+      onCancel={(e) => { e.preventDefault(); close() }}
+      // The browser may close it without asking when Esc is pressed again.
+      onClose={() => { if (dialog.current && !dialog.current.open) leave() }}
       onKeyDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         if (e.target === e.currentTarget) close()
@@ -88,14 +103,14 @@ export function Settings({ close, start = 'general', guide, onRoot }: { close: (
         </header>
         <nav aria-label={t('设置分类')}>
           {sections.filter(([id]) => phone ? id === 'general' || id === 'canvas' : native || !['media', 'tools', 'phone', 'updates', 'feedback'].includes(id)).map(([id, Mark, label]) => (
-            <button key={id} aria-pressed={id === section} onClick={() => choose(id)}>
+            <button key={id} aria-pressed={id === section} onClick={() => { if (id !== section) void after(() => choose(id)) }}>
               <Mark />
               {t(label)}
             </button>
           ))}
         </nav>
         <section key={section}>
-          {section === 'media' && <MediaPanel />}
+          {section === 'media' && <MediaPanel unsaved={unsaved} />}
           {section === 'tools' && <FfmpegSettings />}
           {section === 'phone' && <PhoneAccess />}
           {section === 'updates' && <UpdateSettings />}

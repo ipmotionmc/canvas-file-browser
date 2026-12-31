@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { ImagePlay, LockKeyhole } from 'lucide-react'
 import type { MediaChannel, MediaKeyPatch, MediaSettings } from '@core/mediaSettings'
 import { DEFAULT_MEDIA_PREFERENCES, MEDIA_PREFERENCES_MAX } from '@core/mediaPreferences'
@@ -13,7 +13,10 @@ const errors = {
   invalid: '请检查服务商密钥和 R2 配置。密钥至少 8 位，不能包含空格。',
 }
 
-export function MediaPanel() {
+/** Set while there is something to save: saves it, and says whether that worked. The settings window asks before it goes. */
+export type Unsaved = (() => Promise<boolean>) | null
+
+export function MediaPanel({ unsaved }: { unsaved: RefObject<Unsaved> }) {
   const t = useT()
   const [config, setConfig] = useState<MediaSettings>()
   const [failed, setFailed] = useState(false)
@@ -29,39 +32,44 @@ export function MediaPanel() {
       <div>{config.service.url}</div>
       <div>{t('密钥由服务端统一管理，此处无需配置。')}</div>
     </div>
-  </div><Wishes /></>
-  return config ? <><KeyEditor initial={config} /><Wishes /></> : <p>{t(failed ? errors.storage : '正在检测…')}</p>
+  </div><Wishes unsaved={unsaved} /></>
+  return config ? <><KeyEditor initial={config} /><Wishes unsaved={unsaved} /></> : <p>{t(failed ? errors.storage : '正在检测…')}</p>
 }
 
-/** What agents are told about how the user likes to generate. Saved a moment after typing, so nothing is lost when the settings are closed. */
-function Wishes() {
+/** What agents are told about how the user likes to generate. It decides what is asked before credits are spent, so it counts only once saved. */
+function Wishes({ unsaved }: { unsaved: RefObject<Unsaved> }) {
   const t = useT()
-  const [text, set] = useState<string | null>()
-  const [state, tell] = useState<'saved' | 'failed'>()
-  const pending = useRef<string | null>(undefined), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const flush = () => {
-    clearTimeout(timer.current)
-    if (pending.current === undefined) return
-    const next = pending.current
-    pending.current = undefined
-    window.desktop.agent.setMediaPreferences(next).then(() => tell('saved'), () => tell('failed'))
+  // Null is the default. Undefined until it is read.
+  const [saved, set] = useState<string | null>()
+  const [draft, write] = useState<string>()
+  const [state, tell] = useState<'saving' | 'saved' | 'restored' | 'failed'>()
+  // What restoring the default replaced, for one step back.
+  const [replaced, remember] = useState<string>()
+  useEffect(() => { void window.desktop.agent.mediaPreferences().then(set).catch(() => tell('failed')) }, [])
+  const standard = t(DEFAULT_MEDIA_PREFERENCES), kept = saved ?? standard, text = draft ?? (saved === undefined ? '' : kept)
+  const changed = saved !== undefined && text !== kept, busy = state === 'saving'
+  const keep = async (next: string | null) => {
+    tell('saving')
+    try { await window.desktop.agent.setMediaPreferences(next); set(next); write(undefined); tell('saved'); return true }
+    catch { tell('failed'); return false }
   }
-  const change = (next: string | null) => { set(next); tell(undefined); pending.current = next; clearTimeout(timer.current); timer.current = setTimeout(flush, 600) }
-  useEffect(() => {
-    void window.desktop.agent.mediaPreferences().then(set).catch(() => tell('failed'))
-    return flush
-  }, [])
-  const standard = t(DEFAULT_MEDIA_PREFERENCES), custom = typeof text === 'string'
-  return <div className="media-wishes">
+  const save = () => keep(text === standard ? null : text)
+  const restore = async () => { const mine = text; if (await keep(null)) { remember(mine); tell('restored') } }
+  useEffect(() => { unsaved.current = changed ? save : null; return () => { unsaved.current = null } })
+  const said = state === 'failed' ? '没有保存，请重试' : changed ? '修改还没有保存' : state === 'saved' ? '已保存，下一条消息起生效，不用开新会话' : state === 'restored' ? '已恢复默认，下一条消息起生效' : ''
+  return <form className="media-wishes" onSubmit={e => { e.preventDefault(); if (changed && !busy) void save() }}
+    onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (changed && !busy) void save() } }}>
     <label htmlFor="media-wishes">{t('生成偏好')}</label>
-    <p>{t('Agent 生成图片、视频和音频前会照着这段话做，包括先问你什么、要不要确认提示词和积分。不想被问的，删掉那一行；也可以写上自己的习惯，比如默认用哪个模型。对所有项目和对话生效。')}</p>
-    <textarea id="media-wishes" rows={10} maxLength={MEDIA_PREFERENCES_MAX} disabled={text === undefined} value={custom ? text : text === null ? standard : ''}
-      placeholder={t('比如：图片默认用 GPT Image 2，横版 16:9；视频每次先问我用哪个模型。')} onChange={e => change(e.target.value)} onBlur={flush} />
+    <p>{t('Agent 生成前照这段话做，对所有项目和对话生效。不想被问的，删掉那一句；也可以加上自己的习惯。删掉确认积分那句，就会直接扣积分。')}</p>
+    <textarea id="media-wishes" rows={10} maxLength={MEDIA_PREFERENCES_MAX} disabled={saved === undefined || busy} value={text}
+      placeholder={t('比如：图片默认用 GPT Image 2，横版 16:9；视频每次先问我用哪个模型。')} onChange={e => { write(e.target.value); tell(undefined) }} />
     <div className="media-wishes-foot">
-      <span role="status">{state === 'failed' ? t('没有保存，请重试') : state === 'saved' ? t('已保存，下一条消息起生效') : ''}</span>
-      <button type="button" disabled={!custom || text === standard} onClick={() => { change(null); flush() }}>{t('恢复默认')}</button>
+      <span role="status" data-tone={state === 'failed' || changed ? 'warn' : said ? 'ok' : undefined}>{said && t(said)}
+        {state === 'restored' && !changed && replaced !== undefined && <button type="button" onClick={() => void keep(replaced)}>{t('撤销')}</button>}</span>
+      <button type="button" disabled={busy || saved === undefined || text === standard && !changed} onClick={() => void restore()}>{t('恢复默认')}</button>
+      <button type="submit" disabled={busy || !changed} title={window.desktop.platform === 'darwin' ? '⌘S' : 'Ctrl+S'}>{t('保存')}</button>
     </div>
-  </div>
+  </form>
 }
 
 function KeyEditor({ initial }: { initial: MediaSettings }) {
