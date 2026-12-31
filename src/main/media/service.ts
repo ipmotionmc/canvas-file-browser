@@ -15,6 +15,7 @@ import { channelSchema, legacyVideoChannel, type Channel, type GenerationProvide
 import {
   jobLimits,
   imageSchema,
+  sequenceSchema,
   videoSchema,
   audioSchema,
   inputIssue,
@@ -412,7 +413,8 @@ export class MediaService {
         ),
       assemble: (plan, notify) => this.render(scope, plan, context?.signal ?? this.shutdown.signal, notify),
       sequence: async (input) => {
-        const named = { ...input, shots: input.shots.map(s => ({ ...s, video: this.named('video', s.video), ...(s.image && { image: this.named('image', s.image) }) })) }
+        // Through the schema again, so a plan read back from disk compares equal key for key.
+        const named = sequenceSchema.parse({ ...input, shots: input.shots.map(s => ({ ...s, video: this.named('video', s.video), ...(s.image && { image: this.named('image', s.image) }) })) })
         return this.sequences.enqueue(scope, await confirmations.plan(turn, named, this.sequences.has(scope, input.requestId)), context?.signal)
       },
       sequenceStatus: ({ requestId, waitSeconds, stop }) =>

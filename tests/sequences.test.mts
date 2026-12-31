@@ -106,7 +106,7 @@ test('multiple shots keep two slots busy, restore provider handles and continue 
   assert.equal(status.completed, 3)
   assert.equal(status.shots[0].image.outputPath, 'frame-1.jpg')
   assert.deepEqual(status.shots[0].video.references, ['frame-1.jpg'])
-  assert.equal((await next.call('media_sequence', plan)).success, true)
+  const repeat = await next.call('media_sequence', plan); assert.equal(repeat.success, true, repeat.text)
   await again.settle()
   assert.deepEqual(
     images.sort(),
