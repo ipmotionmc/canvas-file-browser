@@ -4,8 +4,8 @@ import { PRODUCT_NAME, PRODUCT_NAME_EN } from '@core/brand'
 export const messages: Readonly<Record<string, readonly [english: string, traditional: string]>> = {
   "撤销": ["Undo", "復原"],
   "移动": ["Moving", "移動"],
-  "等待你确认": ["Waiting for you", "等待你確認"],
   "打开这个对话": ["Open this conversation", "開啟這個對話"],
+  "新建": ["New", "新建"],
   "整理布局": ["Arranging", "整理佈局"],
   "摆放": ["Placing", "擺放"],
   "解散文件夹": ["Ungrouping", "解散資料夾"],

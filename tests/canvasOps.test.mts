@@ -15,7 +15,7 @@ import { FileOperations } from '../src/main/fileOperations.ts'
 import { listDir } from '../src/main/localSource.ts'
 import { readProjectLayout } from '../src/main/projectLayout.ts'
 import { AgentMotion } from '../src/renderer/src/canvas/agentMotion.ts'
-import { cursorColor, followSessions, useCursors, workingFile } from '../src/renderer/src/agentCanvas/cursors.ts'
+import { cursorColor, followSessions, removeCursor, renameWork, showActivity, useCursors, workingFile } from '../src/renderer/src/agentCanvas/cursors.ts'
 
 const box = (x: number, y: number, width = 100, height = 70) => ({ x, y, width, height, scale: width / 1000 })
 const layout = (items: DirectoryLayout['items'], extra = {}): DirectoryLayout => ({ ...emptyLayout(), items, ...extra })
@@ -334,11 +334,40 @@ test('cursors tell conversations apart and follow the file an agent works on', (
   assert.equal(cursorColor('x', []), cursorColor('x', []))
   const step = (id: string, kind: any, targets: string[], state = 'completed') => ({ id, role: 'tool', text: '', at: 0, state, step: { kind, targets } }) as any
   const messages = [{ id: 'u', role: 'user', text: '', at: 0 } as any, step('1', 'read', ['/p/a.md']), step('2', 'edit', ['src/b.ts'], 'running'), step('3', 'web', ['https://x'])]
-  assert.deepEqual(workingFile({ cwd: '/p', messages }), { key: '2:1', paths: ['/p/src/b.ts'], text: '修改' })
+  assert.deepEqual(workingFile({ cwd: '/p', messages }), { key: '2:1', paths: ['/p/src/b.ts'], text: '修改', busy: true, at: 0 })
+  assert.deepEqual(workingFile({ cwd: '/p', messages: [step('4', 'list', ['.'])] })!.paths, ['/p'])
   assert.equal(workingFile({ cwd: '/p', messages: messages.slice(0, 1) }), undefined)
-  // One that stops for the user says so and stays where it is.
-  const session = { id: 's', title: '甲', cwd: '/p', projectRoot: '/p', status: 'running', messages } as any, shown = new Map()
-  followSessions('/p', [session], shown)
-  followSessions('/p', [{ ...session, status: 'waiting' }], shown)
-  assert.deepEqual(useCursors.getState().cursors.map(c => [c.name, c.text, c.paths]), [['甲', '等待你确认', ['/p/src/b.ts']]])
+})
+
+test('a cursor is there while something is done, not while its conversation thinks or waits', () => {
+  const now = () => useCursors.getState().cursors.filter(c => !c.leaving).map(c => [c.id, c.text, c.paths, c.busy])
+  const step = (id: string, path: string, state: string, at = Date.now()) => ({ id, role: 'tool', text: '', at, state, step: { kind: 'edit', targets: [path] } }) as any
+  const session = { id: 's', title: '甲', cwd: '/p', projectRoot: '/p', status: 'running' } as any, shown = new Map<string, string>()
+  const follow = (messages: any[], status = 'running') => followSessions('/p', [{ ...session, status, messages }], shown)
+  // What was done before the project was opened is not played again.
+  follow([step('0', 'old.md', 'completed', Date.now() - 60_000)])
+  assert.deepEqual(now(), [])
+  follow([step('1', 'a.md', 'running')])
+  assert.deepEqual(now(), [['s', '修改', ['/p/a.md'], true]])
+  const [{ color }] = useCursors.getState().cursors
+  // It was not there before. That stays so when the step ends.
+  renameWork('s', '新建')
+  follow([step('1', 'a.md', 'completed')])
+  assert.deepEqual(now(), [['s', '新建', ['/p/a.md'], false]], 'from here it rests, then goes')
+  removeCursor('s')
+  follow([step('1', 'a.md', 'completed'), { id: 'x', role: 'tool', text: '', at: 0, state: 'running', step: { kind: 'command' } }])
+  follow([step('1', 'a.md', 'completed')], 'waiting')
+  assert.deepEqual(now(), [], 'a command, a thought or a question brings nothing back')
+  follow([step('1', 'a.md', 'completed'), step('2', 'b.md', 'running')])
+  assert.deepEqual([now()[0][2], useCursors.getState().cursors[0].color], [['/p/b.md'], color], 'the next step does, in the same colour')
+
+  // canvas_look and canvas_edit go the same way.
+  const act = (state: 'working' | 'done' | 'failed', paths: string[], text: string) => showActivity({ root: '/p', actor: { kind: 'agent', id: 's', name: '甲' }, state, paths, text })
+  act('working', ['/p/c'], '整理布局'); act('done', ['/p/c/1.png'], '整理了「c」的布局')
+  assert.deepEqual(now(), [['s', '整理布局', ['/p/c/1.png'], false]])
+  act('working', ['/p/d'], '摆放'); act('failed', [], '出错')
+  assert.deepEqual(now(), [], 'nothing was done, nothing to look at')
+  act('working', ['/p/e'], '摆放'); follow([], 'completed')
+  assert.deepEqual(now(), [['s', '摆放', ['/p/e'], false]], 'its last step rests as well')
+  removeCursor('s')
 })
