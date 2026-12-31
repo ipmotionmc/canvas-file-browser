@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, MessageCircleQuestion } from 'lucide-react'
-import type { AgentAnswer, AgentQuestion, AgentRequest, AnsweredQuestions } from '@core/agent'
+import type { AgentQuestion, AgentRequest, AnsweredQuestions } from '@core/agent'
 import { useT } from '../preferences/i18n'
 import './questionPanel.css'
 
@@ -13,7 +13,11 @@ const values = (r: Reply) => r.picked.flatMap(p => p === OTHER ? (r.own.trim() ?
 
 /** An agent's questions, one step at a time: each option with what it means and which one is suggested, an answer of the
  * user's own where the agent allows it. Claude Code and Codex ask this way, and so does this client before a generation is paid for. */
-export function QuestionPanel({ request, sessionId }: { request: AgentRequest; sessionId: string }) {
+export function QuestionPanel({ request, answer }: {
+  request: Pick<AgentRequest, 'title' | 'detail' | 'questions' | 'purpose'>
+  /** Where the answers go: back to the waiting agent, or out as the next message. */
+  answer: (approved: boolean, answers: Record<string, string[]>) => Promise<void>
+}) {
   const tr = useT()
   const questions = request.questions ?? []
   const [step, setStep] = useState(0), [replies, setReplies] = useState<Record<string, Reply>>({})
@@ -24,7 +28,7 @@ export function QuestionPanel({ request, sessionId }: { request: AgentRequest; s
   const respond = async (approved: boolean) => {
     setSending(true); setError('')
     const answers = Object.fromEntries(questions.map(item => [item.id, replies[item.id] ? values(replies[item.id]) : []]))
-    try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers } satisfies AgentAnswer) }
+    try { await answer(approved, answers) }
     catch (e) { setError(String(e)); setSending(false) }
   }
   const pick = (label: string) => {

@@ -76,4 +76,5 @@ export async function registerAgentIpc({ handle }: Registry, service: AgentServi
     service.setApprovalMode(sessionId, mode)
   })
   handle('agent:answer', (_, sessionId: string, requestId: string, answer: AgentAnswer) => { service.answer(sessionId, requestId, answer) })
+  handle('agent:answerAsk', (_, sessionId: string, messageId: string, answers: Record<string, string[]> | null) => service.answerAsk(sessionId, messageId, answers))
 }

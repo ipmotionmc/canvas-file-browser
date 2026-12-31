@@ -151,6 +151,7 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     setApprovalMode: (sessionId: string, mode: ApprovalMode): Promise<void> => ipc.invoke('agent:approvalMode', sessionId, mode),
     setAutoApprove: (on: boolean): Promise<void> => ipc.invoke('agent:autoApprove', on),
     answer: (sessionId: string, requestId: string, answer: AgentAnswer): Promise<void> => ipc.invoke('agent:answer', sessionId, requestId, answer),
+    answerAsk: (sessionId: string, messageId: string, answers: Record<string, string[]> | null): Promise<void> => ipc.invoke('agent:answerAsk', sessionId, messageId, answers),
     onEvent: (listener: (event: AgentEvent) => void) => {
       const handler = (_event: unknown, event: AgentEvent) => listener(event)
       ipc.on('agent:event', handler)
