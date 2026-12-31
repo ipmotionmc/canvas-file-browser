@@ -142,6 +142,10 @@ export interface AgentQuestion {
   multiple?: boolean
   /** The user may write an answer of their own instead of picking one. */
   other?: boolean
+  /** How that choice reads, where 其他 / 自己写 says too little, and what its field suggests writing. */
+  otherLabel?: string
+  otherHint?: string
+  otherPlaceholder?: string
 }
 export type ApprovalMode = 'ask' | 'turn' | 'session'
 const recommended = /\s*[(（]\s*(recommended|推荐)\s*[)）]\s*$/i

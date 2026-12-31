@@ -104,11 +104,13 @@ export function confirmQuestion(groups: GenerationGroup[], prices: MediaPrices |
     ? short ? `将扣 ${credits(total)}，余额只有 ${credits(balance!)}，不够这次生成。`
       : known ? `将扣 ${credits(total)}，余额 ${balance!.toLocaleString('zh-CN')} → ${credits(balance! - total)}。确认生成吗？` : `将扣 ${credits(total)}，确认生成吗？`
     : costs.some(Boolean) ? `按实际时长扣积分${known ? `，当前余额 ${credits(balance!)}` : ''}，确认生成吗？` : '确认生成吗？'
-  const prompt = groups.map(g => g.prompt).join('\n')
+  // The prompt decides the result most: it is shown whole, each group under its kind when a plan has pictures and videos.
+  const prompt = groups.length > 1 ? groups.map(g => `${names[g.kind]}：\n${g.prompt}`).join('\n\n') : groups[0]?.prompt ?? ''
   const refs = [...new Set(groups.flatMap(g => g.references))]
   return {
-    detail: (prompt.length > 600 ? prompt.slice(0, 600) + '…' : prompt) + (refs.length ? '\n参考：' + refs.join('、') : ''),
-    question: { id: 'generation', header: '确认生成', question, other: true, options: [
+    detail: (prompt.length > 12000 ? prompt.slice(0, 12000) + '…' : prompt) + (refs.length ? '\n\n参考：' + refs.join('、') : ''),
+    question: { id: 'generation', header: '确认生成', question, other: true,
+      otherLabel: '改一改', otherHint: '说说哪里要改，智能体改好后会再请你确认', otherPlaceholder: '比如：马换成白马，背景改成雪地', options: [
       { label: CONFIRM, ...(!short && { recommended: true }), description: groups.map(g => line(g, prices)).join('；') },
       { label: CONFIRM_TURN, description: '这一轮后面的生成直接提交' },
       { label: CANCEL, ...(short && { recommended: true }), description: short ? '余额不够，提交也会被拒绝，不扣费' : '不提交，不扣费' },

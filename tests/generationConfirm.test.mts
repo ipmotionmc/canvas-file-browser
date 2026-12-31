@@ -115,3 +115,12 @@ test('a track is asked about with its rate per minute and the most it can cost',
   assert.equal(q.question, '按实际时长扣积分，当前余额 2,000 积分，确认生成吗？')
   assert.equal(q.options![0].description, '音频 1 段 · Seed Audio 1.5（150 积分/分钟，按实际时长，最长 6 分钟，最多 900 积分）')
 })
+
+test('the prompt is shown whole, and changing it is a choice of its own', () => {
+  const long = '一匹马在草原上奔跑，'.repeat(100)
+  const { detail, question } = confirmQuestion([describe('image', { requestId: 'l', prompt: long, outputPath: 'horse.png', references: ['素材/马.jpg'] })], prices)
+  assert.equal(detail, long + '\n\n参考：素材/马.jpg', 'nothing of the prompt is cut')
+  assert.deepEqual([question.other, question.otherLabel, question.otherPlaceholder], [true, '改一改', '比如：马换成白马，背景改成雪地'])
+  const plan = describePlan({ requestId: 'p', shots: [{ image: { prompt: '开场', outputPath: 'k.png' }, video: { prompt: '镜头一', outputPath: 's.mp4', durationSeconds: 5 } }] })
+  assert.equal(confirmQuestion(plan, prices).detail, '图片：\n开场\n\n视频：\n镜头一')
+})
