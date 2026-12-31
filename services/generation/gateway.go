@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -150,6 +152,9 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 		body = bytes.NewReader(data)
 	}
 	var sendErr error
+	// Nothing leaves before there is a connection, TLS included. Without one the provider never saw the request.
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
 	interrupted := func() *Failure {
 		detail := ""
 		if sendErr != nil {
@@ -157,6 +162,9 @@ func (g gateway) do(ctx context.Context, c call, out any) *Failure {
 		}
 		if read {
 			return &Failure{Kind: "transient", Message: "查询任务时连接中断或超时", Detail: detail, status: 502}
+		}
+		if c.submission && !connected.Load() {
+			return &Failure{Kind: "failed", Message: "连不上生成服务，请求没有发出，不扣费，可以重试", Detail: detail, status: 502}
 		}
 		reason := "生成服务响应中断"
 		if ctx.Err() == context.DeadlineExceeded {

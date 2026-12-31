@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -250,4 +251,53 @@ func TestAudioPriceIsPerMinute(t *testing.T) {
 	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "text 或 video") {
 		t.Fatal(err)
 	}
+}
+
+// The provider can only bill for what reached it: a connection that never came up gives the credits back,
+// one that broke after the request was sent does not.
+func TestOnlySentRequestsAreCharged(t *testing.T) {
+	heartbeat = time.Millisecond
+	fs := &fakeSite{}
+	siteServer := httptest.NewServer(fs)
+	defer siteServer.Close()
+	api, up := start(t, func(c *Config) {
+		c.Accounts = Accounts{URL: siteServer.URL + "/canvas/api", Token: strings.Repeat("s", 40)}
+		c.Prices = Prices{"nano-banana-2": {"1K": 30}}
+	})
+	up.respond = func(w http.ResponseWriter, _ *http.Request) bool {
+		conn, _, _ := w.(http.Hijacker).Hijack()
+		conn.Close()
+		return true
+	}
+	_, last := send(t, api.URL+"/v1/images", alice, `{"prompt":"x"}`)
+	if bad := last["error"].(map[string]any); bad["uncertain"] != true {
+		t.Fatal(last)
+	}
+	fs.wait(t, "settle", 1)
+
+	// Accepts, then hangs up before TLS is done.
+	broken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broken.Close()
+	go func() {
+		for {
+			conn, err := broken.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	for name, r := range routes {
+		r.origin = "https://" + broken.Addr().String()
+		routes[name] = r
+	}
+	_, last = send(t, api.URL+"/v1/images", alice, `{"prompt":"x"}`)
+	bad := last["error"].(map[string]any)
+	if bad["kind"] != "failed" || bad["uncertain"] != nil || !strings.Contains(bad["message"].(string), "没有发出") {
+		t.Fatal(last)
+	}
+	fs.wait(t, "release", 1)
 }
