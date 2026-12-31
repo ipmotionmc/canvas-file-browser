@@ -8,7 +8,7 @@
 
 ```json
 {
-  "id": "xinghan", "name": "多维表格", "version": "0.1.0", "api": 1,
+  "id": "xinghan", "name": "星汉多维表格", "version": "0.1.0", "api": 1,
   "server": {
     "run": {
       "darwin-arm64": "bin/darwin-arm64/xinghan", "darwin-x64": "bin/darwin-x64/xinghan",
@@ -17,7 +17,7 @@
     "keep": true
   },
   "projects": [{
-    "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格",
+    "id": "base", "title": "星汉多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建星汉多维表格",
     "tabs": "全部表格",
     "agent": { "guide": "agent/guide.md", "tools": "agent/tools.json" }
   }]

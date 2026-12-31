@@ -74,7 +74,7 @@ shots/
 | `locales` | 否 | 其他语言的名称和说明，例如 `{ "en": { "name": "Shots" } }` |
 | `views` | 三选一 | 打开文件的界面。和 `app`、`presets` 至少要有一项 |
 | `app` | 三选一 | 挂在侧边栏里的[独立界面](plugin-apps.md) |
-| `projects` | 否 | 让一种文件夹成为项目，由插件的界面打开，例如 `[{ "id": "base", "title": "多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建多维表格" }]`。`tabs` 让其中每项内容开成一个标签，`agent` 让项目里的对话能使用它 |
+| `projects` | 否 | 让一种文件夹成为项目，由插件的界面打开，例如 `[{ "id": "base", "title": "星汉多维表格", "entry": "ui/index.html", "files": ["*.shing"], "create": "新建星汉多维表格" }]`。`tabs` 让其中每项内容开成一个标签，`agent` 让项目里的对话能使用它 |
 | `presets` | 三选一 | 为其他插件提供数据，例如CSV 表格的取材预设 |
 | `look` | 否 | 图标、配图和颜色：`{ "icon": "icon.svg", "cover": "cover.svg", "color": "#3f86c9" }` |
 | `permissions` | 否 | 需要的[权限](plugins.md#权限)，只写确实用到的。用户可以单独关掉其中一项，插件要能说明缺少什么 |
