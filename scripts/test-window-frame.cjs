@@ -12,7 +12,7 @@ const { setTimeout: wait } = require('node:timers/promises')
 const start = process.env.BOHU_TEST_START
 if (!start) {
   app.dock?.hide()
-  const code = ['welcome', 'project'].map((start) => spawnSync(process.execPath, [__filename], { stdio: 'inherit', env: { ...process.env, BOHU_FRAME: 'windows', BOHU_TEST_START: start } }).status).find((status) => status !== 0)
+  const code = ['welcome', 'project'].map((start) => spawnSync(process.execPath, [__filename], { stdio: 'inherit', timeout: 180_000, env: { ...process.env, BOHU_FRAME: 'windows', BOHU_TEST_START: start } }).status).find((status) => status !== 0)
   process.exit(code === undefined ? 0 : code ?? 1)
 }
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bohu-frame-'))), profile = join(tmp, 'profile'), root = join(tmp, '海岛日记'), plugin = join(profile, 'plugins/notes'), theme = process.env.BOHU_TEST_THEME || 'light'
@@ -28,7 +28,7 @@ nativeTheme.themeSource = theme
 
 // The buttons of Windows are not part of the page, so only the screen shows them. That needs a visible window.
 const real = process.platform === 'win32'
-const screenshot = (file) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${file}')`])
+const screenshot = (file) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${file}')`], { stdio: 'ignore', timeout: 30_000 })
 let step = 'start'
 async function test(win) {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
@@ -93,4 +93,5 @@ app.once('browser-window-created', (_event, win) => {
   win.setSize(1360, 860); win.webContents.setBackgroundThrottling(false)
   win.webContents.once('did-finish-load', () => test(win).then(() => app.quit(), fail))
 })
-require('../out/main/index.js')
+// Otherwise Electron shows a window with the error and waits.
+try { require('../out/main/index.js') } catch (error) { console.error(error); process.exit(1) }

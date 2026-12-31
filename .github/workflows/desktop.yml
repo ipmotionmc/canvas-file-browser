@@ -82,7 +82,9 @@ jobs:
       - name: Check the top row with the buttons of Windows
         if: runner.os == 'Windows'
         shell: pwsh
+        timeout-minutes: 8
         run: |
+          npm run build
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           New-Item -ItemType Directory -Force dist/smoke | Out-Null
           foreach ($theme in 'dark','light') {
