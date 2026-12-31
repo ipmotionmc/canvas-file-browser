@@ -86,7 +86,8 @@ async function test(win) {
 }
 const fail = async (error) => { console.error('FAIL at: ' + step, error); app.exit(1) }
 setTimeout(() => void fail(Error('Test timed out')), 120_000)
-app.on('quit', () => rmSync(tmp, { recursive: true, force: true }))
+// Windows still holds some of the files then.
+app.on('quit', () => { try { rmSync(tmp, { recursive: true, force: true }) } catch { /* The system clears it. */ } })
 app.on('window-all-closed', () => {})
 app.once('browser-window-created', (_event, win) => {
   if (real) win.setPosition(0, 0); else win.hide()
