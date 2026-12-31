@@ -1,0 +1,91 @@
+name: Plugins
+# Publishes our own plugins, without a release of the application. See docs/plugin-releases.md.
+#   A tag plugin-<id>-v<version> publishes that version. Started by hand or for a pull request, all of them are built and packed, and nothing is uploaded.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['plugins/**', 'vendor/freecut/**', 'src/plugins/**', 'scripts/build-*.mjs', 'scripts/release/**', '.github/workflows/plugins.yml']
+  push:
+    tags: ['plugin-*-v*']
+
+permissions:
+  contents: read
+# The list is read, gets one more version and is written again: never two at a time. Of several tags pushed together only
+# the first and the last run remain, so each run publishes every plugin tagged at its commit that is not there yet.
+concurrency:
+  group: plugins-${{ github.event_name == 'push' && 'publish' || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Everything from outside is built here, where there is nothing to steal.
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run editor:build
+      - name: Check and pack every plugin
+        run: for id in $(ls plugins); do npm run -s plugins:publish -- "$id" --dry-run; done
+      # Only the finished editor, not its sources.
+      - run: tar -czf editor.tgz .cache/editor/built-*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: editor
+          path: editor.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: pack
+    if: github.event_name == 'push'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-tags: true
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.19.0
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: editor
+          path: dist
+      - run: tar -xzf dist/editor.tgz
+      - name: Install qshell and its credentials
+        env:
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/qshell.tgz" https://github.com/qiniu/qshell/releases/download/v2.19.13/qshell-v2.19.13-linux-amd64.tar.gz
+          echo "4b544c10c394d92bfea3187f5701c52dcbf71544f3000791db34d2c20beae1f6  $RUNNER_TEMP/qshell.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/qshell.tgz" -C "$RUNNER_TEMP" qshell
+          sudo install -m 755 "$RUNNER_TEMP/qshell" /usr/local/bin/qshell
+          qshell account -- "$QINIU_ACCESS_KEY" "$QINIU_SECRET_KEY" bohu-release >/dev/null
+      - name: Publish the tagged plugins
+        env:
+          BOHU_PLUGINS_PRIVATE_KEY: ${{ secrets.BOHU_PLUGINS_PRIVATE_KEY }}
+        run: |
+          for tag in $(git tag --points-at HEAD 'plugin-*-v*'); do
+            id=${tag#plugin-}; version=${id##*-v}; id=${id%-v*}
+            test "$(node -p 'require(`./plugins/${process.argv[1]}/plugin.json`).version' "$id")" = "$version" || { echo "::error::$tag does not match plugins/$id/plugin.json"; exit 1; }
+            npm run -s plugins:publish -- "$id" --once
+          done
+      - name: Remove the credentials
+        if: always()
+        run: rm -rf ~/.qshell
