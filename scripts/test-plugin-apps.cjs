@@ -220,7 +220,7 @@ async function test(win) {
   // Every permission with the plugins that have it. Switched off there, it is gone from the page at once.
   await click('.plugin-line .plugin-all')
   await click(named('.plugin-center .plugin-start button', '权限'))
-  await until(() => run("document.querySelectorAll('.plugin-points>section').length===8"), 'every permission')
+  await until(() => run("document.querySelectorAll('.plugin-points>section').length===9"), 'every permission')
   const row = (point, key) => `document.querySelector('[data-point="${point}"] [data-key="${key}"] [role=switch]')`
   assert.deepEqual(await run(`[...document.querySelectorAll('[data-point="network"] li')].map(l=>l.dataset.key).sort()`), ['builtin:webpage', devKey, 'user:pomodoro'].sort())
   assert.ok(await run(`${row('background', 'user:shifts')}.ariaChecked==='true'`))

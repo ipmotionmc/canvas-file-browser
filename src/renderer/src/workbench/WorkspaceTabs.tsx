@@ -3,7 +3,7 @@ import { useT } from '../preferences/i18n'
 import { confirmed } from '../ui/confirm'
 import { showPopup } from '../ui/CanvasMenu'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react'
-import { ChevronDown, Globe2, X } from 'lucide-react'
+import { ChevronDown, Globe2, Table2, X } from 'lucide-react'
 import type { Entry, MenuItem } from '@core/types'
 import { desktop, native, host } from '../sources/runtime'
 import { closeFileTabs, tabActions, tabTargets, type TabAction } from './tabActions'
@@ -11,6 +11,11 @@ import { jumpToPath, toast } from '../ui/ops'
 import { useUi } from '../ui/store'
 import { FileIcon } from './Directory'
 import { usePlugins } from '../plugins/store'
+import type { ProjectTab } from '@core/plugins'
+import { hasCanvas } from '../projects/store'
+import { closeItems, openItem, useProjectTabs } from '../projects/tabs'
+
+const none: ProjectTab[] = []
 
 /** The workspace and browser launcher stay reachable when file tabs overflow. */
 export function WorkspaceTabs({ root }: { root: Entry }) {
@@ -22,6 +27,9 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
   const dirty = usePlugins((s) => s.dirty)
   const active = preview?.files[preview.index]
   const browsing = browser === 'visible'
+  /** Things in the project of a plugin. They stand before the files and the page of the plugin shows them. */
+  const items = useProjectTabs((s) => s.root === root.path ? s.open : none), at = useProjectTabs((s) => s.root === root.path ? s.at : null)
+  const item = active || browsing ? null : at
   const { open, set } = useUi.getState()
   const rail = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
@@ -46,7 +54,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [active?.path, browser, tabs])
+  }, [active?.path, browser, tabs, items, item])
 
   function canLeave(path?: string) {
     const locked = useUi.getState().editingTab
@@ -94,7 +102,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
           closeItem('left', file),
           closeItem('all'),
           separator,
-          { id: 'locate', label: tr('在画布中定位'), enabled: !editing },
+          ...(hasCanvas(root.path) ? [{ id: 'locate', label: tr('在画布中定位'), enabled: !editing }] : []),
           ...(desktop
             ? [
                 {
@@ -132,12 +140,25 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     }
   }
 
+  async function itemContext(event: MouseEvent<HTMLElement>, { id }: ProjectTab) {
+    event.preventDefault()
+    event.stopPropagation()
+    const { left, bottom } = event.currentTarget.getBoundingClientRect()
+    const choice = await showPopup([{ id: 'close', label: tr('关闭标签页') }, { id: 'others', label: tr('关闭其他标签页'), enabled: items.length + tabs.length > 1 }], Math.round(event.clientX || left), Math.round(event.clientY || bottom)).catch(() => null)
+    if (!choice || useUi.getState().root !== root) return
+    if (choice === 'close') return closeItems((x) => x === id)
+    if (!canLeave()) return
+    closeItems((x) => x !== id)
+    void closeFiles('all')
+  }
+
   async function showTabs(event: MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
     try {
       const choice = await showPopup(
         [
           ...(browser !== 'closed' ? [{ id: 'browser', label: tr('浏览器') }] : []),
+          ...items.map((t, i) => ({ id: 'item:' + i, label: t.name + (item === t.id ? '  ✓' : '') })),
           ...tabs.map((t, i) => ({ id: 'tab:' + i, label: nodeTitle(t.name) + (active?.path === t.path ? '  ✓' : '') })),
           ...(tabs.length ? [separator, closeItem('all')] : []),
         ],
@@ -148,6 +169,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
       if (choice === null || state.root !== root) return
       if (choice === 'browser') return activate()
       if (choice === 'all') return closeFiles('all')
+      if (choice.startsWith('item:')) return canLeave() && openItem(items[Number(choice.slice(5))].id)
       const match = state.tabs.find((t) => t.path === tabs[Number(choice.slice(4))]?.path)
       if (match) activate(match)
     } catch {
@@ -183,6 +205,19 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
       button.focus()
       button.click()
     } else if (e.key === ' ') e.stopPropagation()
+  }
+
+  function itemTab(t: ProjectTab) {
+    const close = () => closeItems((x) => x === t.id), hint = tr('关闭') + ' ' + t.name
+    return (
+      <div key={'item:' + t.id} className="wb-tab" onContextMenu={(e) => void itemContext(e, t)}
+        onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close() } }}>
+        <button role="tab" aria-selected={item === t.id} aria-label={t.name} aria-haspopup="menu" title={t.name} onKeyDown={(e) => keyDown(e, close)} onClick={() => { if (canLeave()) openItem(t.id) }}>
+          <Table2 className="project-item" /><span>{t.name}</span>
+        </button>
+        <button title={hint} aria-label={hint} onClick={close}><X /></button>
+      </div>
+    )
   }
 
   function tab(file?: Entry) {
@@ -233,6 +268,7 @@ export function WorkspaceTabs({ root }: { root: Entry }) {
     <>
       <div className="wb-tabs" role="tablist" aria-label={tr('已打开的预览')}>
         <div className="wb-file-tabs" ref={rail}>
+          {items.map(itemTab)}
           {native && browser !== 'closed' && tab()}
           {tabs.map((t) => tab(t))}
         </div>

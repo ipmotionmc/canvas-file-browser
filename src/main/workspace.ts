@@ -22,6 +22,8 @@ import { readProjectLayout } from './projectLayout'
 import { CanvasService } from './canvas/service'
 import { canvasTools } from './canvas/tools'
 import { localSearch } from './projectSearch'
+import { homedir } from 'node:os'
+import { ProjectList } from './projects'
 import { pathWithin } from './pathWithin'
 import { ProjectHistoryService } from './recording/history'
 import { ReplayJournal } from './recording/journal'
@@ -29,6 +31,7 @@ import { RecordingService } from './recording/service'
 import { streamFile } from './streamFile'
 import { binary } from './media/ffmpeg'
 import type { CloudOptions } from './plugins/cloud'
+import type { Offered } from './plugins/offers'
 import { PluginService } from './plugins/service'
 import { SkillStore } from './skills/store'
 import { UsageService } from './usage/service'
@@ -59,8 +62,10 @@ export interface WorkspaceOptions {
   browser?: BrowserTask
   web?: WebTask
   webDone?(session: object): void
+  /** Where a new project goes unless the user chooses another place. */
+  documents?: string
   /** Address of an opened plugin page, and the folder with the plugins that come with the application. */
-  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions }
+  plugins: { version?: string; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
   /** The folder with the skills that can be installed. */
   skillLibrary?: string
 }
@@ -73,6 +78,7 @@ export class Workspace {
   readonly capture: RecordingService
   readonly history?: ProjectHistoryService
   readonly plugins: PluginService
+  readonly projects: ProjectList
   readonly skills: SkillStore
   readonly canvas: CanvasService
   usage?: UsageService
@@ -96,7 +102,7 @@ export class Workspace {
     })
     this.skills = new SkillStore({ userData: options.userData, library: options.skillLibrary, root: () => this.root, broadcast: options.broadcast, trash: options.trash })
     this.plugins = new PluginService({
-      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast,
+      userData: options.userData, ...options.plugins, root: () => this.root, broadcast: options.broadcast, usesProject: (plugin) => this.projects.uses(plugin),
       tools: async () => {
         const [BOHU_FFMPEG, BOHU_FFPROBE] = await Promise.all([binary('ffmpeg').catch(() => ''), binary('ffprobe').catch(() => '')])
         return { BOHU_FFMPEG, BOHU_FFPROBE }
@@ -105,6 +111,7 @@ export class Workspace {
       thumbnail: options.thumbnail, trash: options.trash, notify: options.notify,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
+    this.projects = new ProjectList(options.userData, { kinds: () => this.plugins.projectKinds(), documents: options.documents ?? homedir(), changed: () => options.broadcast('projects:changed') })
   }
 
   async start() {
@@ -120,6 +127,9 @@ export class Workspace {
     this.media.onCapabilities = () => this.options.broadcast('media:configured')
     this.registerFiles(registry)
     this.canvas.register(registry)
+    this.projects.register(registry)
+    await this.projects.start()
+    if (this.root) await this.projects.opened(this.root)
     await this.plugins.start(registry)
     await this.skills.start(registry)
     registerSeedIpc(registry, this.options.broadcast, this.media, () => this.root, (id, cwd) => this.ownsSession(id, cwd))
@@ -129,7 +139,7 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), project: cwd => this.plugins.projectAgent(cwd), undoProject: (plugin, items, undo) => this.plugins.projectUndo(plugin, items, undo), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
@@ -163,6 +173,7 @@ export class Workspace {
   async openRoot(path: string) {
     await this.agents?.openProject(path)
     this.root = path
+    await this.projects.opened(path)
     await this.plugins.openRoot(path)
     this.historyStatus()
     for (const watcher of this.watchers.values()) watcher.reset(path)
@@ -205,8 +216,8 @@ export class Workspace {
     return path
   }
   async inside(path: string) { return (await resolveInput(path, this.root)).inRoot }
-  /** Projects that already have conversations here, and the open one. */
-  knows(path: string) { return path === this.root || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
+  /** Projects that already have conversations here, ones of a plugin, and the open one. */
+  knows(path: string) { return path === this.root || this.projects.brings(path) || this.agents.snapshot().sessions.some(s => s.projectRoot === path) }
 
   private files?: FileOperations
   /** Moving or renaming keeps the project's history connected to the file. */

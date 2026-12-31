@@ -140,6 +140,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     followUp: (request: FollowUp): Promise<void> => ipc.invoke('agent:followUp', request),
     stopSequence: (sessionId: string, id: string): Promise<void> => ipc.invoke('agent:stopSequence', sessionId, id),
     stop: (sessionId: string): Promise<void> => ipc.invoke('agent:stop', sessionId),
+    /** Takes back what a turn changed in the project of a plugin, or brings it back. */
+    undoProject: (sessionId: string, messageId: string, undo: boolean): Promise<void> => ipc.invoke('agent:undoProject', sessionId, messageId, undo),
     /** Resolves when the conversation is summarized. */
     compact: (sessionId: string): Promise<void> => ipc.invoke('agent:compact', sessionId),
     /** The names behind what fills the context, looked up when that is not known yet. The numbers come with the usage. */
@@ -229,6 +231,8 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
   },
   plugins: {
     list: (): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:list'),
+    /** What it tells the agents of its projects. */
+    guides: (key: string): Promise<{ title: string; text: string }[]> => ipc.invoke('plugins:guides', key),
     look: (key: string, kind: import('@core/plugins').LookKind): Promise<Uint8Array | null> => ipc.invoke('plugins:look', key, kind),
     /** seen: the permissions the user was shown. */
     /** opens: the files it opens, as shown. auto: while it is written, changed code runs at once. */
@@ -240,6 +244,21 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
     /** A page of its own, which belongs to no project. */
     openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
+    /** Plugins that can be installed from their makers' lists. */
+    offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
+    /** seen: what the user was shown and agreed to. */
+    installOffer: (id: string, seen: { version: string; permissions: string[]; opens: string[] }): Promise<void> => ipc.invoke('plugins:installOffer', id, seen),
+    /** Looks for newer versions now. */
+    checkOffers: (): Promise<void> => ipc.invoke('plugins:checkOffers'),
+    onOffers: (listener: () => void) => {
+      const handler = () => listener()
+      ipc.on('plugins:offersChanged', handler)
+      return () => { ipc.removeListener('plugins:offersChanged', handler) }
+    },
+    /** What enabled plugins can open as projects of their own. */
+    projectKinds: (): Promise<import('@core/plugins').ProjectKind[]> => ipc.invoke('plugins:projectKinds'),
+    /** The page for the project that is open. It ends with the project. */
+    openProject: (phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openProject', phone),
     status: (): Promise<Record<string, import('@core/plugins').PluginStatus>> => ipc.invoke('plugins:status'),
     activity: (key: string): Promise<import('@core/plugins').PluginActivity[]> => ipc.invoke('plugins:activity', key),
     clearActivity: (key: string): Promise<void> => ipc.invoke('plugins:clearActivity', key),
@@ -343,6 +362,21 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
       const handle = (_: unknown, status: import('@core/phone').PhoneStatus) => fn(status)
       ipc.on('phone:changed', handle)
       return () => { ipc.removeListener('phone:changed', handle) }
+    },
+  },
+  projects: {
+    /** more: projects known from their conversations. earlier: what the window remembered before the list was kept here. */
+    list: (more: string[], earlier: string[]): Promise<import('@core/projects').ProjectItem[]> => ipc.invoke('projects:list', more, earlier),
+    /** Asks where, makes the folder and returns it. kind: plugin/kind. Null when the user thought better of it. */
+    create: (kind: string): Promise<string | null> => ipc.invoke('projects:create', kind),
+    /** Asks for a file that is there already. The folder it lies in becomes the project. */
+    adopt: (kind: string): Promise<string | null> => ipc.invoke('projects:adopt', kind),
+    /** From the list only. */
+    remove: (path: string): Promise<void> => ipc.invoke('projects:remove', path),
+    onChange: (listener: () => void) => {
+      const handler = () => listener()
+      ipc.on('projects:changed', handler)
+      return () => { ipc.removeListener('projects:changed', handler) }
     },
   },
   /** Another device opened a project, so this one follows. */

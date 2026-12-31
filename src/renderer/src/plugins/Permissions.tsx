@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AppWindow, Bell, FileText, FolderOpen, FolderPen, Globe, Server, ShieldCheck, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
+import { AppWindow, Bell, FileText, FolderOpen, FolderPen, Globe, Server, ShieldCheck, SquareTerminal, Timer, type LucideIcon, Sparkles } from 'lucide-react'
 import { heldBy, may, permissionPoints, pointsOf, type PluginInfo, type PluginPoint } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
@@ -9,7 +9,7 @@ import { permitPlugin, pluginName, usePlugins } from './store'
 import './plugins.css'
 import './apps.css'
 
-const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, backend: Server, process: SquareTerminal, background: Timer, notify: Bell }
+const icons: Record<PluginPoint, LucideIcon> = { files: FileText, 'project:read': FolderOpen, 'project:write': FolderPen, network: Globe, backend: Server, process: SquareTerminal, agent: Sparkles, background: Timer, notify: Bell }
 const everyPoint = Object.keys(permissionPoints) as PluginPoint[]
 export const scopeNames = { builtin: '内置', user: '个人', project: '当前项目', dev: '开发版' } as const
 
@@ -22,6 +22,12 @@ function PermitSwitch({ plugin, point, label, fail }: { plugin: PluginInfo; poin
     try { await permitPlugin(plugin, point, plugin.denied.includes(point), tr) } catch (error) { fail((error instanceof Error ? error.message : String(error)).replace(/^.*?Error: /, '')) } finally { setBusy(false) }
   }
   return <button type="button" role="switch" className="plugin-switch" aria-checked={may(plugin, point)} aria-label={label} disabled={busy || !!heldBy(plugin, point)} onClick={() => void flip()}><i /></button>
+}
+
+/** One of the points by itself, where there is no plugin yet that could be asked. */
+export function PointRow({ point, text }: { point: PluginPoint; text?: string }) {
+  const tr = useT(), Icon = icons[point], { label, about } = permissionPoints[point]
+  return <li data-strong={point === 'process' || undefined}><Icon /><div><strong>{tr(label)}</strong>{text && <span>{text}</span>}<small>{tr(about)}</small></div></li>
 }
 
 /**

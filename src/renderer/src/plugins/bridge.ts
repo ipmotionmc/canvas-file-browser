@@ -12,6 +12,15 @@ export function pageAddress(page: PluginPage) {
   return page.base + 'ui/' + page.page.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(pageLook()) })
 }
 
+/** Hands something over to the user, who chooses where it goes. A page in a sandbox cannot do this itself. */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), link = document.createElement('a')
+  link.href = url
+  link.download = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim() || '未命名'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 export interface PageHandlers {
   ready?(): void
   error?(text: string): void
@@ -35,6 +44,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
       let value: unknown
       if (spec && 'ui' in spec) {
         if (page.app ? !appCall(method) : 'only' in spec) throw Error(method + (page.app ? ' 需要打开项目里的文件，独立界面不能使用' : ' 只能在独立界面里使用'))
+        if ('project' in spec && !page.project) throw Error(method + ' 只能在项目界面里使用')
         const parsed = spec.args.safeParse(args)
         if (!parsed.success || !handlers.ui) throw Error(method + ' 的参数无效')
         value = await handlers.ui(method, parsed.data)

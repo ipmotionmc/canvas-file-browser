@@ -10,6 +10,7 @@ export type TimelineRow =
   | { kind: 'workspace'; id: string; message: AgentMessage; assets?: JobFile[] }
   | { kind: 'tools'; id: string; tools: AgentMessage[] }
   | { kind: 'media'; id: string; jobs: MediaJobView[] }
+  | { kind: 'change'; id: string; message: AgentMessage }
 
 function rowTime(row: TimelineRow) {
   if (row.kind === 'tools') return row.tools[0].at
@@ -79,8 +80,13 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
       if (shot.video.jobId) grouped.add(shot.video.jobId)
     }
   }
+  // Below everything the turn said and did, also while more is still added to it.
+  let change: AgentMessage | undefined
+  const settle = () => { if (change) rows.push({ kind: 'change', id: change.id, message: change }); change = undefined }
   for (const message of messages) {
     const { id } = message
+    if (message.projectChange) { settle(); change = message; continue }
+    if (message.role === 'user' && !message.steering) settle()
     if (message.role === 'user' && !message.steering) turnJobs.clear()
     if (message.role !== 'tool') {
       rows.push({ kind: 'message', id, message })
@@ -108,6 +114,7 @@ export function timeline(messages: AgentMessage[], cwd: string, changes: AgentFi
     } else if (last?.kind === 'tools') last.tools.push(message)
     else rows.push({ kind: 'tools', id, tools: [message] })
   }
+  settle()
   // Resolve only after coalescing late job receipts, including actual image extensions.
   for (const row of rows) {
     if (row.kind === 'workspace' && row.message.assemblyStep?.board)

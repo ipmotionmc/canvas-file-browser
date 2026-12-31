@@ -1,0 +1,7 @@
+{
+  "id": "ledger", "name": "账本", "version": "0.1.0", "api": 1,
+  "server": {
+    "run": { "darwin-arm64": "bin/server.mjs", "darwin-x64": "bin/server.mjs", "linux-x64": "bin/server.mjs", "linux-arm64": "bin/server.mjs" }
+  },
+  "projects": [{ "id": "book", "title": "账本", "entry": "ui/index.html", "files": ["*.ledger"], "create": "新建账本" }]
+}

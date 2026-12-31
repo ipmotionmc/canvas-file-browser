@@ -5,6 +5,8 @@ import type { AgentSession } from '@core/agent'
 import { fileTypeOf } from '@core/types'
 import { useThumbnail } from './thumbnail'
 import { previewAgentFile, viewAgentFile } from './actions'
+import { hasCanvas } from '../projects/store'
+import { useUi } from '../ui/store'
 import { orderedChanges, relativeName, sessionTimeline } from './timeline'
 
 export function FileMark({ path, name }: { path?: string; name: string }) {
@@ -46,7 +48,7 @@ export function AgentFileRow({
   locate?: () => void
   active?: boolean
 }) {
-  const tr = useT()
+  const tr = useT(), canvas = useUi(s => hasCanvas(s.root?.path))
   return (
     <div className="result-row" aria-current={active || undefined}>
       <button
@@ -63,7 +65,7 @@ export function AgentFileRow({
         </span>
       </button>
       {extra}
-      {path && (
+      {path && canvas && (
         <button
           className="result-action"
           title={tr('在画布中定位')}

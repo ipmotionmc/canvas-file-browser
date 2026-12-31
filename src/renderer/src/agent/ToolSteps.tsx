@@ -155,7 +155,8 @@ export function ToolSteps({ tools, image, cwd = '', open: openFile }: { tools: A
   // Repeated captures of an unchanged screen share one hash. Show the picture once.
   const images = new Map(tools.flatMap(step => (image && step.images || []).map(name => [name,
     { src: image!(name), label: tr(title(step)) }] as const)))
-  const gallery = <ImageGallery images={[...images.values()]} />
+  // Several in one step were put there to be seen, so all of them are.
+  const gallery = <ImageGallery images={[...images.values()]} most={Math.max(3, ...tools.map(step => step.images?.length ?? 0))} />
   if (rows.length === 1) return <div className="tool-steps" data-running={running}><StepLine row={rows[0]} cwd={cwd} openFile={openFile} />{gallery}</div>
   // Open while it runs, unless the user chose otherwise. A finished group folds to one line.
   const open = choice ?? running

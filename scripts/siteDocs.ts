@@ -21,7 +21,7 @@ const callTable = (calls: { doc: string }[]) => table(['接口', '说明'], call
   return ['`bohu.' + (end < 0 ? doc : doc.slice(0, end)) + '`', end < 0 ? '' : doc.slice(end + 1)]
 }))
 /** Points that follow from something else in the manifest. */
-const implied: Record<string, string> = { files: '写了 `views`', backend: '写了 `main`', background: '写了 `app.background`', notify: '写了 `app`' }
+const implied: Record<string, string> = { files: '写了 `views` 或 `projects`', backend: '写了 `main`', process: '`permissions` 里写 `process`，或写了 `server`', agent: '写了 `projects[].agent.tools`', background: '写了 `app.background` 或 `server.keep`', notify: '写了 `app`' }
 /** What the application knows better than a page written by hand. */
 const generated: Record<string, () => string> = {
   models: () => {

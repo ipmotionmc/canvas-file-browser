@@ -75,7 +75,7 @@ export interface MediaToolBridge {
   tools?: { name: string; description: string; shape: z.ZodRawShape }[]
   specs: { type: 'function'; name: MediaToolName | (string & {}); description: string; inputSchema: Record<string, unknown> }[]
   /** image: JPEG, base64. */
-  call(name: string, input: unknown): Promise<{ success: boolean; text: string; image?: string }>
+  call(name: string, input: unknown): Promise<{ success: boolean; text: string; image?: string; images?: string[] }>
 }
 export const descriptions: Record<MediaToolName, string> = {
   media_sequence: `Queue 1–${jobLimits.videoJobsPerTurn} explicitly requested shots for background generation, optionally composing a simple local MP4 in shot order. Use distinct output stems. Existing assets only in references. requestId must be unique within this session and reused on retries.`,

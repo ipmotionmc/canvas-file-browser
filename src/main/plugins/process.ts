@@ -26,7 +26,14 @@ export interface ProcessOptions {
   idleMs?: number
   startMs?: number
 }
-const KEEP = /^(PATH|LANG|LC_ALL|TZ|TMPDIR|TEMP|TMP|SystemRoot|SYSTEMROOT|windir|ComSpec|PATHEXT)$/
+/** What a program of a plugin may know of this one's environment. Keys and tokens are not among it. */
+export const KEEP = /^(PATH|LANG|LC_ALL|TZ|TMPDIR|TEMP|TMP|SystemRoot|SYSTEMROOT|windir|ComSpec|PATHEXT)$/
+/** Ends a program with everything it started. */
+export function endTree(child: ChildProcess, signal: NodeJS.Signals = 'SIGKILL') {
+  if (child.pid === undefined || child.exitCode !== null) return
+  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill())
+  else try { process.kill(-child.pid, signal) } catch { child.kill(signal) }
+}
 
 /**
  * One plugin's logic for one opened file or folder. It starts with the first call, stops when idle and may
@@ -129,18 +136,13 @@ export class PluginProcess {
     })
   }
   private kill(child: ChildProcess) {
-    const end = (signal: NodeJS.Signals) => {
-      if (child.pid === undefined || child.exitCode !== null) return
-      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill())
-      else try { process.kill(-child.pid, signal) } catch { child.kill(signal) }
-    }
     // Windows knows no signal that a process could answer, so it is told, and ended only when it does not leave.
     if (process.platform === 'win32') {
       if (child.connected) child.send({ stop: true }, () => {})
-      return void setTimeout(() => end('SIGKILL'), 1000).unref()
+      return void setTimeout(() => endTree(child), 1000).unref()
     }
-    end('SIGTERM')
-    setTimeout(() => end('SIGKILL'), 2000).unref()
+    endTree(child, 'SIGTERM')
+    setTimeout(() => endTree(child), 2000).unref()
   }
   stop() {
     clearTimeout(this.idle)

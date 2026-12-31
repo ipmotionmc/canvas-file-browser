@@ -8,7 +8,7 @@ import type { RecordingController } from '../recording/controller'
 import type { MenuItem } from '@core/types'
 import { useT } from '../preferences/i18n'
 import { showPopup } from '../ui/CanvasMenu'
-import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft, ChevronLeft, Shapes } from 'lucide-react'
+import { ArrowUp, Folder, ListEnd, Plus, PanelLeftClose, PanelsTopLeft, ChevronLeft, Rows3, Shapes, LayoutGrid } from 'lucide-react'
 import { UserMessage } from './UserMessage'
 import { AgentFailure } from './AgentFailure'
 import { useEarlierRows } from './earlierRows'
@@ -42,6 +42,9 @@ import { engine } from '../App'
 import { Icon } from '../ui/Icon'
 import { useUi, workspaceReference } from '../ui/store'
 import { jumpToPath, toast } from '../ui/ops'
+import { ProjectChange } from '../projects/ProjectChange'
+import { useProjectKind } from '../projects/store'
+import { dropContext, shownContext, useProjectTabs } from '../projects/tabs'
 import { mentionReferences, previewAgentFile, referenceEntry, viewAgentFile } from './actions'
 import { draftKey, readConversation, useAgent } from './store'
 import { MediaJobCard } from './MediaJobCard'
@@ -58,6 +61,8 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const tr = useT()
   const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected)
   const reference = useUi(workspaceReference)
+  const { kind } = useProjectKind(root?.path), covered = useUi(s => !!s.preview || s.browser === 'visible'), page = useProjectTabs()
+  const context = page.root === root?.path ? shownContext(page, covered).filter(c => c.label) : []
   const session = state.sessions.find(s => s.id === state.activeId)
   const [unread, setUnread] = useState('')
   const read = (id: string) => { setUnread(''); readConversation(id)?.catch(error => setUnread(error instanceof Error ? error.message : String(error))) }
@@ -169,7 +174,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       ...(native || phone ? [{ id: 'images', label: tr(phone ? '添加手机里的照片' : '添加图片'), enabled: !!cwd }] : []),
       ...(reference ? [{ id: 'reference', label: tr('引用') + ' ' + reference.name }] : []),
     ]
-    const directory: MenuItem = session || !root
+    const directory: MenuItem | undefined = kind ? undefined : session || !root
       ? { id: 'reveal', label: tr('定位工作目录') + ' · ' + folder, enabled: !!cwd }
       : { id: 'directory', label: tr('工作目录') + ' · ' + folder, submenu: [
         { id: 'dir:root', label: `工作区根目录：${root.name}` },
@@ -177,8 +182,8 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         ...(selected?.kind === 'dir' ? [{ id: 'dir:selected', label: `选中文件夹：${selected.name}` }] : []),
       ] }
     const id = await showPopup([
-      ...add, ...(add.length ? [{ type: 'separator' as const }] : []), directory,
-      ...(record ? [{ type: 'separator' as const }, { id: 'recording', label: tr('创作录制与回放'), enabled: !record.busy,
+      ...add, ...(add.length && directory ? [{ type: 'separator' as const }] : []), ...(directory ? [directory] : []),
+      ...(record ? [...(add.length || directory ? [{ type: 'separator' as const }] : []), { id: 'recording', label: tr('创作录制与回放'), enabled: !record.busy,
         submenu: record.items.map(item => 'id' in item ? { ...item, id: 'rec:' + item.id } : item) }] : []),
     ], rect.left, rect.top - 6, { above: true })
     if (id === 'images' && phone) { const files = await pickFiles(photoTypes); if (files.length) void pasteImages(files) }
@@ -206,7 +211,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
 
   return <>
     <section className="agent-panel" aria-label={tr('Agent 对话')} hidden={state.view === 'workspace'}>
-      <header className="agent-panel-heading">{mobile && <button className="icon-btn phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button>}<div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2>{mobile && <small>{basename(session?.projectRoot ?? root?.path ?? '')}</small>}</div><div className="agent-heading-actions">{state.view === 'conversation' && <>{!foreign && <ProjectTasks/>}<button className="icon-btn" aria-label={tr(phone ? '画布' : '恢复三栏')} title={tr(phone ? '画布' : '恢复三栏')} onClick={() => mobile ? showCanvas() : state.setView('split')}>{mobile ? <Shapes /> : <PanelsTopLeft />}</button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}{!phone && <button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button>}</div></header>
+      <header className="agent-panel-heading">{mobile && <button className="icon-btn phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button>}<div><h2 title={session?.title}>{session?.title ?? tr('新建会话')}</h2>{mobile && <small>{basename(session?.projectRoot ?? root?.path ?? '')}</small>}</div><div className="agent-heading-actions">{state.view === 'conversation' && <>{!foreign && <ProjectTasks/>}<button className="icon-btn" aria-label={phone ? kind?.title ?? tr('画布') : tr('恢复三栏')} title={phone ? kind?.title ?? tr('画布') : tr('恢复三栏')} onClick={() => mobile ? showCanvas() : state.setView('split')}>{mobile ? kind ? <LayoutGrid /> : <Shapes /> : <PanelsTopLeft />}</button></>}{state.view === 'split' && <button className="icon-btn" aria-label={tr('展开完整对话')} onClick={() => state.setView('conversation')}><Icon name="open" size={14} /></button>}{!phone && <button className="icon-btn" aria-label={tr('收起 Agent 对话')} title={tr('收起 Agent 对话') + (host.platform === 'darwin' ? ' · ⌘J' : ' · Ctrl+J')} onClick={() => state.setView('workspace')}><PanelLeftClose size={16} /></button>}</div></header>
       <div className="agent-messages" ref={messagesRef} onScroll={event => {
         const el = event.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 90
         // A picture that arrives also moves the end away. Only going up means the person wants to stay there.
@@ -214,7 +219,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         scrolled.current = el.scrollTop
       }}>
         {session?.partial && <div className="agent-reading" role="status">{unread ? <>{unread}<button onClick={() => read(session.id)}>{tr('重试')}</button></> : <><span className="agent-spinner" />{tr('正在读取对话…')}</>}</div>}
-        {!session?.messages.length && !session?.partial && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{tr('成果留在文件里。')}</h3><p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p><div className="agent-suggestions">{[tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
+        {!session?.messages.length && !session?.partial && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{kind ? tr('成果留在{name}里。').replace('{name}', kind.title) : tr('成果留在文件里。')}</h3>{!kind && <p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p>}<div className="agent-suggestions">{kind ? kind.examples?.map(text => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name="spark" size={15} /><span>{text}</span><Icon name="chevron" size={12} /></button>) : [tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
         {session && feed && <Conversation key={session.id} session={session} rows={feed.displayRows} linked={linked} following={following} />}
         {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? (runningStepShown(session) ? tr('本轮进行中') : session.activity) : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}
@@ -230,7 +235,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         {!busy && feed?.progress && !feed.inlineProgress && <div role="status" className="background-jobs" data-error={!feed.active.length}>
           {!!feed.active.length && <span className="agent-spinner" />}{feed.progress}
         </div>}
-        {session && !busy && !session.error && !feed?.turnBoard && !feed?.progress && session.messages.length > 0 && <div className="agent-turn-state">{tr(statusText[session.status])}{session.status === 'completed' && !session.changes.length ? ' ' + tr('· 本轮未检测到文件变化') : ''}</div>}
+        {session && !busy && !session.error && !feed?.turnBoard && !feed?.progress && session.messages.length > 0 && <div className="agent-turn-state">{tr(statusText[session.status])}{session.status === 'completed' && !session.changes.length && !kind ? ' ' + tr('· 本轮未检测到文件变化') : ''}</div>}
       </div>
     </section>
 
@@ -238,7 +243,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
       <div className="agent-composer">
         {session && !!session.queue?.length && <PromptQueue session={session} focus={() => textRef.current?.focus()} />}
         {picker.menu}
-        {(draft.skill || detached.length > 0) && (
+        {(draft.skill || detached.length > 0 || context.length > 0) && (
           <div className="agent-reference-list">
             {pictures.map(({ file, src }) => <DraftImage key={file.path} file={file} src={src} open={() => void previewAgentFile(file.path)}
               remove={() => { state.removeReference(file.path); textRef.current?.focus() }} />)}
@@ -250,6 +255,10 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
                 textRef.current?.focus()
               }}><Icon name="close" size={12} /></button>
             </span>}
+            {context.map(item => <span key={'context:' + item.id} className="agent-reference agent-context" title={tr('会随消息一起交给 Agent')}>
+              <Rows3 size={12} /><span>{item.label}</span>
+              <button aria-label={`${tr('不带上')} ${item.label}`} onClick={() => { dropContext(item); textRef.current?.focus() }}><Icon name="close" size={12} /></button>
+            </span>)}
             {others.map(file => (
               <span key={file.path} className="agent-reference" title={file.path}>
                 {file.kind === 'dir' ? <Folder size={12} /> : <FileMark name={file.name} path={file.path} />}
@@ -352,6 +361,7 @@ const Conversation = memo(function Conversation({ session, rows, linked, followi
 const Row = memo(function Row({ row, sessionId, provider, cwd, active }: { row: TimelineRow; sessionId: string; provider: string; cwd: string; active?: SequenceSelection }) {
   if (row.kind === 'tools') return <ToolSteps tools={row.tools} cwd={cwd} open={path => void previewAgentFile(path)} image={name => assetUrl('agent-image', sessionId + '/' + name)} />
   if (row.kind === 'workspace') return <WorkspaceStep sessionId={sessionId} message={row.message} cwd={cwd} assets={row.assets} active={active} />
+  if (row.kind === 'change') return <ProjectChange sessionId={sessionId} message={row.message} />
   if (row.kind === 'media') return <MediaJobCard jobs={row.jobs} cwd={cwd} />
   return <Message message={row.message} files={row.files} provider={provider} cwd={cwd} />
 }, same)
@@ -361,11 +371,13 @@ function Message({ message, provider, cwd, files }: { files?: ReadonlyMap<string
   // Files the text mentions show as chips where they are mentioned; the row above keeps the others.
   const inline = message.role === 'user' ? mentioned(message.text, message.references ?? []) : new Set<string>()
   const detached = message.references?.filter(file => !inline.has(file.path)) ?? []
-  const references = message.steering || message.skill || detached.length ? <div className="agent-message-references">
+  const labels = message.context?.flatMap(c => c.label ?? []) ?? []
+  const references = message.steering || message.skill || detached.length || labels.length ? <div className="agent-message-references">
     {message.steering && <span className="agent-skill">{tr('本轮补充')}</span>}
     {message.skill && <span className="agent-skill" title={message.skill.instructions}>
       <Icon name="spark" size={11} />{message.skill.title}
     </span>}
+    {labels.map(label => <span key={label}><Rows3 size={11} />{label}</span>)}
     {detached.map(file => <span key={file.path} title={file.path}>
       <Icon name={file.kind === 'dir' ? 'folder' : 'file'} size={11} />{file.name}
     </span>)}
@@ -429,7 +441,7 @@ function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId:
     try { await window.desktop.agent.answer(sessionId, request.id, { approved, answers, allowForTurn } satisfies AgentAnswer) }
     catch (error) { setError(String(error)); setSending(false) }
   }
-  return <section className="agent-request" role="group" aria-label={tr(request.title)}><h3>{tr(request.title)}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}
+  return <section className="agent-request" role="group" data-action={!!request.action || undefined} aria-label={tr(request.title)}><h3>{tr(request.title)}</h3>{request.detail && <pre>{request.detail}</pre>}{request.questions?.map(question => <div className="agent-question" key={question.id}><label htmlFor={'question-' + question.id}>{question.question}</label>{question.options && <div>{question.options.map(option => <button className={answers[question.id]?.includes(option) ? 'selected' : ''} key={option} onClick={() => setAnswers(current => ({ ...current, [question.id]: question.multiple ? current[question.id]?.includes(option) ? current[question.id].filter(a => a !== option) : [...current[question.id] ?? [], option] : [option] }))}>{option}</button>)}</div>}<input id={'question-' + question.id} type={question.secret ? 'password' : 'text'} placeholder={tr('也可以直接填写')} value={(answers[question.id] ?? []).join('、')} onChange={event => setAnswers(current => ({ ...current, [question.id]: [event.target.value] }))} /></div>)}
     {request.turnApproval && <p className="agent-approval-scope">
       {request.turnApproval === 'command'
         ? tr('本轮允许后，命令、目录和申请理由相同时不再询问。')
@@ -437,11 +449,11 @@ function RequestCard({ request, sessionId }: { request: AgentRequest; sessionId:
     </p>}
     {error && <p className="agent-request-error">{error}</p>}
     <div className="agent-request-actions">
-      <button disabled={sending} onClick={() => void respond(false)}>{request.cancelOnDeny ? tr('停止任务') : request.kind === 'approval' ? tr('拒绝') : tr('跳过')}</button>
+      <button disabled={sending} onClick={() => void respond(false)}>{request.cancelOnDeny ? tr('停止任务') : request.action ? tr('取消') : request.kind === 'approval' ? tr('拒绝') : tr('跳过')}</button>
       {request.turnApproval && <button className="agent-allow-turn" disabled={sending}
         onClick={() => void respond(true, true)}>{tr('本轮允许')}</button>}
       <button className="primary" disabled={sending}
-        onClick={() => void respond(true)}>{request.kind === 'approval' ? tr('允许这一次') : tr('提交回答')}</button>
+        onClick={() => void respond(true)}>{request.action ?? (request.kind === 'approval' ? tr('允许这一次') : tr('提交回答'))}</button>
     </div>
   </section>
 }

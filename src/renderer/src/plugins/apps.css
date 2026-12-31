@@ -126,3 +126,7 @@
 .plugin-center button.plugin-name:hover { text-decoration:underline; }
 .plugin-points li>small { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--night-muted,#7b8594); font-size:12px; }
 @container (max-width:480px) { .plugin-points>section>header { flex-wrap:wrap; } .plugin-points>section>header>small { width:100%; margin-left:28px; } }
+.plugin-offer .plugin-card-head strong { font-size:15px; font-weight:600; }
+.plugin-center .plugin-offer .plugin-card-head button { background:var(--ui-solid,#197665); color:#fff; }
+.plugin-center .plugin-offer button.primary { background:var(--ui-solid,#197665); color:#fff; }
+.plugin-offer .offer-consent { margin-top:4px; padding-top:14px; border-top:1px solid var(--edge); }

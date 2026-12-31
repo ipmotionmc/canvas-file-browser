@@ -4,6 +4,7 @@ import { Layers, MousePointer2 } from 'lucide-react'
 import { defaultWidth } from './Cells'
 import { CsvGrid } from './CsvGrid'
 import { useUi } from '../ui/store'
+import { hasCanvas } from '../projects/store'
 import { host, desktop } from '../sources/runtime'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -270,7 +271,7 @@ export function CsvView({ entry, tab, onRaw }: { entry: Entry; tab: boolean; onR
           onClick={() => (tab ? useUi.getState().set({ preview: null }) : engine?.closeReader())}
         >
           <Icon name="back" size={14} />
-          {tab ? tr('返回目录') : tr('返回画布')} <kbd>Esc</kbd>
+          {tr(!hasCanvas(useUi.getState().root?.path) ? '返回' : tab ? '返回目录' : '返回画布')} <kbd>Esc</kbd>
         </button>
       </div>
       <section

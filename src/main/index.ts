@@ -9,7 +9,7 @@ import { PAGE } from './httpHost'
 import { phoneAccess } from './phone/service'
 import { app, powerSaveBlocker, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type { Caller, Registry } from './host'
 import { Workspace } from './workspace'
 import { claimWorkspace } from './workspaceLock'
@@ -108,6 +108,7 @@ const phonePage = async (path: string) => {
 const phone = phoneAccess({
   directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
   serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
+  forward: { request: (...args) => workspace!.plugins.forward.request(...args), upgrade: (...args) => workspace!.plugins.forward.upgrade(...args) },
   root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,
   receive: (dir, name, req) => workspace!.receive(dir, name, req, Number(req.headers['content-length'])),
   conversation: id => workspace?.agents.state(id),
@@ -133,6 +134,7 @@ async function serveFile(req: Request): Promise<Response> {
 }
 
 import { MediaSettingsStore } from './media/settings'
+import { offered } from './plugins/offered'
 import { bohu } from './agents/bohuAccount'
 import { createProvider, useAccountForMedia } from './media/provider'
 import { FileVault } from './vault'
@@ -150,6 +152,17 @@ function registerNative(workspace: Workspace) {
   ipcMain.handle('plugins:pickPlace', async event => {
     const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openDirectory', 'createDirectory'], title: '选择文件夹', buttonLabel: '选择' })
     return picked.canceled ? null : picked.filePaths[0] ?? null
+  })
+  // One window of the system asks for both the name and the place.
+  ipcMain.handle('projects:create', async (event, key: string) => {
+    const { projects } = workspace, { title } = projects.kind(key)
+    const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
+    return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key)
+  })
+  ipcMain.handle('projects:adopt', async (event, key: string) => {
+    const { projects } = workspace, { title, files } = projects.kind(key), extensions = files.flatMap(pattern => /^\*\.([^*?.]+)$/.exec(pattern)?.[1] ?? [])
+    const picked = await dialog.showOpenDialog(mainWindow(event), { properties: ['openFile'], title: '打开' + title, buttonLabel: '打开', defaultPath: await projects.place(), filters: [{ name: title, extensions }] })
+    return picked.canceled || !picked.filePaths[0] ? null : projects.adopt(picked.filePaths[0], key)
   })
   ipcMain.handle('sample:open', (event, locale: unknown) => { mainWindow(event); return sampleProject(join(__dirname, '../sample'), app.getPath('home'), locale) })
   ipcMain.handle('skills:pick', async event => {
@@ -236,9 +249,10 @@ async function startWorkspace() {
   // Without a service or keys of its own, generation is paid with the account's media credits.
   useAccountForMedia(() => bohu.deviceToken())
   const host = workspace = new Workspace({
-    userData, registry, broadcast, assets: 'cfb://', thumbnail, shrink: shrinkPicture,
+    userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
     plugins: { version, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, builtin: join(__dirname, '../plugins'),
       // Run from the sources, the plugins beside them are the ones to see. Tests name a server of their own.
+      offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : app.isPackaged || process.env.ELECTRON_RENDERER_URL ? offered : [],
       cloud: app.isPackaged ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),
     trash: path => shell.trashItem(path),
     notify: (title, body, chosen) => {
@@ -296,6 +310,10 @@ app.on('before-quit', event => {
   workspace?.closeWatchers()
   if (!shuttingDown && ready) {
     event.preventDefault(); shuttingDown = true
-    void phone.stop().then(() => workspace!.dispose()).finally(() => app.quit())
+    void phone.stop().then(() => workspace!.dispose()).finally(() => {
+      app.quit()
+      // Everything is put away. A window that does not answer any more must not keep the client alive.
+      setTimeout(() => { for (const win of BrowserWindow.getAllWindows()) win.destroy(); app.quit() }, 3000).unref()
+    })
   }
 })
