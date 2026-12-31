@@ -44,6 +44,8 @@ interface Dependencies {
   /** A turn that used the browser is over. */
   webDone?: (session: object) => void
   media?: MediaService
+  /** The signed-in account's media credits left, for the question before a generation; undefined when unknown. */
+  mediaBalance?: () => Promise<number | undefined>
   /** Makes a large picture smaller before a model gets it. */
   shrink?: Shrink
   /** Counts what a turn uses. */
@@ -512,7 +514,8 @@ export class AgentService {
         signal,
         // Generating costs the user's credits: before it is paid for, the same question card agents use says what it will cost.
         confirm: async groups => {
-          const { detail, question } = confirmQuestion(groups, this.deps.media?.capabilities().prices)
+          const balance = await this.deps.mediaBalance?.().catch(() => undefined)
+          const { detail, question } = confirmQuestion(groups, this.deps.media?.capabilities().prices, balance)
           const answer = await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail, questions: [question] })
           return confirmAnswer(answer.approved, answer.answers?.[question.id])
         },

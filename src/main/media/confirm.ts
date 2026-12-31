@@ -84,23 +84,34 @@ function line(g: GenerationGroup, prices: MediaPrices | undefined) {
     g.quality && various('quality', qualities[g.quality] ?? g.quality), g.kind !== 'audio' && various('aspectRatio', g.aspectRatio === 'auto' ? '自适应画幅' : g.aspectRatio),
     seconds, g.kind === 'video' && various('generateAudio', g.generateAudio === false ? '无声' : '含声音')].filter(Boolean)
   const cost = groupCost(prices, g)
-  const price = !cost ? '' : 'total' in cost ? `（${credits(cost.total)}）` : `（${credits(cost.rate)}/${cost.per === 'second' ? '秒' : '分钟'}，按实际时长）`
+  // A track is held at its longest and charged for the minutes it runs.
+  const longest = g.kind === 'audio' && cost && !('total' in cost) ? `，最长 ${AUDIO_MINUTES} 分钟，最多 ${credits(cost.rate * AUDIO_MINUTES * g.count)}` : ''
+  const price = !cost ? '' : 'total' in cost ? `（${credits(cost.total)}）` : `（${credits(cost.rate)}/${cost.per === 'second' ? '秒' : '分钟'}，按实际时长${longest}）`
   return parts.join(' · ') + price
 }
 
+/** The longest track Seed Audio makes, which the generation service holds credits for until it is done. */
+export const AUDIO_MINUTES = 6
+
 /** The question this client asks before paying: what will be made and what it costs, then yes, yes for the turn, or no. */
-export function confirmQuestion(groups: GenerationGroup[], prices: MediaPrices | undefined): { detail: string; question: AgentQuestion } {
+export function confirmQuestion(groups: GenerationGroup[], prices: MediaPrices | undefined, balance?: number): { detail: string; question: AgentQuestion } {
   const costs = groups.map(g => groupCost(prices, g))
   const total = costs.every(c => c && 'total' in c) ? costs.reduce((n, c) => n + (c && 'total' in c ? c.total : 0), 0) : undefined
-  const question = total !== undefined ? `将扣 ${credits(total)}，确认生成吗？` : costs.some(Boolean) ? '按实际时长扣积分，确认生成吗？' : '确认生成吗？'
+  // The balance is told only when it is known and the generation is paid with credits.
+  const known = balance !== undefined && balance >= 0 && costs.some(Boolean)
+  const short = known && total !== undefined && total > balance
+  const question = total !== undefined
+    ? short ? `将扣 ${credits(total)}，余额只有 ${credits(balance!)}，不够这次生成。`
+      : known ? `将扣 ${credits(total)}，余额 ${balance!.toLocaleString('zh-CN')} → ${credits(balance! - total)}。确认生成吗？` : `将扣 ${credits(total)}，确认生成吗？`
+    : costs.some(Boolean) ? `按实际时长扣积分${known ? `，当前余额 ${credits(balance!)}` : ''}，确认生成吗？` : '确认生成吗？'
   const prompt = groups.map(g => g.prompt).join('\n')
   const refs = [...new Set(groups.flatMap(g => g.references))]
   return {
     detail: (prompt.length > 600 ? prompt.slice(0, 600) + '…' : prompt) + (refs.length ? '\n参考：' + refs.join('、') : ''),
     question: { id: 'generation', header: '确认生成', question, other: true, options: [
-      { label: CONFIRM, recommended: true, description: groups.map(g => line(g, prices)).join('；') },
+      { label: CONFIRM, ...(!short && { recommended: true }), description: groups.map(g => line(g, prices)).join('；') },
       { label: CONFIRM_TURN, description: '这一轮后面的生成直接提交' },
-      { label: CANCEL, description: '不提交，不扣费' },
+      { label: CANCEL, ...(short && { recommended: true }), description: short ? '余额不够，提交也会被拒绝，不扣费' : '不提交，不扣费' },
     ] },
   }
 }
@@ -129,7 +140,7 @@ export class Confirmations {
     this.confirmed.add(key)
   }
   async single<T extends Single>(turn: string, kind: MediaKind, input: T, submitted: boolean): Promise<T> {
-    if (kind !== 'audio') await this.ask(turn, JSON.stringify([turn, kind, input]), () => [describe(kind, input)], submitted)
+    await this.ask(turn, JSON.stringify([turn, kind, input]), () => [describe(kind, input)], submitted)
     return input
   }
   async plan(turn: string, input: SequenceInput, submitted: boolean): Promise<SequenceInput> {

@@ -1,4 +1,5 @@
 import { promises as fs, realpathSync } from 'node:fs'
+import { bohu } from './agents/bohuAccount'
 import { basename, join, relative, isAbsolute, resolve } from 'node:path'
 import type { LayoutWrite } from '@core/directoryLayout'
 import type { NewFileKind } from '@core/fileTemplates'
@@ -139,7 +140,9 @@ export class Workspace {
     } catch (error) { console.warn('Usage is not counted', error) }
     this.agents = new AgentService({
       usage: this.usage, shrink: this.options.shrink,
-      directory: userData, currentRoot: () => this.root, media: this.media, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), project: cwd => this.plugins.projectAgent(cwd), undoProject: (plugin, items, undo) => this.plugins.projectUndo(plugin, items, undo), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
+      directory: userData, currentRoot: () => this.root, media: this.media,
+      // Read fresh each time: another device or a gift may have changed it.
+      mediaBalance: async () => bohu.signedIn() ? (await bohu.status(true)).wallet?.media?.available : undefined, plugins: cwd => this.plugins.bridge(cwd), skillFiles: id => this.skills.files(id), pluginTools: (cwd, signal) => ({ ...this.plugins.agentTool(cwd, signal), ...this.plugins.offerTool() }), project: cwd => this.plugins.projectAgent(cwd), undoProject: (plugin, items, undo) => this.plugins.projectUndo(plugin, items, undo), canvas: canvasTools(this.canvas, () => this.agents.snapshot().sessions), browser: this.options.browser, web: this.options.web, webDone: this.options.webDone,
       emit: event => this.options.broadcast('agent:event', event),
     })
     await this.agents.initialize()
