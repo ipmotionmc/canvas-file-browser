@@ -57,7 +57,7 @@ async function test(win) {
 
   // A conversation's row.
   await run(`window.desktop.agent.create('claude',${JSON.stringify(root)})`); await until("document.querySelector('.wb-session')", 'conversation')
-  assert.deepEqual(await menu(() => right('.wb-session'), 'session'), ['重命名', '打开工作目录', '显示会话文件'])
+  assert.deepEqual(await menu(() => right('.wb-session'), 'session'), ['重命名', '打开工作目录', '显示会话文件', '删除'])
   await pick('rename'); await until("document.activeElement?.closest('.thread-rename,[data-editing]')", 'renaming, with the caret in it'); await key('Escape')
   await until("!document.querySelector('[data-editing]')", 'renaming left')
 
