@@ -96,7 +96,7 @@ async function test(win) {
   await click(named('.plugin-center header button', '关闭'))
   const from = Date.now()
   await click('.open-project')
-  await click(named('.canvas-menu [role=menuitem]', '多维表格'))
+  await click(named('.canvas-menu [role=menuitem]', '星汉多维表格'))
   await until(() => existsSync(join(tmp, '拍摄排期/拍摄排期.shing')), 'file')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'table', 600)
   console.log('from the click to the table:', Date.now() - from, 'ms')
@@ -201,7 +201,7 @@ async function test(win) {
   // A second project in the same program, which cannot be reached from the first.
   saves = [join(tmp, '报价')]
   await click('.open-project')
-  await click(named('.canvas-menu [role=menuitem]', '多维表格'))
+  await click(named('.canvas-menu [role=menuitem]', '星汉多维表格'))
   await until(() => existsSync(join(tmp, '报价/报价.shing')), 'second file')
   await until(() => inside("!!document.querySelector('canvas,[role=grid],.ag-root')"), 'second table', 600)
   assert.equal(programs().length, 1, 'one program for all')
@@ -261,6 +261,6 @@ app.once('browser-window-created', (_event, win) => {
   win.webContents.once('did-finish-load', () => test(win).then(() => app.quit(), fail))
 })
 server.listen(0, '127.0.0.1', () => {
-  process.env.BOHU_PLUGIN_OFFERS = JSON.stringify([{ id: 'xinghan', name: '多维表格', about: '像数据库一样管理内容的表格：多种字段、视图、筛选、公式和关联。', color: '#2f7cf6', icon: readFileSync(join(cdn, 'xinghan/icon.svg'), 'utf8'), origin: `http://127.0.0.1:${server.address().port}/`, publicKey }])
+  process.env.BOHU_PLUGIN_OFFERS = JSON.stringify([{ id: 'xinghan', name: '星汉多维表格', about: '像数据库一样管理内容的表格：多种字段、视图、筛选、公式和关联。', color: '#2f7cf6', icon: readFileSync(join(cdn, 'xinghan/icon.svg'), 'utf8'), origin: `http://127.0.0.1:${server.address().port}/`, publicKey }])
   require('../out/main/index.js')
 })
