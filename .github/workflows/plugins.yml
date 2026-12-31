@@ -19,7 +19,8 @@ concurrency:
 jobs:
   # Everything from outside is built here, where there is nothing to steal.
   pack:
-    runs-on: ubuntu-24.04
+    # As for the application: the tests need FFmpeg, which is there.
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -36,7 +37,7 @@ jobs:
       - name: Check and pack every plugin
         run: for id in $(ls plugins); do npm run -s plugins:publish -- "$id" --dry-run; done
       # Only the finished editor, not its sources.
-      - run: tar -czf editor.tgz .cache/editor/built-*
+      - run: COPYFILE_DISABLE=1 tar -czf editor.tgz .cache/editor/built-*
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: editor
