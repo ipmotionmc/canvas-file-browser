@@ -9,7 +9,11 @@ const OTHER = '\u0000other'
 /** What the user has given for one question: the options picked, and their own words where allowed. */
 interface Reply { picked: string[]; own: string }
 const answered = (q: AgentQuestion, r: Reply | undefined) => !!r && (r.picked.some(p => p !== OTHER) || (r.picked.includes(OTHER) || !q.options?.length) && !!r.own.trim())
-const values = (r: Reply) => r.picked.flatMap(p => p === OTHER ? (r.own.trim() ? [r.own.trim()] : []) : [p])
+/** Options are picked by their place, since two may share a label; the answer is what the option says. */
+const values = (q: AgentQuestion, r: Reply) => r.picked.flatMap(p => p === OTHER ? (r.own.trim() ? [r.own.trim()] : [])
+  : q.options?.[Number(p)] ? [q.options[Number(p)].value ?? q.options[Number(p)].label] : [])
+/** What the person reads when an answer could not be sent, without the transport's wording. */
+const reason = (e: unknown) => String(e).replace(/^Error:\s*Error invoking remote method '[^']*':\s*(Error:\s*)?/, '')
 
 /** An agent's questions, one step at a time: each option with what it means and which one is suggested, an answer of the
  * user's own where the agent allows it. Claude Code and Codex ask this way, and so does this client before a generation is paid for. */
@@ -27,9 +31,9 @@ export function QuestionPanel({ request, answer }: {
   const set = (next: Reply) => setReplies(all => ({ ...all, [q.id]: next }))
   const respond = async (approved: boolean) => {
     setSending(true); setError('')
-    const answers = Object.fromEntries(questions.map(item => [item.id, replies[item.id] ? values(replies[item.id]) : []]))
+    const answers = Object.fromEntries(questions.map(item => [item.id, replies[item.id] ? values(item, replies[item.id]) : []]))
     try { await answer(approved, answers) }
-    catch (e) { setError(String(e)); setSending(false) }
+    catch (e) { setError(reason(e)); setSending(false) }
   }
   const pick = (label: string) => {
     if (q.multiple) return set({ ...reply, picked: reply.picked.includes(label) ? reply.picked.filter(p => p !== label) : [...reply.picked, label] })
@@ -38,7 +42,8 @@ export function QuestionPanel({ request, answer }: {
     if (label !== OTHER && !last) setStep(step + 1)
   }
   if (!q) return null
-  const preview = q.options?.find(o => o.label === (focus ?? reply.picked.find(p => p !== OTHER)))?.preview
+  const shown = focus ?? reply.picked.find(p => p !== OTHER)
+  const preview = shown === undefined ? undefined : q.options?.[Number(shown)]?.preview
   const canOwn = q.other || !q.options?.length
   return <section className="agent-request agent-ask" role="group" aria-label={tr(request.title)} data-purpose={request.purpose}>
     <header className="agent-ask-head">
@@ -55,9 +60,9 @@ export function QuestionPanel({ request, answer }: {
     </div>
     {!!q.options?.length && <div className="agent-ask-options" role={q.multiple ? 'group' : 'radiogroup'}>
       {q.options.map((option, i) => {
-        const on = reply.picked.includes(option.label)
-        return <button key={option.label} type="button" role={q.multiple ? 'checkbox' : 'radio'} aria-checked={on} data-on={on || undefined}
-          onClick={() => pick(option.label)} onMouseEnter={() => setFocus(option.label)} onMouseLeave={() => setFocus(undefined)} onFocus={() => setFocus(option.label)} onBlur={() => setFocus(undefined)}>
+        const key = String(i), on = reply.picked.includes(key)
+        return <button key={key} type="button" role={q.multiple ? 'checkbox' : 'radio'} aria-checked={on} data-on={on || undefined}
+          onClick={() => pick(key)} onMouseEnter={() => setFocus(key)} onMouseLeave={() => setFocus(undefined)} onFocus={() => setFocus(key)} onBlur={() => setFocus(undefined)}>
           <span className="agent-ask-key">{on ? <Check /> : i + 1}</span>
           <span className="agent-ask-text"><strong>{option.label}{option.recommended && <em>{tr('推荐')}</em>}</strong>{option.description && <span>{option.description}</span>}</span>
         </button>
