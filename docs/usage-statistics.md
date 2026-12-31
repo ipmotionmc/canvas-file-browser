@@ -53,10 +53,10 @@ DATA_DIR=<数据目录> ./site admin list
 ## 上线
 
 1. 部署官网后端。第一次启动会建好 `stats.sqlite`，并给用户表加一列 `admin`。
-2. 导入以前的下载次数，可以重复运行：`DATA_DIR=<数据目录> ./site stats downloads /srv/canvas-replay/admin/counts.json`。
+2. 导入以前的下载次数：`DATA_DIR=<数据目录> ./site stats downloads <counts.json>`，可以重复运行。原文件 `/srv/canvas-replay/admin/counts.json` 只有 root 能读，先复制一份给服务的用户。
 3. `site admin add` 授权管理员，再发布页面：`npm run site:page -- admin` 和 `-- account`。
 4. 发布新版客户端。先于官网后端发布也没关系，上报会留到下次再试。
 
-上面的命令要用服务自己的系统用户运行，否则新建的文件服务写不了。
+上面的命令要用服务自己的系统用户运行（`runuser -u bohu-site`），否则新建的文件服务写不了。
 
 测试：`tests/usageReports.test.mts`、`tests/adminStats.test.mts`、`services/site/*_test.go`、`scripts/test-usage-reports.cjs`。
