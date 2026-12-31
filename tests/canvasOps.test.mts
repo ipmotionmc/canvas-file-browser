@@ -111,7 +111,7 @@ test('placing moves items together, next to another one or to a point', () => {
 
 async function project(t: test.TestContext, window = true) {
   const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'canvas-ops-')))
-  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
   for (const name of ['a.png', 'b.png', 'c.png', '说明.md']) await fs.writeFile(join(root, name), name)
   const files = new FileOperations(() => root, { read: async () => ({ paths: [], token: null }), write: async () => {}, clear: async () => {} }, async () => {})
   const events: CanvasActivity[] = [], changed: string[][] = [], settled: (true | undefined)[] = []
@@ -182,7 +182,10 @@ test('agents edit one folder in turn, keep the user\'s drag, and hear about each
   ])
   assert.ok(first.success && second.success)
   assert.deepEqual([(await items())['a.png'].x, (await items())['b.png'].y], [500, 600])
-  assert.match(second.changedByOthers[0].by, /one/)
+  // Either may come first. Whoever comes second hears about the other.
+  const told = [first, second].map((r) => r.changedByOthers?.[0].by)
+  assert.equal(told.filter(Boolean).length, 1)
+  assert.match(told[0] ?? told[1], told[0] ? /two/ : /one/)
   assert.ok(changed.some(p => p.includes(root)))
   assert.ok(events.find(e => e.state === 'done')!.batch)
 

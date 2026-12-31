@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"bohu/site/stats"
 )
 
 const (
@@ -34,7 +36,9 @@ type Server struct {
 	SecureCookie bool
 	// ServiceToken is the generation service's, for charging media credits; empty turns those routes off.
 	ServiceToken string
-	limits       limiter
+	// Stats counts downloads and what clients report. nil when its file could not be opened: the site works without it.
+	Stats  *stats.Store
+	limits limiter
 }
 
 func (s *Server) Handler() http.Handler {
@@ -42,17 +46,20 @@ func (s *Server) Handler() http.Handler {
 	p := s.Prefix
 	mux.HandleFunc("GET "+p+"/healthz", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]bool{"ok": true}) })
 	// The download page's buttons: counted in the access log, then the installer from the CDN.
-	mux.HandleFunc("GET "+p+"/download/{platform}", download)
+	mux.HandleFunc("GET "+p+"/download/{platform}", s.download)
 	mux.HandleFunc("POST "+p+"/auth/register", s.register)
 	mux.HandleFunc("POST "+p+"/auth/login", s.login)
 	mux.HandleFunc("POST "+p+"/auth/logout", s.logout)
 	mux.HandleFunc("GET "+p+"/me", s.me)
 	mux.HandleFunc("POST "+p+"/me/gifts/read", s.readGifts)
+	mux.HandleFunc("GET "+p+"/admin/stats", s.admin(s.adminStats))
 	// The desktop client signs in with a bearer token per device instead of a cookie.
 	mux.HandleFunc("POST "+p+"/device/login", s.deviceLogin)
 	mux.HandleFunc("GET "+p+"/device/me", s.deviceMe)
 	mux.HandleFunc("POST "+p+"/device/credential", s.deviceCredential)
 	mux.HandleFunc("POST "+p+"/device/logout", s.deviceLogout)
+	// What clients count about their use, without saying whose it is.
+	mux.HandleFunc("POST "+p+"/device/reports", s.deviceReports)
 	// Browser sign-in: the website approves for its signed-in user, the client trades the code.
 	mux.HandleFunc("POST "+p+"/device/authorize", s.deviceAuthorize)
 	mux.HandleFunc("POST "+p+"/device/token", s.deviceToken)
@@ -284,6 +291,7 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, u *User, status
 	s.link(r, u)
 	out := map[string]any{
 		"user":    map[string]any{"id": u.ID, "email": u.Email, "name": u.Name, "created_at": u.CreatedAt},
+		"admin":   u.Admin,
 		"wallet":  nil,
 		"gift":    map[string]any{"state": "unavailable", "unread": []Grant{}},
 		"records": []Grant{},

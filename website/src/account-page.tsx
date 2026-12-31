@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowRight, Check, Clock3, Download, Gift, LogOut, MonitorSmartphone, PartyPopper, RefreshCw, Wand2,
+  ArrowRight, ChartColumn, Check, Clock3, Download, Gift, LogOut, MonitorSmartphone, PartyPopper, RefreshCw, Wand2,
 } from 'lucide-react'
 import '../../src/brand/favicon'
 import { ApiError, call, initial, tokens, type Grant, type Me } from './account-api'
@@ -207,6 +207,7 @@ function Dashboard({ me, reload, onLogout }: { me: Me; reload: () => Promise<Me 
 
       <div className="ac-account">
         <span>账户 ID <code>{me.user.id}</code></span>
+        {me.admin && <a className="ac-ghost" href="/canvas/admin/"><ChartColumn size={15} />后台</a>}
         <button className="ac-ghost" onClick={onLogout}><LogOut size={15} />退出登录</button>
       </div>
     </main>

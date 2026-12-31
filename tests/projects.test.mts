@@ -44,6 +44,23 @@ test('a new project is a folder where the user wants it, and says which plugin s
   assert.equal(kindOf(kinds, (await again.list()).find((i) => i.path === join(base, '搬走了')))?.title, '多维表格')
 })
 
+test('without a kind it is an ordinary folder', async t => {
+  const { list, documents } = await setup(t), dir = await list.create(documents, '灯塔', '')
+  assert.deepEqual([await fs.readdir(dir), await mark(dir)], [[], undefined])
+  await assert.rejects(list.create(documents, '灯塔', ''), /已有「灯塔」/)
+})
+
+test('one that is chosen first begins with what was chosen', async t => {
+  const { list, documents, only } = await setup(t)
+  only([...kinds, { key: 'user:tables', plugin: 'tables', kind: 'cloud', title: '云端', create: '云端', pick: true, files: ['*.link'], suffix: '.link' }])
+  const dir = await list.create(documents, '排期', 'tables/cloud', '{"id":1}')
+  assert.equal(await fs.readFile(join(dir, '排期.link'), 'utf8'), '{"id":1}')
+  assert.deepEqual(await mark(dir), { plugin: 'tables', kind: 'cloud', file: '排期.link' })
+  await assert.rejects(list.create(documents, '空的', 'tables/cloud'), /先选择内容/)
+  assert.deepEqual(await fs.readdir(documents), ['排期'])
+  assert.equal(list.named('a/b: c '), 'a b c')
+})
+
 test('a file that is there makes its folder a project, unless that would take in too much', async t => {
   const { list, base } = await setup(t), dir = join(base, '旧项目')
   await fs.mkdir(dir); await fs.writeFile(join(dir, 'a.shing'), 'x'); await fs.writeFile(join(dir, 'b.shing'), 'x'); await fs.writeFile(join(dir, 'c.txt'), 'x')

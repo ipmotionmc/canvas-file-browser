@@ -67,7 +67,7 @@ export interface WorkspaceOptions {
   /** Where a new project goes unless the user chooses another place. */
   documents?: string
   /** Address of an opened plugin page, and where our plugins come from: a folder with them, or the list they are installed from. */
-  plugins: { version?: string; owner?(): string; gone?(key: string): void; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
+  plugins: { version?: string; key?(name: string): string; owner?(): string; gone?(key: string): void; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
   /** The token of the signed-in account, to publish works with. Without it nothing can be published. */
   account?(): string | null
   /** The folder with the skills that can be installed. */
@@ -114,7 +114,7 @@ export class Workspace {
         return { BOHU_FFMPEG, BOHU_FFPROBE }
       },
       entries: async dir => this.media.cards(this.root!, await listDir(dir)),
-      thumbnail: options.thumbnail, trash: options.trash, notify: options.notify,
+      openExternal: options.openExternal, thumbnail: options.thumbnail, trash: options.trash, notify: options.notify,
       onEdit: (root, path, phase) => phase === 'before' ? this.history?.beforeEdit(root, path) : this.history?.edit(root, [path]),
     })
     this.projects = new ProjectList(options.userData, { kinds: () => this.plugins.projectKinds(), documents: options.documents ?? homedir(), changed: () => options.broadcast('projects:changed') })

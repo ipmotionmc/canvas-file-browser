@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PluginPage } from '@core/plugins'
 import { usePreferences } from '../preferences/store'
 import { connectPage, pageFrame, pageLook, saveBlob, type PageLink } from './bridge'
+import { endSignIn, signIn } from './SignIn'
 import { markDirty, pageOwners, usePlugins } from './store'
 
 export interface PageOptions {
@@ -40,7 +41,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
       link.current = connectPage(frame, page, {
         ready: () => { setState('ready'); latest.current.ready?.(link.current!) },
         error: (text) => { void window.desktop.plugins.report(token, text).catch(() => {}); setErrors((list) => list.includes(text) ? list : [...list, text].slice(-20)) },
-        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : latest.current.ui(method, args, page),
+        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : latest.current.ui(method, args, page),
       })
       // A page without bohu.js never connects, but may still show something useful.
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
@@ -60,7 +61,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
       link.current?.close()
       link.current = undefined
       frame?.remove()
-      if (token) void window.desktop.plugins.close(token)
+      if (token) { endSignIn(token); void window.desktop.plugins.close(token) }
     }
   }, [plugin, id, attempt])
   useEffect(() => () => markDirty(id, false), [id])

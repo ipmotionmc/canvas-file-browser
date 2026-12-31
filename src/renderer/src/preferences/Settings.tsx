@@ -18,6 +18,7 @@ import { MediaPanel, type Unsaved } from './MediaSettings'
 import { FfmpegSettings } from './FfmpegSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { Feedback } from './Feedback'
+import { UsageSwitch } from './UsageReports'
 import { PhoneAccess } from './PhoneAccess'
 import { WorksPanel } from '../works/WorksPanel'
 import { goBack, useBack, useMobile } from '../mobile/nav'
@@ -117,7 +118,7 @@ export function Settings({ close: leave, start = 'general', guide, onRoot }: { c
           {section === 'tools' && <FfmpegSettings />}
           {section === 'phone' && <PhoneAccess />}
           {section === 'updates' && <UpdateSettings />}
-          {section === 'feedback' && <Feedback />}
+          {section === 'feedback' && <><Feedback /><UsageSwitch /></>}
           {section === 'general' && (
             <>
               <AppearanceSettings />

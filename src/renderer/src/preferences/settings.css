@@ -36,6 +36,15 @@
 .pref-shell .feedback-actions .feedback-save {background:var(--ui-solid);border-color:transparent;color:white}
 .pref-shell .feedback-save:disabled {opacity:.6;cursor:default}
 .pref-feedback .feedback-note {font-size:12px;padding-top:12px;border-top:1px solid var(--edge)}
+.pref-usage {margin-top:22px;padding-top:6px;border-top:1px solid var(--edge)}
+.pref-usage p {margin:0;font-size:12px}
+/* Above the canvas's own bar at the bottom. */
+.usage-notice {position:absolute;z-index:7;left:50%;bottom:80px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;box-sizing:border-box;width:max-content;max-width:min(760px,calc(100% - 32px));padding:12px 12px 12px 18px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:14px;box-shadow:0 12px 36px #0003;font:13px/1.6 var(--font-ui)}
+.usage-notice p {margin:0}
+.usage-notice p span {color:var(--dim)}
+.usage-notice div {display:flex;flex:none;gap:8px}
+.usage-notice button {padding:7px 13px;border:1px solid var(--edge);border-radius:8px;font-size:13px;white-space:nowrap}
+.usage-notice .primary {background:var(--ui-solid);border-color:transparent;color:white}
 .pref-guide span {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .pref-shell .pref-guide button {padding:6px 11px;font-size:13px;color:var(--ink);border:1px solid var(--edge);border-radius:8px;background:var(--soft)}
 @media(max-width:620px){

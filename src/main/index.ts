@@ -29,6 +29,7 @@ import { installOnStart, registerUpdates } from './updates/service'
 import { configureRuntime, Runtime, runtimeRoot } from './runtime/service'
 import { systemBinary } from './media/ffmpeg'
 import { startDiagnostics } from './diagnostics/service'
+import { startUsageReports } from './usageReports/service'
 import { sampleProject } from './sample'
 
 configureProfile()
@@ -44,6 +45,7 @@ protocol.registerSchemesAsPrivileged([
 
 let workspace: Workspace | undefined
 let diagnostics: ReturnType<typeof startDiagnostics> | undefined
+let usage: ReturnType<typeof startUsageReports> | undefined
 let browserTask: ReturnType<typeof attachBrowser> | undefined
 
 const callers = new WeakMap<Electron.WebContents, Caller>()
@@ -157,10 +159,10 @@ function registerNative(workspace: Workspace) {
     return picked.canceled ? null : picked.filePaths[0] ?? null
   })
   // One window of the system asks for both the name and the place.
-  ipcMain.handle('projects:create', async (event, key: string) => {
-    const { projects } = workspace, { title } = projects.kind(key)
-    const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
-    return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key)
+  ipcMain.handle('projects:create', async (event, key: string, chosen?: { name: string; content: string }) => {
+    const { projects } = workspace, title = key ? projects.kind(key).title : '项目', content = chosen ? String(chosen.content) : undefined
+    const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), chosen && projects.named(chosen.name) || '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
+    return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key, content)
   })
   ipcMain.handle('projects:adopt', async (event, key: string) => {
     const { projects } = workspace, { title, files } = projects.kind(key), extensions = files.flatMap(pattern => /^\*\.([^*?.]+)$/.exec(pattern)?.[1] ?? [])
@@ -197,6 +199,7 @@ function createWindow() {
   win.once('closed', () => { if (workbench === win) workbench = undefined })
   attachUpdates?.(win)
   diagnostics?.window(win)
+  usage?.window(win)
   attachWindowFrame(win)
   attachWindowResize(win)
   const task = browserTask = attachBrowser(win, () => workspace?.root ?? null)
@@ -239,6 +242,7 @@ async function startWorkspace() {
     return
   }
   diagnostics = startDiagnostics(mainWindow)
+  usage = startUsageReports(mainWindow, version)
   const config = await loadMediaConfig(userData)
   // The app's own key instead of the Keychain, which asks unsigned builds for the Mac password.
   const vault = new FileVault(userData, safeStorage)
@@ -257,7 +261,7 @@ async function startWorkspace() {
   const dev = !!process.env.NODE_ENV_ELECTRON_VITE, online = app.isPackaged || dev
   const host = workspace = new Workspace({
     userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { version, owner: () => phone.owner() || userInfo().username, gone: phone.gone, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
+    plugins: { version, owner: () => phone.owner() || userInfo().username, key: name => vault.derive('plugin ' + name), gone: phone.gone, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
       // Run from the sources it is the same as installed, except that our plugins can be the ones in the repository. Tests name a server of their own.
       offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : online ? offered : [],
       ...(process.env.BOHU_LOCAL_PLUGINS && (dev || !app.isPackaged) ? { builtin: join(__dirname, '../plugins') } : { cloud: online ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }) }, clipboard: fileClipboard, account: () => bohu.deviceToken(), skillLibrary: join(__dirname, '../skills'),
@@ -269,7 +273,7 @@ async function startWorkspace() {
       note.show()
     },
     openExternal: url => shell.openExternal(url),
-    media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
+    media: observe => createMediaService(userData, (cwd, session, fact) => { diagnostics?.generation(fact); usage?.generation(fact); observe?.(cwd, session, fact) }, { credentials: keys.credentials, protectedPaths: [...config.protectedPaths, keys.path] }),
     browser: async (...args) => {
       if (!browserTask) throw Error('请打开客户端工作区')
       return browserTask(...args)
@@ -287,8 +291,8 @@ async function startWorkspace() {
   registerHistoryIpc(host.history, root)
   await host.start()
   const { media, agents, capture } = host
-  agents.subscribe(session => diagnostics?.session(session))
-  bohu.watch(() => media.refreshProvider())
+  agents.subscribe(session => { diagnostics?.session(session); usage?.session(session) })
+  bohu.watch(() => { media.refreshProvider(); if (bohu.signedIn()) usage?.say('sign_in', {}) })
   registry.handle('media:settings', (caller, patch?: unknown) => {
     if (patch === undefined) return { ...keys.status(), service: media.remote }
     if (media.hasActiveJobs) return keys.status('busy')
@@ -304,7 +308,7 @@ async function startWorkspace() {
   ipcMain.handle('project:settled', (event, id: number, reason?: string) => { mainWindow(event); settled.get(id)?.(reason) })
   registerNativeAgentIpc(registry, agents, root)
   registerRecordingIpc(capture, root, (id, cwd) => host.ownsSession(id, cwd), () => host.recordingStopped())
-  attachUpdates = registerUpdates(release, () => shuttingDown || host.busy)
+  attachUpdates = registerUpdates(release, () => shuttingDown || host.busy, () => usage?.say('error', { area: 'update' }))
   ready = true
   createWindow()
   void phone.resume()

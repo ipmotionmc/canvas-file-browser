@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SecretStore } from './media/settings'
@@ -60,6 +60,9 @@ export class FileVault implements SecretStore {
     decipher.setAuthTag(tag)
     return Buffer.concat([decipher.update(bytes.subarray(32)), decipher.final()]).toString('utf8')
   }
+
+  /** A key for somebody else, such as one plugin. It is the same every time and tells nothing about this one or about others. */
+  derive(name: string) { return createHmac('sha256', this.key).update('derive ' + name).digest('hex') }
 
   /** Written by the Keychain before this vault: read it once more, then write it again here. */
   needsRewrite(bytes: Buffer) { return !this.owns(bytes) }

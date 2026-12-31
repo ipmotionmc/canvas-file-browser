@@ -25,13 +25,16 @@
 ```
 
 - `projects[].files`：项目的主文件。`create`：新建菜单里的名称，不写就只能打开已有的。新文件的后缀取第一个 `*.ext`。
+- `projects[].about`：新建菜单里 `create` 下面的一句话，说存在哪里、需要什么，最多 40 字。
+- `projects[].pick`：新建之前先打开的页面，用来选内容，例如云端已有的项目。见「先选内容再新建」。
 - `projects[].tabs`：页面里有多项内容，每项开成工作区的一个标签。值是第一个标签的名称，那里由页面列出全部内容。见「标签」。
 - `projects[].agent`：对话里的 Agent 怎样使用这种项目。`tools` 需要同时有 `server`。见「Agent」。
-- `projects[].locales`：`title`、`create`、`tabs`、`examples` 的其他语言，例如 `{ "en": { "title": "Tables", "tabs": "All tables" } }`。
+- `projects[].locales`：`title`、`create`、`about`、`tabs`、`examples` 的其他语言，例如 `{ "en": { "title": "Tables", "tabs": "All tables" } }`。
+- `signIn`：要在系统浏览器里登录的网站，最多 3 个。见「登录网站」。
 - `server`：本机程序，见下文。键是 `process.platform-process.arch`。一个包可以只带部分平台，当前平台没有时，插件说明原因，不启动。
 - 两者互相独立：`server` 也可以给 `app` 和 `views` 用，`projects` 也可以不带 `server`。
 
-权限点：`projects` 归入「打开项目里的文件」；`server` 归入「运行本机程序，不再受目录限制」；`keep` 归入「客户端打开期间一直在后台运行」。
+权限点：`projects` 归入「打开项目里的文件」；`server` 归入「运行本机程序，不再受目录限制」；`keep` 归入「客户端打开期间一直在后台运行」；`signIn` 归入「在浏览器里登录它的网站」。
 
 ## 项目的标记
 
@@ -53,7 +56,7 @@
 
 | 环节 | 约定 |
 | --- | --- |
-| 环境变量 | `BOHU_SERVER=1`；`BOHU_DATA`：程序自己的可写目录；`BOHU_TOKEN`：64 位十六进制密钥，每次启动都不同；`BOHU_LOCALE` |
+| 环境变量 | `BOHU_SERVER=1`；`BOHU_DATA`：程序自己的可写目录；`BOHU_TOKEN`：64 位十六进制密钥，每次启动都不同；`BOHU_LOCALE`；`BOHU_KEY`：64 位十六进制密钥，每个插件一把，重启后不变，用来加密要保存的登录凭证 |
 | 监听 | 只监听 `127.0.0.1`，端口用 0，由系统分配 |
 | 就绪 | 向标准输出写一行 `BOHU_READY {"port":12345}`，30 秒内。其他输出进入活动记录 |
 | 鉴权 | 每个请求都带 `X-Bohu-Token`，不符的一律 403，包括 WebSocket 升级 |
@@ -80,6 +83,35 @@
 - `bohu.ui.download(blob, name)`：把内容交给用户保存。
 - `bohu.ready` 里的 `target` 是 `{ name, folder: true }`，`device`、`theme`、`locale` 不变。
 - 外观变化仍是 `look` 事件。
+
+### 登录网站
+
+内容在网站上的插件，这样让用户登录，密码不经过唐伯虎和插件：
+
+```js
+const { url, state } = await start()          // 自己的程序：生成 state 和 PKCE，verifier 留在程序里
+const back = await bohu.ui.signIn({ url, state })
+if (back) await finish(back)                  // { code, state, redirect }，程序拿它换取凭证
+```
+
+1. `url` 里写 `{redirect}`，宿主换成 `http://127.0.0.1:<端口>/auth-callback`，只监听这台电脑，用一次就关。`url` 的网站必须在清单的 `signIn` 里，否则拒绝。
+2. 宿主用系统的浏览器打开它，窗口里显示等待、复制地址、再打开一次和取消，最多等 10 分钟。
+3. 网站带着 `code` 和原来的 `state` 回来。`state` 不符的不算。用户取消时返回 `null`。
+4. `code` 会经过页面，单独没有用：换取凭证需要 verifier。凭证不要交给页面，用 `BOHU_KEY` 加密后存进 `BOHU_DATA`。
+
+只能在电脑上登录。手机和同事的页面调用时会报错，页面应说明「请在电脑上登录」。
+
+### 先选内容再新建
+
+写了 `pick` 的项目，从「新建项目」选它时，窗口里先打开这个页面。它没有项目，所以请求不带 `X-Bohu-Project`。用户选好后：
+
+```js
+await bohu.projects.create({ name: '云端排期', content: JSON.stringify({ … }) })
+```
+
+系统的「存储为」窗口问放在哪里，名称已经填好。宿主建立文件夹，把 `content`（不超过 64 KB）写进主文件，然后打开项目。返回 `false` 表示用户取消，页面留在原处。主文件会被拷贝和发给别人，不要写进凭证。
+
+别的插件用 `bohu.use` 选择数据放在哪里时，同样可以先选内容。
 
 ### 标签
 
@@ -134,6 +166,8 @@
 | `src/main/plugins/gateway.ts` | 转发到程序，本机地址用一次性令牌 |
 | `src/main/plugins/offers.ts`、`offered.ts` | 从签名清单安装和更新，可以安装哪些插件 |
 | `src/main/plugins/projectAgent.ts` | 对话里的工具，询问和改动 |
+| `src/main/browserReturn.ts` | 等浏览器登录后回来，和唐伯虎账号的登录共用 |
+| `src/renderer/src/plugins/SignIn.tsx`、`PickProject.tsx` | 等待登录的窗口，新建前的选择页 |
 | `src/main/projects.ts` | 项目列表（`用户数据/projects.json`）、标记、新建 |
 | `src/renderer/src/projects/` | 新建项目的下拉、工作区里的插件界面和标签、改动的撤销 |
 
@@ -186,7 +220,7 @@ uses(plugin: string): boolean   // 项目列表里有没有这种项目
 
 ## 界面
 
-- 侧边栏的「新建项目」：没有这类插件时直接选文件夹，有的时候变成下拉，选文件夹、插件的项目，或打开已有的主文件。对话从项目旁边的加号开始。
+- 侧边栏的「新建项目」：没有这类插件时直接选文件夹，有的时候变成下拉：新建空白项目、打开已有的文件夹，然后每个插件一行，移上去展开二级菜单，里面是它的每个 `create` 和「打开已有的文件」。每一项下面有一句说明，取自 `about`（可以不写）。所以 `create` 要说清做什么，不用再写插件的名字，例如「新建本机表格」。插件详情里也有同样的「新建项目」。对话从项目旁边的加号开始。
 - 插件的项目在列表里和普通项目一样，会话列在下面，只有图标是插件的。没有会话时只占一行。
 - 会话属于项目，工作目录是项目的文件夹，记录也存在里面。
 - 工作区顶部依次是第一个标签（全部内容）、打开的内容、浏览器和文件。没有目录、画布和搜索项目，右边的菜单里可以重新载入、在 Finder 中打开、查看插件详情。
@@ -200,6 +234,7 @@ npm run build
 node_modules/.bin/electron scripts/test-projects.cjs        # 安装、新建、打开、手机、更新
 node_modules/.bin/electron scripts/test-project-agent.cjs   # 对话里的工具、撤销、询问、说明
 node_modules/.bin/electron scripts/test-plugin-server.cjs   # 程序、转发、隔离、结束
+node_modules/.bin/electron scripts/test-plugin-sign-in.cjs  # 登录网站、先选内容再新建
 BOHU_TABLES_PLUGIN=<放着 .tgz 的文件夹> node_modules/.bin/electron scripts/test-tables-plugin.cjs   # 真正的多维表格
 ```
 

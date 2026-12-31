@@ -80,6 +80,7 @@ shots/
 | `permissions` | 否 | 需要的[权限](plugins.md#权限)，只写确实用到的。用户可以单独关掉其中一项，插件要能说明缺少什么 |
 | `main` | 否 | 后台程序，形如 `main.mjs` |
 | `server` | 否 | 自带的本机程序，每个系统一份，例如 `{ "run": { "darwin-arm64": "bin/server" } }`。等同于 `process` 权限 |
+| `signIn` | 否 | 要在系统浏览器里登录的网站，例如 `["https://www.example.com"]`。登录用 `bohu.ui.signIn`，凭证由自己的本机程序保管 |
 | `uses` | 否 | 用到的其他插件，例如 `["xinghan"]`，见[使用其他插件](write-plugin.md#使用其他插件) |
 | `provides` | 否 | 让其他插件使用自己的本机程序：`{ "about": "一句话", "docs": "api.md" }`，需要同时有 `server` |
 | `requires` | 否 | 最低需要的唐伯虎版本，例如 `0.2.0`。版本不够时会提示更新客户端 |

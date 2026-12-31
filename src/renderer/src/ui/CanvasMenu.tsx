@@ -1,8 +1,8 @@
 import { useT } from '../preferences/i18n'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Blocks, Check, CircleDot, CircleHelp, Clock, CopyX, FileOutput, Folder, Globe, History, List, LocateFixed, Play, Scan, Search,
+  ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Blocks, Check, CircleDot, CircleHelp, Clock, Cloud, CopyX, FileInput, FileOutput, Folder, Globe, History, List, LocateFixed, Play, Scan, Search,
   SlidersHorizontal, SquareX, StickyNote, Undo2,
   Upload, ArrowDownToLine, AudioLines, Film, ImageIcon, CornerLeftUp, AtSign, ChevronRight, ClipboardPaste, CodeXml, Copy, Ellipsis, ExternalLink, FilePlus2,
   FileText, FolderOpen, FolderPlus, FolderSearch, GalleryHorizontal, Group, Info, LayoutGrid, Link,
@@ -14,6 +14,8 @@ import { fileMenuShortcut } from './fileMenu'
 import { isMobile } from '../mobile/nav'
 import { host, native } from '../sources/runtime'
 import { MenuSheet } from '../mobile/MenuSheet'
+import { PluginIcon, tintOf } from '../plugins/look'
+import { usePlugins } from '../plugins/store'
 import './canvasMenu.css'
 
 const icons: Record<string, LucideIcon> = {
@@ -28,14 +30,14 @@ const icons: Record<string, LucideIcon> = {
   // The menus of buttons and rows. A key that ends in a colon goes for every id that starts with it.
   canvas: Scan, grid: LayoutGrid, list: List, settings: SlidersHorizontal, help: CircleHelp,
   back: ArrowLeft, forward: ArrowRight, origin: Undo2, 'edit-path': PenLine, search: Search, pick: FolderOpen, recent: Clock, notes: StickyNote, 'trash-bin': Trash2,
-  close: X, others: SquareX, right: ArrowRightToLine, left: ArrowLeftToLine, all: CopyX, locate: LocateFixed, browser: Globe,
+  blank: FolderPlus, close: X, others: SquareX, right: ArrowRightToLine, left: ArrowLeftToLine, all: CopyX, locate: LocateFixed, browser: Globe,
   document: FileText, images: ImageIcon, reference: AtSign, directory: FolderOpen, recording: History, history: History, toggle: CircleDot, resume: Play, export: FileOutput,
-  'ancestor:': Folder, 'recent:': Folder, 'dir:': Folder, 'tab:': FileText, 'new:': FileText, 'plugin:': Blocks,
+  'ancestor:': Folder, 'recent:': Folder, 'dir:': Folder, 'tab:': FileText, 'new:': FileText, 'plugin:': Blocks, 'project:': FolderPlus, 'chosen:': Cloud, 'open:': FileInput,
 }
 /** Recording is a menu of its own and part of another. */
 const iconOf = (id: string): LucideIcon | undefined => icons[id] ?? icons[id.slice(0, id.indexOf(':') + 1)] ?? icons[id.replace(/^rec:/, '')]
 const chosen = /\s*✓$/
-type Command = Exclude<MenuItem, { type: 'separator' }>
+type Command = Exclude<MenuItem, { type: string }>
 type Point = { x: number; y: number }
 type Options = Point & { /** What it is about. Only a sheet, which is away from it, has to say so. */ title?: string; /** What a menu that is not about the canvas is called for screen readers. */ label?: string; items: MenuItem[]; mac: boolean; desktop: boolean; /** A menu of a button or a row: as wide as its texts, which are translated already. */ popup?: boolean; /** Ends at this point instead of starting there. */ above?: boolean }
 type Branch = { button: HTMLButtonElement; command: Command }
@@ -51,9 +53,11 @@ function position(menu: HTMLElement, x: number, y: number, anchor?: DOMRect, abo
   const { offsetWidth: width, offsetHeight: height } = menu
   if (above) y -= height
   if (anchor) {
-    x = anchor.right + 5
-    if (x + width > innerWidth - 6) x = anchor.left - width - 5
-    y = anchor.top - 5
+    // Beside the menu, not over its edge. One with tiles has more room around its lines.
+    const edge = menu.dataset.notes ? 7 : 5, gap = menu.dataset.notes ? edge + 5 : edge
+    x = anchor.right + gap
+    if (x + width > innerWidth - 6) x = anchor.left - width - gap
+    y = anchor.top - edge
   }
   menu.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + 'px'
   menu.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + 'px'
@@ -61,6 +65,13 @@ function position(menu: HTMLElement, x: number, y: number, anchor?: DOMRect, abo
 
 /** What a menu says about itself in its first line. */
 const heading = ([first, next]: MenuItem[]) => !!first && !('type' in first) && first.enabled === false && !!next && 'type' in next
+
+const noted = (items: MenuItem[]) => items.some(item => 'note' in item && item.note) || undefined
+/** The picture of a line that also says what it does. */
+function MenuTile({ plugin, own, children }: { plugin?: string; own: boolean; children: ReactNode }) {
+  const info = usePlugins(s => s.list.find(p => p.key === plugin))
+  return <b className="menu-tile" style={plugin ? tintOf(info) : undefined}>{own && info ? <PluginIcon plugin={info} /> : children}</b>
+}
 
 function CanvasMenu({ items, x, y, mac, desktop, label = '画布操作', popup, above, close }: Options & { close: (id: string | null) => void }) {
   const tr = useT()
@@ -145,16 +156,16 @@ function CanvasMenu({ items, x, y, mac, desktop, label = '画布操作', popup, 
           }, 150)
         }}
         onClick={event => item.submenu ? open({ command: item, button: event.currentTarget }, true) : close(item.id)}>
-        {Mark ? <Mark aria-hidden="true" /> : marked && <i aria-hidden="true" />}<span>{label}</span>
+        {item.note ? <MenuTile plugin={item.plugin} own={!!item.submenu}>{Mark && <Mark aria-hidden="true" />}</MenuTile> : Mark ? <Mark aria-hidden="true" /> : marked && <i aria-hidden="true" />}<span>{label}{item.note && <small>{item.note}</small>}</span>
         {item.submenu ? <ChevronRight /> : check ? <Check className="menu-check" aria-label={tr('当前')} /> : item.accelerator && <kbd>{tr(shortcut(item.accelerator, mac))}</kbd>}
       </button>
     })
   }
   return <div className="canvas-menu-layer" onContextMenu={event => event.preventDefault()}
     onPointerDown={event => { if (event.target === event.currentTarget) close(null) }}>
-    <div ref={main} className="canvas-menu" data-popup={popup} role="menu" tabIndex={-1} aria-label={tr(label)}
+    <div ref={main} className="canvas-menu" data-popup={popup} data-notes={noted(items)} role="menu" tabIndex={-1} aria-label={tr(label)}
       onScroll={() => open(null)}>{rows(items)}</div>
-    {branch?.command.submenu && <div className="canvas-menu" data-popup={popup} role="menu" ref={sub} aria-label={tr(branch.command.label)}
+    {branch?.command.submenu && <div className="canvas-menu" data-popup={popup} data-notes={noted(branch.command.submenu)} role="menu" ref={sub} aria-label={tr(branch.command.label)}
       onPointerEnter={cancelHover}>{rows(branch.command.submenu, true)}</div>}
   </div>
 }

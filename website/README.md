@@ -15,6 +15,7 @@ npm run website:preview
 | 首页 | `src/main.tsx` → `App.tsx` → `Gallery.tsx` | 产品介绍、创作回放和播放器 |
 | 下载 | `src/download.tsx` | 安装包、首次使用、更新日志 |
 | 账户 | `src/account-page.tsx` | 登录、余额与礼物、客户端授权 |
+| 后台 | `src/admin-page.tsx` | 使用统计，只有管理员能看，说明见 [docs/usage-statistics.md](../docs/usage-statistics.md) |
 | 文档 | `docs/*.md` → `scripts/siteDocs.ts` | 使用说明，每页同时提供 Markdown 原文 |
 
 - 色彩、字体、按钮和页头页脚在 `src/site/site.css` 与 `src/site/Chrome.tsx`，各页共用。
@@ -40,6 +41,7 @@ npm run site:page -- home --dry-run
 npx vite build --config vite.website.config.ts
 npm run site:page -- download
 npm run site:page -- account
+npm run site:page -- admin
 npm run site:page -- docs
 ```
 
