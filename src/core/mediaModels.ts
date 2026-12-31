@@ -123,21 +123,3 @@ export function modelIssue(id: string, options: { mode?: string; ratio?: string;
     return `${model.label} 的时长需为 ${model.duration.min}–${model.duration.max} 秒，或由模型自动决定`
   if ((thinking && !model.thinking) || (search && !model.search)) return model.label + ' 不支持这项参数'
 }
-
-/** What a job needs from a model: its shape, length, mode and references. */
-export interface ModelNeeds { ratio?: string; seconds?: number; mode?: string; referenceKinds: MediaKind[] }
-const fits = (id: string, kind: MediaKind, job: ModelNeeds, size?: string) => kind === 'audio' ? true
-  : !modelIssue(id, { mode: job.mode, ratio: job.ratio, seconds: job.seconds, size }) && !modelReferenceIssue(id, kind === 'video' ? job.mode : undefined, job.referenceKinds)
-/** Sizes of a model at which every job can be made. */
-export const sizesFor = (id: string, kind: MediaKind, jobs: ModelNeeds[]) =>
-  (mediaModel(id)?.sizes ?? []).filter(size => jobs.every(job => fits(id, kind, job, size)))
-/** Models, among those the service offers, that can make every job as the agent described it. */
-export function modelsFor(kind: MediaKind, jobs: ModelNeeds[], offered?: string[]) {
-  return mediaModels.filter(m => m.kind === kind && (!offered || offered.includes(m.id)) && jobs.every(job => fits(m.id, kind, job)) && sizesFor(m.id, kind, jobs).length)
-}
-/** The size to use after switching model: the current one where it fits, else the usual default, else the first that fits. */
-export function sizeAfterSwitch(id: string, kind: MediaKind, jobs: ModelNeeds[], current?: string) {
-  const sizes = sizesFor(id, kind, jobs)
-  const usual = kind === 'image' ? '1K' : '720p'
-  return current && sizes.includes(current) ? current : sizes.includes(usual) ? usual : sizes[0]
-}

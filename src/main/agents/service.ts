@@ -28,13 +28,8 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
+import { confirmAnswer, confirmQuestion } from '../media/confirm'
 
-/** A pick per group: null to keep the agent's, or a model with an optional size and tier, all short strings. The media tools check the values. */
-export function generationChoices(value: unknown, groups: number) {
-  const short = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 60
-  return Array.isArray(value) && value.length <= groups && value.every(c => c === null || (typeof c === 'object' && !Array.isArray(c) &&
-    Object.keys(c).every(k => ['model', 'size', 'quality'].includes(k)) && short(c.model) && (c.size === undefined || short(c.size)) && (c.quality === undefined || short(c.quality))))
-}
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
 interface Dependencies {
@@ -490,7 +485,7 @@ export class AgentService {
             return Promise.resolve({ approved: true })
           const id = randomUUID()
           session.requests.push({ ...request, id })
-          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : request.kind === 'generation' ? '等待你确认生成参数' : '等待你补充信息'; delete session.activityKind;
+          session.status = 'waiting'; session.activity = request.kind === 'approval' ? '等待你确认操作' : request.purpose === 'generation' ? '等待你确认生成' : '等待你补充信息'; delete session.activityKind;
           const answer = new Promise<AgentAnswer>(resolve => run.answers.set(id, resolve))
           this.publish(session, true)
           return answer
@@ -513,8 +508,12 @@ export class AgentService {
       }, {once:true})
       const media = this.deps.media?.bridge(scope, undefined, {
         signal,
-        // Generating costs the user's credits: they see what it will be and what it costs, and say yes or no.
-        confirm: generation => sink.request({ kind: 'generation', title: '确认生成', detail: '', generation }),
+        // Generating costs the user's credits: before it is paid for, the same question card agents use says what it will cost.
+        confirm: async groups => {
+          const { detail, question } = confirmQuestion(groups, this.deps.media?.capabilities().prices)
+          const answer = await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail, questions: [question] })
+          return confirmAnswer(answer.approved, answer.answers?.[question.id])
+        },
         report: (id, state, text, path) => {
           if (signal.aborted) return
           if (state === 'failed') assemblyError = text
@@ -637,7 +636,7 @@ export class AgentService {
     if (!resolve || !run || typeof answer?.approved !== 'boolean') throw new Error('这条请求已结束')
     const request = session.requests.find(request => request.id === requestId)!
     if (answer.allowForTurn && (answer.allowForTurn !== true || !answer.approved ||
-        !(request.kind === 'generation' || (session.provider === 'codex' && request.kind === 'approval' && request.turnApproval))))
+        session.provider !== 'codex' || request.kind !== 'approval' || !request.turnApproval))
       throw new Error('这条请求不支持本轮授权')
     if (answer.approved && request.kind === 'question') {
       for (const question of request.questions ?? []) {
@@ -645,8 +644,6 @@ export class AgentService {
         if (!Array.isArray(values) || !values.length || values.some(value => typeof value !== 'string' || !value.trim() || value.length > 10000)) throw new Error('请回答每一个问题后再提交')
       }
     }
-    if (answer.approved && request.kind === 'generation' && answer.generation !== undefined && !generationChoices(answer.generation, request.generation?.length ?? 0))
-      throw new Error('所选模型无效，请重新选择')
     run.answers.delete(requestId)
     session.requests = session.requests.filter(request => request.id !== requestId)
     session.status = session.requests.length ? 'waiting' : 'running'
