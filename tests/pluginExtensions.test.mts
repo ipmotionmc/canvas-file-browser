@@ -129,6 +129,22 @@ test('a page of an extension has an address inside the page around it, and right
   assert.ok(!service.isOpen(frames.slice(13, -1)))
 })
 
+test('the window gets a page of an extension with its address, and only for the page that has the point', async t => {
+  const { call, ask, other, get, told } = await setup(t, [table, board, { ...table, id: 'second', name: '另一个' }])
+  const page: PluginPage = await call('plugins:openApp', 'user:grid'), frames = await told(page.base, 'frames'), over: PluginPage = await call('plugins:dialog', page.token, 'user:board field board', 'editor')
+  assert.equal(over.base, frames + over.token + '/')
+  assert.deepEqual([over.page, over.inside, over.origin], ['index.html#/field', true, undefined])
+  assert.equal(await (await get(over.base + 'ui/own.txt')).text(), 'own of board')
+  // The same rights as inside the page, and it goes the same way.
+  assert.equal((await call('plugins:inside', page.token, await told(over.base, 'secret'))).token, over.token)
+  await assert.rejects(ask(other)('plugins:dialog', page.token, 'user:board field board', 'editor'), /失效/)
+  await assert.rejects(call('plugins:dialog', over.token, 'user:board field board', 'editor'), /带界面/)
+  await assert.rejects(call('plugins:dialog', page.token, 'user:board field board', 'nothing'), /没有界面/)
+  await assert.rejects(call('plugins:call', page.token, 'extensions.dialog', ['user:board field board', 'editor', { title: '画板' }]), /没有这个接口/, 'the window answers this one')
+  await call('plugins:close', page.token)
+  assert.equal((await get(over.base + 'ui/own.txt')).status, 404)
+})
+
 test('switching an extension off ends its pages, and too many at once are refused', async t => {
   const { call, get, told } = await setup(t, [table, board])
   const page: PluginPage = await call('plugins:openApp', 'user:grid'), open = () => call('plugins:call', page.token, 'extensions.open', ['user:board field board', 'editor'])

@@ -23,6 +23,13 @@ put('grid', {
       page.frame.style.cssText = 'width:100%;height:240px;border:1px solid var(--line);border-radius:10px'
       page.on('save', value => { $('cell').textContent = value; page.send('saved', true) })
       $('box').replaceChildren(page.frame)
+    }
+    window.over = async () => {
+      window.did = []; window.raw = []; window.unsaved = false
+      const [one] = await bohu.extensions.list('field'), page = window.big = await bohu.extensions.dialog(one.key, 'editor', { title: '画板 · 第 1 行', width: 700, height: 420, query: { mode: 'big' }, context: { value: $('cell').textContent },
+        message: data => { raw.push(data); if (data.edited) { unsaved = true; page.set({ status: '未保存', tone: 'warn', actions: [{ id: 'cancel', label: '取消' }, { id: 'save', label: '保存', primary: true }] }) } },
+        user: async (what, value) => { did.push(what + (value === undefined ? '' : ' ' + value)); if (what === 'action' && value === 'save') page.post({ save: true }); else if (what === 'close' && (!unsaved || await bohu.ui.confirm({ title: '放弃没有保存的修改吗？', detail: '画板里的内容还没有写进表格。', action: '放弃', stay: '继续编辑' }))) page.close() } })
+      page.on('save', value => { $('cell').textContent = value; page.close() })
     }</script>`,
 })
 put('board', {
@@ -31,6 +38,8 @@ put('board', {
   'ui/index.html': `<!doctype html><meta charset="utf-8"><script src="bohu.js"></script><link rel="stylesheet" href="bohu.css"><body style="padding:16px"><strong>画板</strong> <input id="value"> <button class="primary" id="save">保存</button> <span id="said"></span><script>
     const $ = id => document.getElementById(id); window.at = location.hash
     bohu.extension.then(({ context, send, on }) => { $('value').value = context.value; $('save').onclick = () => send('save', $('value').value); on('saved', () => { $('said').textContent = '已保存' }) })
+    window.heard = []; addEventListener('message', e => { heard.push(e.data.bohu ?? e.data); if (e.data.save) $('save').click() })
+    $('value').oninput = () => { parent.postMessage({ edited: true }, '*'); for (const bohu of ['dialog', 'hello', 'connect']) parent.postMessage({ bohu, what: 'close' }, '*') }
     window.reach = async (grid) => { const out = {}, look = async (name, work) => { try { out[name] = await work() } catch (e) { out[name] = 'no' } }
       await look('own', () => fetch('own.txt').then(r => r.status)); await look('grid', () => fetch(grid + 'ui/ui/own.txt').then(r => r.status)); await look('net', () => fetch('https://example.com').then(r => r.status))
       await look('around', () => !!parent.document.body); await look('top', () => !!top.document.body); await look('kept', () => !!localStorage); out.referrer = document.referrer
@@ -84,6 +93,43 @@ async function test(win) {
     await until(() => outer("document.getElementById('cell').textContent==='" + where + "'", contents), where + ': the cell is written')
     await until(() => inner("document.getElementById('said').textContent==='已保存'", contents), where + ': it hears back')
     await shot(where, contents)
+
+    // The same page over the window, in the middle of it, whatever the plugin itself has of the window.
+    const page = (code) => run(code, contents), big = (code) => frames(contents).find((f) => f.parent === contents.mainFrame && /[a-f0-9]{48}\/[a-f0-9]{48}\/ui\//.test(f.url)).executeJavaScript(code)
+    const type = (value) => big(`(e=>{e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input'))})(document.getElementById('value'))`), off = () => outer('unsaved=false', contents)
+    await outer('over()', contents)
+    await until(() => big(`document.getElementById('value').value==='${where}'`), where + ': over the window')
+    const [x, y, w, h] = await page("(r=>[r.x+r.width/2-innerWidth/2,r.y+r.height/2-innerHeight/2,r.width,r.height])(document.querySelector('.plugin-dialog').getBoundingClientRect())")
+    assert.ok(Math.abs(x) < 1 && Math.abs(y) < 1 && Math.abs(w - 700) < 2 && Math.abs(h - 420) < 2, [x, y, w, h].join())
+    assert.equal(await big("new URLSearchParams(location.search).get('mode')+at"), 'big#/field')
+    assert.deepEqual(await big(`reach(${JSON.stringify(grid)})`), { own: 200, grid: 'no', net: 'no', around: 'no', top: 'no', kept: 'no', referrer: '', storage: 7, window: 'no', nested: 'no' }, where)
+    await type(where + ' 大图')
+    await until(() => page("document.querySelector('.plugin-dialog-status')?.innerText==='未保存'"), where + ': its title bar')
+    // What belongs to the window stays with it: no secret and no false click for the plugin, no other connection for the extension.
+    await outer("big.post({bohu:'connect',context:{}}),big.post({bohu:'hello'}),big.post({hi:1})", contents)
+    await until(() => big('heard.some(h=>h.hi)'), where + ': messages arrive')
+    assert.deepEqual(await big("[...new Set(heard.filter(h=>typeof h==='string'))].sort().join()+heard.filter(h=>h==='connect').length"), 'connect,extension1')
+    assert.deepEqual(await outer("[did.join(),raw.every(m=>m.edited===true&&!('bohu' in m))]", contents), ['load', true])
+    await shot(where + '-dialog', contents)
+    // Escape and a click beside it ask first, and staying keeps what was written.
+    await page("document.querySelector('.plugin-dialog').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    await until(() => page("!!document.querySelector('.confirm-dialog')"), where + ': it asks'); await shot(where + '-asks', contents)
+    await page(named('.confirm-dialog button', '继续编辑') + '.click()'); await wait(150)
+    assert.equal(await big("document.getElementById('value').value"), where + ' 大图')
+    await page("document.querySelector('.plugin-dialog-fill').click()")
+    await until(() => page("(r=>r.width===innerWidth&&r.height===innerHeight)(document.querySelector('.plugin-dialog').getBoundingClientRect())"), where + ': over everything'); await shot(where + '-filled', contents)
+    assert.equal(await big("document.getElementById('value').value"), where + ' 大图')
+    await page("document.querySelector('.plugin-dialog-action[data-id=save]').click()")
+    await until(() => outer("document.getElementById('cell').textContent==='" + where + " 大图'", contents), where + ': saved from the title bar')
+    await until(() => page("!document.querySelector('.plugin-dialog')"), where + ': closed')
+    assert.deepEqual(await outer('did', contents), ['load', 'close', 'fill true', 'action save'])
+    // Giving up, and the page of the plugin going away while one is open.
+    await outer('over()', contents); await until(() => big("!!document.getElementById('value')?.value"), where + ': once more'); await page("document.querySelector('.plugin-dialog-close').click()")
+    await until(() => page("!document.querySelector('.plugin-dialog')"), where + ': nothing to ask'); await off()
+    await outer('over()', contents); await until(() => page("!!document.querySelector('.plugin-dialog')"), where + ': open'); await outer("setTimeout(()=>location.reload())", contents)
+    await until(() => outer("!!window.edit&&!window.big", contents), where + ': the plugin loads again')
+    await until(() => page("!document.querySelector('.plugin-dialog')"), where + ': its dialogs go with it')
+    await outer('edit()', contents); await until(() => inner("!!document.getElementById('value')?.value", contents), where + ': as before')
   }
   await click('.plugin-items button', '小表格')
   await until(() => outer("!!window.edit"), 'the page')
@@ -113,7 +159,7 @@ async function test(win) {
   await until(() => outer("document.getElementById('list').innerText===''"), 'gone'); await until(() => outer("document.getElementById('list').innerText===''", there), 'gone there as well')
   assert.equal(await outer("document.getElementById('cell').textContent"), 'again')
   await enable('user:board'); await until(() => outer("document.getElementById('list').innerText==='画板 · 画板'"), 'back')
-  console.log('PASS ' + theme + ': permission, details, both sides, sealed off, client, look, reload, colleague, off and on')
+  console.log('PASS ' + theme + ': permission, details, both sides, sealed off, over the window, client, look, reload, colleague, off and on')
 }
 const end = (code) => { rmSync(tmp, { recursive: true, force: true }); app.exit(code) }
 const fail = (error) => { console.error('FAIL at: ' + step, error); end(1) }

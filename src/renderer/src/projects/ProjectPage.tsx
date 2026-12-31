@@ -32,7 +32,7 @@ export function ProjectPage({ root, plugin, visible }: { root: Entry; plugin: Pl
   // A page that starts asks by itself. Later it is told.
   useEffect(() => { if (state === 'ready') link.current?.send('tab', { id: at }) }, [at, state])
   return <section className="project-page" hidden={!visible} aria-label={root.name} style={tintOf(plugin)}>
-    <div className="plugin-app-main"><PageNotes page={page} /><PagePlace place={place} page={page} title={root.name}>{!phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button>}</PagePlace></div>
+    <div className="plugin-app-main"><PageNotes page={page} /><PagePlace place={place} page={page}>{!phone && <button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button>}</PagePlace></div>
   </section>
 }
 

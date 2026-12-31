@@ -175,6 +175,21 @@ page.on('save', (value) => { …; page.close() })
 bohu.on('extensions', reload)   // 安装、停用或更新以后
 ```
 
+编辑一份内容时，可以用 `bohu.extensions.dialog` 把扩展的界面放到整个窗口的正中。标题栏和按钮由唐伯虎画，用户点了什么由你的插件处理：
+
+```js
+const dialog = await bohu.extensions.dialog(list[0].key, 'editor', {
+  title: '画板', width: 1120, height: 680, context: { value },
+  user(what, id) {
+    if (what === 'action' && id === 'save') dialog.send('save')
+    if (what === 'close') dialog.close()          // 不调用就一直开着
+  },
+})
+dialog.set({ status: '未保存', actions: [{ id: 'save', label: '保存', primary: true }] })
+```
+
+关闭前要问一句，用 `await bohu.ui.confirm({ title, detail, action, stay })`。
+
 ## 后台程序
 
 只有页面做不到的事才需要后台，例如调用 FFmpeg。它在独立进程里运行：

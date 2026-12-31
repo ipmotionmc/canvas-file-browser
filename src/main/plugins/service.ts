@@ -555,7 +555,12 @@ export class PluginService {
     if (!entry) throw Error('扩展「' + found.plugin.manifest.name + '」没有界面 ' + name)
     const { plugin } = found, page = await this.ownPage(plugin, entry, await this.dataDir(plugin.data), { caller: grant.caller, phone: !!grant.phone, run: this.apps.get(plugin.key), inside: { of: token, secret: secretWord() } })
     this.activity.note(plugin.key, 'open', '在「' + grant.plugin.manifest.name + '」里打开' + (found.addition.title ? ' ' + found.addition.title : ''), { phone: grant.phone })
-    return { id: page.token, page: entry }
+    return page
+  }
+  /** The same over the window instead of inside the page. The window makes the frame, so it has to learn the address from here and not from the page. */
+  private async openDialog(caller: Caller, token: string, key: string, name: string): Promise<PluginOpen> {
+    const grant = this.use(caller, token), page = await this.openInside(token, grant, key, name)
+    return { ...page, base: this.options.pages(grant.frames!) + page.token + '/' }
   }
   /**
    * What a page finds at one of its points. A check has none: it must not touch data the user has. A colleague was let in to
@@ -705,7 +710,7 @@ export class PluginService {
       case 'settings.adopt': return plain(new Companion(this.item(grant), grant.plugin.id).adopt(a))
       case 'presets.list': return this.presets(grant.plugin.id)
       case 'extensions.list': return (await this.additions(grant, a)).map((f) => f.item)
-      case 'extensions.open': return this.openInside(token, grant, a, b)
+      case 'extensions.open': { const page = await this.openInside(token, grant, a, b); return { id: page.token, page: page.page } }
       case 'extensions.close': if (this.grants.get(a)?.inside?.of === token) this.revoke(a); return
       case 'extensions.offers': return this.extensionOffers(grant.plugin, a)
       case 'agent.ready': grant.answers = true; return
@@ -1331,6 +1336,7 @@ export class PluginService {
     const store = this.store
     handle('plugins:list', () => store.scan(this.options.root()))
     handle('plugins:inside', (caller, token: string, secret: string) => this.insideOf(caller, String(token), String(secret)))
+    handle('plugins:dialog', (caller, token: string, key: string, name: string) => this.openDialog(caller, String(token), String(key), String(name)))
     handle('plugins:extensions', (_, key: string) => { this.known(key); return this.extensions.about(store.get(key)!) })
     handle('plugins:guides', (_, key: string) => this.guides(key))
     handle('plugins:look', (_, key: string, kind: LookKind) => store.look(key, kind).catch(() => null))

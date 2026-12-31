@@ -25,8 +25,8 @@ export function Toast({ onUndo }: { onUndo: () => void }) {
     return () => clearTimeout(t)
   }, [toast, set])
   const box = useRef<HTMLDivElement>(null)
-  // A page can cover the window, and what is said then has to be above it.
-  useEffect(() => { if (toast && document.querySelector('.plugin-frame[popover]')) { box.current!.popover = 'manual'; box.current!.showPopover() } }, [toast])
+  // A page of a plugin can be over the window, and what is said then has to be above it.
+  useEffect(() => { if (toast && document.querySelector('.plugin-dialog[open]')) { box.current!.popover = 'manual'; box.current!.showPopover() } }, [toast])
   if (!toast) return null
   return (
     <div ref={box} className={'toast ' + (toast.kind ?? '')} role="status" key={toast.id}>

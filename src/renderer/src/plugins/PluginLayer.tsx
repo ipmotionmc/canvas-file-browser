@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { LoaderCircle, Minimize2, RotateCw, TriangleAlert, X } from 'lucide-react'
+import { LoaderCircle, RotateCw, TriangleAlert, X } from 'lucide-react'
 import type { PluginStatus } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { isTextual } from '@core/types'
@@ -43,10 +43,9 @@ export function PageNotes({ page: { state, errors, outdated, dismiss, reload } }
   </>
 }
 /** Where the page goes, and what shows until it is there. */
-export function PagePlace({ place, page: { state, failed, reload, wide, shrink }, title, children }: { /** What is shown, for when it covers the window. */ title?: string; place: RefObject<HTMLDivElement | null>; page: ReturnType<typeof usePage>; children?: ReactNode }) {
+export function PagePlace({ place, page: { state, failed, reload }, children }: { place: RefObject<HTMLDivElement | null>; page: ReturnType<typeof usePage>; children?: ReactNode }) {
   const tr = useT()
-  return <div className="plugin-frame" data-wide={wide || undefined} ref={place}>
-    {wide && <header className="plugin-wide"><strong>{title}</strong><button type="button" title={tr('退出铺满')} aria-label={tr('退出铺满')} onClick={shrink}><Minimize2 />{tr('退出铺满')}</button></header>}
+  return <div className="plugin-frame" ref={place}>
     {state === 'loading' && <div className="plugin-empty"><LoaderCircle className="step-spin" /></div>}
     {failed && <div className="plugin-empty" role="alert"><TriangleAlert /><p>{state}</p><button type="button" onClick={reload}>{tr('重试')}</button>{children}</div>}
   </div>
@@ -87,7 +86,7 @@ function PluginPage({ entry, visible }: { entry: Entry; visible: boolean }) {
       <button type="button" className="plugin-icon" title={tr('重新载入插件')} aria-label={tr('重新载入插件')} onClick={page.reload}><RotateCw /></button>
     </header>}
     <PageNotes page={page} />
-    <PagePlace place={place} page={page} title={entry.name}><button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button></PagePlace>
+    <PagePlace place={place} page={page}><button type="button" onClick={() => showPlugins(plugin.key)}>{tr('管理插件')}</button></PagePlace>
   </section>
 }
 

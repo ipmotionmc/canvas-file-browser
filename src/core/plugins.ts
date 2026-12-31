@@ -1,5 +1,6 @@
 import type { Download } from './updates'
 import { z } from 'zod'
+import { dialogOptions, dialogState } from './pluginDialog'
 import { lookTokens } from './pluginLook'
 import type { Locale } from './preferences'
 
@@ -438,12 +439,17 @@ export const pluginCalls = {
   'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official }, id, title, version, data, pages }]。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
   'extensions.open': { app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40)]),
     doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, attach(iframe), send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者把自己建的 iframe 交给 attach。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
-  'extensions.close': { app: true, args: z.tuple([z.string().max(100)]), doc: 'extensions.close(id)。由 open 返回的 close 调用，一般不直接使用。' },
+  'extensions.dialog': { ui: true, app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40), dialogOptions]),
+    doc: 'extensions.dialog(key, 界面名称, { title, width?, height?, filled?, query?, context?, message?(data, ports), user?(what, value) }) → { id, post(data, transfer?), send(名称, 值), on(名称, 函数), set({ title?, status?, tone?: "warn" | "bad", actions?: [{ id, label, primary?, disabled? }] }), close() }。在整个应用窗口的正中打开扩展的一个界面，适合编辑一份内容，标题栏由唐伯虎画。宽高按 1440×900 的窗口来写。用户的操作交给 user：load 界面载入，action 点了某个按钮，fill 铺满或还原，close 想关掉。没有保存的内容先用 ui.confirm 问，再调用 close，不调用就一直开着。context、send、on 与 open 相同，post 和 message 直接收发 window 消息。' },
+  'extensions.setDialog': { ui: true, app: true, args: z.tuple([z.string().max(100), dialogState]), doc: 'extensions.setDialog(id, 标题栏)。由 dialog 返回的 set 调用，一般不直接使用。' },
+  'extensions.close': { app: true, args: z.tuple([z.string().max(100)]), doc: 'extensions.close(id)。由 open 和 dialog 返回的 close 调用，一般不直接使用。' },
   'extensions.offers': { app: true, args: z.tuple([pluginId]), doc: 'extensions.offers(扩展点编号) → [{ id, name, about, color, icon?, off? }]。可以为这个扩展点安装的官方插件，off 表示装了但停用着。' },
   'extensions.install': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.install(id) → true | false。请用户安装或启用 extensions.offers 里的一个插件，用户看过权限后决定。只能在电脑上使用。' },
   'projects.create': { ui: true, app: true, pick: true, args: z.tuple([z.strictObject({ name: z.string().min(1).max(200), content: z.string().max(64 * 1024) })]),
     doc: 'projects.create({ name, content }) → true | false。只能在 projects[].pick 的页面里使用：请用户选择放在哪里，新建项目，把 content 写进主文件，然后打开它。用户取消时是 false。' },
   'ui.toast': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(300), z.enum(['ok', 'bad']).optional()]), doc: 'ui.toast(text, "ok" | "bad")。显示一条提示。' },
+  'ui.confirm': { ui: true, app: true, args: z.tuple([z.strictObject({ title: z.string().min(1).max(200), detail: z.string().max(2000).optional(), action: z.string().min(1).max(20), stay: z.string().min(1).max(20).optional(), safe: z.boolean().optional() })]),
+    doc: 'ui.confirm({ title, detail?, action, stay?, safe? }) → true | false。请用户决定一件事，窗口中间会出现一个提问。action 是继续的按钮，stay 代替「取消」，safe 表示继续不会丢东西。' },
   'ui.dirty': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.dirty(true | false)。标记有未保存的修改，关闭标签前会提醒。' },
   'ui.copy': { ui: true, app: true, inside: true, args: z.tuple([z.string().max(1_000_000)]), doc: 'ui.copy(text)。复制到剪贴板。' },
   'ui.reference': { ui: true, args: z.tuple([z.string().max(100_000).optional()]), doc: 'ui.reference(text?)。把当前文件引用到对话输入框，可附带说明，由用户自己发送。' },
@@ -452,7 +458,6 @@ export const pluginCalls = {
   'ui.browse': { ui: true, app: true, args: z.tuple([z.string().max(2000).regex(/^https?:\/\//i)]), doc: 'ui.browse(url)。在应用的浏览器标签中打开网页。需要 network 权限。' },
   'ui.signIn': { ui: true, app: true, args: z.tuple([z.strictObject({ url: z.string().max(4000), state: z.string().min(16).max(200) })]),
     doc: 'ui.signIn({ url, state }) → { code, state, redirect }。在系统的浏览器里登录 plugin.json 的 signIn 里写明的网站，用户同意后带着一次性的 code 回来，用户取消时是 null。url 里的 {redirect} 会换成接收结果的本机地址，路径是 /auth-callback。请用 PKCE，由自己的程序保管 verifier 并换取凭证，不要把凭证交给页面。只能在电脑上使用。' },
-  'ui.expand': { ui: true, app: true, args: z.tuple([z.boolean()]), doc: 'ui.expand(true | false)。让自己的界面铺满整个窗口，盖住侧边栏和对话，适合放大一份内容来编辑。窗口顶上会有一个退出按钮，用户用它退出时有 expand 事件，值是 false。' },
   'ui.plain': { ui: true, args: z.tuple([]), doc: 'ui.plain()。改用应用自带的方式显示当前文件，例如纯文本。' },
   'ui.open': { ui: true, args: z.tuple([path, z.strictObject({ record: z.string().min(1).max(1000) }).optional()]), doc: 'ui.open(path, { record }?)。在应用里打开当前文件夹中的文件，project: 路径同样可用。record 会作为 focus 事件交给打开它的插件，用来定位其中一条内容。' },
   'ui.export': { ui: true, app: true, only: true, args: z.tuple([path]), doc: 'ui.export(path)。把自己文件夹里的一个文件交给用户，由用户选择保存位置。先用 files.write 或 bohu.save 写好。' },

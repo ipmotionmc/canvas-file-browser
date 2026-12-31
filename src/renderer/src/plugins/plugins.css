@@ -130,11 +130,3 @@
 .extension-head { display:flex; align-items:flex-start; gap:12px; margin-bottom:4px; }
 .use-dialog .plugin-permissions { margin:0; max-height:none; overflow:visible; }
 .use-dialog .plugin-permissions li :is(strong,span,small) { overflow:visible; white-space:pre-line; }
-.plugin-frame[popover] { position:fixed; inset:0; box-sizing:border-box; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; overflow:hidden; background:var(--night-panel,white); color:var(--ink); }
-.plugin-frame[popover] iframe { inset:40px 0 0; height:calc(100% - 40px); }
-.plugin-wide { position:absolute; inset:0 0 auto; display:flex; align-items:center; justify-content:center; height:40px; border-bottom:1px solid var(--edge); -webkit-app-region:drag; }
-.plugin-wide strong { max-width:50vw; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:13px; font-weight:600; }
-.plugin-wide button { position:absolute; right:10px; display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:0 10px; border:0; border-radius:8px; background:none; color:var(--dim); font:12.5px var(--font-ui); cursor:pointer; -webkit-app-region:no-drag; }
-.plugin-wide button:hover { background:var(--ui-hover,#e4eaef); color:var(--ink); }
-.plugin-wide button svg { width:14px; height:14px; }
-[data-frame=windows] .plugin-wide button { right:calc(10px + var(--window-controls)); }

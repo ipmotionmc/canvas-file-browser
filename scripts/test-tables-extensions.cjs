@@ -46,7 +46,7 @@ async function test() {
   const web = win.webContents, run = (code) => web.executeJavaScript(code)
   // The drawing editor names a second place for its fonts and never needs it.
   web.on('console-message', (e) => { if (!/esm\.sh/.test(e.message) && (e.level === 'error' || /Content Security|Refused/.test(e.message))) said.push(e.message.slice(0, 400)) })
-  const frames = (c = web) => c.mainFrame.framesInSubtree.filter((f) => /\/ui\//.test(f.url)), outer = (c = web) => frames(c).find((f) => f.parent === c.mainFrame), inner = (c = web) => frames(c).filter((f) => f.parent !== c.mainFrame).at(-1)
+  const frames = (c = web) => c.mainFrame.framesInSubtree.filter((f) => /\/ui\//.test(f.url)), outer = (c = web) => frames(c).find((f) => f.parent === c.mainFrame), inner = (c = web) => frames(c).filter((f) => /[a-f0-9]{48}\/[a-f0-9]{48}\/ui\//.test(f.url)).at(-1)
   const on = async (frame, code) => frame && Promise.race([frame.executeJavaScript(code), wait(5000)])
   const table = (code) => on(outer(), code), ext = (code) => on(inner(), code)
   const until = async (work, note, tries = 300) => { step = note; let why; for (let n = 0; n < tries; n++) { try { if (await Promise.race([work(), wait(4000)])) return } catch (e) { why = e } await wait(50) } throw Error('Timeout: ' + note + ' ' + (why?.message ?? '') + '\npage: ' + await table('document.body.innerText.slice(0,900)').catch(() => '')) }
@@ -89,22 +89,43 @@ async function test() {
     if (id === ids[1]) await shot('install')
     await click(run, '.use-dialog button.primary')
     await until(() => table(`document.querySelector('[data-testid=field-type-trigger]')?.innerText.includes(${JSON.stringify(name)})`), 'chosen by itself: ' + name, 500)
+    // Settings of the column itself, from the small box that is open in the tables. It stays open, and takes them.
+    if (id === ids[2]) {
+      await click(table, '[data-testid=plugin-field-config-open]'); await until(() => ext("!!document.querySelector('canvas')"), 'settings of the column'); await wait(1500)
+      const [x, y] = await around(); await tap(x + 90, y + 220); await wait(200); await type('模板'); await key('Enter', 13); await wait(500); await shot('column')
+      await click(ext, "([...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='保存配置'))"); await until(gone, 'settings saved')
+      await until(() => table("/已配置|修改配置|编辑配置/.test(document.querySelector('[data-testid=plugin-field-config-section]')?.innerText)"), 'the column has them'); await shot('column-after')
+    }
     await click(table, "([...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('添加字段')))")
     await until(() => table("!document.querySelector('[data-testid=field-type-trigger]')"), 'added'); await wait(700)
     return columns++
   }
-  const open = async (n, ready) => { await tap(385 + 150 * n, 140, 2); await until(() => table("!!document.querySelector('[data-plugin-modal]')"), 'editor'); await until(() => ext(ready), 'content of the editor'); await wait(1500) }
-  const save = async () => { await click(table, "([...document.querySelectorAll('[data-plugin-modal] button')].find(b=>b.innerText.trim()==='保存'))"); await until(() => table("!document.querySelector('[data-plugin-modal]')"), 'saved'); await wait(900) }
-  const canvas = "!!document.querySelector('canvas')", box = Array.from({ length: 12 }, (_, i) => [900 + 25 * i, 450 + 18 * i]), rectangle = async (x = 999, y = 238) => { await tap(x, y); await wait(400) }
+  // Editors of cells are over the whole window, whatever the tables have of it, and never in the page of the tables.
+  const gone = () => run("!document.querySelector('.plugin-dialog')"), button = (id) => click(run, `.plugin-dialog-action[data-id=${id}]`), close = async () => { await click(run, '.plugin-dialog-close'); await until(gone, 'closed') }
+  const open = async (n, ready) => {
+    await tap(385 + 150 * n, 140, 2); await until(async () => !(await gone()), 'editor'); await until(() => ext(ready), 'content of the editor'); await wait(1500)
+    const off = await run("(r=>[r.x+r.width/2-innerWidth/2,r.y+r.height/2-innerHeight/2])(document.querySelector('.plugin-dialog').getBoundingClientRect())")
+    assert.ok(off.every((n) => Math.abs(n) < 1), 'in the middle of the window: ' + off); assert.ok(await table("!document.querySelector('[data-plugin-modal]')"))
+  }
+  /** Where the page of the extension is in the window: a dialog, or a file inside the tables. */
+  const around = async () => {
+    const dialog = await run("(f=>f&&(r=>[r.x,r.y,r.width,r.height])(f.getBoundingClientRect()))(document.querySelector('.plugin-dialog iframe'))"); if (dialog) return dialog
+    const { x, y } = await place(), [a, b, w, h] = await table("(r=>[r.x,r.y,r.width,r.height])([...document.querySelectorAll('iframe')].find(f=>f.offsetParent).getBoundingClientRect())"); return [x + a, y + b, w, h]
+  }
+  const spot = async (selector, times = 1, dx = 0, dy = 0) => { const [x, y] = await around(), [a, b] = await ext(`(r=>[r.x+r.width/2,r.y+r.height/2])(${selector}.getBoundingClientRect())`); await tap(x + a + dx, y + b + dy, times) }
+  const near = async (dx, dy) => { const [x, y, w, h] = await around(); await tap(x + w / 2 + dx, y + h / 2 + dy) }
+  const save = async () => { await click(run, named('.plugin-dialog-action', '保存')); await until(gone, 'saved'); await wait(900) }
+  const canvas = "!!document.querySelector('canvas')", box = Array.from({ length: 12 }, (_, i) => [25 * i - 140, 18 * i - 60]), rectangle = async () => { await spot("document.querySelector('[data-testid=toolbar-rectangle]').parentElement"); await wait(400) }
+  const draw = async (points = box) => { const [x, y, w, h] = await around(); await drag(points.map(([a, b]) => [x + w / 2 + a, y + h / 2 + b])) }
   const each = [
-    { id: ids[1], name: '画板', ready: canvas, write: async () => { await rectangle(); await drag(box) }, cell: (v) => assert.equal(v, '1 个图形'), again: "!document.body.innerText.includes('开始绘图')" },
-    { id: ids[2], name: 'Excel 文档', ready: canvas, write: async () => { await tap(616, 337); await wait(200); await type('镜头'); await key('Enter', 13); await wait(300); await type('42'); await key('Enter', 13) }, cell: (v) => assert.equal(v, '镜头 · 42') },
+    { id: ids[1], name: '画板', ready: canvas, write: async () => { await rectangle(); await draw() }, cell: (v) => assert.equal(v, '1 个图形'), again: "!document.body.innerText.includes('开始绘图')" },
+    { id: ids[2], name: 'Excel 文档', ready: canvas, write: async () => { await around().then(([x, y]) => tap(x + 90, y + 139)); await wait(200); await type('镜头'); await key('Enter', 13); await wait(300); await type('42'); await key('Enter', 13) }, cell: (v) => assert.equal(v, '镜头 · 42') },
     { id: ids[3], name: '思维导图', ready: "!!document.querySelector('.smm-node')", write: async () => {
       const off = await ext("(([a,b])=>[a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2])([document.querySelector('.smm-node'),document.querySelector('.xh-map')].map(e=>e.getBoundingClientRect()))")
       assert.ok(off.every((n) => Math.abs(n) < 6), 'the first topic is in the middle: ' + off)
-      await tap(1119, 559); await wait(300); await key('Tab', 9); await wait(500); await type('灯塔'); await wait(200); await tap(700, 800) }, cell: (v) => assert.equal(v, '中心主题 · 2 个节点') },
-    { id: ids[4], name: 'Markdown', ready: "!!document.querySelector('[contenteditable]')", write: async () => { await tap(900, 290); await type('灯塔计划') }, cell: (v) => assert.equal(v, '灯塔计划') },
-    { id: ids[5], name: 'JSON', ready: 'document.body.innerText.length>0', write: async () => { await tap(1100, 450); await type('{"灯塔":1}') }, cell: (v) => assert.deepEqual(JSON.parse(v), { 灯塔: 1 }) },
+      await spot("document.querySelector('.smm-node')"); await wait(300); await key('Tab', 9); await wait(500); await type('灯塔'); await wait(200); await near(-420, 240) }, cell: (v) => assert.equal(v, '中心主题 · 2 个节点') },
+    { id: ids[4], name: 'Markdown', ready: "!!document.querySelector('[contenteditable]')", write: async () => { await spot("document.querySelector('[contenteditable]')"); await type('灯塔计划') }, cell: (v) => assert.equal(v, '灯塔计划') },
+    { id: ids[5], name: 'JSON', ready: 'document.body.innerText.length>0', write: async () => { await near(0, -60); await type('{"灯塔":1}') }, cell: (v) => assert.deepEqual(JSON.parse(v), { 灯塔: 1 }) },
   ]
   for (const { id, name, ready, write, cell, again } of each) {
     const n = await add(id, name)
@@ -114,7 +135,7 @@ async function test() {
     const before = JSON.stringify(await row())
     await open(n, ready); await shot(id + '-again')
     if (again) assert.ok(await ext(again), name + ' is empty')
-    await click(table, '[data-testid=plugin-modal-close]'); await until(() => table("!document.querySelector('[data-plugin-modal]')"), 'closed')
+    await close()
     assert.equal(JSON.stringify(await row()), before)
     assert.equal(frames().length, 1, 'the page of the editor is gone')
   }
@@ -123,29 +144,30 @@ async function test() {
   await open(4, canvas)
   const refused = await ext(`Promise.all([['dataEngine.queryRecords',{tableNodeId:'x'}],['listTables',{}],['getGoCredential',{}],['mintShareToken',{nodeId:'x'}],['openModal',{pluginId:'xinghan.mindmap',view:'field-editor'}],['doc.load',{nodeId:'x'}]].map(([m,args],i)=>new Promise(done=>{const id=5e9+i;addEventListener('message',e=>{if(e.data.id===id)done(e.data.error?'no':'yes '+m)});parent.postMessage({type:'ui/'+m,id,args},'*')})))`)
   assert.deepEqual(refused, Array(6).fill('no'))
-  await click(table, '[data-testid=plugin-modal-close]'); await wait(300)
+  await close(); await wait(300)
 
   // Over the whole window and back, with what was drawn and not saved yet.
-  await open(4, canvas); await rectangle(); await drag(box.map(([x, y]) => [x + 60, y - 120])); await wait(500)
-  const covers = () => run("(e=>!!e&&[[60,500],[1000,500],[1990,990]].every(([x,y])=>e.contains(document.elementFromPoint(x,y))))(document.querySelector('.plugin-frame[popover]'))")
-  await click(table, '[data-testid=plugin-modal-maximize]'); await until(covers, 'over everything'); await wait(900); await shot('wide')
-  const all = await table("(r=>[r.x,r.y,innerWidth-r.right,innerHeight-r.bottom])(document.querySelector('[data-plugin-modal]').getBoundingClientRect())")
-  assert.ok(all.every((n) => Math.abs(n) <= 1), 'it fills the page: ' + all)
-  await click(run, '.plugin-wide button'); await until(async () => !(await covers()), 'and back'); await wait(600); await shot('narrow')
-  assert.ok(await table("(r=>r.x>100&&r.width<innerWidth-200)(document.querySelector('[data-plugin-modal]').getBoundingClientRect())"))
-  assert.match(await table("document.querySelector('[data-testid=plugin-modal-status]').innerText"), /未保存/)
-  // The button of the dialog does both as well, and closing the dialog ends it.
-  await click(table, '[data-testid=plugin-modal-maximize]'); await until(covers, 'again'); await click(table, "([...document.querySelectorAll('[data-plugin-modal] button')].find(b=>b.innerText.trim()==='取消'))")
-  await click(table, "([...document.querySelectorAll('[data-plugin-modal] button')].find(b=>/放弃/.test(b.innerText)))")
-  await until(async () => !(await covers()), 'closed and back'); await wait(400)
-  // It is remembered for the next time, which the rest of this does not want.
-  await table("(localStorage.removeItem('xh.pluginModal.maximized'),1)")
+  await open(4, canvas); await rectangle(); await draw(box.map(([x, y]) => [x + 60, y - 120])); await wait(500)
+  const status = () => run("document.querySelector('.plugin-dialog-status')?.innerText"), covers = () => run("(r=>r.width===innerWidth&&r.height===innerHeight)(document.querySelector('.plugin-dialog').getBoundingClientRect())")
+  assert.match(await status(), /未保存/); await click(run, '.plugin-dialog-fill'); await until(covers, 'over everything'); await wait(900); await shot('wide')
+  await click(run, '.plugin-dialog-fill'); await until(async () => !(await covers()), 'and back'); await wait(600); await shot('narrow')
+  // A smaller window, with the conversation beside the tables: still in the middle, and nothing outside it.
+  await web.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1040, height: 700, deviceScaleFactor: 1, mobile: false })
+  await until(() => run("(r=>r.width<innerWidth*.93&&Math.abs(r.x*2+r.width-innerWidth)<2&&Math.abs(r.y*2+r.height-innerHeight)<2)(document.querySelector('.plugin-dialog').getBoundingClientRect())"), 'it fits a smaller window'); await wait(900); await shot('small')
+  await web.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 2000, height: 1000, deviceScaleFactor: 1, mobile: false }); await wait(900)
+  assert.match(await status(), /未保存/)
+  // Every way out asks first, above the editor. Staying keeps the drawing.
+  await click(run, '.plugin-dialog-close'); await until(() => run("!!document.querySelector('.confirm-dialog')"), 'it asks'); await shot('unsaved')
+  await click(run, "([...document.querySelectorAll('.confirm-dialog button')][0])"); await wait(300); assert.match(await status(), /未保存/)
+  await click(run, named('.plugin-dialog-action', '取消')); await until(() => run("!!document.querySelector('.confirm-dialog')"), 'it asks again')
+  await click(run, '.confirm-dialog .confirm-go'); await until(gone, 'given up'); await wait(400)
+  assert.equal((await row())['画板'], '1 个图形')
 
   // Files of its own kind.
   const newFile = async (kind) => { await click(run, '.project-home'); await press(table, '[data-testid=bohu-new-more]'); await wait(300); await shot('files'); await click(table, `[data-testid="bohu-new-${kind}"]`); await until(() => table("!!document.querySelector('[data-testid=bohu-new-name]')"), 'its name'); await wait(400); await table("(document.querySelector('[data-testid=bohu-new-name]')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})),1)") }
   await newFile('xinghan.whiteboard::board')
   await until(() => ext(canvas), 'the whiteboard as a file'); await wait(2000)
-  await rectangle(999, 84); await drag(box); await wait(300); await shot('file')
+  await rectangle(); await draw(); await wait(300); await shot('file')
   // Left at once, long before it would save by itself.
   const home = await run("(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('.project-home').getBoundingClientRect())")
   await tap(...home); await wait(1200); await shot('home')
@@ -159,18 +181,18 @@ async function test() {
   const enable = (on) => run(`window.desktop.plugins.list().then(l=>{const p=l.find(p=>p.key==='user:${ids[1]}');return window.desktop.plugins.enable(p.key,${on},p.permissions,{opens:p.opens})}).then(()=>1)`)
   const back = async () => { await click(run, "([...document.querySelectorAll('.wb-tab-row [role=tab]')].find(t=>t.innerText.trim()==='表格 1'))"); await wait(1200) }
   // While somebody is drawing: what is open can still be saved.
-  await back(); await open(4, canvas); await rectangle(); await drag(box.map(([x, y]) => [x + 80, y + 60])); await wait(400)
+  await back(); await open(4, canvas); await rectangle(); await draw(box.map(([x, y]) => [x + 80, y + 60])); await wait(400)
   await enable(false); await wait(1500)
-  assert.match(await table("document.querySelector('[data-testid=plugin-modal-status]').innerText"), /未保存/)
+  assert.match(await status(), /未保存/)
   await save(); assert.equal((await row())['画板'], '2 个图形')
   await wait(600); await shot('off')
   await tap(985, 140, 2)
   await until(() => run("document.querySelector('.confirm-dialog')?.innerText.includes('启用「画板」吗')"), 'turn on again'); await shot('turn-on')
   // Not now: the drawing is not shown as text that could be broken.
-  await click(run, named('.confirm-dialog button', '取消')); await wait(700); assert.ok(await table("!document.querySelector('[data-plugin-modal]')"))
+  await click(run, named('.confirm-dialog button', '取消')); await wait(700); assert.ok(await gone() && await table("!document.querySelector('[data-plugin-modal]')"))
   await tap(985, 140, 2); await until(() => run("!!document.querySelector('.confirm-dialog')"), 'asked again')
   await click(run, '.confirm-dialog .confirm-go')
-  await until(() => ext(canvas), 'and it opens'); await click(table, '[data-testid=plugin-modal-close]')
+  await until(() => ext(canvas), 'and it opens'); await close()
   // Removed: the same with installing.
   require('electron').shell.trashItem = async (path) => rmSync(path, { recursive: true })
   await run(`window.desktop.plugins.remove('user:${ids[1]}').then(()=>1)`); await wait(1200)
@@ -178,7 +200,7 @@ async function test() {
   await tap(985, 140, 2)
   await until(() => run("!!document.querySelector('.use-dialog .offer-consent')"), 'offered again'); await click(run, '.use-dialog button.primary')
   await until(() => ext(canvas), 'and it opens again', 500); await wait(1000); await shot('reinstalled')
-  await click(table, '[data-testid=plugin-modal-close]'); await wait(300)
+  await close(); await wait(300)
 
   // On a phone, over the network.
   await run('window.desktop.phone.enable(true)')
@@ -206,13 +228,15 @@ async function test() {
   await until(() => on(inner(there), canvas), 'the whiteboard on the phone'); await wait(2500); await phoneShot('editor')
   assert.match(inner(there).url, /^http:\/\/[^/]+\/plugin\/[a-f0-9]{48}\/[a-f0-9]{48}\/ui\//)
   const pick = await on(inner(there), "(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('[data-testid=toolbar-ellipse]').parentElement.getBoundingClientRect())")
-  const offset = await on(outer(there), "(r=>[r.x,r.y])(document.querySelector('[data-plugin-modal] iframe').getBoundingClientRect())"), app0 = await onPhone("(r=>[r.x,r.y])([...document.querySelectorAll('iframe')].find(f=>f.offsetParent).getBoundingClientRect())")
-  const at = ([x, y]) => [x + offset[0] + app0[0], y + offset[1] + app0[1]]
+  const offset = await onPhone("(r=>[r.x,r.y])(document.querySelector('.plugin-dialog iframe').getBoundingClientRect())"), at = ([x, y]) => [x + offset[0], y + offset[1]]
   await touch(...at(pick)); await touch(...at(pick), 'mouseReleased'); await wait(500)
   const path = Array.from({ length: 10 }, (_, i) => at([60 + 12 * i, 330 + 10 * i]))
   await touch(...path[0]); for (const p of path.slice(1)) { await touch(...p, 'mouseMoved'); await wait(30) } await touch(...path.at(-1), 'mouseReleased'); await wait(700); await phoneShot('drawn')
-  await on(outer(there), "([...document.querySelectorAll('[data-plugin-modal] button')].find(b=>b.innerText.trim()==='保存').click(),1)")
-  await until(() => on(outer(there), "!document.querySelector('[data-plugin-modal]')"), 'saved on the phone')
+  // Going back asks as well, and the drawing stays.
+  await onPhone('history.back()'); await until(() => onPhone("!!document.querySelector('.confirm-dialog')"), 'going back asks'); assert.ok(await onPhone("!document.documentElement.dataset.turn"), 'nothing slides away'); await phoneShot('back')
+  await onPhone("document.querySelector('.confirm-dialog button').click()"); await wait(500)
+  await onPhone("([...document.querySelectorAll('.plugin-dialog-action')].find(b=>b.innerText.trim()==='保存').click(),1)")
+  await until(() => onPhone("!document.querySelector('.plugin-dialog')"), 'saved on the phone')
   await until(async () => (await row())['画板'] === '3 个图形', 'and it is on the computer')
   const odd = [...new Set(said)].filter((s) => !/esm\.sh|ResizeObserver|Electron Security Warning/.test(s))
   assert.deepEqual(odd, [])

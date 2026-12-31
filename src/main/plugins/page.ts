@@ -126,7 +126,7 @@ export const pageLibrary = `(() => {
     const [group, method] = name.split('.')
     ;(api[group] = api[group] || {})[method] = (...args) => call(name, args)
   }
-  const { open, close } = api.extensions
+  const { open, close, dialog, setDialog } = api.extensions
   api.extensions.open = async (key, name, { context } = {}) => {
     if (!frames) throw Error('这里不能打开扩展的界面')
     const { id, page } = await open(key, name), [path, at] = page.split('#'), both = talk()
@@ -150,6 +150,21 @@ export const pageLibrary = `(() => {
       },
       close() { removeEventListener('message', greet); both.close(); frame?.remove(); return close(id).catch(() => {}) } }
   }
+  /** Over the whole window. The application makes the frame and the row above it, and hands messages on. */
+  api.extensions.dialog = async (key, name, { context, message, user, ...options } = {}) => {
+    const { id, port } = await dialog(key, name, options), both = talk()
+    port.onmessage = ({ data, ports }) => {
+      const kind = data && data.bohu
+      if (kind === 'dialog') { if (user) user(data.what, data.value) }
+      else if (kind === 'extension') {
+        const { port1, port2 } = new MessageChannel()
+        both.use(port1)
+        port.postMessage({ bohu: 'extension', context }, [port2])
+      } else if (message) message(data, ports)
+    }
+    return { id, on: both.on, send: both.send, post: (data, transfer) => port.postMessage(data, transfer || []), set: state => setDialog(id, state),
+      close() { both.close(); port.close(); return close(id).catch(() => {}) } }
+  }
   /** Inside a page of another plugin: what that one said about it, and the way to talk to it. Null anywhere else. */
   api.extension = !secret ? Promise.resolve(null) : new Promise(resolve => {
     const both = talk()
@@ -167,11 +182,11 @@ export const pageLibrary = `(() => {
       await api.agent.answer(id, { value: await methods[method](input, { cwd }) })
     } catch (error) { await api.agent.answer(id, { error: String(error && error.message || error).slice(0, 4000) }) }
   }); return api.agent.ready() }
-  const hear = data => {
+  const hear = (data, ports = []) => {
       if (data.id) {
         const entry = waiting.get(data.id)
         waiting.delete(data.id)
-        if (entry) data.error === undefined ? entry.resolve(data.value) : entry.reject(Error(data.error))
+        if (entry) data.error === undefined ? entry.resolve(ports[0] ? { ...data.value, port: ports[0] } : data.value) : entry.reject(Error(data.error))
         return
       }
       if (data.event === 'look') {
@@ -186,13 +201,13 @@ export const pageLibrary = `(() => {
   }
   // Opened by itself in a browser while it is written: the same calls, answered over the address it came from.
   if (!secret && (parent === window || params.has('direct'))) {
-    api.extensions.open = async () => { throw Error('扩展的界面请在唐伯虎里打开') }
+    api.extensions.open = api.extensions.dialog = async () => { throw Error('扩展的界面请在唐伯虎里打开') }
     let unsaved = false
     const own = location.href.slice(0, location.href.indexOf('/ui/') + 1)
     const send = body => fetch(own + 'call', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json())
     const ui = {
       'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
-      'ui.dirty': on => { unsaved = on }, 'ui.expand': () => {}, 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
+      'ui.dirty': on => { unsaved = on }, 'ui.confirm': q => confirm(q.title + (q.detail ? '\\n\\n' + q.detail : '')), 'ui.copy': text => navigator.clipboard.writeText(text).catch(() => console.info('[copy] ' + text)), 'ui.browse': url => { console.info('[browse] ' + url) },
       'ui.export': path => { const link = document.createElement('a'); link.href = api.url(path); link.download = path.split('/').pop(); link.click() },
       'ui.download': (blob, name) => { const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000) },
     }
@@ -212,9 +227,9 @@ export const pageLibrary = `(() => {
   addEventListener('message', event => {
     if (event.source !== host || port || !event.data || event.data.bohu !== 'connect') return
     port = event.ports[0]
-    port.onmessage = ({ data }) => {
+    port.onmessage = ({ data, ports }) => {
       if (data.ping) return port.postMessage({ pong: data.ping, text: data.text ? document.body.innerText.slice(0, 5000) : undefined, over: Math.max(0, root.scrollWidth - innerWidth) })
-      hear(data)
+      hear(data, ports)
     }
     for (const message of queue.splice(0)) port.postMessage(message)
     if (event.data.context.me) me = event.data.context.me

@@ -288,6 +288,8 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     use: (token: string, id: string, project?: string): Promise<import('@core/plugins').PluginLoan> => ipc.invoke('plugins:use', token, id, project),
     /** A page inside an opened one asked to be connected. The secret says which it is. */
     inside: (token: string, secret: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:inside', token, secret),
+    /** A page of an extension over the window, for an opened page with the point it belongs to. */
+    dialog: (token: string, key: string, name: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:dialog', token, key, name),
     /** What a plugin adds to others, and others to it. */
     extensions: (key: string): Promise<import('@core/plugins').ExtensionState[]> => ipc.invoke('plugins:extensions', key),
     /** For a colleague: the plugins they were let in to. */

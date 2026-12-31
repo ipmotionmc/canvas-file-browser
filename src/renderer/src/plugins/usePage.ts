@@ -27,8 +27,6 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
   const [errors, setErrors] = useState<string[]>([])
   const [attempt, again] = useState(0)
   const [outdated, setOutdated] = useState(false)
-  /** Over the whole window, because the page asked for it. */
-  const [wide, setWide] = useState(false)
   const reload = () => { markDirty(id, false); setOutdated(false); again((n) => n + 1) }
 
   useEffect(() => {
@@ -42,9 +40,10 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
       latest.current.opened?.(page)
       frame = pageFrame(page)
       link.current = connectPage(frame, page, {
+        hidden: () => !latest.current.visible,
         ready: () => { setState('ready'); latest.current.ready?.(link.current!) },
         error: (text) => { void window.desktop.plugins.report(token, text).catch(() => {}); setErrors((list) => list.includes(text) ? list : [...list, text].slice(-20)) },
-        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : method === 'ui.expand' ? setWide(args[0] && latest.current.visible) : method === 'extensions.install' ? installExtension(plugin, args[0]) : latest.current.ui(method, args, page),
+        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : method === 'extensions.install' ? installExtension(plugin, args[0]) : latest.current.ui(method, args, page),
       })
       // A page without bohu.js never connects, but may still show something useful.
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
@@ -58,7 +57,6 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     })
     return () => {
       closed = true
-      setWide(false)
       events()
       look()
       changed()
@@ -76,15 +74,5 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     const timer = setInterval(() => void link.current?.alive(4000).then((ok) => setState((s) => s === 'ready' || s === 'stuck' ? ok ? 'ready' : 'stuck' : s)), 5000)
     return () => clearInterval(timer)
   }, [visible, state])
-  // Something else is shown now, and it must not be covered.
-  useEffect(() => { if (!visible) setWide(false) }, [visible])
-  useEffect(() => {
-    const box = place.current
-    if (!wide || !box) return
-    // Above everything, without moving the page to another place, which would load it again.
-    box.popover = 'manual'
-    box.showPopover()
-    return () => { if (box.matches(':popover-open')) box.hidePopover(); box.popover = null; link.current?.send('expand', false) }
-  }, [wide])
-  return { link, wide, shrink: () => setWide(false), state, failed: !['loading', 'ready', 'stuck'].includes(state), errors, dismiss: () => setErrors([]), outdated, reload }
+  return { link, state, failed: !['loading', 'ready', 'stuck'].includes(state), errors, dismiss: () => setErrors([]), outdated, reload }
 }

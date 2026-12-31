@@ -99,6 +99,18 @@ const more = await bohu.extensions.offers('field')      // 还没装的官方扩
 await bohu.extensions.install(more[0].id)              // 请用户安装，看过权限后决定
 ```
 
+要编辑一份内容时，用整个窗口而不是自己页面里的一块：
+
+```js
+const dialog = await bohu.extensions.dialog(key, 'editor', {
+  title: '画板', width: 1120, height: 680, context: { value },
+  async user(what, id) {                                 // load、action、fill、close
+    if (what === 'close' && (!dirty || await bohu.ui.confirm({ title: '放弃没有保存的修改吗？', action: '放弃', stay: '继续编辑' }))) dialog.close()
+  },
+})
+dialog.set({ status: '未保存', tone: 'warn', actions: [{ id: 'save', label: '保存', primary: true }] })
+```
+
 扩展的一方：
 
 ```js
@@ -108,7 +120,20 @@ send('save', value)
 
 扩展的页面里能用 `bohu.storage`、`bohu.files`、`bohu.backend`、`bohu.log`、主题和语言，以及提示、复制和下载，用的是扩展自己的身份和数据。其余 `ui` 接口属于外面的插件。`pluginCalls` 里标了 `inside` 的就是。
 
-星汉的扩展不用 `bohu.extension`：它们沿用星汉原来的消息格式，直接和外面的页面收发消息，只用到 `page.url`。
+星汉的扩展不用 `bohu.extension`：它们沿用星汉原来的消息格式，直接和外面的页面收发消息，只用到 `page.url`，以及弹窗的 `post` 和 `message`。
+
+## 窗口正中的弹窗
+
+插件的页面只占窗口的一块，画在自己页面里的弹窗不会在窗口正中，也盖不住侧边栏和对话。`extensions.dialog` 由唐伯虎来画：
+
+- **唐伯虎管位置**：居中、大小、标题栏、按钮、铺满、变暗的背景。大小按 1440×900 的窗口写，窗口大就等比放大（最多 1.6 倍），窗口小就留出边。手机上占满屏幕。铺满时标题栏能拖动窗口，并让开系统的窗口按钮。
+- **插件管内容**：什么时候开、按钮有哪些、能不能关。点关闭、按 Esc、点旁边、手机上按返回，都只是告诉插件「用户想关」。插件不调用 `close` 就一直开着，所以没存的内容不会丢。
+- **扩展看不出区别**：同样的地址、沙箱和权限，`bohu.extension` 照用。
+- 只有正显示着的页面能开，一个页面最多同时开 4 个。插件的页面关掉或重新载入，它的弹窗跟着关。
+
+页面框由唐伯虎的窗口来建，所以两个页面不再是父子，消息由窗口转交（`bridge.ts`）。有两种不能转，规则在 `mayPass`：扩展打招呼的消息里有它的密钥，不能给插件看到；让页面接上唐伯虎的消息只能来自窗口自己，不然插件就能冒充唐伯虎。弹窗的地址由主进程直接给窗口（`plugins:dialog`），不听页面说的，免得插件让窗口打开别的地址。
+
+代码在 `src/core/pluginDialog.ts` 和 `src/renderer/src/plugins/PluginDialog.tsx`。
 
 ## 隔离
 
@@ -186,7 +211,7 @@ send('save', value)
 
 五个官方插件都试过安装、编辑、保存、再打开，手机上也能改；同一个项目拿到桌面版接着改，内容一致。脚本是 `scripts/test-tables-extensions.cjs`，做法写在星汉的 `docs/architecture/BOHU_PLUGIN.md`「扩展」。云端项目试过一个手写的字段，包括附件和多人房间；五个官方的没有在云端逐个试。
 
-编辑弹窗画在星汉的页面里，平时只在表格区域内。`bohu.ui.expand(true)` 让整个页面盖住侧边栏和对话，窗口顶上留一条，有退出按钮。
+编辑弹窗挂在整个窗口上。挂载点是星汉定的（`modalSurface.ts`）：桌面版和网页版没有登记，照旧画在自己页面里；唐伯虎版登记一个，转到 `extensions.dialog`。字段设置、筛选这些小浮层仍在表格里。
 
 ## Agent
 
@@ -205,6 +230,7 @@ send('save', value)
 | `src/main/plugins/service.ts` | 打开扩展页面：跟着外层页面的授权，地址和安全策略 |
 | `src/main/plugins/page.ts` | `bohu.extensions`、`bohu.extension` |
 | `src/renderer/src/plugins/` | `bridge.ts` 直接接住扩展页面的消息，`InstallExtension.tsx` 原地安装，`Extensions.tsx` 是详情里「扩展了谁、被谁扩展」 |
+| `src/core/pluginDialog.ts`、`PluginDialog.tsx` | 窗口正中的弹窗：大小、标题栏、哪些消息能转交 |
 | `src/main/plugins/offered.ts` | 星汉的五个官方扩展，用星汉的密钥，每个有自己的清单。发布之前读不到清单，哪里都不显示 |
 | `src/main/plugins/offers.ts` | 清单里可以写 `any`，只有界面的插件不分系统 |
 | 星汉 `src/bohu/pluginHost.ts` | 换掉 `components/editor/plugins/pluginHost.ts`：名单、页面地址、页面能要什么 |
