@@ -48,11 +48,17 @@ export function useNow() {
 }
 
 export const sourceNames = { codex: 'Codex', claude: 'Claude Code' } as const
+export const seriesNames = { ...sourceNames, video: '视频', image: '图片', audio: '音频' } as const
+export type Series = keyof typeof seriesNames
+export type Day = { day: string } & Record<Series, number>
+/** On the 唐伯虎 account Codex uses that account's Token, shown by itself. What stays are plans of one's own. */
+export const plans = (accounts: AccountUsage[], signedIn?: boolean) => signedIn ? accounts.filter((a) => a.provider !== 'codex') : accounts
 export function windowName({ minutes, model }: Pick<AccountWindow, 'minutes' | 'model'>, locale: Locale) {
   const en = locale === 'en', hour = en ? ' h' : locale === 'zh-TW' ? ' 小時' : ' 小时'
   const name = minutes === 10_080 ? en ? 'Weekly' : locale === 'zh-TW' ? '每週' : '每周' : minutes && minutes % 1440 === 0 ? minutes / 1440 + (en ? ' d' : ' 天') : minutes ? Math.round(minutes / 60) + hour : en ? 'Limit' : locale === 'zh-TW' ? '額度' : '额度'
   return model ? name + ' ' + model : name
 }
+export const leftText = (left: number, locale: Locale) => locale === 'en' ? left + '% left' : '剩 ' + left + '%'
 /** "3 小时前" */
 export function agoText(at: number, now: number, locale: Locale) {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000)), say = new Intl.RelativeTimeFormat(locale, { numeric: 'always' })

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeContext } from '../src/main/agents/claude.ts'
 import { codexContext } from '../src/main/agents/codex.ts'
+import { band, moon, ridge } from '../src/renderer/src/usage/ridge.ts'
 import { contextDetail, limitChoices, shareTokens, dayOf, rangeDays, summarizeUsage, tightest, tokensSince, tokenText, type AccountUsage, type ModelTokens } from '../src/core/usage.ts'
 import { TurnMeter, UsageStore } from '../src/main/usage/store.ts'
 import { Accounts, claudeAccess, claudeLimits, codexAccess, codexLimits } from '../src/main/usage/accounts.ts'
@@ -118,11 +119,13 @@ test('ranges follow the local calendar and every grouping adds up', () => {
   const now = new Date(2026, 11, 23, 0, 30).getTime()
   assert.deepEqual(rangeDays('today', now), ['2026-12-23'])
   assert.deepEqual([rangeDays('week', now)[0], rangeDays('month', now)[0], rangeDays('month', now).length], ['2026-12-17', '2026-12-01', 23])
+  assert.deepEqual([rangeDays('days30', now).length, rangeDays('days60', now)[0], rangeDays('2026-12-20', now)], [30, '2026-10-25', ['2026-12-20']])
   assert.equal(dayOf(now), '2026-12-23')
   const row = (day: string, source: 'codex' | 'claude', model: string, project: string, session: string, n: number) => ({ day, source, model, project, session, title: session, input: n, cached: 0, output: 0 })
   const report = { context: {}, rows: [row('2026-12-23', 'codex', 'gpt', '/p/a', 'x', 5), row('2026-12-20', 'claude', 'opus', '/p/a', 'y', 7), row('2026-12-02', 'codex', 'gpt', '/q/a', 'z', 11), row('2026-11-30', 'codex', 'gpt', '/p/a', 'x', 1000)],
     made: [{ day: '2026-12-23', kind: 'video' as const, model: 'Seedance', project: '/p/a', session: 'x', title: 'x', count: 2 }] }
   assert.deepEqual(summarizeUsage(report, 'month', 'project', now).lines.map((l) => [l.name, l.tokens, l.made]), [['a', 12, 2], ['a', 11, 0]], 'folders of the same name stay apart')
+  assert.deepEqual(summarizeUsage(report, '2026-12-20', 'project', now).lines.map((l) => [l.name, l.tokens]), [['a', 7]], 'one day by itself')
   for (const range of ['today', 'week', 'month'] as const) for (const group of ['project', 'model', 'session'] as const) {
     const s = summarizeUsage(report, range, group, now), expected = { today: 5, week: 12, month: 23 }[range]
     assert.equal(s.lines.reduce((n, l) => n + l.tokens, 0), expected)
@@ -133,7 +136,7 @@ test('ranges follow the local calendar and every grouping adds up', () => {
 })
 
 test('numbers stay short', () => {
-  assert.deepEqual([0, 9532, 12_345, 1_300_000, 24_010_000].map((n) => tokenText(n)), ['0', '9,532', '1.2 万', '130 万', '2,401 万'])
+  assert.deepEqual([0, 9532, 12_345, 1_300_000, 24_010_000, 126_400_000].map((n) => tokenText(n)), ['0', '9,532', '1.2 万', '130 万', '2,401 万', '1.26 亿'])
   assert.deepEqual([9532, 12_345, 1_300_000].map((n) => tokenText(n, 'en')), ['9,532', '12.3K', '1.3M'])
 })
 
@@ -208,4 +211,20 @@ test('no subscription, no sign-in and an API key are told apart', () => {
   assert.equal(claudeAccess({ tokenSource: 'none', apiKeySource: 'ANTHROPIC_API_KEY', apiProvider: 'firstParty' }), 'api')
   assert.equal(claudeAccess({ apiProvider: 'bedrock' }), 'api')
   assert.equal(claudeAccess({ email: 'a', subscriptionType: 'Claude Team', apiProvider: 'firstParty' }), 'none')
+})
+
+test('a hill passes through every day and never rises above or falls below its neighbours', () => {
+  const days = [[0, 200], [10, 20], [20, 20], [30, 180], [40, 200], [50, 200], [60, 90]] as const
+  const path = ridge(days), pieces = [...path.matchAll(/C([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)/g)].map((m) => m.slice(1).map(Number))
+  assert.ok(path.startsWith('M0,200C'))
+  assert.deepEqual(pieces.map((p) => [p[4], p[5]]), days.slice(1).map((d) => [...d]))
+  pieces.forEach(([, a, , b], i) => { const [low, high] = [days[i][1], days[i + 1][1]].sort((x, y) => x - y); for (const y of [a, b]) assert.ok(y >= low && y <= high, `${y} within ${low}–${high}`) })
+  assert.equal(ridge([]), '')
+  assert.match(band([[0, 1], [10, 2]], [[0, 5], [10, 5]]), /^M0,1C.*L10,5C.*0,5Z$/)
+})
+
+test('the lit part of the moon is as large as what is left', () => {
+  // Half a disc, and half an ellipse added to it or taken from it.
+  const lit = (share: number) => { const [, bulge, turn] = /A([\d.]+),50 0 0 (\d) 0,-50Z$/.exec(moon(share))!; return (50 + (turn === '0' ? 1 : -1) * Number(bulge)) / 100 }
+  for (const share of [0, .09, .5, .63, 1]) assert.equal(lit(share), share)
 })
