@@ -47,7 +47,7 @@ test('Markdown becomes text, never markup of its own', () => {
 
 test('the page about writing plugins keeps up with the application', () => {
   const text = pages.find((p) => p.slug === 'write-plugin')!.text
-  for (const [call, spec] of Object.entries(pluginCalls)) if (!('only' in spec)) assert.ok(text.includes('bohu.' + call.replace('agent.ready', 'agent.serve')), call)
+  for (const [call, spec] of Object.entries(pluginCalls)) if (!('only' in spec)) assert.ok(text.includes('bohu.' + call.replace('agent.ready', 'agent.serve').replace('plugins.use', 'use')), call)
   for (const field of Object.keys(pluginManifest.shape)) assert.ok(text.includes('`' + field + '`'), field)
   const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(text)![1])
   assert.deepEqual(lintManifest(example, (path) => path === 'ui/index.html').problems, [])
@@ -56,9 +56,9 @@ test('the page about writing plugins keeps up with the application', () => {
 test('the example with a page of its own works in the application as it is written', async () => {
   const text = pages.find((p) => p.slug === 'plugin-apps')!.text, code = (name: string) => new RegExp('```' + name + '\\n([\\s\\S]*?)```').exec(text)![1]
   assert.deepEqual(lintManifest(JSON.parse(code('json')), (path) => path === 'ui/index.html').problems, [])
-  const own = ['on', 'ready', 'look', 't', 'url', 'save']
+  const own = ['use', 'me', 'on', 'ready', 'look', 't', 'url', 'save']
   for (const [, name] of code('html').matchAll(/bohu\.([a-z]+(?:\.[a-z]+)?)(?=[.()])/g)) if (!own.includes(name.split('.')[0])) assert.ok(appCall(name), name)
   const { default: plugin } = await import('data:text/javascript,' + encodeURIComponent(code('js')))
   assert.deepEqual([typeof plugin.start, Object.keys(plugin.methods)], ['function', ['count']])
-  for (const call of Object.keys(pluginCalls)) assert.equal(text.includes('`bohu.' + call + '('), appCall(call), call)
+  for (const call of Object.keys(pluginCalls)) assert.equal(text.includes('`bohu.' + call.replace('plugins.use', 'use') + '('), appCall(call), call)
 })

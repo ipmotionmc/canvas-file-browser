@@ -2,6 +2,7 @@ import { networkInterfaces } from 'node:os'
 import { privateAddress, type PhoneStatus } from '@core/phone'
 import type { Broadcast, Registry } from '../host'
 import { phoneDevices } from './devices'
+import { phoneGuests } from './guests'
 import { phoneServer, type PhoneServerOptions } from './server'
 
 export const phonePort = 8799
@@ -12,7 +13,7 @@ export function localAddresses(all = networkInterfaces()) {
     .sort((a, b) => a.rank - b.rank).map(a => a.address)
 }
 
-export interface PhoneAccessOptions extends Omit<PhoneServerOptions, 'devices' | 'changed'> {
+export interface PhoneAccessOptions extends Omit<PhoneServerOptions, 'devices' | 'guests' | 'phones' | 'changed'> {
   directory: string
   /** Tells the computer's own windows. */
   notify: Broadcast
@@ -21,29 +22,34 @@ export interface PhoneAccessOptions extends Omit<PhoneServerOptions, 'devices' |
   addresses?: () => string[]
   bind?: string
 }
-/** Off until somebody turns it on, and off again the next time the application starts. Handlers are collected
+/** Off until somebody turns it on or shares a plugin, and off again the next time the application starts. Handlers are collected
  * from the start, so turning it on later offers the same ones as the windows have. */
 export function phoneAccess(o: PhoneAccessOptions) {
-  const devices = phoneDevices(o.directory), handlers = new Map<string, Parameters<Registry['handle']>[1]>()
+  const devices = phoneDevices(o.directory), guests = phoneGuests(o.directory), handlers = new Map<string, Parameters<Registry['handle']>[1]>()
   const addresses = o.addresses ?? localAddresses
-  let server: ReturnType<typeof phoneServer> | undefined, port = 0, chosen = '', error: string | undefined, busy: Promise<unknown> = Promise.resolve(), told = ''
+  /** `phones`: the user's own may come in. The server also runs while only plugins are shared. */
+  let phones = false, server: ReturnType<typeof phoneServer> | undefined, port = 0, chosen = '', error: string | undefined, busy: Promise<unknown> = Promise.resolve(), told = ''
   const status = (): PhoneStatus => {
     const all = server ? addresses() : [], address = all.includes(chosen) ? chosen : all[0]
-    return { on: !!server, addresses: all, devices: devices.list(id => server?.online(id) ?? false), requests: server ? devices.requests() : [], ...(error && { error }),
-      ...(address && { address: 'http://' + address + ':' + port, link: 'http://' + address + ':' + port + '/#pair=' + devices.code() }) }
+    return { on: !!server && phones, addresses: all, devices: devices.list(id => server?.online(id) ?? false), requests: server && phones ? devices.requests() : [], ...(error && { error }),
+      shares: server ? guests.shares().map(({ plugin, code }) => ({ plugin, ...(address && { link: 'http://' + address + ':' + port + '/#join=' + code }) })) : [], guests: guests.list(id => server?.online('guest:' + id) ?? false), joins: server ? guests.requests() : [],
+      ...(address && phones && { address: 'http://' + address + ':' + port, link: 'http://' + address + ':' + port + '/#pair=' + devices.code() }) }
   }
   const changed = () => {
     const next = status(), text = JSON.stringify(next)
-    o.awake?.(next.devices.some(d => d.online))
+    o.awake?.([...next.devices, ...next.guests].some(d => d.online))
     if (text === told) return
     told = text
     o.notify('phone:changed', next)
   }
   const once = <T>(work: () => Promise<T>) => { const next = busy.then(work, work); busy = next.catch(() => {}); return next }
   const stop = async () => { const old = server; server = undefined; devices.forget(); await old?.close() }
+  /** Runs as long as somebody may come in. */
+  const settle = async () => { if (phones || guests.shares().length) return start(); await stop() }
+  const out = (plugin: string) => { for (const guest of guests.list(() => false)) if (guest.plugins.includes(plugin)) server?.drop('guest:' + guest.id) }
   const start = async () => {
     if (server) return
-    const next = phoneServer({ ...o, devices, changed })
+    const next = phoneServer({ ...o, devices, guests, phones: () => phones, changed })
     for (const [channel, handler] of handlers) next.registry.handle(channel, handler)
     try { port = await next.listen(devices.port || phonePort, o.bind); devices.setPort(port); server = next; error = undefined }
     catch (e) { error = e instanceof Error ? e.message : String(e) }
@@ -60,7 +66,10 @@ export function phoneAccess(o: PhoneAccessOptions) {
     register({ handle }: Registry) {
       const act = (work: () => unknown) => async () => { await work(); changed(); return status() }
       handle('phone:status', status)
-      handle('phone:enable', (_, on: boolean) => once(on === true ? start : stop).then(act(() => {})))
+      handle('phone:enable', (_, on: boolean) => once(async () => { phones = on === true; if (!phones) { devices.forget(); for (const d of devices.list(() => false)) server?.drop(d.id) } await settle(); if (!server) phones = false }).then(act(() => {})))
+      handle('phone:share', (_, plugin: string, on: boolean) => once(async () => { if (on === true) guests.share(String(plugin)); else { out(String(plugin)); guests.unshare(String(plugin)) } await settle(); if (!server) guests.unshare(String(plugin)) }).then(act(() => {})))
+      handle('phone:admit', (_, id: string, allow: boolean) => act(() => guests.answer(String(id), allow === true))())
+      handle('phone:dismiss', (_, id: string, plugin?: string) => act(() => { server?.drop('guest:' + String(id)); guests.remove(String(id), typeof plugin === 'string' ? plugin : undefined) })())
       handle('phone:renew', act(() => devices.renew()))
       handle('phone:choose', (_, address: string) => act(() => { chosen = String(address) })())
       handle('phone:answer', (_, id: string, allow: boolean) => act(() => { for (const old of devices.answer(String(id), allow === true, addresses())) server?.drop(old) })())

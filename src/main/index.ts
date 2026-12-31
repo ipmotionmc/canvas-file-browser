@@ -107,6 +107,7 @@ const phonePage = async (path: string) => {
 }
 const phone = phoneAccess({
   directory: app.getPath('userData'), platform: process.platform, notify: toWindows, page: phonePage, inlineScripts: !!process.env.ELECTRON_RENDERER_URL,
+  shared: keys => workspace?.plugins.shared(keys) ?? [],
   serve: (...args) => workspace!.serve(...args), pluginOpen: token => workspace?.plugins.isOpen(token) ?? false,
   forward: { request: (...args) => workspace!.plugins.forward.request(...args), upgrade: (...args) => workspace!.plugins.forward.upgrade(...args) },
   root: () => workspace?.root ?? null, inside: async path => await workspace?.inside(path) ?? false, settle: settleDesk,

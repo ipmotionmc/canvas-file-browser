@@ -11,6 +11,7 @@ import { phoneChannels } from '../src/core/phone.ts'
 import { heldBy, lintManifest, may, opensOf, pointsOf, requiredPermissions, type PluginInfo, type PluginPage } from '../src/core/plugins.ts'
 import type { Caller } from '../src/main/host.ts'
 import { phoneDevices } from '../src/main/phone/devices.ts'
+import { phoneGuests } from '../src/main/phone/guests.ts'
 import { phoneServer } from '../src/main/phone/server.ts'
 import { serverTimes } from '../src/main/plugins/server.ts'
 import { PluginService } from '../src/main/plugins/service.ts'
@@ -351,7 +352,7 @@ test('a phone and the browser edition reach it at the address of the page', unix
   const devices = phoneDevices(dir), asked = devices.ask(devices.code(), 'iPhone', '127.0.0.1', '127.0.0.1')!
   devices.answer(asked.id, true)
   const got = devices.collect(asked.id); assert.ok(got.state === 'allowed')
-  const phone = phoneServer({ devices, platform: 'darwin', serve, pluginOpen, forward, page: async () => null, knows: () => true, root: () => a, inside: async () => true, conversation: () => undefined, receive: async () => '', settle: async () => {}, opened() {}, changed() {} })
+  const phone = phoneServer({ devices, guests: phoneGuests(dir), phones: () => true, shared: () => [], platform: 'darwin', serve, pluginOpen, forward, page: async () => null, knows: () => true, root: () => a, inside: async () => true, conversation: () => undefined, receive: async () => '', settle: async () => {}, opened() {}, changed() {} })
   for (const [name, handler] of handlers) phone.registry.handle(name, handler)
   const local = localServer({ publicDir: dir, platform: 'darwin', serve, pluginOpen, forward })
   await local.listen(0)

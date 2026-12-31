@@ -9,8 +9,18 @@ export type PhoneSessionEvent = AgentEvent & { patch?: { base: number; rev: numb
 export interface PhoneDevice { id: string; name: string; /** The computer's address it was let in at. Browsers keep a pass for that address only. */ address: string; addedAt: number; seenAt: number; online: boolean }
 /** Someone scanned the code. Both screens show the same number, so the right phone is let in. */
 export interface PhoneRequest { id: string; name: string; number: string; address: string }
+/** What the page of a colleague knows of a plugin. */
+export interface SharedPlugin { key: string; name: string; color?: string }
+/** A colleague, let in to these plugins and nothing else. */
+export interface PhoneGuest { id: string; name: string; plugins: string[]; addedAt: number; seenAt: number; online: boolean }
+export interface GuestRequest { id: string; name: string; plugin: string; number: string; address: string }
 export interface PhoneStatus {
+  /** For the user's own phones. */
   on: boolean
+  /** Plugins that are shared right now, and the link for each while there is a network. */
+  shares: { plugin: string; link?: string }[]
+  guests: PhoneGuest[]
+  joins: GuestRequest[]
   /** Where the phone goes, without the pairing code. Several when the computer is on several networks. */
   addresses: string[]
   address?: string
@@ -32,10 +42,12 @@ export const phoneChannels: ReadonlySet<string> = new Set([
   'agent:snapshot', 'agent:detect', 'agent:create', 'agent:models', 'agent:setModel', 'agent:setEffort', 'agent:rename', 'agent:send', 'agent:followUp',
   'agent:stop', 'agent:stopSequence', 'agent:approvalMode', 'agent:answer', 'agent:compact', 'agent:undoProject', 'agent:context', 'agent:referenceFiles', 'agent:pasteImages',
   'plugins:list', 'plugins:look', 'plugins:open', 'plugins:close', 'plugins:call', 'plugins:resolve', 'plugins:picture', 'plugins:keepPicture', 'plugins:plain', 'plugins:create',
-  'plugins:openApp', 'plugins:projectKinds', 'plugins:openProject', 'plugins:status', 'plugins:activity', 'plugins:report',
+  'plugins:openApp', 'plugins:use', 'plugins:projectKinds', 'plugins:openProject', 'plugins:status', 'plugins:activity', 'plugins:report',
   'skills:list', 'skills:allow', 'skills:save', 'skills:remove', 'skills:copy', 'skills:adopt',
   'projects:list', 'usage:read', 'runtime:status',
 ])
+/** All a colleague may ask for, and only about the plugins they were let in to. A new channel is closed to them until it is named here. */
+export const guestChannels: ReadonlySet<string> = new Set(['plugins:shared', 'plugins:openApp', 'plugins:close', 'plugins:call', 'plugins:use', 'plugins:look', 'plugins:report'])
 /** Events a phone hears. The rest is about windows, accounts and tools of the computer. */
 export const phoneEvents: ReadonlySet<string> = new Set([
   'fs:changed', 'canvas:activity', 'fs:taskProgress', 'agent:event', 'media:configured', 'plugins:changed', 'plugins:event', 'plugins:status', 'plugins:activity', 'skills:changed', 'usage:changed', 'project:changed', 'projects:changed', 'host:reload', 'host:hello',

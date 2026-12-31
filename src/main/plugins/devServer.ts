@@ -98,7 +98,7 @@ export function devServer(host: DevHost) {
     }
   }
   const server = createServer({ requestTimeout: 0 }, answer).on('upgrade', (req, socket, head) => {
-    const secret = req.url?.split('/')[1] ?? '', program = serverPath(req.url, '/' + secret + '/'), page = program && pages.get(program.token)
+    const secret = req.url?.split('/')[1] ?? '', program = serverPath(req.url, '/' + secret + '/'), page = program && pages.get(program.page)
     if (req.headers.host !== '127.0.0.1:' + port || !page || page.old || secrets.get(page.key) !== secret) return refuse(socket, '404 Not Found')
     void host.forward.upgrade(req, socket, head, program.token, program.path, 'computer').catch(() => socket.destroy())
   })

@@ -62,7 +62,9 @@ export default defineConfig({
       index:resolve(__dirname,'src/renderer/index.html'),
       history:resolve(__dirname,'src/renderer/history.html'),
       // What phones on the same network get. See src/main/phone.
-      web:resolve(__dirname,'src/renderer/web.html')
+      web:resolve(__dirname,'src/renderer/web.html'),
+      // And a colleague a plugin was shared with: that plugin and nothing else.
+      guest:resolve(__dirname,'src/renderer/guest.html')
     } } },
   },
 })

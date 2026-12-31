@@ -69,7 +69,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
       else if (typeof data.id === 'number' && typeof data.method === 'string' && Array.isArray(data.args)) void answer(data)
     }
     const look = pageLook()
-    frame.contentWindow!.postMessage({ bohu: 'connect', context: { target: { name: page.name, folder: page.folder, path: page.path }, theme: look.theme, locale: look.locale, readonly: page.readonly, device: phone ? 'phone' : 'computer' } }, '*', [channel.port2])
+    frame.contentWindow!.postMessage({ bohu: 'connect', context: { me: page.me, target: { name: page.name, folder: page.folder, path: page.path }, theme: look.theme, locale: look.locale, readonly: page.readonly, device: phone ? 'phone' : 'computer' } }, '*', [channel.port2])
     handlers.ready?.()
   }
   window.addEventListener('message', hello)

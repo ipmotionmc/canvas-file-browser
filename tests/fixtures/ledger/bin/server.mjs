@@ -39,7 +39,7 @@ const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x'), decoded = (name) => req.headers[name] && decodeURIComponent(req.headers[name])
   if (url.pathname.startsWith('/bohu/agent/') && req.method === 'POST') return void agent(req, res, url.pathname.slice(12), decoded('x-bohu-file'))
   switch (url.pathname) {
-    case '/who': return answer(res, { pid: process.pid, method: req.method, url: req.url, project: decoded('x-bohu-project'), file: decoded('x-bohu-file'), device: req.headers['x-bohu-device'], headers: req.headers, env: Object.keys(process.env), locale: BOHU_LOCALE })
+    case '/who': return answer(res, { from: req.headers['x-bohu-from'], user: req.headers['x-bohu-user'], called: decoded('x-bohu-user-name'), pid: process.pid, method: req.method, url: req.url, project: decoded('x-bohu-project'), file: decoded('x-bohu-file'), device: req.headers['x-bohu-device'], headers: req.headers, env: Object.keys(process.env), locale: BOHU_LOCALE })
     // Says how much has arrived so far, also while it is still coming in.
     case '/upload': {
       const hash = createHash('sha256')

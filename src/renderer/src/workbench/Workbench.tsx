@@ -33,6 +33,7 @@ import { PluginHint } from '../plugins/Offers'
 import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
 import { PluginCenter } from '../plugins/PluginCenter'
 import { AppLayer } from '../plugins/AppLayer'
+import { JoinRequests } from '../plugins/SharePlugin'
 import { leaveApp, pluginView, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
@@ -269,6 +270,7 @@ export function Workbench({
       {desktop && <UsageFeed />}
       {native && <LoginDialog />}
       {native && <PhoneRequests />}
+      {native && <JoinRequests />}
       {phone && <PhoneConnection />}
       {settings && <Settings start={settings} close={() => showSettings(false)} onRoot={onRoot} guide={() => { showSettings(false); hidePages(); startGuide() }} />}
       {native && root && <Guide root={root} open={onPick} />}

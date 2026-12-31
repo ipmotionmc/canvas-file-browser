@@ -243,6 +243,10 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     update: (key: string, seen: string[]): Promise<import('@core/plugins').PluginInfo[]> => ipc.invoke('plugins:update', key, seen),
     open: (key: string, view: string, path: string): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:open', key, view, path),
     /** A page of its own, which belongs to no project. */
+    /** Another plugin for an opened page. project: what the user chose for it, '' to ask again. */
+    use: (token: string, id: string, project?: string): Promise<import('@core/plugins').PluginLoan> => ipc.invoke('plugins:use', token, id, project),
+    /** For a colleague: the plugins they were let in to. */
+    shared: (): Promise<import('@core/phone').SharedPlugin[]> => ipc.invoke('plugins:shared'),
     openApp: (key: string, phone: boolean): Promise<import('@core/plugins').PluginPage> => ipc.invoke('plugins:openApp', key, phone),
     /** Plugins that can be installed from their makers' lists. */
     offers: (): Promise<import('@core/plugins').PluginOffer[]> => ipc.invoke('plugins:offers'),
@@ -358,6 +362,10 @@ export function createDesktopApi(ipc: Transport, { platform, shell, assets, file
     choose: (address: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:choose', address),
     answer: (id: string, allow: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:answer', id, allow),
     remove: (id: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:remove', id),
+    /** Lets colleagues ask for this one plugin, or ends it for all of them. */
+    share: (plugin: string, on: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:share', plugin, on),
+    admit: (id: string, allow: boolean): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:admit', id, allow),
+    dismiss: (id: string, plugin?: string): Promise<import('@core/phone').PhoneStatus> => ipc.invoke('phone:dismiss', id, plugin),
     listen: (fn: (status: import('@core/phone').PhoneStatus) => void) => {
       const handle = (_: unknown, status: import('@core/phone').PhoneStatus) => fn(status)
       ipc.on('phone:changed', handle)

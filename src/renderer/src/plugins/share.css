@@ -1,0 +1,37 @@
+/* Choosing where a plugin keeps its data, and sharing one with colleagues. */
+.wb-dialog:is(.use-dialog,.share-dialog) { width:min(460px,92vw); padding:0; }
+:is(.use-dialog,.share-dialog)>div { display:grid; gap:12px; width:100%; padding:22px 24px 20px; text-align:left; }
+:is(.use-dialog,.share-dialog) h3 { margin:0; font-size:16px; line-height:1.5; }
+:is(.use-dialog,.share-dialog) h4 { margin:6px 0 -4px; font-size:13px; font-weight:600; }
+:is(.use-dialog,.share-dialog) p { margin:0; color:var(--dim); font-size:13px; line-height:1.7; }
+:is(.use-dialog,.share-dialog) p[role=alert] { color:var(--night-warm,#a8481f); }
+:is(.use-dialog,.share-dialog) ul { list-style:none; margin:0; padding:0; }
+:is(.use-dialog,.share-dialog) footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }
+:is(.use-dialog,.share-dialog) :is(footer,.share-link) button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:0 15px; border:1px solid var(--edge); border-radius:9px; background:none; color:var(--ink); font:500 13px var(--font-ui); cursor:pointer; }
+:is(.use-dialog,.share-dialog) button.primary { border-color:var(--ui-solid,#197665)!important; background:var(--ui-solid,#197665)!important; color:#fff!important; }
+:is(.use-dialog,.share-dialog) button:disabled { opacity:.55; cursor:default; }
+:is(.use-dialog,.share-dialog) button>svg { width:15px; height:15px; flex:none; }
+.use-dialog ul { display:grid; gap:2px; max-height:min(320px,44vh); margin:0 -8px; overflow:auto; }
+.use-dialog li button { display:flex; align-items:center; gap:12px; width:100%; min-height:50px; padding:7px 10px; border:0; border-radius:10px; background:none; color:var(--ink); font:13.5px var(--font-ui); text-align:left; cursor:pointer; }
+.use-dialog li button:hover { background:var(--ui-hover,#e4eaef); }
+.use-dialog li button>:is(svg,.plugin-glyph) { width:18px; height:18px; flex:none; color:var(--tint,var(--ui-accent,#167c5f)); }
+.use-dialog li span { display:grid; min-width:0; }
+.use-dialog li :is(strong,small) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:500; }
+.use-dialog li small { color:var(--dim); font-size:11.5px; font-weight:400; }
+.share-dialog header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.share-dialog header button { display:grid; place-items:center; width:30px; height:30px; margin:-3px -6px 0 0; border:0; border-radius:8px; background:none; color:var(--dim); cursor:pointer; }
+.share-dialog header button:hover { background:var(--ui-hover,#e4eaef); }
+.share-dialog .share-notes { display:grid; gap:4px; padding-left:18px; list-style:disc; color:var(--dim); font-size:12.5px; line-height:1.6; }
+.share-link { display:flex; align-items:center; gap:18px; }
+.share-link .phone-code { width:132px; height:132px; }
+.share-link>div { display:grid; justify-items:start; gap:6px; min-width:0; }
+.share-link strong { font-size:14px; }
+.share-people li { display:flex; align-items:center; gap:11px; min-height:46px; border-top:1px solid var(--edge); font-size:13px; }
+.share-people li>svg { width:17px; height:17px; color:var(--dim); }
+.share-people span { flex:1; min-width:0; }
+.share-people small { display:block; color:var(--dim); font-size:11.5px; }
+.share-people small[data-on] { color:var(--ui-accent,#167c5f); }
+.share-people button { min-height:30px; padding:0 10px; border:0; border-radius:8px; background:none; color:var(--dim); font:12.5px var(--font-ui); cursor:pointer; }
+.share-people button:hover { background:var(--ui-hover,#e4eaef); }
+.share-dialog .share-stop { margin-right:auto; border-color:transparent!important; color:var(--night-warm,#a8481f)!important; }
+@media (max-width:520px) { .share-link { flex-direction:column; align-items:flex-start; } }
