@@ -13,6 +13,7 @@ import {
   videoSchema,
   audioSchema,
   statusSchema,
+  transcribeSchema,
   type SequenceInput,
   type ImageInput,
   type VideoInput,
@@ -40,6 +41,7 @@ interface SessionActions {
   video(input: VideoInput): Promise<MediaJobView>
   audio(input: AudioInput): Promise<MediaJobView>
   status(id: string, waitSeconds: number): Promise<MediaJobView>
+  transcribe(input: z.infer<typeof transcribeSchema>): Promise<import('./transcripts').TranscriptState>
 }
 
 // The caller binds the session and root. Neither is accepted from model arguments.
@@ -99,6 +101,7 @@ export function createMediaBridge(actions: SessionActions): MediaToolBridge {
         } else if (name === 'media_generate_image') value = await actions.image(imageSchema.parse(input))
         else if (name === 'media_generate_audio') value = await actions.audio(audioSchema.parse(input))
         else if (name === 'media_generate_video') value = await actions.video(videoSchema.parse(input))
+        else if (name === 'media_transcribe') value = await actions.transcribe(transcribeSchema.parse(input))
         else if (name === 'media_job_status') {
           const args = statusSchema.parse(input)
           value = await actions.status(args.jobId, args.waitSeconds ?? 0)

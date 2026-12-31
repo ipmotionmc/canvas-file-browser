@@ -256,6 +256,17 @@ interface DraftReferences {
   target?: () => MediaRect | null | undefined
 }
 
+/** A point on the screen for somebody's cursor. */
+export interface CursorPlace {
+  x: number; y: number; width: number; height: number
+  /** What it carries right now, so that a new item is a new way to go. */
+  held?: string
+  /** The items it is at, and whether they are the ones asked for rather than the folder they are in. */
+  on: string; there: boolean
+  /** Around them, where any of it can be seen. */
+  box?: MediaRect
+}
+
 export class CanvasEngine {
   private readonly frames: DemandFrames
   readonly layoutEditor: LayoutEditor
@@ -3324,30 +3335,38 @@ export class CanvasEngine {
     return { data: sheet.toDataURL('image/jpeg', .86).split(',')[1], width, height, shown }
   }
 
-  /** Where the cursor of an agent points when it works on these items: a point on the screen, even outside the visible part. */
-  cursorPoint(paths: string[], actor?: string): { x: number; y: number; width: number; height: number; key: string } | null {
+  /** Where somebody who works on these items is on the screen, even outside the visible part. Nothing when none of them is on the canvas. */
+  cursorPlace(paths: string[], actor?: string): CursorPlace | null {
     const root = this.root?.entry?.path
     if (!root || !this.VW || !this.VH) return null
+    const screen = { width: this.VW, height: this.VH }
     const held = actor && this.agentMotion.size ? this.agentMotion.held(actor, now()) : undefined
     if (held?.node.parent && this.attached(held.node)) {
       const c = this.camInFrame(this.cam, held.node.parent), r = held.rect, at = held.corner ? 1 : .6
-      return { x: (r.x + r.w * at - c.ox) * c.z + this.VW / 2, y: (r.y + r.h * at - c.oy) * c.z + this.VH / 2, width: this.VW, height: this.VH, key: held.key }
+      return { x: (r.x + r.w * at - c.ox) * c.z + this.VW / 2, y: (r.y + r.h * at - c.oy) * c.z + this.VH / 2, ...screen, held: held.key, on: '', there: true }
     }
-    const boxes: MediaRect[] = []
-    for (const path of paths.slice(0, 40)) {
-      // Inside a folder that has not been opened, the folder is what can be pointed at.
-      for (let at = path; under(root, at) && at !== root; at = at.replace(/[/\\][^/\\]+$/, '')) {
-        const node = this.findLoaded(at)
-        if (node) { boxes.push(this.visibleRect(node, this.screenRect(node))); break }
-      }
-    }
-    if (!boxes.length && !paths.includes(root)) return null
-    if (!boxes.length) return { x: this.VW / 2, y: this.VH * .4, width: this.VW, height: this.VH, key: '' }
+    // A whole folder full: the folder says it better, and is found faster, than each of its files.
+    const parents = paths.length > 40 ? [...new Set(paths.map(folderOf))].filter(path => path !== root) : [], many = paths.length > 40 && !parents.length
+    const wanted = parents.length ? parents : paths.slice(0, 40), boxes: MediaRect[] = [], on: string[] = []
+    const add = (path: string) => { const node = this.findLoaded(path); if (node) { boxes.push(this.visibleRect(node, this.screenRect(node))); on.push(path) } return !!node }
+    for (const path of wanted) if (path !== root) add(path)
+    const there = boxes.length > 0
+    // Inside a folder that has not been opened, or not on the canvas yet: the folder is what can be pointed at. Paths that are
+    // gone, as after a move, say nothing once others are found.
+    if (!there) for (const path of wanted) for (let at = folderOf(path); under(root, at) && at !== root && !add(at);) at = folderOf(at)
+    if (!boxes.length) return null
     const box = selectionBounds(boxes)
     // A folder that is larger than the screen is pointed at where it can be seen.
     const x0 = Math.max(box.x, 0), y0 = Math.max(box.y, 0), x1 = Math.min(box.x + box.w, this.VW), y1 = Math.min(box.y + box.h, this.VH)
     const seen = x1 > x0 && y1 > y0
-    return { x: seen ? x0 + (x1 - x0) * .62 : box.x + box.w / 2, y: seen ? y0 + (y1 - y0) * .6 : box.y + box.h / 2, width: this.VW, height: this.VH, key: '' }
+    return { x: seen ? x0 + (x1 - x0) * .62 : box.x + box.w / 2, y: seen ? y0 + (y1 - y0) * .6 : box.y + box.h / 2, ...screen, on: on.join('\n'), there, ...(seen && !many && { box }) }
+  }
+  /** Whether one of these is known not to exist: its folder has been read and does not have it. */
+  lacks(paths: string[]) {
+    return paths.slice(0, 40).some(path => {
+      const folder = this.findLoaded(folderOf(path))
+      return folder?.state === 'loaded' && !!folder.children && !folder.children.some(c => c.virtual) && !this.findLoaded(path)
+    })
   }
 
   /** Shows what an agent changed, without moving the view. */
@@ -4841,6 +4860,8 @@ export class CanvasEngine {
     } else if (!this.frames.pending) this.frames.at(this.lastStats + 160)
   }
 }
+
+const folderOf = (path: string) => path.replace(/[/\\][^/\\]+$/, '')
 
 /** target 是否等于 p 或在 p 之下 */
 function under(p: string, target: string) {

@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import type { Seed } from '@core/seed'
 import type { Broadcast, Registry } from '../host'
 import { within } from './files'
@@ -35,6 +35,10 @@ export function registerSeedIpc(
   handle('seeds:attach', (_, path: string, seed: Seed) => media.archive.attach(root(), path, seed))
   handle('seeds:history', (_, path: string) => media.archive.history(root(), path))
   handle('seeds:snapshot', (_, id: string, i: number) => media.archive.snapshot(root(), id, i))
+  handle('seeds:transcribe', async (_, path: string, speakers?: boolean) => {
+    const base = root(), files = await media.transcribe(base, relative(base, path), speakers === true)
+    return { ...files, transcript: join(base, files.transcript), subtitles: join(base, files.subtitles) }
+  })
   handle('seeds:resume', async (_, id: string) => {
     await media.resume(root(), id)
   })

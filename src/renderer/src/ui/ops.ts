@@ -1,7 +1,8 @@
 import { hiddenInProject } from '@core/folderVisibility'
 import { usePreferences } from '../preferences/store'
+import { translate } from '../preferences/translate'
 import { upload } from '../sources/cloud'
-import { host, desktop, native, phone } from '../sources/runtime'
+import { host, desktop, native, phone, seedHost } from '../sources/runtime'
 import { pickFiles, uploadFromPhone } from '../sources/phone'
 import { entryRevision, type Entry } from '@core/types'
 import { parentPath } from '@core/fileGroup'
@@ -11,8 +12,8 @@ import { nodeTitle } from '@core/seed'
 import { taskFinished } from '@core/fileTask'
 import { creators } from '../plugins/store'
 import { FILE_TEMPLATES, type NewFileKind } from '@core/fileTemplates'
-import { showCanvasMenu } from './CanvasMenu'
-import { addMenu, fileMenu, type FileMenuContext } from './fileMenu'
+import { showCanvasMenu, showPopup } from './CanvasMenu'
+import { addMenu, fileMenu, transcriptItems, type FileMenuContext } from './fileMenu'
 import { engine } from '../App'
 import { useUi } from './store'
 import { addNode, settleComposer, type NodeKind } from '../workbench/mediaNode'
@@ -442,6 +443,27 @@ export async function trash(entry: Entry) {
   })
 }
 
+/** The words of a recording or a video, saved beside it. The list of generations shows how far it is. */
+async function transcribe(entry: Entry, speakers: boolean) {
+  const root = useUi.getState().root?.path
+  toast('正在把语音转成文字，进度在「生成任务」里')
+  try {
+    const { transcript } = await seedHost.transcribe!(entry.path, speakers)
+    // The project may have been changed meanwhile; the files are in the one it started in.
+    if (useUi.getState().root?.path !== root) return
+    await engine?.refresh([dirOf(entry.path)])
+    toast('文字稿和字幕已保存在原文件旁边', { kind: 'ok', goto: transcript })
+  } catch (error) {
+    toast((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, ''), { kind: 'bad' })
+  }
+}
+/** The same choice as in the file's menu, below a button. */
+export async function transcriptMenu(entry: Entry, button: HTMLElement) {
+  const tr = (text: string) => translate(usePreferences.getState().locale, text), box = button.getBoundingClientRect()
+  const id = await showPopup(transcriptItems.map(item => ({ ...item, label: tr(item.label) })), box.left, box.bottom + 6, { label: tr('语音转文字') })
+  if (id) void transcribe(entry, id === 'transcribe-speakers')
+}
+
 /** The menu behind a double-click on blank canvas. */
 export async function addAt(dir: Entry, point: { x: number; y: number }) {
   const state = useUi.getState(), active = engine
@@ -514,6 +536,7 @@ export async function contextMenu(ctx: FileMenuContext) {
       case 'open': { const error = await host.open(t.path); if (error) toast(error, { kind: 'bad' }); break }
       case 'reveal': await host.reveal(t.path); break
       case 'enter': await jumpToPath(t.path); break
+      case 'transcribe': case 'transcribe-speakers': void transcribe(t, id === 'transcribe-speakers'); break
       case 'copy-path': await host.copyText(t.path); toast('已复制路径'); break
       case 'copy-files': await copyFiles(t, 'copy'); break
       case 'cut': await copyFiles(t, 'cut'); break

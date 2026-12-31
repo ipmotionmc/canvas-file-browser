@@ -44,7 +44,7 @@ type bill struct {
 	kind    string
 	model   model
 	size    string // image size or video resolution
-	seconds int    // video length; -1 lets the model decide
+	seconds int    // video length, -1 lets the model decide; or a recording's
 }
 
 type billed interface{ bill() bill }
@@ -84,6 +84,9 @@ func (c *Config) price(b bill) (int64, *Failure) {
 	if !ok {
 		return 0, invalid(b.model.Label + " 的这个规格还没有定价，暂时不能用唐伯虎账号生成")
 	}
+	if b.kind == "transcript" {
+		return (rate*int64(b.seconds) + 59) / 60, nil
+	}
 	if b.kind == "audio" {
 		// The length is only known once the track is made: hold the longest, settle what was made.
 		return rate * audioMinutes, nil
@@ -104,7 +107,7 @@ type charge struct {
 	User   string    `json:"user"`
 	Device string    `json:"device"` // the device token's hash, to know its owner without asking
 	Held   int64     `json:"held"`
-	Rate   int64     `json:"rate"` // per second for a video, per minute for audio
+	Rate   int64     `json:"rate"` // per second for a video, per minute for audio and transcripts
 	At     time.Time `json:"at"`
 }
 
@@ -163,9 +166,13 @@ func (s *service) hold(ctx context.Context, device string, b bill, title string)
 			ID string `json:"id"`
 		} `json:"user"`
 	}
+	kind := b.kind
+	if kind == "transcript" {
+		kind = "audio" // the quota center knows pictures, videos and audio; the title says which it was
+	}
 	// A caller who leaves mid-hold must not leave a hold this service never heard back about.
 	status, code, message, detail, err := s.site.call(context.WithoutCancel(ctx), "hold", map[string]any{
-		"device_token": device, "amount": amount, "kind": b.kind, "model": b.model.ID, "title": title}, &out)
+		"device_token": device, "amount": amount, "kind": kind, "model": b.model.ID, "title": title}, &out)
 	switch {
 	case err != nil || status >= 500:
 		slog.Warn("media hold failed", "status", status, "error", err)
@@ -222,6 +229,9 @@ func (s *service) finish(c *charge, bad *Failure) {
 		s.end(c, false, nil, bad.Message)
 	}
 }
+
+// metered work is charged by what the provider measured once it is done.
+type metered interface{ used(*charge) *int64 }
 
 // used is what a finished track costs: its length at the minute rate, rounded
 // up to a whole credit. Nil, which settles the whole hold, when Ark gave no length.
