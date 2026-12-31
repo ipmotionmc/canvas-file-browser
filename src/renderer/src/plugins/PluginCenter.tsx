@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AppWindow, ArrowLeft, FolderOpen, Hammer, LoaderCircle, Search, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, ChevronDown, FolderOpen, FolderPlus, Hammer, LoaderCircle, Search, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
 import { permissionLabels, type PluginInfo, type PluginProgress } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { useT } from '../preferences/i18n'
@@ -9,6 +9,8 @@ import { AGENT_LABELS } from '@core/agent'
 import { useAgent } from '../agent/store'
 import { useUi, workspaceReference } from '../ui/store'
 import { confirmed } from '../ui/confirm'
+import { newKinds } from '../projects/kinds'
+import { newProject, useProjects } from '../projects/store'
 import { engine } from '../App'
 import { Art } from './Art'
 import { PluginIcon, tintOf } from './look'
@@ -93,7 +95,7 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
       <button aria-label={tr('关闭')} onClick={close}><X /></button>
     </header>
     <main>
-      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} arriving={known.find((o) => o.official && 'builtin:' + o.id === active.key)?.progress} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={native && (active.scope === 'user' || active.scope === 'builtin' && known.some((o) => o.official && o.id === active.id)) ? () => void remove(active) : undefined} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
+      {building ? <Build key={building.name + building.wish} tr={tr} from={building} done={close} onRoot={onRoot} /> : active ? <Detail plugin={active} onRoot={onRoot} arriving={known.find((o) => o.official && 'builtin:' + o.id === active.key)?.progress} asking={asking} ask={ask} error={error} toggle={() => toggle(active)} enable={() => void enable(active, true)} update={() => update(active)} resume={() => resume(active)} remove={native && (active.scope === 'user' || active.scope === 'builtin' && known.some((o) => o.official && o.id === active.id)) ? () => void remove(active) : undefined} unlink={() => { closeApp(active.key); select(undefined); void enable(active, false) }} /> : points ? <PermissionCenter select={select} /> : <>
         <div className="skill-intro">
           <div><h1>{tr('插件')}</h1><p>{tr('插件可以有自己的界面，挂在侧边栏里，也可以让特殊的文件有自己的查看和编辑方式。')}</p></div>
           <div className="plugin-start"><button onClick={() => usePlugins.setState({ points: true })}><ShieldCheck />{tr('权限')}</button>{native && <button onClick={() => void open()}><FolderOpen />{tr('打开源码目录')}</button>}<button className="primary" onClick={() => offerPlugin()}><Hammer />{tr('让 Agent 写一个')}</button></div>
@@ -132,14 +134,15 @@ function Kinds({ list, most = 99 }: { list: string[]; most?: number }) {
   return list.length ? <div className="plugin-kinds">{list.slice(0, most).map((kind) => <span key={kind}>{tr(kind)}</span>)}{list.length > most && <span>+{list.length - most}</span>}</div> : null
 }
 
-function Detail({ plugin, arriving, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; /** A newer version of it. */ arriving?: PluginProgress; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; /** Not for one that comes with a project, or that only this computer can remove. */ remove?: () => void; unlink: () => void }) {
+function Detail({ plugin, onRoot, arriving, asking, ask, error, toggle, enable, update, resume, remove, unlink }: { plugin: PluginInfo; onRoot: (entry: Entry) => void; /** A newer version of it. */ arriving?: PluginProgress; asking: boolean; ask: (on: boolean) => void; error: string; toggle: () => void; enable: () => void; update: () => Promise<void>; resume: () => void; /** Not for one that comes with a project, or that only this computer can remove. */ remove?: () => void; unlink: () => void }) {
   const [updating, setUpdating] = useState(false)
-  const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app
+  const tr = useT(), kinds = opens(plugin), made = plugin.manifest?.views.flatMap((v) => v.create ?? []) ?? [], about = aboutOf(plugin), app = !!plugin.manifest?.app, kind = useProjects((s) => newKinds(s.kinds).some((k) => k.key === plugin.key))
   return <article className="plugin-detail" data-state={plugin.state} style={tintOf(plugin)}>
     <Art plugin={plugin} />
     <div className="plugin-title"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
       <div><h1>{nameOf(plugin)}</h1><small>{[tr(scopes[plugin.scope]), plugin.manifest?.version, plugin.dev && plugin.scope !== 'dev' && tr('开发中')].filter(Boolean).join(' · ')}</small></div>
       {app && plugin.state === 'on' && <button className="primary" onClick={() => showApp(plugin.key)}><AppWindow />{tr('打开')}</button>}
+      {plugin.state === 'on' && native && kind && <button className={app ? undefined : 'primary'} aria-haspopup="menu" onClick={(e) => void newProject(e.currentTarget, tr, undefined, onRoot, plugin.key)}><FolderPlus />{tr('新建项目')}<ChevronDown /></button>}
       {plugin.dev && <button onClick={resume}><Hammer />{tr('继续开发')}</button>}
       {plugin.state !== 'invalid' && !asking && <Switch plugin={plugin} toggle={toggle} />}</div>
     {about && <p className="plugin-about">{about}</p>}

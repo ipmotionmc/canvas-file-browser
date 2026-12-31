@@ -5,7 +5,7 @@ import { useT } from '../preferences/i18n'
 import { useBack } from './nav'
 import { useSheetDrag } from './sheet'
 
-type Command = Exclude<MenuItem, { type: 'separator' }>
+type Command = Exclude<MenuItem, { type: string }>
 const mark = /\s*✓$/
 
 /** Every menu on a phone: at the bottom, where the thumb is. A submenu takes the place of the list instead of opening beside it. */

@@ -157,10 +157,10 @@ function registerNative(workspace: Workspace) {
     return picked.canceled ? null : picked.filePaths[0] ?? null
   })
   // One window of the system asks for both the name and the place.
-  ipcMain.handle('projects:create', async (event, key: string) => {
-    const { projects } = workspace, { title } = projects.kind(key)
-    const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
-    return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key)
+  ipcMain.handle('projects:create', async (event, key: string, chosen?: { name: string; content: string }) => {
+    const { projects } = workspace, title = key ? projects.kind(key).title : '项目', content = chosen ? String(chosen.content) : undefined
+    const picked = await dialog.showSaveDialog(mainWindow(event), { title: '新建' + title, defaultPath: join(await projects.place(), chosen && projects.named(chosen.name) || '未命名'), nameFieldLabel: '项目名称：', buttonLabel: '新建', properties: ['createDirectory', 'dontAddToRecent'] })
+    return picked.canceled || !picked.filePath ? null : projects.create(dirname(picked.filePath), basename(picked.filePath), key, content)
   })
   ipcMain.handle('projects:adopt', async (event, key: string) => {
     const { projects } = workspace, { title, files } = projects.kind(key), extensions = files.flatMap(pattern => /^\*\.([^*?.]+)$/.exec(pattern)?.[1] ?? [])
@@ -257,7 +257,7 @@ async function startWorkspace() {
   const dev = !!process.env.NODE_ENV_ELECTRON_VITE, online = app.isPackaged || dev
   const host = workspace = new Workspace({
     userData, registry, broadcast, documents: app.getPath('documents'), assets: 'cfb://', thumbnail, shrink: shrinkPicture,
-    plugins: { version, owner: () => phone.owner() || userInfo().username, gone: phone.gone, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
+    plugins: { version, owner: () => phone.owner() || userInfo().username, key: name => vault.derive('plugin ' + name), gone: phone.gone, pages: token => 'cfb://plugin-' + token + '/', origins: token => 'cfb://plugin-' + token + '/', forget: forgetPage, 
       // Run from the sources it is the same as installed, except that our plugins can be the ones in the repository. Tests name a server of their own.
       offers: process.env.BOHU_PLUGIN_OFFERS ? JSON.parse(process.env.BOHU_PLUGIN_OFFERS) : online ? offered : [],
       ...(process.env.BOHU_LOCAL_PLUGINS && (dev || !app.isPackaged) ? { builtin: join(__dirname, '../plugins') } : { cloud: online ? { app: version, publicKey: pluginPublicKey } : process.env.BOHU_PLUGIN_CLOUD ? JSON.parse(process.env.BOHU_PLUGIN_CLOUD) : undefined }) }, clipboard: fileClipboard, skillLibrary: join(__dirname, '../skills'),

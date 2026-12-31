@@ -174,9 +174,12 @@ test('what else tells that a plugin was used', async t => {
 })
 
 test('the rights of ours come with our signature, not with the name', async t => {
-  const { publish, start, userData, put, folder } = await setup(t, { used: false })
-  // The same files, put where plugins of the user are, and where ours would be, without a list that names them.
+  const { publish, start, userData, put, folder, served } = await setup(t, { used: false })
+  // The same files, put where plugins of the user are, and where ours would be, without a list that names them. With one
+  // the client would install it by itself, a moment after it started.
   await publish('1.0.0')
+  const list = served.get('index.json')!
+  served.delete('index.json')
   await put(join(userData, 'plugins/demo'), files('1.0.0')); await put(join(folder, 'demo/1.0.0'), files('1.0.0'))
   await put(join(userData), { 'plugins-more.json': JSON.stringify({ version: 1, own: ['demo'] }) })
   let app = await start()
@@ -187,7 +190,8 @@ test('the rights of ours come with our signature, not with the name', async t =>
   assert.deepEqual([page.bare, page.origin, page.key], [undefined, undefined, 'user:demo'])
   await app.service.dispose()
   // With the list, only files that are exactly the published ones.
-  await fs.writeFile(join(folder, 'demo/1.0.0/ui/index.html'), 'other')
+  served.set('index.json', list)
+  await put(join(folder, 'demo/1.0.0'), files('1.0.0', {}, 'other'))
   app = await start()
   await app.refresh()
   assert.match(await fs.readFile(join(folder, 'demo/1.0.0/ui/index.html'), 'utf8'), /1\.0\.0/, 'fetched again')

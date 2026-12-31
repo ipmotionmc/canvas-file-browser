@@ -21,7 +21,7 @@ export const serverTimes = {
 export interface ServerAddress { port: number; token: string }
 export interface ServerHooks {
   /** The program from the copy that was agreed to, and a folder it may write into. */
-  prepare(plugin: ActivePlugin): Promise<{ program: string; data: string; locale: string }>
+  prepare(plugin: ActivePlugin): Promise<{ program: string; data: string; locale: string; /** Its own, for what it keeps secret on the disk. */ key?: string }>
   /** How many pages it has right now. */
   pages(key: string): number
   /** Whether the user has projects this plugin shows. */
@@ -100,10 +100,10 @@ export class PluginServer {
     address.catch((error: Error) => { if (turn === this.turn) this.down(error.message, '没有启动') })
   }
   private async run(turn: number) {
-    const { program, data, locale } = await this.hooks.prepare(this.plugin)
+    const { program, data, locale, key: secret } = await this.hooks.prepare(this.plugin)
     if (turn !== this.turn) throw Error('程序已停止')
     const { key } = this.plugin, token = randomBytes(32).toString('hex')
-    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => KEEP.test(name) || HOMES.test(name))), BOHU_SERVER: '1', BOHU_DATA: data, BOHU_TOKEN: token, BOHU_LOCALE: locale }
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => KEEP.test(name) || HOMES.test(name))), BOHU_SERVER: '1', BOHU_DATA: data, BOHU_TOKEN: token, BOHU_LOCALE: locale, ...(secret && { BOHU_KEY: secret }) }
     return new Promise<ServerAddress>((resolve, reject) => {
       // Its own group, so programs it started end with it. Its input stays open for as long as this process lives.
       const child = this.child = spawn(program, [], { cwd: data, env, stdio: 'pipe', windowsHide: true, detached: process.platform !== 'win32' })
