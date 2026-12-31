@@ -1326,6 +1326,7 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "写下输入素材、执行步骤和期望的结果…": ["Describe the inputs, steps and expected result…", "寫下輸入素材、執行步驟和期望的結果…"],
   "保存技能": ["Save skill", "儲存技能"],
   "取消": ["Cancel", "取消"],
+  "排队": ["Queue", "排隊"],
   "可以选多项": ["You can pick more than one", "可以選多項"],
   "推荐": ["Recommended", "推薦"],
   "其他": ["Other", "其他"],
