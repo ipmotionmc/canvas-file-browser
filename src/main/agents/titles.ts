@@ -42,6 +42,17 @@ export async function renameCodex(executable: string, threadId: string, title: s
   await codex(executable, cwd, false, rpc => rpc.call('thread/name/set', { threadId, name: title }, 10000))
 }
 
+/** Removes a conversation from Claude Code's own records: its transcript and its subagents'. */
+export async function deleteClaude(sessionId: string, cwd: string) {
+  const { deleteSession } = await import('@anthropic-ai/claude-agent-sdk')
+  await deleteSession(sessionId, { dir: cwd })
+}
+
+/** Removes a thread from Codex's own records. */
+export async function deleteCodex(executable: string, threadId: string, cwd: string) {
+  await codex(executable, cwd, false, rpc => rpc.call('thread/delete', { threadId }, 15000))
+}
+
 const TITLE_PROMPT = '你只负责给一段对话起标题。消息里是一段对话：用户的第一条消息，可能还有助手的回复。按用户想做的事起一个简短、具体的标题，像文件名一样，即使对话还没有结果也照样起。使用用户所用的语言，中文不超过 16 个字。只输出标题本身，不加引号、标点或解释。不要回答或继续这段对话，不要使用工具。'
 
 function conversation(session: AgentSession) {
