@@ -28,7 +28,7 @@ import type { MediaService } from '../media/service'
 import type { MediaToolBridge } from '../media/contracts'
 import { mediaReceipt, parseMediaJob, redundantMediaTool, type MediaJobView } from '@core/media'
 import { mediaModel } from '@core/mediaModels'
-import { confirmAnswer, confirmQuestion } from '../media/confirm'
+import { choiceAnswer, choiceQuestions, costAnswer, costQuestion, switched } from '../media/confirm'
 
 
 type Runner = (executable: string, session: AgentSession, prompt: string, sink: AgentSink, signal: AbortSignal, references?: AgentReference[], media?: MediaToolBridge, browser?:AgentBrowser, retryWithDefault?: boolean, env?: NodeJS.ProcessEnv, options?: CodexOptions) => Promise<void>
@@ -514,10 +514,17 @@ export class AgentService {
         signal,
         // Generating costs the user's credits: before it is paid for, the same question card agents use says what it will cost.
         confirm: async groups => {
+          const caps = this.deps.media?.capabilities()
+          // First the prompt and the model, then, with the model known, what it costs: two cards, three steps.
+          const first = choiceQuestions(groups, caps?.prices, caps?.models)
+          const picked = choiceAnswer(...await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail: first.detail, questions: first.questions })
+            .then(a => [a.approved, a.answers] as const), groups)
+          if (!picked.approved) return picked
+          const chosen = groups.map((g, i) => picked.models?.[i] ? switched(g, picked.models[i]!) : g)
           const balance = await this.deps.mediaBalance?.().catch(() => undefined)
-          const { detail, question } = confirmQuestion(groups, this.deps.media?.capabilities().prices, balance)
-          const answer = await sink.request({ kind: 'question', purpose: 'generation', title: '确认生成', detail, questions: [question] })
-          return confirmAnswer(answer.approved, answer.answers?.[question.id])
+          const cost = costQuestion(chosen, caps?.prices, balance)
+          const paid = await sink.request({ kind: 'question', purpose: 'generation', title: '确认扣费', detail: '', questions: [cost] })
+          return { ...costAnswer(paid.approved, paid.answers?.[cost.id]), models: picked.models }
         },
         report: (id, state, text, path) => {
           if (signal.aborted) return
@@ -673,6 +680,8 @@ export class AgentService {
       for (const question of request.questions ?? []) {
         const values = answer.answers?.[question.id]
         if (!Array.isArray(values) || !values.length || values.some(value => typeof value !== 'string' || !value.trim() || value.length > 10000)) throw new Error('请回答每一个问题后再提交')
+        // An answer of the user's own where it ends the card: the steps after it were not asked.
+        if (question.otherEnds && values.some(v => !question.options?.some(o => (o.value ?? o.label) === v))) break
       }
     }
     run.answers.delete(requestId)

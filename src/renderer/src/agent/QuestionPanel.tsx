@@ -27,11 +27,15 @@ export function QuestionPanel({ request, answer }: {
   const [step, setStep] = useState(0), [replies, setReplies] = useState<Record<string, Reply>>({})
   const [focus, setFocus] = useState<string>(), [sending, setSending] = useState(false), [error, setError] = useState('')
   const q = questions[step], reply = q && (replies[q.id] ?? { picked: [], own: '' })
-  const last = step >= questions.length - 1
+  // Words of the user's own end the card where the question says so: the steps after it are not asked.
+  const ends = !!q?.otherEnds && !!reply?.picked.includes(OTHER)
+  const last = step >= questions.length - 1 || ends
   const set = (next: Reply) => setReplies(all => ({ ...all, [q.id]: next }))
   const respond = async (approved: boolean) => {
     setSending(true); setError('')
-    const answers = Object.fromEntries(questions.map(item => [item.id, replies[item.id] ? values(item, replies[item.id]) : []]))
+    // Steps after one that ended the card are left out.
+    const asked = ends ? questions.slice(0, step + 1) : questions
+    const answers = Object.fromEntries(asked.map(item => [item.id, replies[item.id] ? values(item, replies[item.id]) : []]))
     try { await answer(approved, answers) }
     catch (e) { setError(reason(e)); setSending(false) }
   }
@@ -80,7 +84,7 @@ export function QuestionPanel({ request, answer }: {
       <button type="button" disabled={sending} onClick={() => void respond(false)}>{tr(request.purpose === 'generation' ? '取消' : '跳过')}</button>
       {step > 0 && <button type="button" disabled={sending} onClick={() => setStep(step - 1)}>{tr('上一步')}</button>}
       {last
-        ? <button type="button" className="primary" disabled={sending || !questions.every(item => answered(item, replies[item.id]))} onClick={() => void respond(true)}>{tr('提交')}</button>
+        ? <button type="button" className="primary" disabled={sending || !questions.slice(0, step + 1).every(item => answered(item, replies[item.id]))} onClick={() => void respond(true)}>{tr('提交')}</button>
         : <button type="button" className="primary" disabled={!answered(q, reply)} onClick={() => setStep(step + 1)}>{tr('下一步')}</button>}
     </div>
   </section>

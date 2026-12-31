@@ -106,9 +106,11 @@ export function answeredQuestions(request: Pick<AgentRequest, 'kind' | 'title' |
   if (request.kind !== 'question' || !request.questions?.length) return
   return {
     title: request.title, ...(!answer.approved && { skipped: true }), ...(request.purpose && { purpose: request.purpose }),
-    questions: request.questions.map(q => ({ question: q.question, ...(q.header && { header: q.header }),
+    // Steps after one the user ended the card with were never asked.
+    questions: request.questions.filter(q => !answer.approved || !answer.answers || q.id in answer.answers).map(q => ({ question: q.question, ...(q.header && { header: q.header }),
       // A secret is never written into the conversation.
-      answer: !answer.approved ? [] : q.secret ? ['••••••'] : (answer.answers?.[q.id] ?? []).map(a => a.slice(0, 2000)).slice(0, 20) })),
+      // An option answers with its value; the record shows it as the user saw it.
+      answer: !answer.approved ? [] : q.secret ? ['••••••'] : (answer.answers?.[q.id] ?? []).map(a => (q.options?.find(o => o.value === a)?.label ?? a).slice(0, 2000)).slice(0, 20) })),
   }
 }
 /** The same in plain words, for search, export and anything that reads only the text. */
@@ -146,6 +148,8 @@ export interface AgentQuestion {
   otherLabel?: string
   otherHint?: string
   otherPlaceholder?: string
+  /** An answer of the user's own here ends the card: the steps after it are not asked. */
+  otherEnds?: boolean
 }
 export type ApprovalMode = 'ask' | 'turn' | 'session'
 const recommended = /\s*[(（]\s*(recommended|推荐)\s*[)）]\s*$/i
