@@ -527,6 +527,11 @@ func TestQiniu(t *testing.T) {
 		}
 	}
 	lock.Unlock()
+	away := *q
+	away.Download = "http://127.0.0.1:1"
+	if _, err := away.Open(context.Background(), "u_anna/x.html"); err == nil || strings.Contains(err.Error(), "token=") {
+		t.Fatal("a signed link must not get into the log:", err)
+	}
 	r.call(anna, "DELETE", "/_/v1/works/"+done["work"].(map[string]any)["id"].(string), nil)
 	r.srv.sweep(context.Background())
 	lock.Lock()

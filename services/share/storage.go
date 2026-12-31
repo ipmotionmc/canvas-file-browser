@@ -190,6 +190,11 @@ func (q *Qiniu) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	}
 	res, err := q.Client.Do(req)
 	if err != nil {
+		// Without the address: it is a link that works for hours, and errors go to the log.
+		var at *url.Error
+		if errors.As(err, &at) {
+			err = at.Err
+		}
 		return nil, err
 	}
 	if res.StatusCode != 200 {
