@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PluginOffers, verifyOffer, type OfferHost } from '../src/main/plugins/offers.ts'
 import { contents } from '../src/main/plugins/store.ts'
+import { pluginOrigin } from '../src/main/plugins/catalog.ts'
+import { parseDirectory } from '../src/main/plugins/directory.ts'
+import { directory, offered, own } from '../src/main/plugins/offered.ts'
 // @ts-expect-error A script without types.
 import { pack } from '../scripts/release/pluginPackage.mjs'
 
@@ -141,4 +144,34 @@ test('what it adds to other plugins is agreed to like a permission', async t => 
   await offers.install('grid', { version: '1.0.0', permissions: ['extends'], opens: [], extends: ['table/field'] })
   await add('1.1.0', { manifest: { extends: [extend('table/field'), extend('mail/send')] }, listed: { permissions: ['extends'], extends: ['table/field', 'mail/send'] } }); publish(); await offers.refresh()
   assert.deepEqual([placed, offers.list()[0].asks], [['1.0.0'], { version: '1.1.0', permissions: [], opens: [], extends: ['mail/send'] }])
+})
+
+test('a newer signed list adds and removes plugins, and cannot name ours or another place', async t => {
+  const base = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'directory-'))), pair = generateKeyPairSync('ed25519'), other = generateKeyPairSync('ed25519'), served = new Map<string, string>()
+  const pem = (p: typeof pair) => p.publicKey.export({ type: 'spki', format: 'pem' }) as string, put = (name: string, value: object, key = pair.privateKey) => { served.set(name, JSON.stringify({ ...value, signature: sign(null, Buffer.from(JSON.stringify(value)), key).toString('base64') })) }
+  const server = createServer((req, res) => { const data = served.get(req.url!.split('?')[0].slice(1)); if (data) res.end(data); else res.writeHead(404).end() })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  t.after(async () => { server.close(); server.closeAllConnections(); await fs.rm(base, { recursive: true, force: true }) })
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, one = (id: string, more = {}) => ({ id, name: id, about: 'x', color: '#000000', publicKey: pem(pair), ...more })
+  const list = (serial: number, ...plugins: object[]) => ({ kind: 'bohu-plugin-offers', serial, plugins })
+  const release = { version: '1.0.0', app: '0.1.0', permissions: [], opens: [], platforms: { any: { size: 1, sha256: '0'.repeat(64), content: '0'.repeat(64) } } }
+  for (const id of ['grid', 'late']) put(id + '/index.json', { kind: 'bohu-plugin', id, serial: 1, releases: [release] })
+  const open = async (serial = 1) => { const o = new PluginOffers(join(base, 'offers'), [{ ...one('grid'), origin: origin + 'grid/' }], '0.2.0', { installed: () => undefined, busy: () => false, changed: () => {}, place: async () => {} }, 'test-x64', { origin, publicKey: pem(pair), serial, reserved: ['cut'] }); await o.start(); t.after(() => o.dispose()); return o }
+  const ids = (o: PluginOffers) => o.list().map((p) => p.id + (p.unavailable ? '?' : ''))
+  const offers = await open()
+  await offers.refresh(); assert.deepEqual(ids(offers), ['grid'], 'no list is fine')
+  put('offers.json', list(2, one('late')), other.privateKey); await offers.refresh(); assert.deepEqual(ids(offers), ['grid'], 'not ours')
+  put('offers.json', list(1, one('late'))); await offers.refresh(); assert.deepEqual(ids(offers), ['grid'], 'not newer')
+  put('offers.json', list(2, one('grid'), one('late', { origin: 'https://elsewhere.test/', words: { en: { name: 'Late', about: 'Later' } } }), one('cut'))); await offers.refresh()
+  assert.deepEqual([ids(offers), offers.list()[1].words?.en?.name, offers.name('late')], [['grid', 'late'], 'Late', 'late'])
+  // Without a network the last one is used, unless the application came with a newer one.
+  served.clear()
+  assert.deepEqual([ids(await open()), ids(await open(3))], [['grid', 'late'], ['grid']])
+  // With another key, what the old one signed is not believed.
+  put('offers.json', list(4, one('grid', { publicKey: pem(other) }))); await offers.refresh(); assert.deepEqual(ids(offers), ['grid?'])
+})
+
+test('the list the application comes with can be published', () => {
+  assert.deepEqual(parseDirectory(JSON.parse(JSON.stringify(directory))), directory)
+  assert.ok(offered.every((o) => o.origin === pluginOrigin + o.id + '/' && !own.some((p) => p.id === o.id)))
 })

@@ -34,7 +34,7 @@ import { PluginProcess, type ProcessOptions } from './process'
 import type { Shown } from './catalog'
 import { PluginCloud, type CloudOptions } from './cloud'
 import { own } from './offered'
-import { PluginOffers, type Offered } from './offers'
+import { PluginOffers, type Offered, type OfferSource } from './offers'
 import { PluginStore, devFolder, devKey, type ActivePlugin, type OfficialPlugin } from './store'
 
 const TYPES: Record<string, string> = {
@@ -63,6 +63,8 @@ export interface PluginOptions {
   usesProject?(plugin: string): boolean
   /** Plugins from repositories of their own that the user can install. */
   offers?: Offered[]
+  /** Where the newest list of them is. */
+  offersFrom?: OfferSource
   /** Of the application. Plugins can ask for a newer one. */
   version?: string
   /** A key that is always the same for one name and that nobody else gets. */
@@ -113,7 +115,7 @@ export class PluginService {
   private secrets = new Map<string, string>()
   private extensions = new PluginExtensions({
     active: (wanted) => this.store.active(wanted), dir: (plugin) => this.copies.of(plugin), failed: (plugin, text) => this.activity.note(plugin.key, 'error', text),
-    known: (id) => { const p = this.store.list().find((p) => p.id === id), offer = this.options.offers?.find((o) => o.id === id); return p && { name: p.manifest?.name ?? offer?.name ?? id } },
+    known: (id) => { const p = this.store.list().find((p) => p.id === id); return p && { name: p.manifest?.name ?? this.offers?.name(id) ?? id } },
   })
   private answers = new Map<string, (result: { value?: unknown; error?: string }) => void>()
   private checks = new Map<string, (result: { errors: string[]; text: string; ready: boolean; over?: number }) => void>()
@@ -199,7 +201,7 @@ export class PluginService {
     if (!grant.plugin.manifest.uses?.includes(id) || grant.picture) throw Error('插件没有在 uses 里写上 ' + id)
     // One that comes with a project must not take the place of an installed one.
     const lender = this.lenders().find((p) => p.id === id), known = this.store.list().find((p) => p.id === id)
-    if (!lender) return { state: known ? 'off' : 'missing', name: known?.manifest?.name ?? this.options.offers?.find((o) => o.id === id)?.name ?? id }
+    if (!lender) return { state: known ? 'off' : 'missing', name: known?.manifest?.name ?? this.offers?.name(id) ?? id }
     const { key, manifest: { name, projects } } = lender, from = grant.plugin.key
     let at: { root: string; file: string } | undefined
     if (projects) {
@@ -271,9 +273,9 @@ export class PluginService {
     await this.store.scan(this.options.root())
     this.started = true
     this.servers.start()
-    if (this.options.offers?.length) {
+    if (this.options.offers?.length || this.options.offersFrom) {
       const key = (id: string) => 'user:' + id
-      this.offers = new PluginOffers(join(runtime, 'offers'), this.options.offers, this.options.version ?? '0.0.0', {
+      this.offers = new PluginOffers(join(runtime, 'offers'), this.options.offers ?? [], this.options.version ?? '0.0.0', {
         installed: (id) => { const p = this.store.get(key(id)); return p && { version: p.manifest?.version, ours: p.from === 'offer:' + id, permissions: p.permissions, opens: p.opens, extends: p.manifest ? addsOf(p.manifest) : [] } },
         // Pages of other plugins that use it count as well.
         busy: (id) => [...this.grants.values()].some((g) => g.plugin.key === key(id) || [...g.uses.values()].some((u) => u.key === key(id))),
@@ -283,7 +285,7 @@ export class PluginService {
           await this.store.scan()
         },
         changed: told,
-      })
+      }, undefined, this.options.offersFrom)
       await this.offers.start()
       this.offers.schedule()
     }

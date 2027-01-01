@@ -8,13 +8,16 @@ import { atomicFile } from '../projectStorage'
 import { extractTgz } from '../runtime/tar'
 import { Arrivals } from './arrivals'
 import { expect, MAX_ARCHIVE, type Shown } from './catalog'
+import { directoryName, placed, verifyDirectory } from './directory'
 import { contents } from './store'
 
 /**
  * A plugin that is made in a repository of its own and published from there. Its key can sign nothing but this one
  * plugin. It is installed when the user asks for it, and then runs like any other plugin of the user.
  */
-export interface Offered { id: string; name: string; about: string; color: string; /** An SVG. Its own icon comes with it, this one is for before. */ icon?: string; origin: string; publicKey: string; /** Points of other plugins it adds something to. */ extends?: string[] }
+export interface Offered { id: string; name: string; about: string; color: string; /** An SVG. Its own icon comes with it, this one is for before. */ icon?: string; origin: string; publicKey: string; /** Points of other plugins it adds something to. */ extends?: string[]; /** What it is called in other languages. */ words?: PluginOffer['words'] }
+/** The signed list of what can be installed, which is used when it is newer than the one the application came with. */
+export interface OfferSource { origin: string; publicKey: string; /** Of the list the application came with. */ serial: number; /** Ours have a list and rights of their own. */ reserved?: string[] }
 
 const version = z.string().max(20).regex(/^\d+\.\d+\.\d+$/), digest = z.string().regex(/^[a-f0-9]{64}$/)
 const release = z.object({
@@ -55,7 +58,21 @@ export class PluginOffers {
   private stop = new AbortController()
   private timer?: NodeJS.Timeout
   private tail: Promise<unknown> = Promise.resolve()
-  constructor(private folder: string, private offered: Offered[], private app: string, private host: OfferHost, private platform = process.platform + '-' + process.arch) {}
+  private serial: number
+  constructor(private folder: string, private offered: Offered[], private app: string, private host: OfferHost, private platform = process.platform + '-' + process.arch, private source?: OfferSource) { this.serial = source?.serial ?? 0 }
+
+  name(id: string) { return this.offered.find((o) => o.id === id)?.name }
+  /** False when it is not newer than what is known. */
+  private know(text: string) {
+    const { origin, publicKey, reserved } = this.source!, next = verifyDirectory(JSON.parse(text), publicKey)
+    if (next.serial <= this.serial) return false
+    const before = this.offered
+    this.serial = next.serial
+    this.offered = placed(next, origin).filter((o) => !reserved?.includes(o.id))
+    // What another key has signed says nothing any more.
+    for (const { id, publicKey } of before) if (this.offered.find((o) => o.id === id)?.publicKey !== publicKey) this.lists.delete(id)
+    return true
+  }
 
   private package(release: Release) { const on = release.platforms[this.platform] ? this.platform : 'any'; return release.platforms[on] && { on, ...release.platforms[on] } }
   private best(id: string) {
@@ -72,10 +89,10 @@ export class PluginOffers {
     return { permissions: to.permissions.filter((p) => !here?.permissions.includes(p)), opens: to.opens.filter((o) => !here?.opens.includes(o)), extends: to.extends.filter((e) => !here?.extends.includes(e)) }
   }
   list(): PluginOffer[] {
-    return this.offered.map(({ id, name, about, color, icon, extends: adds }) => {
+    return this.offered.map(({ id, name, about, color, icon, extends: adds, words }) => {
       const here = this.host.installed(id), to = this.best(id), next = this.next(id), more = next && this.extra(id, next), known = this.lists.get(id)
       return {
-        id, name, about, color, ...(icon && { icon }), ...(adds && { extends: adds }), installed: !!here, progress: this.arrivals.get(id), problem: this.problems.get(id),
+        id, name, about, color, ...(icon && { icon }), ...(adds && { extends: adds }), ...(words && { words }), installed: !!here, progress: this.arrivals.get(id), problem: this.problems.get(id),
         ...(to ? { version: to.version, size: this.package(to)!.size, permissions: to.permissions, opens: to.opens, ...(to.extends.length && { extends: to.extends }) }
           : { unavailable: !known ? 'offline' as const : known.releases.some((r) => newer(r.app, this.app)) ? 'update' as const : 'platform' as const }),
         ...(more && (more.permissions.length || more.opens.length || more.extends.length) && { asks: { version: next.version, ...more } }),
@@ -87,6 +104,7 @@ export class PluginOffers {
     await fs.mkdir(this.folder, { recursive: true, mode: 0o700 })
     // What a download left behind when the client ended.
     for (const name of await fs.readdir(this.folder)) if (name.startsWith('.')) await fs.rm(join(this.folder, name), { recursive: true, force: true }).catch(() => {})
+    if (this.source) try { this.know(await fs.readFile(join(this.folder, '_' + directoryName), 'utf8')) } catch { /* Not fetched yet, or not ours. */ }
     for (const { id, publicKey } of this.offered) try { this.lists.set(id, verifyOffer(JSON.parse(await fs.readFile(join(this.folder, id + '.json'), 'utf8')), id, publicKey)) } catch { /* Not fetched yet, or not theirs. */ }
     // No page is open yet. Somebody who always works in the same project gets the new version now, or never.
     for (const { id } of this.offered) {
@@ -102,15 +120,25 @@ export class PluginOffers {
   dispose() { clearTimeout(this.timer); this.stop.abort() }
 
   async refresh() {
+    if (this.source) await this.look().catch((error) => { if (!this.stop.signal.aborted) console.warn('[plugins] what can be installed', error instanceof Error ? error.message : error) })
     for (const offered of this.offered) await this.read(offered).catch((error) => { if (!this.stop.signal.aborted) console.warn('[plugins] list of', offered.id, error instanceof Error ? error.message : error) })
     this.host.changed()
     await this.settle()
   }
-  private async read({ id, origin, publicKey }: Offered) {
-    const response = await fetch(new URL('index.json?t=' + Math.floor(Date.now() / 60_000), origin), { signal: AbortSignal.any([this.stop.signal, AbortSignal.timeout(15_000)]), redirect: 'error', cache: 'no-store', credentials: 'omit' })
+  private async get(name: string, origin: string) {
+    const response = await fetch(new URL(name + '?t=' + Math.floor(Date.now() / 60_000), origin), { signal: AbortSignal.any([this.stop.signal, AbortSignal.timeout(15_000)]), redirect: 'error', cache: 'no-store', credentials: 'omit' })
     if (!response.ok) throw Error('HTTP ' + response.status)
     const text = await response.text()
     if (text.length > 1024 * 1024) throw Error('The list is too large')
+    return text
+  }
+  /** Which plugins there are. */
+  private async look() {
+    const text = await this.get(directoryName, this.source!.origin)
+    if (this.know(text)) await atomicFile(join(this.folder, '_' + directoryName), text)
+  }
+  private async read({ id, origin, publicKey }: Offered) {
+    const text = await this.get('index.json', origin)
     const next = verifyOffer(JSON.parse(text), id, publicKey)
     if (next.serial <= (this.lists.get(id)?.serial ?? 0)) return
     this.lists.set(id, next)
@@ -164,7 +192,8 @@ export class PluginOffers {
   }
   private async bring(id: string, to: Release, wanted: () => boolean) {
     if (this.waiting.get(id) === to.version && wanted() && await this.put(id, to)) return
-    const { origin } = this.offered.find((o) => o.id === id)!, pkg = this.package(to)!, name = randomUUID(), archive = join(this.folder, '.download-' + name), unpacked = join(this.folder, '.unpack-' + name)
+    const origin = this.offered.find((o) => o.id === id)?.origin, pkg = this.package(to)!, name = randomUUID(), archive = join(this.folder, '.download-' + name), unpacked = join(this.folder, '.unpack-' + name)
+    if (!origin) throw Error('这个插件已经不再提供')
     try {
       await fs.mkdir(unpacked, { recursive: true })
       await this.arrivals.fetch(id, origin, { file: `${to.version}-${pkg.on}.tgz`, size: pkg.size, sha256: pkg.sha256 }, archive, this.stop.signal)
