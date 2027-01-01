@@ -154,9 +154,7 @@ export async function runCodex(executable: string, session: AgentSession, prompt
       const command = message.method === 'item/commandExecution/requestApproval'
       result = { decision: await approvals.decide(command ? 'command' : 'files', p) }
     } else if (message.method === 'item/permissions/requestApproval') {
-      // Additional permissions are not silently widened; the turn can continue in its sandbox.
-      result = { permissions: {}, scope: 'turn' }
-      sink.tool(`permissions-${message.id}`, '未授予额外权限', '当前仅使用工作目录写入权限。', 'failed')
+      result = await approvals.permissions(p)
     } else if (message.method === 'mcpServer/elicitation/request') {
       result = { action: 'decline', content: null, _meta: null }
       sink.tool(`elicitation-${message.id}`, '外部工具需要交互', '此版本尚不支持 MCP 登录或表单，请先在终端完成外部工具设置。', 'failed')

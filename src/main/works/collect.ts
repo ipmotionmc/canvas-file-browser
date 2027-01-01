@@ -6,7 +6,7 @@ import { scopedPath } from '../agents/files'
 export class WorkError extends Error { constructor(message: string, readonly code?: string) { super(message) } }
 
 export interface WorkFile { /** Below the work's address, with slashes. */ path: string; file: string; size: number }
-export interface Collected { /** The page to open; empty shows the files themselves. */ entry: string; title: string; files: WorkFile[] }
+export interface Collected { /** The page to open; empty shows the files themselves. */ entry: string; title: string; files: WorkFile[]; /** A page that was not built yet, so its files are shown in its place. */ sources?: boolean }
 
 export const mostFiles = 2000
 const page = /\.html?$/i
@@ -55,9 +55,9 @@ async function folder(root: string): Promise<Collected> {
   const entry = top.find(f => /^index\.html?$/i.test(f.path)) ?? (top.length === 1 ? top[0] : undefined)
   const name = [...basename(root)].slice(0, 100).join('')
   if (!entry) return { entry: '', title: name, files }
-  // The sources of a page that still has to be built show nothing in a browser.
+  // The sources of a page that still has to be built show nothing in a browser, but someone may want to hand them over.
   if (files.some(f => f.path === 'package.json') && /<script[^>]+src=["'][^"']+\.(tsx?|jsx|vue|svelte)["']/i.test(await fs.readFile(entry.file, 'utf8')))
-    throw new WorkError('这是网页的源代码，浏览器打不开。请先构建，再发布构建出来的文件夹（通常叫 dist）', 'not_built')
+    return { entry: '', title: name, files, sources: true }
   return { entry: entry.path, title: await pageTitle(entry.file, name), files }
 }
 
