@@ -17,6 +17,7 @@ type Params = {
   availableDecisions?: unknown[] | null
 }
 
+interface PermissionParams { reason?: string | null; cwd?: string; permissions?: Record<string, unknown> | null }
 type FileChange = { path: string; kind?: { move_path?: string | null } }
 type Decision = 'accept' | 'acceptForSession' | 'cancel' | 'decline'
 
@@ -33,6 +34,16 @@ export class CodexApprovals {
     if (!changes) this.files.delete(id)
     else this.files.set(id, [...new Set(changes.flatMap(change => change.kind?.move_path
       ? [change.path, change.kind.move_path] : [change.path]))])
+  }
+
+  /** Access beyond the project, such as a folder elsewhere or the network, for this turn. Always the user's own answer. */
+  async permissions(p: PermissionParams) {
+    const wanted = Object.fromEntries(Object.entries(p.permissions ?? {}).filter(([, value]) => value))
+    const none = { permissions: {}, scope: 'turn' as const }
+    if (this.signal.aborted || !Object.keys(wanted).length) return none
+    const answer = await this.sink.request({ kind: 'approval', title: 'Codex 请求额外权限',
+      detail: [p.reason, p.cwd, JSON.stringify(wanted, null, 2)].filter(Boolean).join('\n') })
+    return answer.approved && !this.signal.aborted ? { ...none, permissions: wanted } : none
   }
 
   async decide(type: 'command' | 'files', p: Params): Promise<Decision> {

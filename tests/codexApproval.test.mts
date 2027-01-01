@@ -89,3 +89,17 @@ test('native file approval requires known in-project paths including rename dest
   assert.equal(await run.decide('files', file), 'accept')
   assert.ok(requests.slice(1).every(request => !request.turnApproval))
 })
+
+test('the user decides about more permissions, for this turn and never automatically', async t => {
+  const { requests, answers, start, controller, cwd } = await fixture(t), run = start()
+  const network = { enabled: true }, ask = { cwd, reason: '安装依赖', permissions: { network, fileSystem: null } }
+  answers.push({ approved: true }, { approved: false })
+  assert.deepEqual(await run.permissions(ask), { permissions: { network }, scope: 'turn' })
+  assert.match(requests[0].detail, /安装依赖[\s\S]*network/)
+  assert.deepEqual([requests[0].autoEligible, requests[0].turnApproval], [undefined, undefined])
+  assert.deepEqual(await run.permissions(ask), { permissions: {}, scope: 'turn' })
+  assert.deepEqual(await run.permissions({ cwd, permissions: null }), { permissions: {}, scope: 'turn' })
+  assert.equal(requests.length, 2)
+  controller.abort()
+  assert.deepEqual(await run.permissions(ask), { permissions: {}, scope: 'turn' })
+})

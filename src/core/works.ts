@@ -17,7 +17,7 @@ export interface Work {
 /** In bytes. */
 export interface WorkUsage { used: number; limit: number; fileLimit: number }
 export interface WorkList { works: Work[]; usage: WorkUsage }
-export interface Published { work: Work; usage: WorkUsage; /** An earlier link now shows this. */ updated: boolean }
+export interface Published { work: Work; usage: WorkUsage; /** An earlier link now shows this. */ updated: boolean; /** A page that was not built yet: the link lists its files. */ sources?: boolean }
 export interface WorkProgress { path: string; sent: number; total: number }
 
 /** Drafts of a generation and folders that a plugin opens as one thing are of no use outside the client. */
