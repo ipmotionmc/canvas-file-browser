@@ -1,10 +1,11 @@
 name: Plugins
 # Publishes our own plugins, without a release of the application. See docs/plugin-releases.md.
-#   A tag plugin-<id>-v<version> publishes that version. Started by hand or for a pull request, all of them are built and packed, and nothing is uploaded.
+#   A tag plugin-<id>-v<version> publishes that version. A tag plugin-offers-v<serial> publishes the list of plugins from
+#   other repositories (src/main/plugins/offered.ts). Started by hand or for a pull request, all of them are built and packed, and nothing is uploaded.
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['plugins/**', 'vendor/freecut/**', 'src/plugins/**', 'scripts/build-*.mjs', 'scripts/release/**', '.github/workflows/plugins.yml']
+    paths: ['plugins/**', 'vendor/freecut/**', 'src/plugins/**', 'src/main/plugins/offered.ts', 'src/main/plugins/directory.ts', 'scripts/build-*.mjs', 'scripts/release/**', '.github/workflows/plugins.yml']
   push:
     tags: ['plugin-*-v*']
 
@@ -36,6 +37,8 @@ jobs:
       - run: npm run editor:build
       - name: Check and pack every plugin
         run: for id in $(ls plugins); do npm run -s plugins:publish -- "$id" --dry-run; done
+      - name: Check the list of plugins from other repositories
+        run: npm run -s plugins:offers -- --dry-run
       # Only the finished editor, not its sources.
       - run: COPYFILE_DISABLE=1 tar -czf editor.tgz .cache/editor/built-*
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -84,6 +87,7 @@ jobs:
         run: |
           for tag in $(git tag --points-at HEAD 'plugin-*-v*'); do
             id=${tag#plugin-}; version=${id##*-v}; id=${id%-v*}
+            if [ "$id" = offers ]; then npm run -s plugins:offers -- --serial "$version"; continue; fi
             test "$(node -p 'require(`./plugins/${process.argv[1]}/plugin.json`).version' "$id")" = "$version" || { echo "::error::$tag does not match plugins/$id/plugin.json"; exit 1; }
             npm run -s plugins:publish -- "$id" --once
           done

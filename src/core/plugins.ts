@@ -249,6 +249,8 @@ export interface PluginOffer {
   /** The user has it, and it is still to be fetched. */
   pending?: true
   icon?: string
+  /** In other languages. The application knows the words of its own ones. */
+  words?: { [locale in 'en' | 'zh-TW']?: { name: string; about: string } }
   installed: boolean
   /** The extension points it is made for. It is offered where those are, not among all plugins. */
   extends?: string[]

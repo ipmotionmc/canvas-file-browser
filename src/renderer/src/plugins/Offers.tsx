@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { create } from 'zustand'
 import { Download, LoaderCircle, Puzzle, TriangleAlert, X } from 'lucide-react'
 import { matchesName, permissionPoints, type PluginOffer, type PluginPoint, type PluginProgress } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { sizeText } from '@core/updates'
 import { useT } from '../preferences/i18n'
+import { usePreferences } from '../preferences/store'
 import { UpdateProgress } from '../preferences/UpdateProgress'
 import '../preferences/settings.css'
 import { native } from '../sources/runtime'
@@ -30,7 +31,9 @@ export function usePluginOffers(ask = true) {
     void readOffers().then(() => window.desktop.plugins.checkOffers()).then(readOffers).catch(() => {}).finally(() => useOffers.setState({ checked: true }))
     return follow
   }, [])
-  return useOffers((s) => s.list)
+  const list = useOffers((s) => s.list), locale = usePreferences((s) => s.locale)
+  // Ones that came after this version of the application bring their own words.
+  return useMemo(() => list.map((o) => ({ ...o, ...(locale !== 'zh-CN' && o.words?.[locale]) })), [list, locale])
 }
 export const offerTint = (offer: Pick<PluginOffer, 'color'>) => ({ '--tint': offer.color }) as CSSProperties
 export function OfferIcon({ offer }: { offer: Pick<PluginOffer, 'id' | 'icon' | 'official'> }) {

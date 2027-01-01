@@ -32,7 +32,7 @@ import { RecordingService } from './recording/service'
 import { streamFile } from './streamFile'
 import { binary } from './media/ffmpeg'
 import type { CloudOptions } from './plugins/cloud'
-import type { Offered } from './plugins/offers'
+import type { Offered, OfferSource } from './plugins/offers'
 import { PluginService } from './plugins/service'
 import { SkillStore } from './skills/store'
 import { UsageService } from './usage/service'
@@ -67,7 +67,7 @@ export interface WorkspaceOptions {
   /** Where a new project goes unless the user chooses another place. */
   documents?: string
   /** Address of an opened plugin page, and where our plugins come from: a folder with them, or the list they are installed from. */
-  plugins: { version?: string; key?(name: string): string; owner?(): string; gone?(key: string): void; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[] }
+  plugins: { version?: string; key?(name: string): string; owner?(): string; gone?(key: string): void; pages(token: string): string; origins?(token: string): string; forget?(token: string): void; builtin?: string; cloud?: CloudOptions; offers?: Offered[]; offersFrom?: OfferSource }
   /** The token of the signed-in account, to publish works with. Without it nothing can be published. */
   account?(): string | null
   /** The folder with the skills that can be installed. */

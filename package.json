@@ -1,7 +1,7 @@
 {
   "name": "canvas-file-browser",
   "productName": "唐伯虎",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "唐伯虎 Bohu · AI 创作工作台",
   "main": "./out/main/index.js",
@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.website.json",
     "plugins:build": "node scripts/build-plugins.mjs",
     "plugins:publish": "node --experimental-transform-types --import ./tests/register.mjs scripts/release/plugins.mjs",
+    "plugins:offers": "node --experimental-transform-types --import ./tests/register.mjs scripts/release/offers.mjs",
     "editor:build": "node scripts/build-editor.mjs",
     "web": "npm run web:build && npm run web:start --",
     "web:build": "vite build --config vite.web.config.ts && esbuild src/server/main.ts --bundle --platform=node --target=node22 --tsconfig=tsconfig.node.json --external:@anthropic-ai/claude-agent-sdk --outfile=dist/web/server.cjs && node scripts/build-editor.mjs dist/web/plugins",

@@ -214,7 +214,7 @@ uses(plugin: string): boolean   // 项目列表里有没有这种项目
 - `signature` 对去掉它之后的 `JSON.stringify` 结果签名。
 - `content`：按下面的顺序遍历文件，依次把 `相对路径 + "\0"` 和文件内容的 SHA-256（32 字节原始值）送入一个 SHA-256，结果写成十六进制。每个文件夹里的项按名称的 UTF-16 码元从小到大排，遇到文件夹就进去。以 `.` 开头的跳过，不允许链接。路径用 `/`。与 `src/main/plugins/store.ts` 的 `contents` 相同。
 - 压缩包是 ustar 加 gzip，只有普通文件，同样的内容总得到同样的字节，可参照 `scripts/release/pluginPackage.mjs` 的 `pack`。
-- 签名用星汉插件自己的密钥，和唐伯虎更新、官方插件的密钥都分开。它只能签这一个插件。私钥放在星汉仓库 `release` 环境的 `BOHU_PLUGIN_PRIVATE_KEY`，公钥写进唐伯虎。
+- 签名用星汉插件自己的密钥，和唐伯虎更新、官方插件的密钥都分开。它只能签这一个插件。私钥放在星汉仓库 `release` 环境的 `BOHU_PLUGIN_PRIVATE_KEY`，公钥写进唐伯虎的[名单](plugin-releases.md#其他仓库的插件)。
 
 唐伯虎在「插件」页提供安装。用户看过权限后才下载，装到 `用户数据/plugins/xinghan`。之后定期检查：权限和会打开的文件没有增加时自动更新，没有页面打开时才切换；增加时先询问。
 
@@ -238,4 +238,4 @@ node_modules/.bin/electron scripts/test-plugin-sign-in.cjs  # 登录网站、先
 BOHU_TABLES_PLUGIN=<放着 .tgz 的文件夹> node_modules/.bin/electron scripts/test-tables-plugin.cjs   # 真正的多维表格
 ```
 
-从源码运行（`npm run dev`）时也读取线上的清单。`BOHU_PLUGIN_OFFERS` 可以换成别的清单，格式见 `Offered`。
+从源码运行（`npm run dev`）时也读取线上的清单。`BOHU_PLUGIN_OFFERS` 可以换成别的插件，格式见 `Offered`，这时不读线上的名单。`BOHU_PLUGIN_DIRECTORY` 换成别的名单，格式见 `OfferSource`。
