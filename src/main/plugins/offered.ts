@@ -33,4 +33,13 @@ forTables('xinghan-excel-field', 'Excel 文档', '一格里放一份 Excel：公
 forTables('xinghan-mindmap', '思维导图', '一格里放一张思维导图，也可以新建导图文件。', '#b0489b', `<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>`),
 forTables('xinghan-richtext-field', 'Markdown 与智能文档', '一格里写排好版的长文，支持图片、表格和附件，可以几个人同时编辑。', '#4a6fd4', `<path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>`),
 forTables('xinghan-json-field', 'JSON', '一格里放 JSON，保存时检查格式，也用来打开 JSON 文件。', '#a07818', `<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>`),
-]
+{
+  // Only pages, its data is in a project of Xinghan. The client asks for that one when it is not there.
+  id: 'matchmaker', name: '红娘工作台', about: '客户档案、推荐匹配、约会和回访、会员与收支。资料存在星汉多维表格里，可以几个人一起用。', color: '#2f7d63',
+  origin: 'https://oss.zqyd.setbug.com/bohu/plugins/matchmaker/',
+  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2f7d63" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10.5" r="2.2"/><path d="M5.8 16.2c.5-1.7 1.7-2.6 3.2-2.6s2.7.9 3.2 2.6"/><path d="M15 9.5h3.2M15 13h3.2"/></svg>`,
+  publicKey: `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAQq5A5v1zeFjzQf0ESEK2o8cMIkSBdGrVjPwQKm6qfyo=
+-----END PUBLIC KEY-----
+`,
+}]

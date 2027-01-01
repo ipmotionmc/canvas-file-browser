@@ -945,6 +945,8 @@ export const messages: Readonly<Record<string, readonly [english: string, tradit
   "还不支持这台电脑的系统": ["Not available for this computer yet", "還不支援這台電腦的系統"],
   "星汉多维表格": ["Xinghan Tables", "星漢多維表格"],
   "像数据库一样管理内容的表格：多种字段、视图、筛选、公式和关联。": ["Tables that work like a database: many kinds of fields, views, filters, formulas and links.", "像資料庫一樣管理內容的表格：多種欄位、檢視、篩選、公式和關聯。"],
+  "红娘工作台": ["Matchmaker", "紅娘工作台"],
+  "客户档案、推荐匹配、约会和回访、会员与收支。资料存在星汉多维表格里，可以几个人一起用。": ["Clients, suggested matches, dates and follow-ups, memberships and money. Kept in Xinghan Tables, for several people at once. In Chinese.", "客戶檔案、推薦配對、約會和回訪、會員與收支。資料存在星漢多維表格裡，可以幾個人一起用。"],
   "打开已有的「{name}」": ["Open an existing “{name}”", "開啟已有的「{name}」"],
   "访问网络": ["Use the network", "存取網路"],
   "运行本机程序，不再受目录限制": ["Run programs on this computer, no longer limited to its folders", "執行本機程式，不再受目錄限制"],
