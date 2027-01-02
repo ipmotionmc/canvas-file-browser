@@ -16,6 +16,11 @@ const xinghanKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAVYBfUIhxHNGhMFkGLFD5PI6GzkTmrgLJfm6gXnoLtL0=
 -----END PUBLIC KEY-----
 `
+/** release/public.pem in the repositories of the matchmaker and of IM. */
+const matchmakerKey = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAQq5A5v1zeFjzQf0ESEK2o8cMIkSBdGrVjPwQKm6qfyo=
+-----END PUBLIC KEY-----
+`
 /** What Xinghan itself publishes for its tables, from tools/bohu-plugin/extensions/list.json there. */
 const forTables = (id: string, name: string, about: string, color: string, strokes: string, points = ['xinghan/field', 'xinghan/file']): Directory['plugins'][number] => ({
   id, name, about, color, extends: points, publicKey: xinghanKey,
@@ -27,7 +32,7 @@ const forTables = (id: string, name: string, about: string, color: string, strok
  * the same one from the CDN, so adding a plugin takes no release of the application: change it here, raise the serial,
  * and publish it (docs/plugin-releases.md). Names in other languages belong in `words`, older applications do not know them.
  */
-export const directory: Directory = { kind: 'bohu-plugin-offers', serial: 1, plugins: [{
+export const directory: Directory = { kind: 'bohu-plugin-offers', serial: 2, plugins: [{
   id: 'xinghan', name: '星汉多维表格', about: '像数据库一样管理内容的表格：多种字段、视图、筛选、公式和关联。', color: '#2f7cf6',
   // apps/editor-web/src/assets/brand-mark.svg there.
   icon: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100"><defs><path id="cell" d="M4 12C1.5 7.6 3 5 8 5H28C37 5 43.3 9.2 46.6 18.1Q47.2 19.9 46.8 22C44.3 36.6 38 43 25.2 46.3Q22.2 47.1 20.6 44.3Z"/><linearGradient id="azure" x1=".28" y1="0" x2=".72" y2="1"><stop stop-color="#3d9bff"/><stop offset="1" stop-color="#2563f7"/></linearGradient><linearGradient id="cyan" x1=".76" y1="0" x2=".24" y2="1"><stop stop-color="#22e3f0"/><stop offset="1" stop-color="#00b2ff"/></linearGradient><linearGradient id="indigo" x1=".28" y1="0" x2=".72" y2="1"><stop stop-color="#5a45f2"/><stop offset="1" stop-color="#3d1fc9"/></linearGradient><linearGradient id="blue" x1=".28" y1="0" x2=".72" y2="1"><stop stop-color="#1f86ff"/><stop offset="1" stop-color="#2a44e6"/></linearGradient></defs><use xlink:href="#cell" fill="url(#azure)"/><use xlink:href="#cell" fill="url(#cyan)" transform="translate(100 0) scale(-1 1)"/><use xlink:href="#cell" fill="url(#indigo)" transform="translate(0 100) scale(1 -1)"/><use xlink:href="#cell" fill="url(#blue)" transform="rotate(180 50 50)"/></svg>`,
@@ -46,10 +51,17 @@ forTables('xinghan-json-field', 'JSON', '一格里放 JSON，保存时检查格�
     'zh-TW': { name: '紅娘工作台', about: '客戶檔案、推薦配對、約會和回訪、會員與收支。資料存在星漢多維表格裡，可以幾個人一起用。' },
   },
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2f7d63" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10.5" r="2.2"/><path d="M5.8 16.2c.5-1.7 1.7-2.6 3.2-2.6s2.7.9 3.2 2.6"/><path d="M15 9.5h3.2M15 13h3.2"/></svg>`,
-  publicKey: `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAQq5A5v1zeFjzQf0ESEK2o8cMIkSBdGrVjPwQKm6qfyo=
------END PUBLIC KEY-----
-`,
+  publicKey: matchmakerKey,
+}, {
+  // Only for Windows: the program that it reaches WeCom through is there only.
+  id: 'im', name: 'IM', about: '收发企业微信消息。需要 Windows 和第三方软件「微灵」，账号有被限制的风险。还能看联系人、记下聊天，红娘工作台也用它和客户沟通。', color: '#1f8f5f',
+  words: {
+    en: { name: 'IM', about: 'WeCom messages. Needs Windows and Weiling, a third-party program, and WeCom may restrict the account. Also contacts and chats, and Matchmaker uses it. In Chinese.' },
+    'zh-TW': { name: 'IM', about: '收發企業微信訊息。需要 Windows 和第三方軟體「微靈」，帳號有被限制的風險。還能看聯絡人、記下聊天，紅娘工作台也用它和客戶溝通。' },
+  },
+  // plugin/icon.svg there.
+  icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#1f8f5f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 13.5H8l-4 3.2V6.5A2 2 0 0 1 6 4.5h8.5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2Z"/><path d="M19.3 9.5A1.8 1.8 0 0 1 20.5 11.2v8.8l-3.3-2.6h-5.4a2 2 0 0 1-1.8-1.1"/></svg>`,
+  publicKey: matchmakerKey,
 }] }
 export const offered: Offered[] = placed(directory, pluginOrigin)
 export const offersFrom: OfferSource = { origin: pluginOrigin, publicKey: pluginPublicKey, serial: directory.serial, reserved: own.map((p) => p.id) }
