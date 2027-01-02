@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Check, UsersRound, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, TriangleAlert, X } from 'lucide-react'
-import { may, type PluginInfo, type PluginPage } from '@core/plugins'
+import { may, onlyAdds, type PluginInfo, type PluginPage } from '@core/plugins'
 import type { Entry, MenuItem } from '@core/types'
 import { goBack, useMobile } from '../mobile/nav'
 import { useT } from '../preferences/i18n'
@@ -40,6 +40,8 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
   const dirty = usePlugins((s) => s.dirty.has(appId(plugin.key)))
   const [asking, ask] = useState(false)
   const [log, showLog] = useState(false), reload = useRef<() => void>(undefined)
+  /** It is part of another plugin, and this page only tries it. */
+  const around = onlyAdds(plugin.manifest) ? [...new Set(plugin.manifest!.extends!.map((e) => e.point.split('/')[0]))].map((id) => { const p = list.find((p) => p.id === id); return p ? pluginName(p, locale) : id }).join('、') : ''
   const name = pluginName(plugin, locale), status = usePlugins((s) => s.status[plugin.key])
   const close = async () => {
     if (usePlugins.getState().dirty.has(appId(plugin.key)) && !await confirmed({ title: tr('插件中有未保存的修改，仍要关闭吗？'), detail: name, action: tr('关闭') })) return
@@ -68,11 +70,11 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
   return <section className="plugin-app" hidden={!visible} aria-label={name} style={tintOf(plugin)}>
     {mobile ? <header className="phone-bar"><button type="button" className="phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button><div><h2>{name}</h2></div>
       <button type="button" aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button></header>
-      : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}{dev && <em className="plugin-dev">{tr('开发版')}</em>}</strong>
+      : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}{dev && <em className="plugin-dev">{tr('开发版')}</em>}{around && <small>{tr('用在「{name}」里').replace('{name}', around)}</small>}</strong>
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
         {written && !phone && <button type="button" title={tr('把源码作为项目打开，在里面和 Agent 一起改')} onClick={() => act(openSource(written.source!, onRoot))}><PencilLine />{tr('修改')}</button>}
         {dev && !phone && <button type="button" className="plugin-install" aria-pressed={asking} disabled={plugin.state !== 'on' || same} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => ask(!asking)}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
-        {native && plugin.state === 'on' && <button type="button" className="plugin-icon" title={tr('分享给同事')} aria-label={tr('分享给同事')} onClick={() => sharePlugin(plugin)}><UsersRound /></button>}
+        {native && plugin.state === 'on' && plugin.manifest?.app && <button type="button" className="plugin-icon" title={tr('分享给同事')} aria-label={tr('分享给同事')} onClick={() => sharePlugin(plugin)}><UsersRound /></button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
         <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => void close()}><X /></button>
@@ -118,7 +120,7 @@ function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?:
   const install = async () => {
     setBusy(true)
     fail('')
-    try { await installPlugin(plugin); close(); toast(tr('已安装。侧边栏里没有「开发版」标记的就是它。'), { kind: 'ok' }) } catch (error) { fail(problem(error)) } finally { setBusy(false) }
+    try { await installPlugin(plugin); close(); toast(tr(plugin.manifest?.app ? '已安装。侧边栏里没有「开发版」标记的就是它。' : '已安装。在它扩展的插件里就能用，源码可以从列表里移除。'), { kind: 'ok' }) } catch (error) { fail(problem(error)) } finally { setBusy(false) }
   }
   return <div className="plugin-gate plugin-installing" role="dialog" aria-label={tr('安装')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}><div>
     <span className="plugin-mark"><PluginIcon plugin={plugin} /></span>

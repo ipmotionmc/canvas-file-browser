@@ -340,7 +340,9 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
     plain: (path: string, plain: boolean): Promise<void> => ipc.invoke('plugins:plain', path, plain),
     create: (dir: string, key: string, view: string): Promise<string> => ipc.invoke('plugins:create', dir, key, view),
     /** place: where to make the source folder of a page of its own. Without it the plugin opens files of this project. */
-    develop: (name: string, id: string, place?: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id, ...(place ? [place] : [])),
+    develop: (name: string, id: string, place?: string, point?: string): Promise<{ key: string; dir: string }> => ipc.invoke('plugins:develop', name, id, ...(place ? [place, ...(point ? [point] : [])] : [])),
+    /** Where something can be written for an installed plugin. */
+    writable: (): Promise<import('@core/plugins').WritablePoint[]> => ipc.invoke('plugins:writable'),
     /** Copies what runs from a source folder to the installed plugins. Returns the key it has there. */
     install: (key: string): Promise<string> => ipc.invoke('plugins:install', key),
     /** Where source folders go unless the user chooses another place. */
@@ -369,8 +371,8 @@ export function createDesktopApi(ipc: Transport, { platform, frame, shell, asset
       return () => { ipc.removeListener('plugins:reveal', handler) }
     },
     /** A conversation prepared a new plugin for the user to confirm. */
-    onOffer: (listener: (offer: { name: string; wish: string; folder?: string }) => void) => {
-      const handler = (_event: unknown, offer: { name: string; wish: string; folder?: string }) => listener(offer)
+    onOffer: (listener: (offer: { name: string; wish: string; folder?: string; extends?: string }) => void) => {
+      const handler = (_event: unknown, offer: { name: string; wish: string; folder?: string; extends?: string }) => listener(offer)
       ipc.on('plugins:offer', handler)
       return () => { ipc.removeListener('plugins:offer', handler) }
     },

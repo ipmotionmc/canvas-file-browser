@@ -20,6 +20,8 @@ export interface DevHost {
   report(caller: Caller, token: string, text: string): void
   serve(req: Request, rest: string): Promise<Response>
   forward: Forward
+  /** Pages inside an opened one are found behind `around`. What one of them asks for itself comes with its secret. */
+  within(around: string, secret: string): false | { token?: string }
   /** What a page gets in its address, so that it looks right from the start. */
   look(theme: string | null): string
 }
@@ -62,40 +64,52 @@ export function devServer(host: DevHost) {
         leaving(opened.token, page)
         return void res.writeHead(302, { Location: `/${secret}/${opened.token}/ui/${opened.page.split('/').map(encodeURIComponent).join('/')}?` + new URLSearchParams({ direct: '1', name: opened.name, look: host.look(url.searchParams.get('theme')) }) }).end()
       }
-      const page = pages.get(token)
-      // It was replaced by a newer version, or the client was started again.
-      if (!page || page.old || page.key !== key) return area === 'ui' && req.method === 'GET' ? void res.writeHead(302, { Location: `/${secret}/page/` }).end() : json(res, null, 404)
-      if (area === 'events' && req.method === 'GET') {
-        clearTimeout(page.timer)
-        page.stream?.end()
-        page.stream = res
-        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' })
-        res.write(': hello\n\n')
-        for (const data of page.waiting.splice(0)) res.write(data)
-        const ping = setInterval(() => res.write(': ping\n\n'), 15_000).unref()
-        return void res.once('close', () => { clearInterval(ping); if (page.stream === res) { page.stream = undefined; leaving(token, page) } })
+      const response = async () => {
+        const range = req.headers.range, dest = req.headers['sec-fetch-dest'], closed = new AbortController()
+        res.once('close', () => closed.abort())
+        return host.serve(new Request(url, { method: req.method, signal: closed.signal, headers: { ...(range && { range }), ...(typeof dest === 'string' && { 'sec-fetch-dest': dest }) }, ...(req.method === 'POST' && { body: await bytes(req) }) }), url.pathname.slice(secret.length + 2))
       }
-      if (area === 'call' && req.method === 'POST') {
-        // The page has no origin, and a plain body keeps its request a simple one.
-        res.setHeader('Access-Control-Allow-Origin', '*')
-        const { method, args, error } = JSON.parse((await bytes(req, 64 * 1024 * 1024)).toString()) as { method?: string; args?: unknown[]; error?: string }
-        if (typeof error === 'string') return host.report(page.caller, token, error), json(res, {})
-        return json(res, await host.call(page.caller, token, String(method), Array.isArray(args) ? args : []).then((value) => ({ value: value ?? null }), (e) => ({ error: e instanceof Error ? e.message : String(e) })))
-      }
-      const program = serverPath(req.url, '/' + secret + '/')
-      if (program) return await host.forward.request(req, res, program.token, program.path, 'computer')
-      const range = req.headers.range, closed = new AbortController()
-      res.once('close', () => closed.abort())
-      const response = await host.serve(new Request(url, { method: req.method, signal: closed.signal, headers: range ? { range } : {}, ...(req.method === 'POST' && { body: await bytes(req) }) }), url.pathname.slice(secret.length + 2))
-      for (const [header, value] of response.headers) res.setHeader(header, value)
-      res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'; sandbox").replace(/sandbox/, 'sandbox allow-downloads') + '; frame-ancestors http://' + name)
-      res.removeHeader('X-Frame-Options')
-      res.writeHead(response.status)
-      if (response.body) await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {}); else res.end()
+      const inner = host.within(token, area), of = inner && inner.token
+      const ask = of ? url.pathname.split('/')[4] : area
+      if (inner && !(of && (ask === 'call' || ask === 'events'))) return await send(res, await response())
+      if (of && !pages.has(of)) pages.set(of, { caller: [...pages.values()].find((p) => p.key === key && !p.old)?.caller ?? { id: 'dev', send: () => {}, onClose: () => {} }, key, waiting: [] })
+      await answerPage(req, res, { page: pages.get(of || token), token: of || token, area: ask, name, secret, key, response })
     } catch (error) {
       if (res.headersSent) return void res.destroy()
       json(res, { error: error instanceof Error ? error.message : String(error) }, 500)
     }
+  }
+  /** Files for a page. Only the page of ours may show one, unless it is inside another one, which has no origin to name. */
+  const send = async (res: ServerResponse, response: Response, name?: string) => {
+    for (const [header, value] of response.headers) res.setHeader(header, value)
+    res.setHeader('Content-Security-Policy', (response.headers.get('Content-Security-Policy') ?? "default-src 'none'; sandbox").replace(/sandbox/, 'sandbox allow-downloads') + (name ? '; frame-ancestors http://' + name : ''))
+    res.removeHeader('X-Frame-Options')
+    res.writeHead(response.status)
+    if (response.body) await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {}); else res.end()
+  }
+  const answerPage = async (req: IncomingMessage, res: ServerResponse, { page, token, area, name, secret, key, response }: { page?: Open; token: string; area: string; name: string; secret: string; key: string; response: () => Promise<Response> }) => {
+    // It was replaced by a newer version, or the client was started again.
+    if (!page || page.old || page.key !== key) return area === 'ui' && req.method === 'GET' ? void res.writeHead(302, { Location: `/${secret}/page/` }).end() : json(res, null, 404)
+    if (area === 'events' && req.method === 'GET') {
+      clearTimeout(page.timer)
+      page.stream?.end()
+      page.stream = res
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' })
+      res.write(': hello\n\n')
+      for (const data of page.waiting.splice(0)) res.write(data)
+      const ping = setInterval(() => res.write(': ping\n\n'), 15_000).unref()
+      return void res.once('close', () => { clearInterval(ping); if (page.stream === res) { page.stream = undefined; leaving(token, page) } })
+    }
+    if (area === 'call' && req.method === 'POST') {
+      // The page has no origin, and a plain body keeps its request a simple one.
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      const { method, args, error } = JSON.parse((await bytes(req, 64 * 1024 * 1024)).toString()) as { method?: string; args?: unknown[]; error?: string }
+      if (typeof error === 'string') return host.report(page.caller, token, error), json(res, {})
+      return json(res, await host.call(page.caller, token, String(method), Array.isArray(args) ? args : []).then((value) => ({ value: value ?? null }), (e) => ({ error: e instanceof Error ? e.message : String(e) })))
+    }
+    const program = serverPath(req.url, '/' + secret + '/')
+    if (program) return await host.forward.request(req, res, program.token, program.path, 'computer')
+    await send(res, await response(), name)
   }
   const server = createServer({ requestTimeout: 0 }, answer).on('upgrade', (req, socket, head) => {
     const secret = req.url?.split('/')[1] ?? '', program = serverPath(req.url, '/' + secret + '/'), page = program && pages.get(program.page)

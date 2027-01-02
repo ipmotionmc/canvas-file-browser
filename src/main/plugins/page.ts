@@ -130,7 +130,7 @@ export const pageLibrary = `(() => {
   api.extensions.open = async (key, name, { context } = {}) => {
     if (!frames) throw Error('这里不能打开扩展的界面')
     const { id, page } = await open(key, name), [path, at] = page.split('#'), both = talk()
-    const url = frames + id + '/ui/' + path.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(look) }) + (at ? '#' + at : '')
+    const url = frames + id + '/ui/' + path.split('/').map(encodeURIComponent).join('/') + '?' + new URLSearchParams({ look: JSON.stringify(look), ...(params.has('direct') && { direct: '1' }) }) + (at ? '#' + at : '')
     let frame
     const greet = event => {
       // A page that loads again says hello again and gets everything anew.
@@ -200,10 +200,10 @@ export const pageLibrary = `(() => {
       for (const listener of listeners.get(data.event) || []) listener(data.value)
   }
   // Opened by itself in a browser while it is written: the same calls, answered over the address it came from.
-  if (!secret && (parent === window || params.has('direct'))) {
-    api.extensions.open = api.extensions.dialog = async () => { throw Error('扩展的界面请在唐伯虎里打开') }
+  if (!secret && parent === window || params.has('direct')) {
+    api.extensions.dialog = async () => { throw Error('窗口正中的弹窗请在唐伯虎里打开') }
     let unsaved = false
-    const own = location.href.slice(0, location.href.indexOf('/ui/') + 1)
+    const own = base.replace(/file\\/$/, '')
     const send = body => fetch(own + 'call', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json())
     const ui = {
       'ui.toast': (text, kind) => { const box = document.createElement('div'); box.textContent = text; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:9px;background:var(--text);color:var(--panel);font:14px var(--font)'; document.body.append(box); setTimeout(() => box.remove(), 2600); console.info('[toast' + (kind === 'bad' ? ' bad' : '') + '] ' + text) },
@@ -218,7 +218,7 @@ export const pageLibrary = `(() => {
       catch (error) { hear({ id: message.id, error: '唐伯虎没有响应' }) }
     } }
     const events = new EventSource(own + 'events')
-    events.onmessage = ({ data }) => { const message = JSON.parse(data); if (!message.reload) hear(message); else if (unsaved) ui['ui.toast']('插件已更新，保存后刷新页面'); else location.replace(new URL('../page/', own).href + (look.theme === 'dark' ? '?theme=dark' : '')) }
+    events.onmessage = ({ data }) => { const message = JSON.parse(data); if (!message.reload) hear(message); /* The page around this one loads again, and this one with it. */ else if (secret) return; else if (unsaved) ui['ui.toast']('插件已更新，保存后刷新页面'); else location.replace(new URL('../page/', own).href + (look.theme === 'dark' ? '?theme=dark' : '')) }
     window.bohu = api
     for (const message of queue.splice(0)) port.postMessage(message)
     finish({ target: { name: params.get('name') || document.title, folder: true }, theme: look.theme, locale: look.locale, readonly: false, device: innerWidth <= 690 ? 'phone' : 'computer' })

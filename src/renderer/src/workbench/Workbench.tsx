@@ -6,7 +6,7 @@ import { Settings } from '../preferences/Settings'
 import { SkillCenter } from './SkillCenter'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ChevronLeft, Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
+import { ChevronLeft, FlaskConical, Maximize2, Minimize2, PanelLeft, PanelRight, MessageSquare, Puzzle } from 'lucide-react'
 import { fileTypeOf, isTextual, type Entry } from '@core/types'
 import { sidebarSession } from '../agent/timeline'
 import { AgentWorkspace } from '../agent/AgentWorkspace'
@@ -34,14 +34,14 @@ import { PluginLayer, usePluginHost } from '../plugins/PluginLayer'
 import { PluginCenter } from '../plugins/PluginCenter'
 import { AppLayer } from '../plugins/AppLayer'
 import { JoinRequests } from '../plugins/SharePlugin'
-import { leaveApp, pluginView, showPlain, usePlugins } from '../plugins/store'
+import { leaveApp, pluginView, showApp, showPlain, usePlugins } from '../plugins/store'
 import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
 import { MissingPlugin, ProjectBar, ProjectPage } from '../projects/ProjectPage'
 import { listedProjects, useProjectKind, useProjectList, useProjects } from '../projects/store'
 import { openItem, useProjectTabs } from '../projects/tabs'
-import type { ProjectKind, PluginInfo } from '@core/plugins'
+import { onlyAdds, type ProjectKind, type PluginInfo } from '@core/plugins'
 import { projectOrder, readProjectOrder, recentFolders, saveProjectOrder } from './sessionProjects'
 import { PaneLayout } from './PaneLayout'
 import { PhoneRequests } from '../preferences/PhoneAccess'
@@ -70,6 +70,12 @@ function ChatButton() {
     onClick={() => setView('split')}><Icon name="spark" size={17} /></button>
 }
 
+/** In the source of something for another plugin: the page that shows it in use. */
+function TryExtension({ root }: { root: Entry }) {
+  const tr = useT(), plugin = usePlugins((s) => s.list.find((p) => p.scope === 'dev' && p.source === root.path && p.state === 'on' && onlyAdds(p.manifest)))
+  return plugin && <button className="wb-try" title={tr('在假的内容里用一用正在写的这个')} onClick={() => showApp(plugin.key)}><FlaskConical />{tr('试用')}</button>
+}
+
 function Tabs({ root, onPick, onRoot, tools, onSearch, back, project }: { back?: () => void; /** A plugin shows it. It has no folders and no canvas to go through. */ project?: { plugin: PluginInfo; kind: ProjectKind }; onSearch: () => void; tools?: ReactNode; root: Entry; onPick: () => void; onRoot: (entry: Entry) => void }) {
   const tr = useT()
   const view = useAgent(s => s.view)
@@ -82,6 +88,7 @@ function Tabs({ root, onPick, onRoot, tools, onSearch, back, project }: { back?:
         <WorkspaceTabs root={root} />
       </TopBar>}
       {tools}
+      {!project && <TryExtension root={root} />}
       {!project && view !== 'conversation' && <ProjectTasks />}
       {!project && <WorkspaceMenu onSearch={onSearch} key={root.path} root={root} onPick={onPick} onRoot={onRoot} />}
       <button className="wb-return-chat" title={tr('返回 Agent 对话')} onClick={() => setView('conversation')}>

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { PluginInfo, PluginPoint, PluginStatus } from '@core/plugins'
-import { createSuffix, may } from '@core/plugins'
+import { createSuffix, may, onlyAdds } from '@core/plugins'
 import { localized } from '@core/pluginLook'
 import type { Locale } from '@core/preferences'
 import { newModel, useAgent } from '../agent/store'
@@ -32,7 +32,7 @@ export const usePlugins = create<{
   /** All that are kept, the latest last. One that is not shown goes on where it was. */
   apps: string[]
 }>(() => ({ list: [], plain: new Set(), dirty: new Set(), center: false, status: {}, apps: [] }))
-export interface Wish { name: string; wish: string; folder?: string }
+export interface Wish { name: string; wish: string; folder?: string; /** The point of another plugin it adds to, such as xinghan/field. */ extends?: string }
 /** Copies what runs from the source to the installed plugins, and tells its key there. */
 export async function installPlugin(plugin: PluginInfo) {
   const key = await window.desktop.plugins.install(plugin.key)
@@ -50,7 +50,7 @@ export const offerPlugin = (build: Wish = { name: '', wish: '' }) => { showPlugi
 const KEEP = 5
 export const appId = (key: string) => 'app:' + key
 /** Pages of their own: below 插件 in the sidebar, and on phones. Also ones that wait for the user's agreement. */
-export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.scope === 'dev' || p.manifest?.app && p.scope !== 'project')
+export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.scope === 'dev' && !onlyAdds(p.manifest) || p.manifest?.app && p.scope !== 'project')
 /** Name and description. Ours are translated here, like everything else of the application, also before they are installed. */
 export function wordsOf({ manifest, scope, id }: PluginInfo, locale: Locale): { name: string; description?: string } {
   if (!manifest) return { name: id }

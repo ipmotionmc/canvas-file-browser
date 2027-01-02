@@ -15,7 +15,7 @@ const place = 'plugins-open'
 const remembered = () => { try { return localStorage.getItem(place) } catch { return null } }
 
 /** What a phone may open. Whatever still needs an answer is asked at the computer. */
-export const phoneApps = (list: PluginInfo[]) => appPlugins(list).filter((p) => p.state === 'on' && p.manifest!.app!.phone !== false)
+export const phoneApps = (list: PluginInfo[]) => appPlugins(list).filter((p) => p.state === 'on' && !!p.manifest?.app && p.manifest.app.phone !== false)
 
 /** Opens the list of all plugins, and unfolds to the pages that plugins put here. */
 export function SidebarPlugins({ opened }: { /** A drawer goes away once something was chosen. */ opened: () => void }) {

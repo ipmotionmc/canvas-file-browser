@@ -58,7 +58,7 @@ export class PluginExtensions {
     if (!point) throw Error('插件没有在 points 里写上 ' + id)
     const all = this.host.active().filter((p) => p.id !== provider.id).sort((a, b) => Number(official(b)) - Number(official(a)))
     const found = await Promise.all(all.flatMap((plugin) => (plugin.manifest.extends ?? []).filter((a) => a.point === name).map(async (addition): Promise<Found[]> => (await this.fault(provider, point, addition)).state !== 'on' ? [] : [{ plugin, addition, item: {
-      key: [plugin.key, id, addition.id].join(' '), plugin: { id: plugin.id, name: plugin.manifest.name, version: plugin.manifest.version, official: official(plugin) },
+      key: [plugin.key, id, addition.id].join(' '), plugin: { id: plugin.id, name: plugin.manifest.name, version: plugin.manifest.version, official: official(plugin), ...(plugin.scope === 'dev' && { dev: true as const }) },
       id: addition.id, version: addition.version, ...(addition.title && { title: addition.title }), data: addition.data ?? {}, pages: Object.keys(addition.pages ?? {}),
     } }])))
     return found.flat()

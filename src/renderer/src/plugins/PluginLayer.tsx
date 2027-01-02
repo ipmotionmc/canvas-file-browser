@@ -102,9 +102,11 @@ export function usePluginHost() {
     })
     const check = window.desktop.plugins.onCheck((id, page) => {
       const errors: string[] = []
-      let ready = false
-      const run = hiddenPage(page, { ready: () => { ready = true; setTimeout(finish, 1500) }, error: (text) => { errors.push(text.slice(0, 2000)) }, ui: () => null })
-      const timer = setTimeout(finish, 7000)
+      let ready = false, busy = false
+      const wrong = (text: string) => { errors.push(text.slice(0, 2000)) }
+      // A page that tries something out says when it is at work, and is not cut short then.
+      const run = hiddenPage(page, { ready: () => { ready = true; setTimeout(() => { if (!busy) finish() }, 1500) }, error: wrong, inside: wrong, ui: (method, [on]) => { if (method === 'ui.dirty' && busy !== on) { busy = on; if (!on) finish() } return null } })
+      const timer = setTimeout(finish, page.page.endsWith('#check') ? 35_000 : 7000)
       let done = false
       function finish() {
         if (done) return

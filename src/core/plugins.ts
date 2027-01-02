@@ -170,6 +170,8 @@ export const pluginManifest = z.strictObject({
     gives: z.string().min(1).max(80).optional(),
     /** For whoever writes an extension. */
     docs: inside.regex(/\.md$/, '说明需为 .md 文件').optional(),
+    /** A folder for writing one here: `starter`, a small extension that works, and `try.html`, a page of this plugin that uses whatever is being written. */
+    kit: inside.optional(),
   }).array().min(1).max(20).optional(),
   /** What it adds to other plugins. */
   extends: z.strictObject({
@@ -268,8 +270,10 @@ export interface PluginOffer {
 export interface PluginUser { id: string; name: string; owner: boolean }
 /** What a page gets when it wants to use another plugin. Before that the user may have something to choose or to install. */
 export type PluginLoan = { state: 'ready'; name: string; project?: { name: string } } | { state: 'choose'; name: string; kinds: ProjectKind[] } | { state: 'missing' | 'off'; name: string }
+/** A point of an installed plugin that the user can have something written for. */
+export interface WritablePoint { point: string; /** The key of the plugin that has it. */ plugin: string; name: string; title: string; gives?: string }
 /** Something another plugin adds to an extension point, for the plugin that has the point. */
-export interface PluginExtension { key: string; plugin: { id: string; name: string; version: string; /** Signed by its publisher. Nobody else can pass as it. */ official: boolean }; id: string; version: number; title?: string; data: Record<string, unknown>; /** Names of its pages. */ pages: string[] }
+export interface PluginExtension { key: string; plugin: { id: string; name: string; version: string; /** Signed by its publisher. Nobody else can pass as it. */ official: boolean; /** It runs from its source, where it is still being written. */ dev?: true }; id: string; version: number; title?: string; data: Record<string, unknown>; /** Names of its pages. */ pages: string[] }
 /** One of ours that could be installed for a point. */
 export interface PluginExtensionOffer { id: string; name: string; about: string; color: string; icon?: string; /** It is here and switched off. */ off?: true }
 /** For the user: what one extension adds where, or why it does not. */
@@ -287,6 +291,9 @@ export const requiredPermissions = (m: PluginManifest): PluginPermission[] => [.
 
 /** What it opens in every project, by name. Its page gets the content of such files. */
 export const opensOf = (m: PluginManifest) => [...new Set([...m.views.flatMap((v) => [...(v.files ?? []), ...(v.folders ?? []).map((g) => g + '/'), ...(v.folderWith ? ['*/' + v.folderWith] : [])]), ...(m.projects ?? []).flatMap((p) => p.files)])]
+
+/** It has nothing of its own to show. It belongs to the plugins it adds to, and that is where the user finds it. */
+export const onlyAdds = (m?: PluginManifest) => !!m?.extends && !m.app && !m.projects && !m.views.length
 
 /** The points of other plugins it adds something to. Agreed to like a permission. */
 export const addsOf = (m: PluginManifest) => [...new Set(m.extends?.map((e) => e.point))]
@@ -368,7 +375,8 @@ export function lintManifest(raw: unknown, exists: (path: string) => boolean): {
   if (new Set(m.points?.map((p) => p.id)).size !== (m.points?.length ?? 0)) problems.push('points：编号重复')
   for (const p of m.points ?? []) {
     const at = 'points.' + p.id
-    for (const file of [p.data, p.docs]) if (file) need(file, at)
+    for (const file of [p.data, p.docs, ...(p.kit ? [p.kit + '/starter/plugin.json', p.kit + '/try.html'] : [])]) if (file) need(file, at)
+    if (p.kit && !p.docs) problems.push(at + '：有 kit 时需要写 docs，给写扩展的 Agent 看')
     if (p.pages && !p.gives) problems.push(at + '：有界面的扩展点需要写 gives，说明扩展能看到和修改什么')
   }
   const named = new Set<string>()
@@ -438,7 +446,7 @@ export const pluginCalls = {
   'tabs.open': { ui: true, project: true, args: z.tuple([tabId.nullable()]), doc: 'tabs.open(id | null)。打开或切到一项，null 回到第一个标签。' },
   'plugins.use': { ui: true, app: true, args: z.tuple([pluginId, z.strictObject({ choose: z.boolean().optional() }).optional()]),
     doc: 'use(id, { choose }?) → { name, project, url(path), socket(path) }。使用另一个插件的程序，要在 plugin.json 的 uses 里写上它的编号。第一次会请用户选择或新建一个项目来放数据，之后记住；choose 为 true 时重新选。url 和 socket 与 bohu.server 用法相同，能请求什么见那个插件的接口说明。' },
-  'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official }, id, title, version, data, pages }]。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
+  'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official, dev? }, id, title, version, data, pages }]。dev 表示正在从源码运行，还在写。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
   'extensions.open': { app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40)]),
     doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, attach(iframe), send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者把自己建的 iframe 交给 attach。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
   'extensions.dialog': { ui: true, app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40), dialogOptions]),
@@ -446,6 +454,7 @@ export const pluginCalls = {
   'extensions.setDialog': { ui: true, app: true, args: z.tuple([z.string().max(100), dialogState]), doc: 'extensions.setDialog(id, 标题栏)。由 dialog 返回的 set 调用，一般不直接使用。' },
   'extensions.close': { app: true, args: z.tuple([z.string().max(100)]), doc: 'extensions.close(id)。由 open 和 dialog 返回的 close 调用，一般不直接使用。' },
   'extensions.offers': { app: true, args: z.tuple([pluginId]), doc: 'extensions.offers(扩展点编号) → [{ id, name, about, color, icon?, off? }]。可以为这个扩展点安装的官方插件，off 表示装了但停用着。' },
+  'extensions.write': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.write(扩展点编号)。打开「让 Agent 写一个」，并选好这个扩展点。扩展点要在 points 里写了 kit。只能在电脑上使用。' },
   'extensions.install': { ui: true, app: true, args: z.tuple([pluginId]), doc: 'extensions.install(id) → true | false。请用户安装或启用 extensions.offers 里的一个插件，用户看过权限后决定。只能在电脑上使用。' },
   'projects.create': { ui: true, app: true, pick: true, args: z.tuple([z.strictObject({ name: z.string().min(1).max(200), content: z.string().max(64 * 1024) })]),
     doc: 'projects.create({ name, content }) → true | false。只能在 projects[].pick 的页面里使用：请用户选择放在哪里，新建项目，把 content 写进主文件，然后打开它。用户取消时是 false。' },
@@ -723,7 +732,7 @@ await bohu.ready 之后，bohu.me 是 { id, name, owner }。用户可以在界�
 
 "extends": [{ "point": "插件编号/扩展点编号", "version": 1, "id": "board", "title": "画板", "data": {}, "pages": { "editor": "ui/index.html#/field" } }]
 
-- 能扩展什么、data 怎么写、要哪些界面，看那个插件的说明。version 是照着写的那一版扩展点。
+- 能扩展什么、data 怎么写、要哪些界面，看那个插件的说明：plugin_guide 的 topic 写 extends，plugin 写它的编号。version 是照着写的那一版扩展点。
 - 只有 extends 的插件不需要 views 和 app。写错的那一项不生效，原因在插件详情里。
 - 界面在那个插件的界面里打开，仍然有自己的沙箱，两边只能互发消息：
 
@@ -740,6 +749,7 @@ send('save', value)
 - data 是 JSON Schema，唐伯虎先按它核对，不合格的不会出现在名单里。gives 在安装扩展前给用户看。会让已有扩展不能用时才把 version 加一。
 ${Object.entries(pluginCalls).filter(([name]) => name.startsWith('extensions.')).map(([, c]) => '- bohu.' + c.doc).join('\n')}
 - 扩展可能随时被停用或卸载。名单只在用到时读，已经保存的内容要能在扩展不在时照样显示。
+- 想让用户能写扩展，加上 "kit": "points/field"。这个文件夹里有 starter/（能直接运行的小例子，plugin.json 里写 extends 和 look，名称写 {{name}}，编号写 {{id}}）和 try.html（自己的一个页面，用 bohu.extensions.list 和 open 把正在写的扩展用起来）。检查时 try.html 的地址带 #check：自己把每个界面打开一遍，开始时调用 bohu.ui.dirty(true)，做完调用 bohu.ui.dirty(false)，不对的用 console.error 说明，页面上留下结果的文字。
 ` },
   server: { about: '本机程序和项目：自带编译好的程序，或让一种文件夹成为项目', text: `# 本机程序和项目
 
@@ -769,6 +779,24 @@ ${Object.entries(pluginCalls).filter(([name]) => name.startsWith('extensions.'))
 ` },
 } as const
 export type AppTopic = keyof typeof appTopics
+/** The same for one that only adds something to another plugin. What it adds, and how, is told by that plugin. */
+export const extendStart = (docs: string) => `# 唐伯虎插件：扩展别的插件
+
+插件是一个文件夹：plugin.json 加 HTML 页面。这一个没有自己的界面，只给别的插件添加内容，写在 extends 里。
+
+源码目录里已经有一份能运行的样板，在它的基础上改：plugin/plugin.json、plugin/icon.svg，和 plugin/ui/ 里的页面与脚本（从 plugin/ui/index.html 看起）。先读这几个文件，不用到别处找。
+
+- 脚本要放在插件里，不能从网络加载。可以用任何框架和构建工具，构建结果用相对路径引用文件。
+- 页面在沙箱里，没有来源：不使用 alert、confirm、prompt、localStorage、cookie。
+- 引入 <script src="bohu.js"></script>（由应用提供，与页面同级引用，不要自己创建），报错才会出现在 plugin_check 里。还能用 bohu.t、bohu.look、bohu.storage、bohu.ui.toast。
+- 引入 <link rel="stylesheet" href="bohu.css">，按钮、输入框就和应用一致。颜色用这些变量，会跟着主题变：${Object.keys(lookTokens).map((t) => '--' + t).join(' ')}。
+- "look": { "icon": "icon.svg", "color": "#c2553a" } 是它在插件列表里的样子。
+- 每次修改后调用 plugin_check，直到没有问题。源码项目右上角的「试用」会打开一个试用页，把它真的用起来。
+- 开发版已经在那个插件里生效，用户可以直接在真实内容里用。用过以后，不要再改 id、extends 里的 id 和 data 里的编号：已经保存的内容靠它们找到这个插件。
+- 已经保存过的内容格式变了时，要能读旧的。
+
+${docs}
+`
 /** What a conversation that writes such a plugin starts with. */
 export const appStart = appGuide.replace('{{topics}}', () => Object.entries(appTopics).map(([id, t]) => `- ${id}：${t.about}`).join('\n'))
 /** All of it in one text, for agents outside of the application. */

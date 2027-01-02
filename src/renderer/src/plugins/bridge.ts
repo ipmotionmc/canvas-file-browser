@@ -28,6 +28,8 @@ export interface PageHandlers {
   ready?(): void
   error?(text: string): void
   thumbnail?(data: ArrayBuffer): void
+  /** Something went wrong in a page of another plugin inside it. */
+  inside?(text: string): void
   /** Something else is in front of it, so it must not ask or cover the window. */
   hidden?(): boolean
   /** Calls the window answers itself. */
@@ -105,6 +107,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
       to()?.postMessage({ id, error: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '') })
     }
   }
+  const answered = (data: any) => { pings.get(data.pong)?.({ text: typeof data.text === 'string' ? data.text : '', over: Number(data.over) || 0 }); pings.delete(data.pong) }
   const isCall = (data: any) => typeof data.id === 'number' && typeof data.method === 'string' && Array.isArray(data.args)
   const context = (page: PluginPage) => { const look = pageLook(); return { me: page.me, target: { name: page.name, folder: page.folder, path: page.path }, theme: look.theme, locale: look.locale, readonly: page.readonly, device: phone ? 'phone' : 'computer' } }
   /** A page of another plugin inside this one. It speaks for itself, with what its own plugin may do. */
@@ -116,7 +119,8 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
     inside.set(own.token, channel.port1)
     channel.port1.onmessage = ({ data }) => {
       if (!data || typeof data !== 'object') return
-      if (typeof data.error === 'string') void window.desktop.plugins.report(own.token, data.error).catch(() => {})
+      if (typeof data.pong === 'number') answered(data)
+      else if (typeof data.error === 'string') { void window.desktop.plugins.report(own.token, data.error).catch(() => {}); handlers.inside?.(own.title + '：' + data.error) }
       else if (isCall(data)) void answer(own, () => inside.get(own.token), data)
     }
     source.postMessage({ bohu: 'connect', context: context(own) }, '*', [channel.port2])
@@ -136,7 +140,7 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
     port = channel.port1
     port.onmessage = ({ data }) => {
       if (!data || typeof data !== 'object') return
-      if (typeof data.pong === 'number') { pings.get(data.pong)?.({ text: typeof data.text === 'string' ? data.text : '', over: Number(data.over) || 0 }); pings.delete(data.pong) }
+      if (typeof data.pong === 'number') answered(data)
       else if (typeof data.error === 'string') handlers.error?.(data.error)
       else if (data.thumbnail instanceof ArrayBuffer) handlers.thumbnail?.(data.thumbnail)
       else if (isCall(data)) void answer(page, () => port, data)
@@ -145,12 +149,12 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
     handlers.ready?.()
   }
   window.addEventListener('message', hello)
-  const ping = (ms: number, text = false) => new Promise<{ text: string; over: number } | null>((done) => {
-    if (!port) return done(null)
+  const ping = (ms: number, text = false, to = port) => new Promise<{ text: string; over: number } | null>((done) => {
+    if (!to) return done(null)
     const id = ++next
     const timer = setTimeout(() => { pings.delete(id); done(null) }, ms)
     pings.set(id, (value) => { clearTimeout(timer); done(value) })
-    port.postMessage({ ping: id, text })
+    to.postMessage({ ping: id, text })
   })
   return {
     // How things look is the same for all of them.
@@ -158,7 +162,10 @@ export function connectPage(frame: HTMLIFrameElement, page: PluginPage, handlers
     pass: (token, event, value) => inside.get(token)?.postMessage({ event, value }),
     busy: () => dialogs.size + texts.size > 0,
     alive: async (ms) => !port || await ping(ms) !== null,
-    text: async (ms) => await ping(ms, true) ?? { text: '', over: 0 },
+    text: async (ms) => {
+      const [own, ...others] = await Promise.all([ping(ms, true), ...[...inside.values()].map((to) => ping(ms, true, to))])
+      return { text: [own?.text, ...others.map((o) => o?.text.trim() && '界面里的文字：' + o.text)].filter(Boolean).join('\n'), over: own?.over ?? 0 }
+    },
     close: () => { closed = true; window.removeEventListener('message', hello); port?.close(); for (const id of [...dialogs.keys()]) shut(id); for (const close of [...texts]) close(); for (const each of inside.values()) each.close() },
   }
 }

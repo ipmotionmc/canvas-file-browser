@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { PluginPage } from '@core/plugins'
 import { useT } from '../preferences/i18n'
 import { usePreferences } from '../preferences/store'
 import { translate } from '../preferences/translate'
@@ -6,7 +7,7 @@ import { confirmed } from '../ui/confirm'
 import { native } from '../sources/runtime'
 import { asked } from './asked'
 import { InstallOffer, OfferIcon, offerTint, usePluginOffers } from './Offers'
-import { enablePlugin, showPlugins, usePlugins } from './store'
+import { enablePlugin, offerPlugin, showPlugins, usePlugins } from './store'
 import './share.css'
 import './plugins.css'
 
@@ -36,4 +37,11 @@ export async function installExtension(plugin: string, id: string) {
     return true
   }
   return asked<boolean>((done) => <Install id={id} done={done} />)
+}
+/** For a page that has an extension point, when nobody made yet what the user needs. */
+export async function writeExtension(page: PluginPage, point: string) {
+  if (!native) throw Error('请在电脑上的唐伯虎里操作')
+  const own = usePlugins.getState().list.find((p) => p.key === page.key)?.id, name = own + '/' + point
+  if (!(await window.desktop.plugins.writable()).some((p) => p.point === name)) throw Error('这个扩展点没有带样板，不能在这里写')
+  offerPlugin({ name: '', wish: '', extends: name })
 }
