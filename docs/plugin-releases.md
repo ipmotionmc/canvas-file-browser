@@ -61,7 +61,7 @@ CI 用 `release` 环境里的 `QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY` 和 `BOHU_
 
 ## 其他仓库的插件
 
-星汉多维表格和它的扩展、红娘工作台在自己的仓库里开发，各有自己的密钥、版本和[清单](plugin-projects.md#打包上传和安装)，发新版本不经过这里。「插件」页上有哪些这样的插件，由一份名单决定：
+星汉多维表格和它的扩展、红娘工作台、IM 在自己的仓库里开发，有自己的密钥（IM 和红娘工作台共用一把）、版本和[清单](plugin-projects.md#打包上传和安装)，发新版本不经过这里。「插件」页上有哪些这样的插件，由一份名单决定：
 
 - 来源是 [offered.ts](../src/main/plugins/offered.ts) 里的 `directory`。它随客户端带一份，线上也有一份 `https://oss.zqyd.setbug.com/bohu/plugins/offers.json`，用官方插件的密钥签名。客户端用 `serial` 大的那份，所以新增插件不用发客户端版本。0.1.14 和更早的版本只用自带的。
 - 名单写着每个插件的公钥，所以能改名单的人就能决定客户端相信谁。地址不写在名单里，固定是 `bohu/plugins/<编号>/`。官方插件的编号在名单里会被忽略。
