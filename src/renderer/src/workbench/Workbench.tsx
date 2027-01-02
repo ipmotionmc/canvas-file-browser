@@ -39,6 +39,8 @@ import { SeedDetail, SeedComposer } from './SeedStudio'
 import { draftKey } from './mediaNode'
 import { Sidebar } from './Sidebar'
 import { MissingPlugin, ProjectBar, ProjectPage } from '../projects/ProjectPage'
+import { WrittenBar, WrittenPage, WrittenReturn } from '../projects/WrittenPage'
+import { useWritten } from '../projects/written'
 import { listedProjects, useProjectKind, useProjectList, useProjects } from '../projects/store'
 import { openItem, useProjectTabs } from '../projects/tabs'
 import type { ProjectKind, PluginInfo } from '@core/plugins'
@@ -74,16 +76,18 @@ function Tabs({ root, onPick, onRoot, tools, onSearch, back, project }: { back?:
   const tr = useT()
   const view = useAgent(s => s.view)
   const setView = useAgent(s => s.setView)
+  const { plugin: written, code } = useWritten(root)
   return (
     <div className="wb-tab-row">
       {back && <button className="phone-back" aria-label={tr('返回 Agent 对话')} onClick={back}><ChevronLeft /></button>}
       <ChatButton />
-      {project ? <ProjectBar root={root} {...project} /> : <TopBar onPick={onPick} onRoot={onRoot}>
+      {project ? <ProjectBar root={root} {...project} /> : written && !code ? <WrittenBar root={root} plugin={written} onRoot={onRoot} /> : <TopBar onPick={onPick} onRoot={onRoot}>
         <WorkspaceTabs root={root} />
       </TopBar>}
       {tools}
-      {!project && view !== 'conversation' && <ProjectTasks />}
-      {!project && <WorkspaceMenu onSearch={onSearch} key={root.path} root={root} onPick={onPick} onRoot={onRoot} />}
+      {written && code && <WrittenReturn plugin={written} />}
+      {!project && !(written && !code) && view !== 'conversation' && <ProjectTasks />}
+      {!project && !(written && !code) && <WorkspaceMenu onSearch={onSearch} key={root.path} root={root} onPick={onPick} onRoot={onRoot} />}
       <button className="wb-return-chat" title={tr('返回 Agent 对话')} onClick={() => setView('conversation')}>
         <MessageSquare />
       </button>
@@ -141,6 +145,7 @@ export function Workbench({
   const wideSide = usePreferences(s => s.settings.showSessionList)
   useProjectList(root)
   const { items, loaded: listed } = useProjects(), { item, kind } = useProjectKind(root?.path)
+  const { plugin: written, code } = useWritten(root), tried = written && !code ? written : undefined
   const atItem = useProjectTabs(s => s.root === root?.path && s.at !== null)
   const shownBy = usePlugins(s => kind && s.list.find(p => p.key === kind.key))
   const recent = useMemo(() => desktop ? [...new Set([...listedProjects(items), ...listed ? [] : recentFolders()])] : [], [root?.path, items, listed])
@@ -172,7 +177,7 @@ export function Workbench({
   const hidePages = () => { showSkills(false); showUsage(false); usePlugins.setState({ center: false }); leaveApp() }
   const [searchDir, setSearchDir] = useState<Entry | null>(null)
   const openSearch = () => {
-    if (!dir || browsing || skills || settings || shownBy) return
+    if (!dir || browsing || skills || settings || shownBy || tried) return
     if (view === 'conversation') setView('split')
     setSearchDir(searchDir ?? dir)
     if (searchDir) {
@@ -255,8 +260,9 @@ export function Workbench({
   // The page of a plugin is the project, unless a file, the browser or the canvas is asked for.
   const inside = mobile && !!shownBy && !!kind!.tabs && atItem && !side && !chat && !pages.more
   useBack(inside, () => openItem(null))
+  const byTry = !!root && !!tried && !shownBy && !browsing && !preview && view !== 'conversation'
   const byProject = !!root && !!shownBy && !browsing && !preview && view !== 'conversation'
-  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation' && !shownBy
+  const visible = !skills && !browsing && mode === 'canvas' && !preview && view !== 'conversation' && !shownBy && !tried
   useEffect(() => {
     if (engine) engine.suspended = !visible
   }, [visible])
@@ -282,12 +288,13 @@ export function Workbench({
         {file && active && dir ? <PhoneFileBar file={active} dir={dir} /> : root && <Tabs back={over || inside || mobile && tab === 'files' && crumbs.length > 1 ? goBack : undefined} onSearch={openSearch} root={root} onPick={onPick} onRoot={onRoot} tools={view === 'workspace' && conversationTools} project={shownBy && { plugin: shownBy, kind: kind! }} />}
         <div className="wb-content">
           {root && shownBy && <ProjectPage key={root.path + '\n' + shownBy.key} root={root} plugin={shownBy} visible={byProject && !skills} />}
+          {root && written && !shownBy && <WrittenPage key={root.path + '\n' + written.key} root={root} plugin={written} visible={byTry && !skills} />}
           <CanvasSurface visible={visible || !root}>{children}</CanvasSurface>
           {native && browser !== 'closed' && <BrowserTab onRoot={onRoot} covered={!!settings || skills || usageOpen || (compact && side)} />}
-          {dir && !shownBy && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
+          {dir && !shownBy && !tried && !browsing && mode !== 'canvas' && !preview && <Directory key={dir.path} dir={dir} positions={positions} />}
           {root && draft && <SeedComposer key={draftKey(draft)} draft={draft} setup={native ? () => showSettings('media') : undefined} visible={!browsing && (!preview || draft.tablePath === active?.path) && view !== 'conversation'} />}
           {item?.plugin && listed && !shownBy && !preview && !browsing && <MissingPlugin item={item} />}
-          {native && opened && !opened.plugin && !shownBy && !browsing && view !== 'conversation' && <PluginHint key={'hint:' + opened.path} entry={opened} canvas={!preview && mode === 'canvas'} />}
+          {native && opened && !opened.plugin && !shownBy && !tried && !browsing && view !== 'conversation' && <PluginHint key={'hint:' + opened.path} entry={opened} canvas={!preview && mode === 'canvas'} />}
           {desktop && <PluginLayer active={preview && !browsing ? active : undefined} />}
           {preview && active && !byPlugin && (
             <div className="wb-preview">

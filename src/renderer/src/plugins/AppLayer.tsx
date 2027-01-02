@@ -72,7 +72,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
         {written && !phone && <button type="button" title={tr('把源码作为项目打开，在里面和 Agent 一起改')} onClick={() => act(openSource(written.source!, onRoot))}><PencilLine />{tr('修改')}</button>}
         {dev && !phone && <button type="button" className="plugin-install" aria-pressed={asking} disabled={plugin.state !== 'on' || same} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => ask(!asking)}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
-        {native && plugin.state === 'on' && <button type="button" className="plugin-icon" title={tr('分享给同事')} aria-label={tr('分享给同事')} onClick={() => sharePlugin(plugin)}><UsersRound /></button>}
+        {native && plugin.state === 'on' && plugin.manifest?.app && <button type="button" className="plugin-icon" title={tr('分享给同事')} aria-label={tr('分享给同事')} onClick={() => sharePlugin(plugin)}><UsersRound /></button>}
         <button type="button" className="plugin-icon" aria-pressed={log} title={tr('活动记录')} aria-label={tr('活动记录')} onClick={() => showLog(!log)}><ListTree /></button>
         <button type="button" className="plugin-icon" title={tr('更多')} aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button>
         <button type="button" className="plugin-icon" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => void close()}><X /></button>
@@ -113,12 +113,12 @@ export async function ownAction(id: string, plugin: PluginInfo, page: PluginPage
 }
 
 /** Before a copy of it is installed: all it will be able to do there, and what is new about that. */
-function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?: PluginInfo; close: () => void }) {
+export function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?: PluginInfo; close: () => void }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), [busy, setBusy] = useState(false), [error, fail] = useState('')
   const install = async () => {
     setBusy(true)
     fail('')
-    try { await installPlugin(plugin); close(); toast(tr('已安装。侧边栏里没有「开发版」标记的就是它。'), { kind: 'ok' }) } catch (error) { fail(problem(error)) } finally { setBusy(false) }
+    try { await installPlugin(plugin); close(); toast(tr(plugin.manifest?.app ? '已安装。侧边栏里没有「开发版」标记的就是它。' : '已安装。在它扩展的插件里就能用，源码可以从列表里移除。'), { kind: 'ok' }) } catch (error) { fail(problem(error)) } finally { setBusy(false) }
   }
   return <div className="plugin-gate plugin-installing" role="dialog" aria-label={tr('安装')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}><div>
     <span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
@@ -132,7 +132,7 @@ function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?:
   </div></div>
 }
 /** Instead of the page while it may not run: what it wants, or what is wrong with it. */
-function Gate({ plugin }: { plugin: PluginInfo }) {
+export function Gate({ plugin }: { plugin: PluginInfo }) {
   const tr = useT(), [error, fail] = useState(''), [auto, setAuto] = useState(false), broken = plugin.state === 'invalid', writing = plugin.scope === 'dev' && plugin.permissions.length > 0
   return <div className="plugin-gate"><div>
     <span className="plugin-mark"><PluginIcon plugin={plugin} /></span>

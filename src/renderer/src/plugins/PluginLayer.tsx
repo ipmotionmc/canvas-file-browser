@@ -33,10 +33,10 @@ export function PluginLayer({ active }: { active?: Entry }) {
 }
 
 /** What is wrong with a page, above it. The same for a page in a tab and one of its own. */
-export function PageNotes({ page: { state, errors, outdated, dismiss, reload } }: { page: ReturnType<typeof usePage> }) {
+export function PageNotes({ page: { state, errors, outdated, dismiss, reload }, waiting }: { page: ReturnType<typeof usePage>; /** Said instead, where a new version comes by itself. */ waiting?: string }) {
   const tr = useT()
   return <>
-    {outdated && <div className="plugin-note" role="status"><TriangleAlert />{tr('插件已更新。保存后重新载入即可使用新版本。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
+    {outdated && <div className="plugin-note" role="status"><TriangleAlert />{waiting ?? tr('插件已更新。保存后重新载入即可使用新版本。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
     {state === 'stuck' && <div className="plugin-note" role="alert"><TriangleAlert />{tr('插件没有响应，未保存的修改可能丢失。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
     {!!errors.length && <details className="plugin-note plugin-errors"><summary><TriangleAlert />{tr('插件报告了错误')} · {errors.length}
       <button type="button" aria-label={tr('关闭')} onClick={(event) => { event.preventDefault(); dismiss() }}><X /></button></summary><pre>{errors.join('\n\n')}</pre></details>}
@@ -102,9 +102,11 @@ export function usePluginHost() {
     })
     const check = window.desktop.plugins.onCheck((id, page) => {
       const errors: string[] = []
-      let ready = false
-      const run = hiddenPage(page, { ready: () => { ready = true; setTimeout(finish, 1500) }, error: (text) => { errors.push(text.slice(0, 2000)) }, ui: () => null })
-      const timer = setTimeout(finish, 7000)
+      let ready = false, busy = false
+      const wrong = (text: string) => { errors.push(text.slice(0, 2000)) }
+      // A page that tries something out says when it is at work, and is not cut short then.
+      const run = hiddenPage(page, { ready: () => { ready = true; setTimeout(() => { if (!busy) finish() }, 1500) }, error: wrong, inside: wrong, ui: (method, [on]) => { if (method === 'ui.dirty' && busy !== on) { busy = on; if (!on) finish() } return null } })
+      const timer = setTimeout(finish, page.page.endsWith('#check') ? 35_000 : 7000)
       let done = false
       function finish() {
         if (done) return

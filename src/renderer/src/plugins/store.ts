@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { PluginInfo, PluginPoint, PluginStatus } from '@core/plugins'
-import { createSuffix, may } from '@core/plugins'
+import { createSuffix, may, onlyAdds } from '@core/plugins'
 import { localized } from '@core/pluginLook'
 import type { Locale } from '@core/preferences'
 import { newModel, useAgent } from '../agent/store'
@@ -24,6 +24,10 @@ export const usePlugins = create<{
   detail?: string
   /** One that can be installed, unfolded in the list. */
   offer?: string
+  /** The source of something for another plugin whose files are shown, instead of the page that tries it. */
+  code?: string
+  /** One of these that the user is asked about before it is installed. */
+  installing?: string
   /** The form for a new one, filled in when a conversation prepared it. */
   build?: Wish
   status: Record<string, PluginStatus>
@@ -32,7 +36,7 @@ export const usePlugins = create<{
   /** All that are kept, the latest last. One that is not shown goes on where it was. */
   apps: string[]
 }>(() => ({ list: [], plain: new Set(), dirty: new Set(), center: false, status: {}, apps: [] }))
-export interface Wish { name: string; wish: string; folder?: string }
+export interface Wish { name: string; wish: string; folder?: string; /** The point of another plugin it adds to, such as xinghan/field. */ extends?: string }
 /** Copies what runs from the source to the installed plugins, and tells its key there. */
 export async function installPlugin(plugin: PluginInfo) {
   const key = await window.desktop.plugins.install(plugin.key)
@@ -50,7 +54,7 @@ export const offerPlugin = (build: Wish = { name: '', wish: '' }) => { showPlugi
 const KEEP = 5
 export const appId = (key: string) => 'app:' + key
 /** Pages of their own: below 插件 in the sidebar, and on phones. Also ones that wait for the user's agreement. */
-export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.scope === 'dev' || p.manifest?.app && p.scope !== 'project')
+export const appPlugins = (list: PluginInfo[]) => list.filter((p) => p.scope === 'dev' && !onlyAdds(p.manifest) || p.manifest?.app && p.scope !== 'project')
 /** Name and description. Ours are translated here, like everything else of the application, also before they are installed. */
 export function wordsOf({ manifest, scope, id }: PluginInfo, locale: Locale): { name: string; description?: string } {
   if (!manifest) return { name: id }
@@ -93,10 +97,23 @@ export async function keepWriting(plugin: PluginInfo) {
 /** The source of a plugin is a project like any other: its files on the canvas, its conversations beside them. */
 export async function openSource(source: string, onRoot: (entry: Entry) => void) {
   const { root } = useUi.getState()
-  if (root?.path !== source && !await openProjectPath(source, onRoot)) return false
-  usePlugins.setState({ center: false, build: undefined })
+  if (root?.path !== source) {
+    if (!await openProjectPath(source, onRoot)) return false
+    // From one source to another, the way back is still to what the user was doing before.
+    if (root) rememberFrom(source, usePlugins.getState().list.some((p) => p.source === root.path) ? cameFrom(root.path) : { path: root.path, name: root.name })
+  }
+  usePlugins.setState({ center: false, build: undefined, code: undefined, installing: undefined })
   leaveApp()
   return true
+}
+interface Place { path: string; name: string }
+const FROM = 'plugin-from'
+const places = (): Record<string, Place> => { try { return JSON.parse(localStorage.getItem(FROM) ?? '{}') ?? {} } catch { return {} } }
+/** The project from which the source of a plugin was opened, to go back to. */
+export const cameFrom = (source: string): Place | undefined => places()[source]
+function rememberFrom(source: string, from?: Place) {
+  const { [source]: _, ...rest } = places()
+  try { localStorage.setItem(FROM, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(-49), ...(from && from.path !== source ? [[source, from]] : [])]))) } catch { /* Then there is no button for it. */ }
 }
 export async function enablePlugin(plugin: PluginInfo, on: boolean, auto = false) {
   usePlugins.setState({ list: await window.desktop.plugins.enable(plugin.key, on, plugin.permissions, { opens: plugin.opens, auto }) })

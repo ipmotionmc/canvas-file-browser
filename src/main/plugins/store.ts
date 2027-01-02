@@ -207,7 +207,7 @@ export class PluginStore {
     if (!dir) return known ? { key: devKey(source), id: basename(source), scope: 'dev', dir: source, source, dev: true, digest: '', data: this.dataName('dev', '', devKey(source)), permissions: [], opens: [], denied: [], state: 'invalid', problems: ['源码目录里还没有 plugin.json。写好或构建出来后会自动显示'] } : undefined
     const raw = await fs.readFile(join(dir, 'plugin.json'), 'utf8').then((text) => JSON.parse(text)).catch(() => undefined)
     // Other applications have a file of this name too.
-    if (!known && !(raw?.api === 1 && (raw.app || raw.projects))) return
+    if (!known && !(raw?.api === 1 && (raw.app || raw.projects || raw.extends))) return
     return this.read('dev', dir, undefined, { dir: source, id: pluginId.safeParse(raw?.id).success ? raw.id : basename(source) })
   }
   sources() { return this.more.sources }
@@ -389,7 +389,8 @@ export class PluginStore {
     })
   }
   /** Written on this computer, so edits do not ask again. It starts without any permission. */
-  async develop(id: string, files: Record<string, string>, source?: { place: string; name: string }) {
+  /** @param adds the points of other plugins it was asked to add something to */
+  async develop(id: string, files: Record<string, string>, source?: { place: string; name: string; adds?: string[] }) {
     if (!this.root && !source) throw Error('请先打开项目')
     pluginId.parse(id)
     if (source) await fs.mkdir(source.place, { recursive: true })
@@ -402,7 +403,7 @@ export class PluginStore {
       await fs.writeFile(join(dir, path), text, { flag: 'wx' })
     }
     const key = source ? devKey(dir) : this.key('project', id)
-    await this.queue(async () => { this.state.enabled[key] = { permissions: [], digest: '', dev: true }; this.more.grants[key] = { data: key.replaceAll(':', '.'), ...(source && { opens: [] }) }; if (source) this.more.sources.push(dir); await this.save() })
+    await this.queue(async () => { this.state.enabled[key] = { permissions: source?.adds ? ['extends'] : [], digest: '', dev: true }; this.more.grants[key] = { data: key.replaceAll(':', '.'), ...(source && { opens: [] }), ...(source?.adds && { adds: source.adds }) }; if (source) this.more.sources.push(dir); await this.save() })
     this.rewatch()
     await this.scan()
     return this.plugins.get(key)!

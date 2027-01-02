@@ -45,6 +45,7 @@ import { useUi, workspaceReference } from '../ui/store'
 import { jumpToPath, toast } from '../ui/ops'
 import { ProjectChange } from '../projects/ProjectChange'
 import { useProjectKind } from '../projects/store'
+import { useWritten } from '../projects/written'
 import { dropContext, shownContext, useProjectTabs } from '../projects/tabs'
 import { mentionReferences, previewAgentFile, referenceEntry, viewAgentFile } from './actions'
 import { draftKey, readConversation, useAgent } from './store'
@@ -62,7 +63,10 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
   const tr = useT()
   const state = useAgent(), root = useUi(s => s.root), selected = useUi(s => s.selected)
   const reference = useUi(workspaceReference)
-  const { kind } = useProjectKind(root?.path), covered = useUi(s => !!s.preview || s.browser === 'visible'), page = useProjectTabs()
+  const { kind } = useProjectKind(root?.path), { plugin: written } = useWritten(root)
+  /** What an empty conversation is about, where that is not files. */
+  const about = kind ? { line: tr('成果留在{name}里。').replace('{name}', kind.title), examples: kind.examples ?? [] } : written && { line: tr('改到顺手为止。'), examples: [tr('字再大一点，按钮离得远一些'), tr('格子里显示得再短一点'), tr('让这一列可以自己设置选项')] }
+  const covered = useUi(s => !!s.preview || s.browser === 'visible'), page = useProjectTabs()
   const context = page.root === root?.path ? shownContext(page, covered).filter(c => c.label) : []
   const session = state.sessions.find(s => s.id === state.activeId)
   const [unread, setUnread] = useState('')
@@ -220,7 +224,7 @@ export function AgentWorkspace({ tools, recording }: { tools?: React.ReactNode; 
         scrolled.current = el.scrollTop
       }}>
         {session?.partial && <div className="agent-reading" role="status">{unread ? <>{unread}<button onClick={() => read(session.id)}>{tr('重试')}</button></> : <><span className="agent-spinner" />{tr('正在读取对话…')}</>}</div>}
-        {!session?.messages.length && !session?.partial && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{kind ? tr('成果留在{name}里。').replace('{name}', kind.title) : tr('成果留在文件里。')}</h3>{!kind && <p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p>}<div className="agent-suggestions">{kind ? kind.examples?.map(text => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name="spark" size={15} /><span>{text}</span><Icon name="chevron" size={12} /></button>) : [tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
+        {!session?.messages.length && !session?.partial && <div className="agent-welcome"><div className="agent-welcome-symbol"><Icon name="spark" size={25} /></div><h3>{tr('想法交给 Agent，')}<br/>{about ? about.line : tr('成果留在文件里。')}</h3>{!about && <p>{tr('写脚本、拆分镜、整理素材、生成代码。')}<br/>{tr('选中工作区里的文件，就能接着创作。')}</p>}<div className="agent-suggestions">{about ? about.examples.map(text => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name="spark" size={15} /><span>{text}</span><Icon name="chevron" size={12} /></button>) : [tr('帮我写一份 60 秒的软件宣传脚本，保存为 Markdown，并生成分镜表 CSV。'), tr('查看我引用的资料，整理成一份创作大纲，保存到当前工作目录。'), tr('帮我写一个 Python 脚本，列出当前目录的文件信息并导出 CSV；先保存代码，不执行。')].map((text, i) => <button key={text} onClick={() => { state.draft(text); textRef.current?.focus() }}><Icon name={i === 0 ? 'file' : i === 1 ? 'folder' : 'path'} size={15} /><span>{[tr('写宣传脚本与分镜表'), tr('根据资料整理创作大纲'), tr('写一个文件整理脚本')][i]}</span><Icon name="chevron" size={12} /></button>)}</div></div>}
         {session && feed && <Conversation key={session.id} session={session} rows={feed.displayRows} linked={linked} following={following} />}
         {busy && session && <RunningLine session={session} text={session.status === 'waiting' || !feed?.active.length ? (runningStepShown(session) ? tr('本轮进行中') : session.activity) : feed.progress} />}
         {session?.requests.map(request => <RequestCard key={request.id} request={request} sessionId={session.id} />)}

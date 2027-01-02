@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PluginPage } from '@core/plugins'
 import { usePreferences } from '../preferences/store'
 import { connectPage, pageFrame, pageLook, saveBlob, type PageLink } from './bridge'
-import { installExtension } from './InstallExtension'
+import { installExtension, writeExtension } from './InstallExtension'
 import { endSignIn, signIn } from './SignIn'
 import { markDirty, pageOwners, usePlugins } from './store'
 
@@ -15,6 +15,8 @@ export interface PageOptions {
   opened?(page: PluginPage): void
   ready?(link: PageLink): void
   visible: boolean
+  /** The user is in the middle of something. Once that is over, a new version that waited is loaded by itself. */
+  using?: boolean
 }
 
 /** Loads a plugin page into a place and keeps it connected: its look, its events, a new version, whether it still answers. */
@@ -43,7 +45,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
         hidden: () => !latest.current.visible,
         ready: () => { setState('ready'); latest.current.ready?.(link.current!) },
         error: (text) => { void window.desktop.plugins.report(token, text).catch(() => {}); setErrors((list) => list.includes(text) ? list : [...list, text].slice(-20)) },
-        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : method === 'extensions.install' ? installExtension(plugin, args[0]) : latest.current.ui(method, args, page),
+        ui: (method, args) => method === 'ui.download' ? saveBlob(args[0], args[1]) : method === 'ui.signIn' ? signIn(plugin, page.token, args[0]) : method === 'extensions.install' ? installExtension(plugin, args[0]) : method === 'extensions.write' ? writeExtension(page, args[0]) : latest.current.ui(method, args, page),
       })
       // A page without bohu.js never connects, but may still show something useful.
       frame.onload = () => setTimeout(() => setState((s) => s === 'loading' ? 'ready' : s), 1500)
@@ -53,7 +55,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     const look = usePreferences.subscribe(() => link.current?.send('look', pageLook()))
     const changed = window.desktop.plugins.onChange((keys) => {
       if (!keys.includes(plugin)) return
-      if (usePlugins.getState().dirty.has(id) || link.current?.busy()) setOutdated(true); else again((n) => n + 1)
+      if (usePlugins.getState().dirty.has(id) || link.current?.busy() || latest.current.using) setOutdated(true); else again((n) => n + 1)
     })
     return () => {
       closed = true
@@ -67,6 +69,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     }
   }, [plugin, id, attempt])
   useEffect(() => () => markDirty(id, false), [id])
+  useEffect(() => { if (outdated && options.using === false) reload() }, [outdated, options.using])
 
   // The page runs in its own process, so an endless loop there leaves this check, and the application, working.
   useEffect(() => {

@@ -28,3 +28,16 @@
 .project-change p { flex-basis:100%; margin:0; padding-right:6px; color:var(--night-warm,#a8481f); }
 [data-shell=phone] .wb .project-change button { height:44px; padding:0 16px; font-size:14px; }
 [data-shell=phone] .wb .project-change button.project-change-tab { padding:0; }
+/* What is being written for another plugin, beside its conversation. */
+.wb .wb-tab-row button:is(.written-back,.written-install) { flex:none; height:30px; gap:5px; padding:0 10px; border-radius:8px; font-size:12px; }
+.wb .wb-tab-row button.written-back { max-width:180px; margin-right:4px; padding-left:5px; }
+.wb .wb-tab-row button.written-back span { overflow:hidden; text-overflow:ellipsis; }
+.wb .wb-tab-row button.written-install { margin:0 4px; background:var(--ui-solid,#197665); color:#fff; font-weight:550; }
+[data-theme] .wb .wb-tab-row button.written-install:hover:not(:disabled) { background:color-mix(in srgb,var(--ui-solid,#197665) 88%,#000); color:#fff; }
+.wb .wb-tab-row button.written-install:disabled { background:var(--night-inset,#eff1f4); color:var(--dim); }
+.project-page .plugin-note>button { padding:5px 10px; border:0; border-radius:8px; background:color-mix(in srgb,currentColor 12%,transparent); color:inherit; font:500 12px var(--font-ui); cursor:pointer; }
+.written-page .plugin-installing { position:absolute; inset:0; z-index:3; }
+.written-page .plugin-gate button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:0 16px; border:1px solid var(--edge); border-radius:9px; background:none; color:var(--ink); font:500 13px var(--font-ui); cursor:pointer; }
+.written-page .plugin-gate button.primary { border-color:transparent; background:var(--ui-solid,#197665); color:#fff; }
+.written-page .plugin-gate footer { display:flex; gap:8px; }
+@container (max-width:560px) { .wb .wb-tab-row button:is(.written-back,.written-install) span { display:none; } .wb .wb-tab-row button.written-back { max-width:none; padding:0 6px; margin:0; } }
