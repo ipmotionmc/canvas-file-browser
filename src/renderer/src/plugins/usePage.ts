@@ -15,6 +15,8 @@ export interface PageOptions {
   opened?(page: PluginPage): void
   ready?(link: PageLink): void
   visible: boolean
+  /** The user is in the middle of something. Once that is over, a new version that waited is loaded by itself. */
+  using?: boolean
 }
 
 /** Loads a plugin page into a place and keeps it connected: its look, its events, a new version, whether it still answers. */
@@ -53,7 +55,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     const look = usePreferences.subscribe(() => link.current?.send('look', pageLook()))
     const changed = window.desktop.plugins.onChange((keys) => {
       if (!keys.includes(plugin)) return
-      if (usePlugins.getState().dirty.has(id) || link.current?.busy()) setOutdated(true); else again((n) => n + 1)
+      if (usePlugins.getState().dirty.has(id) || link.current?.busy() || latest.current.using) setOutdated(true); else again((n) => n + 1)
     })
     return () => {
       closed = true
@@ -67,6 +69,7 @@ export function usePage(place: RefObject<HTMLDivElement | null>, options: PageOp
     }
   }, [plugin, id, attempt])
   useEffect(() => () => markDirty(id, false), [id])
+  useEffect(() => { if (outdated && options.using === false) reload() }, [outdated, options.using])
 
   // The page runs in its own process, so an endless loop there leaves this check, and the application, working.
   useEffect(() => {

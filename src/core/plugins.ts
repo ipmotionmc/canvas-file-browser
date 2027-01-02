@@ -273,7 +273,7 @@ export type PluginLoan = { state: 'ready'; name: string; project?: { name: strin
 /** A point of an installed plugin that the user can have something written for. */
 export interface WritablePoint { point: string; /** The key of the plugin that has it. */ plugin: string; name: string; title: string; gives?: string }
 /** Something another plugin adds to an extension point, for the plugin that has the point. */
-export interface PluginExtension { key: string; plugin: { id: string; name: string; version: string; /** Signed by its publisher. Nobody else can pass as it. */ official: boolean; /** It runs from its source, where it is still being written. */ dev?: true }; id: string; version: number; title?: string; data: Record<string, unknown>; /** Names of its pages. */ pages: string[] }
+export interface PluginExtension { key: string; plugin: { id: string; name: string; version: string; /** Signed by its publisher. Nobody else can pass as it. */ official: boolean; /** It runs from its source, and that is not what is installed: somebody is writing it. */ dev?: true }; id: string; version: number; title?: string; data: Record<string, unknown>; /** Names of its pages. */ pages: string[] }
 /** One of ours that could be installed for a point. */
 export interface PluginExtensionOffer { id: string; name: string; about: string; color: string; icon?: string; /** It is here and switched off. */ off?: true }
 /** For the user: what one extension adds where, or why it does not. */
@@ -446,7 +446,7 @@ export const pluginCalls = {
   'tabs.open': { ui: true, project: true, args: z.tuple([tabId.nullable()]), doc: 'tabs.open(id | null)。打开或切到一项，null 回到第一个标签。' },
   'plugins.use': { ui: true, app: true, args: z.tuple([pluginId, z.strictObject({ choose: z.boolean().optional() }).optional()]),
     doc: 'use(id, { choose }?) → { name, project, url(path), socket(path) }。使用另一个插件的程序，要在 plugin.json 的 uses 里写上它的编号。第一次会请用户选择或新建一个项目来放数据，之后记住；choose 为 true 时重新选。url 和 socket 与 bohu.server 用法相同，能请求什么见那个插件的接口说明。' },
-  'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official, dev? }, id, title, version, data, pages }]。dev 表示正在从源码运行，还在写。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
+  'extensions.list': { app: true, args: z.tuple([pluginId]), doc: 'extensions.list(扩展点编号) → [{ key, plugin: { id, name, version, official, dev? }, id, title, version, data, pages }]。dev 表示还在写，和装好的不一样。其他插件给自己的这个扩展点添加的内容，已按扩展点的格式核对过。有变化时触发 bohu.on("extensions")，重新读取。' },
   'extensions.open': { app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40)]),
     doc: 'extensions.open(key, 界面名称, { context }?) → { url, frame, attach(iframe), send(名称, 值), on(名称, 函数), close() }。打开扩展的一个界面：把 frame 放进自己的页面，或者把自己建的 iframe 交给 attach。context 是一开始就交给它的内容。扩展在自己的沙箱里，双方只能互发消息。用完要 close。' },
   'extensions.dialog': { ui: true, app: true, args: z.tuple([z.string().min(1).max(300), z.string().min(1).max(40), dialogOptions]),
@@ -791,7 +791,7 @@ export const extendStart = (docs: string) => `# 唐伯虎插件：扩展别的�
 - 引入 <script src="bohu.js"></script>（由应用提供，与页面同级引用，不要自己创建），报错才会出现在 plugin_check 里。还能用 bohu.t、bohu.look、bohu.storage、bohu.ui.toast。
 - 引入 <link rel="stylesheet" href="bohu.css">，按钮、输入框就和应用一致。颜色用这些变量，会跟着主题变：${Object.keys(lookTokens).map((t) => '--' + t).join(' ')}。
 - "look": { "icon": "icon.svg", "color": "#c2553a" } 是它在插件列表里的样子。
-- 每次修改后调用 plugin_check，直到没有问题。源码项目右上角的「试用」会打开一个试用页，把它真的用起来。
+- 每次修改后调用 plugin_check，直到没有问题。用户在对话旁边就看着它的试用页，保存后自动更新。
 - 开发版已经在那个插件里生效，用户可以直接在真实内容里用。用过以后，不要再改 id、extends 里的 id 和 data 里的编号：已经保存的内容靠它们找到这个插件。
 - 已经保存过的内容格式变了时，要能读旧的。
 

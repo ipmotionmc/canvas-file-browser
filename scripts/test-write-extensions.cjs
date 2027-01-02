@@ -59,9 +59,12 @@ async function test() {
   // It belongs to the tables: not beside the plugins with a page of their own, but one step from its source and from theirs.
   const besides = () => run("(document.querySelector('.plugin-fold[aria-expanded=false]')?.click(),[...document.querySelectorAll('.plugin-items button')].map(b=>b.innerText.trim()))"); await besides(); await wait(200)
   assert.ok((await besides()).every((t) => !t.startsWith('便签')), 'not in the sidebar')
-  await until(() => run("!!document.querySelector('.wb-try')"), 'a way to try it, in its source'); await shot('source'); await click(run, '.wb-try')
+  // What one sees of its source is how it works, beside the conversation. The files are one step away.
+  const canvas = () => run("(c=>!!c&&c.getClientRects().length>0&&!document.querySelector('.written-page:not([hidden])'))(document.querySelector('#stage'))")
+  await until(() => run("!!document.querySelector('.written-page:not([hidden]) iframe')&&document.querySelector('.wb-conversation').getClientRects().length>0"), 'beside the conversation')
+  await click(run, 'button[aria-label="看代码"]'); await until(canvas, 'its files'); await shot('code'); await click(run, '.wb-try'); await until(async () => !(await canvas()), 'and back')
   const page = async (code) => on(await trying(), code), edit = (code) => on(inner(), code)
-  await until(() => page("document.querySelector('h1')?.innerText==='试用「便签」'"), 'the page to try it'); await shot('try'); assert.match(await run("document.querySelector('.plugin-app:not([hidden])>header').innerText"), /用在「星汉多维表格」里/)
+  await until(() => page("document.querySelector('h1')?.innerText==='试用「便签」'"), 'the page to try it'); await shot('try')
   const dbl = async (row) => { await page(`document.querySelector('[data-row="${row}"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`); await until(() => edit("!!document.querySelector('textarea')&&!!window.xinghan"), 'the editor'); await wait(500) }
   const write = (text) => edit(`(b=>{b.value=${JSON.stringify(text)};b.dispatchEvent(new Event('input'))})(document.querySelector('textarea'))`)
   await dbl(0); await write('灯塔要在日落前拍'); await until(() => page("document.querySelector('.window header')?.innerText.includes('未保存')"), 'its title bar'); await shot('editor')
@@ -71,8 +74,14 @@ async function test() {
 
   // With the plugin it adds to.
   const details = async () => { await run("document.querySelector('.plugin-line .plugin-all').click()"); await wait(250); await run("(([...document.querySelectorAll('.plugin-center header button')].find(b=>b.innerText.includes('全部插件')))?.click(),1)"); await click(run, named('.plugin-card button', '星汉多维表格')); await until(() => run("!!document.querySelector('.plugin-extensions .plugin-write')"), 'what is added to it') }, rowOf = (name, text) => `([...[...document.querySelectorAll('.plugin-extensions li')].find(l=>l.innerText.startsWith(${JSON.stringify(name)}))?.querySelectorAll('button')??[]].find(b=>b.innerText.trim()===${JSON.stringify(text)}))`
-  await details(); assert.match(await run("document.querySelector('.plugin-extensions').innerText"), /便签\s*开发中[\s\S]*试用[\s\S]*修改[\s\S]*让 Agent 写一种字段/); await shot('details')
-  await click(run, rowOf('便签', '试用')); await until(() => page("document.querySelector('h1')?.innerText==='试用「便签」'"), 'from there as well')
+  await details(); assert.match(await run("document.querySelector('.plugin-extensions').innerText"), /便签\s*开发中[\s\S]*继续开发[\s\S]*让 Agent 写一种字段/); await shot('details')
+  await click(run, rowOf('便签', '继续开发')); await until(() => page("document.querySelector('h1')?.innerText==='试用「便签」'"), 'from there as well')
+
+  // Somebody is trying it while the agent saves: nothing is taken away, and the new version comes once they are done.
+  await dbl(2); await write('还在写'); writeFileSync(join(dir, 'plugin/ui/index.html'), readFileSync(join(dir, 'plugin/ui/index.html'), 'utf8').replace('placeholder="写点什么"', 'placeholder="新的提示"'))
+  await until(() => run("document.querySelector('.written-page .plugin-note')?.innerText.includes('关掉正在试的这一格')"), 'the new version waits'); assert.equal(await edit("document.querySelector('textarea').value"), '还在写'); await shot('waiting')
+  await click(page, named('.window header button', '保存')); await until(() => run("!document.querySelector('.written-page .plugin-note')"), 'and comes by itself'); await until(() => page("document.querySelector('[data-row=\"2\"]')?.innerText==='还在写'"), 'with what was saved')
+  await dbl(3); assert.equal(await edit("document.querySelector('textarea').placeholder"), '新的提示'); await click(page, named('.window header button', '✕')); await wait(500)
 
   // Mistakes are named, where the agent reads them and where the user sees them.
   const html = join(dir, 'plugin/ui/index.html'), good = readFileSync(html, 'utf8')
@@ -125,6 +134,16 @@ async function test() {
   await tap(1083, 104); await press('[data-testid=field-type-trigger]'); await click(table, '[data-testid=field-type-write]')
   await until(() => run("document.querySelector('.plugin-ways label:has(:checked)')?.innerText.includes('星汉多维表格 · 字段')"), 'the form from there'); await shot('from-tables')
 
+  // To its source from the tables, and back to them.
+  await details(); await click(run, rowOf('便签', '继续开发')); await until(() => page("document.querySelector('h1')?.innerText==='试用「便签」'"), 'its source again'); await wait(600); await shot('from-project')
+  // Without the tables there is nothing to try it in, and it comes back with them.
+  await run("window.desktop.plugins.enable('user:xinghan',false).then(()=>1)"); await wait(900); await enable('user:xinghan'); await until(() => page("document.querySelector('h1')?.innerText==='试用「便签」'"), 'with the tables again')
+  // Installed from there, after being asked.
+  await click(run, '.written-install'); await until(() => run("document.querySelector('.written-page .plugin-installing')?.innerText.includes('读写用到它的那一格')"), 'what it may do'); await shot('install'); await click(run, '.written-page .plugin-installing button.primary')
+  await until(() => run("document.querySelector('.written-install')?.disabled&&document.querySelector('.written-install').innerText.trim()==='已安装'"), 'installed'); assert.equal((await list()).find((p) => p.key === 'user:' + made.id)?.state, 'on')
+  await details(); assert.ok(!(await run("document.querySelector('.plugin-extensions').innerText")).includes('开发中'), 'finished'); await click(run, rowOf('便签', '继续开发')); await until(() => run("!!document.querySelector('.written-back')"), 'its source')
+  await click(run, named('.written-back', '回到「拍摄排期」')); await until(() => table("!!document.querySelector('canvas,[role=grid]')"), 'the tables again', 600); await until(() => run("!document.querySelector('.written-page')"), 'and not the source')
+
   // Sources that were moved from the desktop edition.
   for (const name of moved ? readdirSync(moved).filter((n) => !n.startsWith('.')) : []) {
     const at = join(places, name); cpSync(join(moved, name), at, { recursive: true })
@@ -132,11 +151,11 @@ async function test() {
     const result = await checked(at, () => writeFileSync(join(at, 'plugin/note.txt'), '1')); console.log(name, JSON.stringify(result.problems), result.notes.join(' | ').replace(/\n/g, ' ').slice(0, 260))
     assert.equal(result.ok, true)
     assert.ok((await besides()).every((t) => !t.startsWith(name)))
-    tried = name; await details(); await click(run, rowOf(name, '试用')); await until(() => page(`document.querySelector('h1')?.innerText.includes('试用')`), name + ' to try'); /* The sources are looked through once more after a new one. */ await wait(2200)
+    tried = name; await details(); await click(run, rowOf(name, '继续开发')); await until(() => page(`document.querySelector('h1')?.innerText.includes('试用')`), name + ' to try'); /* The sources are looked through once more after a new one. */ await wait(2200)
     await page("document.querySelector('[data-row=\"0\"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))"); await until(() => edit('document.body.innerText.trim().length>0'), name + ' opens'); await wait(700); await shot('moved-' + name)
     await page("document.querySelector('.over')?.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))"); await wait(200)
   }
-  console.log('PASS ' + theme + ': form, starter, try, mistakes, browser, real table, agent, from the tables' + (moved ? ', moved' : ''))
+  console.log('PASS ' + theme + ': form, starter, try, code, waiting, mistakes, browser, real table, agent, from the tables, installed' + (moved ? ', moved' : ''))
 }
 const fail = async (error) => { console.error('FAIL at: ' + step, error); if (process.env.BOHU_TEST_SHOT) writeFileSync(join(process.env.BOHU_TEST_SHOT, 'write-failed.png'), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); app.exit(1) }
 setTimeout(() => void fail(Error('Test timed out')), 420_000)

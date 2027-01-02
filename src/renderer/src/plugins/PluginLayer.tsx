@@ -33,10 +33,10 @@ export function PluginLayer({ active }: { active?: Entry }) {
 }
 
 /** What is wrong with a page, above it. The same for a page in a tab and one of its own. */
-export function PageNotes({ page: { state, errors, outdated, dismiss, reload } }: { page: ReturnType<typeof usePage> }) {
+export function PageNotes({ page: { state, errors, outdated, dismiss, reload }, waiting }: { page: ReturnType<typeof usePage>; /** Said instead, where a new version comes by itself. */ waiting?: string }) {
   const tr = useT()
   return <>
-    {outdated && <div className="plugin-note" role="status"><TriangleAlert />{tr('插件已更新。保存后重新载入即可使用新版本。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
+    {outdated && <div className="plugin-note" role="status"><TriangleAlert />{waiting ?? tr('插件已更新。保存后重新载入即可使用新版本。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
     {state === 'stuck' && <div className="plugin-note" role="alert"><TriangleAlert />{tr('插件没有响应，未保存的修改可能丢失。')}<button type="button" onClick={reload}>{tr('重新载入')}</button></div>}
     {!!errors.length && <details className="plugin-note plugin-errors"><summary><TriangleAlert />{tr('插件报告了错误')} · {errors.length}
       <button type="button" aria-label={tr('关闭')} onClick={(event) => { event.preventDefault(); dismiss() }}><X /></button></summary><pre>{errors.join('\n\n')}</pre></details>}

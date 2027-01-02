@@ -24,6 +24,10 @@ export const usePlugins = create<{
   detail?: string
   /** One that can be installed, unfolded in the list. */
   offer?: string
+  /** The source of something for another plugin whose files are shown, instead of the page that tries it. */
+  code?: string
+  /** One of these that the user is asked about before it is installed. */
+  installing?: string
   /** The form for a new one, filled in when a conversation prepared it. */
   build?: Wish
   status: Record<string, PluginStatus>
@@ -93,10 +97,23 @@ export async function keepWriting(plugin: PluginInfo) {
 /** The source of a plugin is a project like any other: its files on the canvas, its conversations beside them. */
 export async function openSource(source: string, onRoot: (entry: Entry) => void) {
   const { root } = useUi.getState()
-  if (root?.path !== source && !await openProjectPath(source, onRoot)) return false
-  usePlugins.setState({ center: false, build: undefined })
+  if (root?.path !== source) {
+    if (!await openProjectPath(source, onRoot)) return false
+    // From one source to another, the way back is still to what the user was doing before.
+    if (root) rememberFrom(source, usePlugins.getState().list.some((p) => p.source === root.path) ? cameFrom(root.path) : { path: root.path, name: root.name })
+  }
+  usePlugins.setState({ center: false, build: undefined, code: undefined, installing: undefined })
   leaveApp()
   return true
+}
+interface Place { path: string; name: string }
+const FROM = 'plugin-from'
+const places = (): Record<string, Place> => { try { return JSON.parse(localStorage.getItem(FROM) ?? '{}') ?? {} } catch { return {} } }
+/** The project from which the source of a plugin was opened, to go back to. */
+export const cameFrom = (source: string): Place | undefined => places()[source]
+function rememberFrom(source: string, from?: Place) {
+  const { [source]: _, ...rest } = places()
+  try { localStorage.setItem(FROM, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(-49), ...(from && from.path !== source ? [[source, from]] : [])]))) } catch { /* Then there is no button for it. */ }
 }
 export async function enablePlugin(plugin: PluginInfo, on: boolean, auto = false) {
   usePlugins.setState({ list: await window.desktop.plugins.enable(plugin.key, on, plugin.permissions, { opens: plugin.opens, auto }) })

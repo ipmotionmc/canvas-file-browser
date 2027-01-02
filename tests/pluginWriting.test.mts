@@ -66,7 +66,7 @@ test('a new extension begins as the small example of the plugin it is for, and i
 test('the page to try it shows that one alone, and keeps what it does apart', async t => {
   const { call, agree, place, service } = await setup(t)
   await agree('grid'); await agree('board')
-  const { key } = await call('plugins:develop', '评分', 'rating', place, 'grid/field'), page: PluginPage = await call('plugins:openApp', key)
+  const { key, dir } = await call('plugins:develop', '评分', 'rating', place, 'grid/field'), page: PluginPage = await call('plugins:openApp', key)
   assert.deepEqual([page.page, page.key, page.title], ['kit/try.html', 'user:grid', '评分'])
   const list = async (token: string): Promise<PluginExtension[]> => call('plugins:call', token, 'extensions.list', ['field'])
   assert.deepEqual((await list(page.token)).map((e) => [e.plugin.id, e.plugin.dev]), [['rating', true]])
@@ -78,6 +78,12 @@ test('the page to try it shows that one alone, and keeps what it does apart', as
   assert.ok(service.isOpen(inner.id))
   await call('plugins:close', page.token)
   assert.ok(!service.isOpen(inner.id))
+  // Installed as it is now, it is finished, until its source changes again.
+  await call('plugins:install', key)
+  const dev = async () => (await list(real.token)).find((e) => e.plugin.id === 'rating')!.plugin.dev
+  assert.equal(await dev(), undefined)
+  await fs.writeFile(join(dir, 'plugin/ui/index.html'), '<p>changed'); await call('plugins:list')
+  assert.equal(await dev(), true)
   // One that is installed has nothing to show by itself.
   await assert.rejects(call('plugins:openApp', 'user:board'), /./)
   // What is wrong is said by the check, also without a window.

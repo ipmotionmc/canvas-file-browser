@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Check, UsersRound, ChevronLeft, Download, Ellipsis, ListTree, PencilLine, TriangleAlert, X } from 'lucide-react'
-import { may, onlyAdds, type PluginInfo, type PluginPage } from '@core/plugins'
+import { may, type PluginInfo, type PluginPage } from '@core/plugins'
 import type { Entry, MenuItem } from '@core/types'
 import { goBack, useMobile } from '../mobile/nav'
 import { useT } from '../preferences/i18n'
@@ -40,8 +40,6 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
   const dirty = usePlugins((s) => s.dirty.has(appId(plugin.key)))
   const [asking, ask] = useState(false)
   const [log, showLog] = useState(false), reload = useRef<() => void>(undefined)
-  /** It is part of another plugin, and this page only tries it. */
-  const around = onlyAdds(plugin.manifest) ? [...new Set(plugin.manifest!.extends!.map((e) => e.point.split('/')[0]))].map((id) => { const p = list.find((p) => p.id === id); return p ? pluginName(p, locale) : id }).join('、') : ''
   const name = pluginName(plugin, locale), status = usePlugins((s) => s.status[plugin.key])
   const close = async () => {
     if (usePlugins.getState().dirty.has(appId(plugin.key)) && !await confirmed({ title: tr('插件中有未保存的修改，仍要关闭吗？'), detail: name, action: tr('关闭') })) return
@@ -70,7 +68,7 @@ function AppPage({ plugin, visible, onRoot }: { plugin: PluginInfo; visible: boo
   return <section className="plugin-app" hidden={!visible} aria-label={name} style={tintOf(plugin)}>
     {mobile ? <header className="phone-bar"><button type="button" className="phone-back" aria-label={tr('返回')} onClick={goBack}><ChevronLeft /></button><div><h2>{name}</h2></div>
       <button type="button" aria-label={tr('更多')} aria-haspopup="menu" onClick={(e) => void more(e)}><Ellipsis /></button></header>
-      : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}{dev && <em className="plugin-dev">{tr('开发版')}</em>}{around && <small>{tr('用在「{name}」里').replace('{name}', around)}</small>}</strong>
+      : <header><span className="plugin-mark"><PluginIcon plugin={plugin} /></span><strong>{name}{dev && <em className="plugin-dev">{tr('开发版')}</em>}</strong>
         {status?.backend === 'failed' && <button type="button" className="plugin-down" onClick={() => showLog(true)}><TriangleAlert />{tr('后台已停止')}</button>}
         {written && !phone && <button type="button" title={tr('把源码作为项目打开，在里面和 Agent 一起改')} onClick={() => act(openSource(written.source!, onRoot))}><PencilLine />{tr('修改')}</button>}
         {dev && !phone && <button type="button" className="plugin-install" aria-pressed={asking} disabled={plugin.state !== 'on' || same} title={tr('复制到安装目录，用自己的数据运行')} onClick={() => ask(!asking)}>{same ? <Check /> : <Download />}{tr(same ? '已安装' : installed ? '更新安装' : '安装')}</button>}
@@ -115,7 +113,7 @@ export async function ownAction(id: string, plugin: PluginInfo, page: PluginPage
 }
 
 /** Before a copy of it is installed: all it will be able to do there, and what is new about that. */
-function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?: PluginInfo; close: () => void }) {
+export function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?: PluginInfo; close: () => void }) {
   const tr = useT(), locale = usePreferences((s) => s.locale), [busy, setBusy] = useState(false), [error, fail] = useState('')
   const install = async () => {
     setBusy(true)
@@ -134,7 +132,7 @@ function Install({ plugin, installed, close }: { plugin: PluginInfo; installed?:
   </div></div>
 }
 /** Instead of the page while it may not run: what it wants, or what is wrong with it. */
-function Gate({ plugin }: { plugin: PluginInfo }) {
+export function Gate({ plugin }: { plugin: PluginInfo }) {
   const tr = useT(), [error, fail] = useState(''), [auto, setAuto] = useState(false), broken = plugin.state === 'invalid', writing = plugin.scope === 'dev' && plugin.permissions.length > 0
   return <div className="plugin-gate"><div>
     <span className="plugin-mark"><PluginIcon plugin={plugin} /></span>

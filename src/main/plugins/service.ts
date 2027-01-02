@@ -114,7 +114,7 @@ export class PluginService {
   /** From the secret of a page inside another one to that page. What it reads and stores is only found behind the secret. */
   private secrets = new Map<string, string>()
   private extensions = new PluginExtensions({
-    active: (wanted) => this.store.active(wanted), dir: (plugin) => this.copies.of(plugin), failed: (plugin, text) => this.activity.note(plugin.key, 'error', text),
+    active: (wanted) => this.store.active(wanted), finished: ({ id, digest }) => { const own = this.store.get('user:' + id); return own?.state === 'on' && own.digest === digest }, dir: (plugin) => this.copies.of(plugin), failed: (plugin, text) => this.activity.note(plugin.key, 'error', text),
     known: (id) => { const p = this.store.list().find((p) => p.id === id); return p && { name: p.manifest?.name ?? this.offers?.name(id) ?? id } },
   })
   private answers = new Map<string, (result: { value?: unknown; error?: string }) => void>()
@@ -1240,7 +1240,7 @@ export class PluginService {
     const topics = Object.keys(appTopics) as [AppTopic, ...AppTopic[]]
     const none = z.strictObject({}), about = z.strictObject({ topic: z.enum(topics), plugin: z.string().max(40).optional().describe('With topic "uses": the id of an installed plugin, to read what its program offers. With "extends": the id of the plugin to add to, to read what can be added.') }), sample = z.strictObject({ sample: z.string().min(1).max(1000).optional().describe('Only for a plugin that also opens files: one in the project, relative to its root.') })
     return {
-      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}${points.length ? '用户随时会点「试用」，或在它扩展的插件里直接用' : '用户随时会从侧边栏打开开发版'}，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。查看、新建和修改文件都用读取和编辑工具，不要用终端命令（find、cat、ls 也不要），否则每次都要用户确认。检查语法和页面用 plugin_check，也不需要终端。安装由用户自己点，不要改动安装目录。${this.dev.url(key) ? `\n\n开发版的地址是 ${this.dev.url(key)}page/ 。用 workspace_browser 打开它，截图看画面，点一点、填一填，像用户那样用一遍，它和客户端里的开发版共用数据和后台。用 viewport 375×812 看手机宽度，地址后加 ?theme=dark 看深色主题，用 logs 看控制台。保存后页面自动更新。界面有变化时先看过画面再告诉用户做好了。` : ''}\n\n${points.length ? extendStart(this.pointDocs((name) => points.includes(name)) || '它扩展的插件没有安装，先请用户安装。') : appStart}`,
+      instructions: `你正在开发一个唐伯虎插件。源码目录是 ${source}，现在运行的是其中的 ${relative(source, this.store.get(key)?.dir ?? source) || '根目录'}。${sourceRules}${points.length ? '用户在对话旁边的试用页里看着它，也可能在它扩展的插件里直接用' : '用户随时会从侧边栏打开开发版'}，保存后自动更新。先做出能用的版本，再和用户一起完善，用户的想法优先于下面的建议。查看、新建和修改文件都用读取和编辑工具，不要用终端命令（find、cat、ls 也不要），否则每次都要用户确认。检查语法和页面用 plugin_check，也不需要终端。安装由用户自己点，不要改动安装目录。${this.dev.url(key) ? `\n\n开发版的地址是 ${this.dev.url(key)}page/ 。用 workspace_browser 打开它，截图看画面，点一点、填一填，像用户那样用一遍，它和客户端里的开发版共用数据和后台。用 viewport 375×812 看手机宽度，地址后加 ?theme=dark 看深色主题，用 logs 看控制台。保存后页面自动更新。界面有变化时先看过画面再告诉用户做好了。` : ''}\n\n${points.length ? extendStart(this.pointDocs((name) => points.includes(name)) || '它扩展的插件没有安装，先请用户安装。') : appStart}`,
       browser: true,
       tools: {
         plugin_check: {

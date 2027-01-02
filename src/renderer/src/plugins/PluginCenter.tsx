@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AppWindow, ArrowLeft, ChevronDown, FlaskConical, FolderOpen, FolderPlus, Hammer, LoaderCircle, Search, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, ChevronDown, FolderOpen, FolderPlus, Hammer, LoaderCircle, Search, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
 import { onlyAdds, permissionLabels, type PluginInfo, type PluginProgress, type WritablePoint } from '@core/plugins'
 import type { Entry } from '@core/types'
 import { useT } from '../preferences/i18n'
@@ -68,7 +68,7 @@ export function PluginCenter({ onRoot }: { onRoot: (entry: Entry) => void }) {
   const open = async () => {
     const source = await window.desktop.plugins.pickPlace()
     if (!source) return
-    try { const key = await window.desktop.plugins.link(source); await refreshPlugins(); showApp(key) } catch (e) { fail(message(e)) }
+    try { const key = await window.desktop.plugins.link(source); await refreshPlugins(); if (onlyAdds(usePlugins.getState().list.find((p) => p.key === key)?.manifest)) await openSource(source, onRoot); else showApp(key) } catch (e) { fail(message(e)) }
   }
   const remove = async (plugin: PluginInfo) => {
     if (plugin.scope === 'builtin') {
@@ -144,7 +144,6 @@ function Detail({ plugin, select, onRoot, arriving, asking, ask, error, toggle, 
     <div className="plugin-title"><span className="plugin-mark"><PluginIcon plugin={plugin} /></span>
       <div><h1>{nameOf(plugin)}</h1><small>{[tr(scopes[plugin.scope]), plugin.manifest?.version, plugin.dev && plugin.scope !== 'dev' && tr('开发中')].filter(Boolean).join(' · ')}</small></div>
       {app && plugin.state === 'on' && <button className="primary" onClick={() => showApp(plugin.key)}><AppWindow />{tr('打开')}</button>}
-      {plugin.scope === 'dev' && plugin.state === 'on' && onlyAdds(plugin.manifest) && <button className="primary" onClick={() => showApp(plugin.key)}><FlaskConical />{tr('试用')}</button>}
       {plugin.state === 'on' && native && kind && <button className={app ? undefined : 'primary'} aria-haspopup="menu" onClick={(e) => void newProject(e.currentTarget, tr, undefined, onRoot, plugin.key)}><FolderPlus />{tr('新建项目')}<ChevronDown /></button>}
       {plugin.dev && <button onClick={resume}><Hammer />{tr('继续开发')}</button>}
       {plugin.state !== 'invalid' && !asking && <Switch plugin={plugin} toggle={toggle} />}</div>
